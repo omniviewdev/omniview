@@ -7,7 +7,7 @@ The signed manifest records the IDE revision, compatibility baseline and depende
 
 The feature workflow checks selected branch heads once at the start. If a branch has already moved, review its new commit and dispatch again. Later pushes do not change the running build. All platforms and the signed manifest use the same reviewed commits without changing the repository's dependency files.
 
-The desktop checks for and prepares updates at startup and every six hours by default. Users can turn off automatic updates in Settings → Updates. Manual checks remain available. Turning automatic updates on takes effect at the next scheduled check or application startup. A prepared update requires an explicit restart.
+The desktop has three update modes in Settings → Updates (`general.update_mode`). Automatic, the default, checks at startup and every six hours, then downloads and prepares an update in the background. Check only checks on the same schedule and reports an available update; the user downloads it. Manual checks only when the user asks, also from the native "Check for Updates…" menu item. A change to Automatic or Check only starts a check at once; a change to Manual does not. A prepared update applies only at an explicit restart. If terminals, log streams, port forwards, or running tasks exist, the restart asks for confirmation and lists them. Server builds, macOS apps that run translocated or from a disk image, and executables in a folder that the user cannot write to do not update themselves, and the Updates page shows the reason. `internal/updater.feedBaseURL` sets the feed origin. Override it with `-ldflags -X` only for local lifecycle tests.
 
 Run with Node.js and these environment variables:
 

@@ -962,10 +962,10 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() bool {
-		enabled, _ := coreSettings.CategoryValues("general")["automatic_updates"].(bool)
-		return enabled
-	})
+	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
+		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
+		return mode
+	}, activeWorkLister(execController, logsController, networkerController, activityService))
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1296,7 +1296,17 @@ func main() {
 		if _, err := windowService.OpenSettings(""); err != nil {
 			log.Errorw(context.Background(), "failed to open settings", "error", err)
 		}
-	}, menus.AppMenuOptions{Reload: profile.Descriptor.Kind == "development"}, keymap.ParseBound(keyboardBindings))
+	}, menus.AppMenuOptions{
+		Reload: profile.Descriptor.Kind == "development",
+		CheckForUpdates: func() {
+			if _, err := windowService.OpenSettings("/settings?section=core&category=updates"); err != nil {
+				log.Errorw(context.Background(), "failed to open update settings", "error", err)
+			}
+			if err := updateService.Check(); err != nil {
+				log.Warnw(context.Background(), "update check from menu failed", "error", err)
+			}
+		},
+	}, keymap.ParseBound(keyboardBindings))
 	rebuildMenu.Store(&rebuild)
 
 	// Run the application
