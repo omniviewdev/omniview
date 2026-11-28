@@ -30,7 +30,7 @@ CONTROLS = [
   ('next-does-not-wrap', 'core/panel/panes.ts', 'return layout.panes[(at + 1) % count].id;', 'return layout.panes[Math.min(at + 1, count - 1)].id;', r'panes\.test\.ts.*goes to the next and the previous', r'Panes\.test\.tsx.*stops at the ends'),
   ('left-wraps', 'core/panel/panes.ts', 'return layout.panes[at + (step === \'left\' || step === \'up\' ? -1 : 1)]?.id;', 'return layout.panes[(at + count + (step === \'left\' || step === \'up\' ? -1 : 1)) % count].id;', r'panes\.test\.ts.*stops at the ends', r'Panes\.test\.tsx.*(is cancelled when it moved|stops at the ends)|panes\.test\.ts.*platform that has no up and down'),
   ('up-moves-in-a-row', 'core/panel/panes.ts', "const along = layout.axis === 'row' ? step === 'left' || step === 'right' : true;", 'const along = true;', r'panes\.test\.ts.*goes left and right in a row'),
-  ('a-leaving-pane-keeps-its-share', 'core/panel/sessions.ts', 'ratios: Object.freeze(others.map((ratio) => ratio / total)),', 'ratios: Object.freeze(others.map((ratio) => ratio)),', r'panes\.test\.ts.*a pane that leaves', r'Panes\.test\.tsx.*sash\'s drag cancels|panes\.fuzz|panes\.test\.ts.*closing|terminals\.test\.ts.*leaves the pane of a terminal that is gone'),
+  ('a-leaving-pane-gives-its-share-equally', 'core/panel/panes.ts', 'return { state: settle(patch(state, withoutPane(state, found, group))), result: DONE };', 'const w = withoutPane(state, found, group); const g = w.panes[found.tool]; return { state: settle(patch(state, g === undefined ? w : { ...w, panes: { ...w.panes, [found.tool]: { ...g, ratios: Object.freeze(g.ratios.map(() => 1 / g.ratios.length)) } } })), result: DONE };', r'panes\.test\.ts.*a pane that leaves'),
   ('a-session-in-no-pane-may-leave', 'core/panel/panes.ts', 'group?.panes.some((pane) => pane.session === session) !== true', 'group === undefined', r'panes\.test\.ts.*refuses a session that is in no pane'),
   ('the-chord-does-not-make-the-pane-active', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  focusPaneBody(pane.session);', r'Panes\.test\.tsx.*(moves the keyboard to the pane on the left|makes the pane the active one even when its body)', r'palette\.test\.ts.*move the keyboard to the next'),
   ('the-chord-does-not-move-the-keyboard', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  store.focusPane(shown.tool, target);', r'Panes\.test\.tsx.*moves the keyboard to the pane on the left', r'Panes\.test\.tsx.*(is cancelled when|stops at the ends)'),
@@ -121,7 +121,7 @@ for entry in CONTROLS:
     guards = sorted(t for t in failed if t not in named and also is not None and re.search(also, t))
     undeclared = sorted(t for t in failed if t not in named and t not in guards)
     if not named:
-        print(f'CONTROL {name}: RED, BUT NOT BY THE TEST NAMED FOR IT: {sorted(failed)[:3]}')
+        print(f'CONTROL {name}: RED, BUT NOT BY THE TEST NAMED FOR IT (the declared co-guards alone would make the second run vacuous): {sorted(failed)[:3]}')
         bad += 1
         restore()
         continue

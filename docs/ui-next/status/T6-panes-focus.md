@@ -49,3 +49,9 @@ Tab was found trapped in both engines (above): the palette commands, `panes.pale
 - Code controls (`controls.sh.txt`): **exit 0, 22 of 22**, second half enforced (`SOLE` of 16).
 - tsc app, test, kit typecheck exit 0; `pnpm lint` exit 0; seam `pages,terminal-core,controls-kept` exit 0 (32 phases); stable build exit 0, `ui-flavour` 7 pass.
 - Vitest of `ui-next/shell/panel`, `session`, `core` and `plugins/host`: 7629 pass; the failures are the timing tests of a loaded machine (the 5 s timeouts of `core/panel/fuzz.test.ts`, the notices perf test), which pass alone or with a long timeout.
+
+## The controls' co-guards (third review)
+
+- The second run of a control skips the named tests AND the declared co-guards; with every failing test declared it would always pass, so the real check is the first one: no test outside the named and the declared ones may catch the fault, and the named test MUST be among the failures (else the control fails as vacuous).
+- `a-leaving-pane-keeps-its-share` (fault in `withoutPane`, shared with a close) is replaced by `a-leaving-pane-gives-its-share-equally`, a fault in `leavePane` alone, which only the tests of a pane that leaves can see.
+- `every-terminal-leaves-its-pane` keeps four declared co-guards, and that is not narrowed: its fault is the one condition of `leaveGonePanes`, and each of the tests (all gone, host could not answer, listed but not opened, listed as ended, one gone) is a row of that condition's table; a fault that makes every pane leave must fail every row in which a pane stays. The named test is the one in which nothing leaves.
