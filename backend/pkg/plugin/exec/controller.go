@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 	"net/http"
 	"strings"
 	"sync"
@@ -78,7 +79,7 @@ type Controller interface {
 	// ServeTerminalChannel serves one stream of the terminal channel until it ends (terminal.Manager.ServeChannel). The
 	// stream names its terminal by a capability, never by an id, and uses no window.
 	ServeTerminalChannel(ch terminal.Channel)
-	// CloseChannelTerminal, ChannelTerminalBusy, ChannelTerminalCwd, ChannelTerminalCommands, ChannelTerminalResolveLink, ListChannelTerminals and DismissChannelTerminal are
+	// CloseChannelTerminal, ChannelTerminalBusy, ChannelTerminalCwd, ChannelTerminalCommands, ChannelTerminalResolveLink, ChannelTerminalRevealFile, ListChannelTerminals and DismissChannelTerminal are
 	// the calls that name a channel terminal by its capability. Each answers one not-found for a capability that opens
 	// nothing, whatever the reason.
 	CloseChannelTerminal(capability string) error
@@ -88,6 +89,8 @@ type Controller interface {
 	ChannelTerminalCommands(capability string) (terminal.Commands, error)
 	// ChannelTerminalResolveLink says what a candidate link in a channel terminal's output names on this machine (terminal.Manager.ChannelResolveLink).
 	ChannelTerminalResolveLink(capability, rowDirectory, text string) (terminal.LinkResolution, error)
+	// ChannelTerminalRevealFile shows a file that the host resolved for a channel terminal in the system's file manager (terminal.Manager.ChannelRevealPath, then package reveal).
+	ChannelTerminalRevealFile(capability, rowDirectory, path string) (terminal.RevealResult, error)
 	ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error)
 	DismissChannelTerminal(capability string) error
 	ListSessions() ([]*exec.Session, error)
@@ -153,6 +156,7 @@ func NewController(
 		resourceClient:   resourceClient,
 		handlerMap:       make(map[string]map[string]exec.Handler),
 		terminalManager:  nil,
+		revealer:         reveal.New(),
 	}
 }
 
@@ -189,7 +193,9 @@ type controller struct {
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
 	terminalManager   *terminal.Manager
-	nativeLauncher    nativeTerminalLauncher
+	// revealer shows a file in the system's file manager (package reveal); a test replaces it with one that records what it was asked.
+	revealer       *reveal.Revealer
+	nativeLauncher nativeTerminalLauncher
 
 	// now is the time the controller reads (nil: the clock of the machine); a test replaces it.
 	now func() time.Time

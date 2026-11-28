@@ -361,6 +361,15 @@ func (s *ServiceWrapper) ChannelTerminalResolveLink(capability, rowDirectory, te
 	return s.Ctrl.ChannelTerminalResolveLink(capability, rowDirectory, text)
 }
 
+// ChannelTerminalRevealFile shows a file in the system's file manager: the one that `path` names, which must be a real path that the host resolves for the channel terminal the
+// capability names (`ChannelTerminalResolveLink` answered it; `rowDirectory` is as there). The host checks it again and shows nothing else: a path outside the directory of the
+// row and the terminal's roots, under /dev, /proc or /sys, relative, through a link, or that does not exist is refused with a typed reason. It never starts a program that opens
+// or runs the file: macOS `open -R`, Windows `explorer.exe /select,`, Linux the file manager's D-Bus `ShowItems` (the parent directory with `xdg-open` when none answers). A
+// server has no desktop: `server-mode`.
+func (s *ServiceWrapper) ChannelTerminalRevealFile(capability, rowDirectory, path string) (terminal.RevealResult, error) {
+	return s.Ctrl.ChannelTerminalRevealFile(capability, rowDirectory, path)
+}
+
 // ListChannelTerminals says what the capabilities a page holds open: one entry for each of those that names a channel terminal
 // (or the end of one that is kept), in the order given, naming the terminal by its id. A capability that opens nothing has no
 // entry, and nothing lists a terminal for a capability that was not given, so a page cannot enumerate terminals it was not given.
