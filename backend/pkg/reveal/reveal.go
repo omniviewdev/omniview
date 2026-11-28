@@ -23,6 +23,8 @@ const (
 	ReasonServerMode Reason = "server-mode"
 	// ReasonUnsupported: this platform has no way to reveal a file.
 	ReasonUnsupported Reason = "unsupported"
+	// ReasonTimeout: the file manager did not answer in time. Nothing else is tried: it may still show the file.
+	ReasonTimeout Reason = "timeout"
 	// ReasonFailed: the platform's program could not be started.
 	ReasonFailed Reason = "failed"
 )
@@ -51,7 +53,10 @@ type Revealer struct {
 	showItems  func(uris []string) error
 }
 
-var errNoFileManager = errors.New("no file manager answers on D-Bus")
+var (
+	errNoFileManager = errors.New("no file manager answers on D-Bus")
+	errTimeout       = errors.New("the file manager did not answer in time")
+)
 
 // New makes a revealer for this platform: programs are started for real, and on Linux the file manager is asked over the session bus.
 func New() *Revealer {

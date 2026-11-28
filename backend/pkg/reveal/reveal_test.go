@@ -1,9 +1,12 @@
 package reveal
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,4 +128,54 @@ func TestAPlatformWithNoWayAndAFailedStartAreTyped(t *testing.T) {
 	failing := &Revealer{goos: "darwin", launch: func(Command) error { return errors.New("exec: open: not found: /secret/path") }}
 	got := failing.Reveal("/secret/path")
 	assert.Equal(t, Result{Reason: ReasonFailed}, got)
+}
+
+// xdg-open is given the directory with a trailing slash: `file/` does not name a file, so if the parent was swapped for a file, a .desktop file or a script after it was
+// resolved, xdg-open finds nothing to open instead of running it. The root stays `/`.
+func TestTheParentIsHandedToXdgOpenWithATrailingSlash(t *testing.T) {
+	r, l := forPlatform("linux", func([]string) error { return errNoFileManager })
+	assert.Equal(t, Result{Revealed: true}, r.Reveal("/home/me/proj/run.sh"))
+	assert.Equal(t, Result{Revealed: true}, r.Reveal("/top"))
+	assert.Equal(t, Result{Revealed: true}, r.Reveal("/home/me/proj/sub/f"))
+	require.Len(t, l.commands, 3)
+	assert.Equal(t, []string{"/home/me/proj/"}, l.commands[0].Args)
+	assert.Equal(t, []string{"/"}, l.commands[1].Args)
+	assert.Equal(t, []string{"/home/me/proj/sub/"}, l.commands[2].Args)
+}
+
+// Only a bus with no file manager name falls back. A file manager that did not answer in time may still be showing the file: showing it twice is worse than saying it is not known.
+func TestOnlyANameThatIsNotOnTheBusFallsBackAndATimeoutDoesNot(t *testing.T) {
+	r, l := forPlatform("linux", func([]string) error { return errTimeout })
+	assert.Equal(t, Result{Reason: ReasonTimeout}, r.Reveal("/a/b"))
+	assert.Empty(t, l.commands, "no xdg-open after a timeout")
+	r, l = forPlatform("linux", func([]string) error { return errNoFileManager })
+	assert.Equal(t, Result{Revealed: true}, r.Reveal("/a/b"), "the control: no name on the bus falls back")
+	assert.Len(t, l.commands, 1)
+}
+
+func TestWhatAnErrorOfTheCallMeans(t *testing.T) {
+	assert.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.ServiceUnknown")), errNoFileManager)
+	assert.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NoReply")), errTimeout)
+	assert.ErrorIs(t, classifyDBusError(context.DeadlineExceeded), errTimeout)
+	assert.ErrorIs(t, classifyDBusError(fmt.Errorf("wrapped: %w", context.DeadlineExceeded)), errTimeout)
+	other := dbusErrorNamed("org.freedesktop.DBus.Error.AccessDenied")
+	assert.ErrorIs(t, classifyDBusError(other), other, "any other failure is itself, not a reason to try another program")
+	assert.NotErrorIs(t, classifyDBusError(other), errNoFileManager)
+	// NameHasNoOwner is not the same as no name on the bus at all: the name is known and nobody answers
+	assert.NotErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NameHasNoOwner")), errNoFileManager)
+}
+
+func TestTheCallDoesNotWaitAsLongAsABusDoes(t *testing.T) {
+	assert.Positive(t, int64(dbusDeadline))
+	assert.Less(t, dbusDeadline, time.Second)
+}
+
+// A path that ends in a backslash would end explorer's quoting (`"C:\"` reads as an escaped quote): refused, and nothing is started.
+func TestAWindowsPathEndingInABackslashIsRefused(t *testing.T) {
+	r, l := forPlatform("windows", nil)
+	for _, bad := range []string{`C:\`, `C:\Users\`, `C:\Users\me\my project\`, `D:\a\\`} {
+		assert.Equal(t, Result{Reason: ReasonInvalid}, r.Reveal(bad), bad)
+	}
+	assert.Empty(t, l.commands)
+	assert.Equal(t, Result{Revealed: true}, r.Reveal(`C:\Users\me`), "the control")
 }
