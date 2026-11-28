@@ -99,7 +99,7 @@ vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
 links=$terminal/links
 control "page makes a link for a file that is not there" $links/useTerminalLinks.tsx "s/(answer.kind === 'file' || answer.kind === 'dir') \&\& answer.path !== undefined \&\& answer.path !== ''/true/" vt $links/useTerminalLinks.test.tsx
-control "page names a directory of its own" $links/useTerminalLinks.tsx "s/where?.directoryAt?.(row) ?? ''/'\/guess'/" vt $links/useTerminalLinks.test.tsx
+control "page names a directory of its own" $links/useTerminalLinks.tsx "s/const directory = place.kind === 'known' ? place.path : '';/const directory = '\/guess';/" vt $links/useTerminalLinks.test.tsx
 control "page asks while a program holds the foreground" $links/useTerminalLinks.tsx "s/(await feed.busy()).state !== 'idle'/false/" vt $links/useTerminalLinks.test.tsx
 control "page has no cap on the candidates it asks about" $links/useTerminalLinks.tsx "s/texts.slice(0, MAX_ASKED)/texts/" vt $links/useTerminalLinks.test.tsx
 control "page follows without the modifier" $links/useTerminalLinks.tsx "s/held: (event) => followsWith(event, latest.current.platform),/held: () => true,/" vt $links/useTerminalLinks.test.tsx
