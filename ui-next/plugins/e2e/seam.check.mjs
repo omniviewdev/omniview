@@ -203,6 +203,7 @@
 //   node ui-next/plugins/e2e/seam.check.mjs        needs bin/Omniview-server (OMNIVIEW_UI=next task build:server) and Playwright's browsers; ENGINES=webkit or ENGINES=chromium runs one engine
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -11051,10 +11052,28 @@ function findIn(rows, term, { caseSensitive = false, wholeWord = false, regex = 
   return found;
 }
 
+/** The name Wails binds the host's opener under, and the id it hashes to (FNV-32a of the name, as `$Call.ByID` carries it). */
+const OPEN_EXTERNAL_URL_NAME = 'main.AppService.OpenExternalURL';
+
+function fnv32a(text) {
+  let hash = 0x811c9dc5;
+  for (const byte of Buffer.from(text)) {
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  }
+
+  return hash;
+}
+
 /**
- * The id of the host's opener, `main.AppService.OpenExternalURL`, as the bindings carry it (`$Call.ByID(1691046826, address)` in the generated `appservice.ts`). The page opens an address through it, and through nothing else.
+ * The id of the host's opener, read from the generated binding the page imports (`$Call.ByID(<id>, address)` of `OpenExternalURL` in `appservice.ts`), never typed here: a rename or a regenerated binding
+ * moves the id, and the self-check below fails on it (the id must be the hash of `main.AppService.OpenExternalURL`) before a real browser opens. The page opens an address through it, and through nothing else.
  */
-const OPEN_EXTERNAL_URL_ID = 1691046826;
+const OPEN_EXTERNAL_URL_ID = (() => {
+  const binding = readFileSync(fileURLToPath(new URL('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/appservice.ts', import.meta.url)), 'utf8');
+  const found = /export function OpenExternalURL\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+),/.exec(binding);
+  if (found === null) throw new Error('the generated appservice.ts has no OpenExternalURL bound by id');
+  return Number(found[1]);
+})();
 
 /**
  * The call the page makes to open an address in the host's browser, as the check's net for it reads a request body: the host's opener (`{object: 0, method: 0, args: {methodID: 1691046826, args: [address]}}`, shape `host-opener`),
@@ -11132,8 +11151,8 @@ async function checkTerminalFindMenu(page, base, engine) {
   const sample = ['needle_1', 'Needle needles NEEDLE', 'the needle.', 'needlework'];
   const scanned = [findIn(sample, 'needle').length, findIn(sample, 'needle', { caseSensitive: true }).length, findIn(sample, 'needle', { wholeWord: true }).length, findIn(sample, 'needle', { caseSensitive: true, wholeWord: true }).length, findIn(sample, 'needle_[0-9]+', { regex: true }).map((match) => match.text)];
   assert.deepEqual(scanned, [6, 4, 3, 1, ['needle_1']], `${engine}: the reference scan of the check counts a plain, a case sensitive, a whole word and a regular expression search of a few rows as the find addon does`);
-  const netted = [openUrlCallOf('{"object":9,"method":0,"args":{"url":"https://example.com/path?x=1"}}')?.url, openUrlCallOf('{"object":0,"method":0,"args":{"call-id":"c","methodID":42,"args":["https://example.com/path?x=1"]}}'), openUrlCallOf('{"object":0,"method":0,"args":{"call-id":"c","methodName":"some.Service.OpenURL","args":[]}}')?.shape];
-  assert.deepEqual(netted, ['https://example.com/path?x=1', undefined, 'bound'], `${engine}: the check's net for the host's call that opens an address takes the runtime's own call and a bound call that names an opening, and lets a call that only carries the address as an argument go by`);
+  const netted = [openUrlCallOf('{"object":9,"method":0,"args":{"url":"https://example.com/path?x=1"}}')?.url, openUrlCallOf('{"object":0,"method":0,"args":{"call-id":"c","methodID":42,"args":["https://example.com/path?x=1"]}}'), openUrlCallOf('{"object":0,"method":0,"args":{"call-id":"c","methodName":"some.Service.OpenURL","args":[]}}')?.shape, openUrlCallOf(`{"object":0,"method":0,"args":{"call-id":"c","methodID":${OPEN_EXTERNAL_URL_ID},"args":["https://example.com/"]}}`)?.shape, fnv32a(OPEN_EXTERNAL_URL_NAME)];
+  assert.deepEqual(netted, ['https://example.com/path?x=1', undefined, 'bound', 'host-opener', OPEN_EXTERNAL_URL_ID], `${engine}: the check's net for the host's call that opens an address takes the host's opener by the id its binding carries (which is the hash of its name: a renamed method fails here), the runtime's own call and a bound call that names an opening, and lets a call that only carries the address as an argument go by`);
 
   await open(page, base);
   await page.getByRole('region', { name: 'Plugins you can open' }).waitFor({ timeout: 30_000 });

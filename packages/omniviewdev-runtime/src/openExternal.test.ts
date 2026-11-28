@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const world = vi.hoisted(() => ({ open: vi.fn<(address: string) => Promise<{ opened: boolean; reason?: string }>>() }));
 vi.mock('./bindings/github.com/omniviewdev/omniview/appservice', () => ({ OpenExternalURL: world.open }));
 
-import { ExternalURLRefusedError, openExternalURL } from './openExternal';
+import { ExternalURLRefusedError, openExternalURL, openExternalURLOrReport } from './openExternal';
 
 beforeEach(() => {
   world.open.mockReset();
@@ -32,5 +32,22 @@ describe('opening an address through the host (the host checks it, and the answe
     const failed = new Error('the system\'s browser could not be started');
     world.open.mockRejectedValue(failed);
     await expect(openExternalURL('https://example.com/')).rejects.toBe(failed);
+  });
+
+  it('openExternalURLOrReport drops the host\'s refusal, and reports a browser that failed to start (never swallows it)', async () => {
+    const report = vi.fn();
+    world.open.mockResolvedValue({ opened: false, reason: 'own-server' });
+    await openExternalURLOrReport('http://127.0.0.1:34115/', report);
+    expect(report).not.toHaveBeenCalled();
+
+    const failed = new Error('the system\'s browser could not be started');
+    world.open.mockRejectedValue(failed);
+    await openExternalURLOrReport('https://example.com/', report);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(failed);
+
+    world.open.mockResolvedValue({ opened: true });
+    await openExternalURLOrReport('https://example.com/', report);
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

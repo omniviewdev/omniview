@@ -18,3 +18,14 @@ export async function openExternalURL(address: string): Promise<void> {
     throw new ExternalURLRefusedError(String(answer.reason ?? ''));
   }
 }
+
+/**
+ * Opens an address through the host for a caller that does not report to anyone (a forward that started is not undone by an address that was not opened). The host's refusal is
+ * expected and dropped; any other failure (the browser could not start) goes to `onFailure`.
+ */
+export function openExternalURLOrReport(address: string, onFailure: (error: unknown) => void): Promise<void> {
+  return openExternalURL(address).catch((error: unknown) => {
+    if (error instanceof ExternalURLRefusedError) return;
+    onFailure(error);
+  });
+}

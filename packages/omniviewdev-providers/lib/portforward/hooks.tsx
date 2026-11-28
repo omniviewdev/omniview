@@ -16,8 +16,9 @@ import {
 async function openThroughHost(address: string): Promise<void> {
   try {
     await Call.ByName('main.AppService.OpenExternalURL', address);
-  } catch {
-    // the host could not start the browser: nothing to undo
+  } catch (error) {
+    // The host could not start the browser (or the bound method is gone: `unknown bound method name`): nothing to undo, but never silent.
+    console.warn('The host could not open the forwarded address', error);
   }
 }
 
