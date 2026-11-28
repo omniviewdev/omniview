@@ -24,21 +24,21 @@ FILES = [
 
 # name | file (under ui-next/shell) | exact text | replacement | regexp of "file > test title" that must be among the failures | optional: regexp of the co-guards
 CONTROLS = [
-  ('pane-chord-works-outside-the-panel', 'core/chords.ts', 'if (!inPanel || event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229) {', 'if (event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229) {', r'chords\.test\.ts.*the pane chords are the panel'),
+  ('pane-chord-works-outside-the-panel', 'core/chords.ts', 'if (!inPanel || event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229) {', 'if (event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229) {', r'chords\.test\.ts.*the pane chords are the panel', r'Panes\.test\.tsx.*does nothing outside the panel'),
   ('pane-chord-takes-alt-on-linux', 'core/chords.ts', '&& !event.metaKey && !event.altKey && event.getModifierState?.(\'AltGraph\') !== true;\n  if (!held) {', '&& !event.metaKey && event.getModifierState?.(\'AltGraph\') !== true;\n  if (!held) {', r'chords\.test\.ts.*not the other platform'),
   ('pane-chord-up-down-on-linux', 'core/chords.ts', "return platform === 'mac' ? { action: 'up' } : undefined;", "return { action: 'up' };", r'chords\.test\.ts.*Windows and Linux'),
-  ('next-does-not-wrap', 'core/panel/panes.ts', 'return layout.panes[(at + 1) % count].id;', 'return layout.panes[Math.min(at + 1, count - 1)].id;', r'panes\.test\.ts.*goes to the next and the previous'),
-  ('left-wraps', 'core/panel/panes.ts', 'return layout.panes[at + (step === \'left\' || step === \'up\' ? -1 : 1)]?.id;', 'return layout.panes[(at + count + (step === \'left\' || step === \'up\' ? -1 : 1)) % count].id;', r'panes\.test\.ts.*stops at the ends'),
+  ('next-does-not-wrap', 'core/panel/panes.ts', 'return layout.panes[(at + 1) % count].id;', 'return layout.panes[Math.min(at + 1, count - 1)].id;', r'panes\.test\.ts.*goes to the next and the previous', r'Panes\.test\.tsx.*stops at the ends'),
+  ('left-wraps', 'core/panel/panes.ts', 'return layout.panes[at + (step === \'left\' || step === \'up\' ? -1 : 1)]?.id;', 'return layout.panes[(at + count + (step === \'left\' || step === \'up\' ? -1 : 1)) % count].id;', r'panes\.test\.ts.*stops at the ends', r'Panes\.test\.tsx.*(is cancelled when it moved|stops at the ends)|panes\.test\.ts.*platform that has no up and down'),
   ('up-moves-in-a-row', 'core/panel/panes.ts', "const along = layout.axis === 'row' ? step === 'left' || step === 'right' : true;", 'const along = true;', r'panes\.test\.ts.*goes left and right in a row'),
-  ('a-leaving-pane-keeps-its-share', 'core/panel/sessions.ts', 'ratios: Object.freeze(others.map((ratio) => ratio / total)),', 'ratios: Object.freeze(others.map((ratio) => ratio)),', r'panes\.test\.ts.*a pane that leaves'),
+  ('a-leaving-pane-keeps-its-share', 'core/panel/sessions.ts', 'ratios: Object.freeze(others.map((ratio) => ratio / total)),', 'ratios: Object.freeze(others.map((ratio) => ratio)),', r'panes\.test\.ts.*a pane that leaves', r'Panes\.test\.tsx.*sash\'s drag cancels|panes\.fuzz|panes\.test\.ts.*closing|terminals\.test\.ts.*leaves the pane of a terminal that is gone'),
   ('a-session-in-no-pane-may-leave', 'core/panel/panes.ts', 'group?.panes.some((pane) => pane.session === session) !== true', 'group === undefined', r'panes\.test\.ts.*refuses a session that is in no pane'),
-  ('the-chord-does-not-make-the-pane-active', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  focusPaneBody(pane.session);', r'Panes\.test\.tsx.*(moves the keyboard to the pane on the left|makes the pane the active one even when its body)'),
-  ('the-chord-does-not-move-the-keyboard', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  store.focusPane(shown.tool, target);', r'Panes\.test\.tsx.*moves the keyboard to the pane on the left'),
+  ('the-chord-does-not-make-the-pane-active', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  focusPaneBody(pane.session);', r'Panes\.test\.tsx.*(moves the keyboard to the pane on the left|makes the pane the active one even when its body)', r'palette\.test\.ts.*move the keyboard to the next'),
+  ('the-chord-does-not-move-the-keyboard', 'panel/focus.ts', '  store.focusPane(shown.tool, target);\n  focusPaneBody(pane.session);', '  store.focusPane(shown.tool, target);', r'Panes\.test\.tsx.*moves the keyboard to the pane on the left', r'Panes\.test\.tsx.*(is cancelled when|stops at the ends)'),
   ('the-chord-is-not-cancelled', 'panel/usePanelChords.ts', 'if (moveToPane(store, pane.action)) {\n          event.preventDefault();', 'if (moveToPane(store, pane.action)) {\n          void 0;', r'Panes\.test\.tsx.*is cancelled when it moved the keyboard'),
   ('the-chord-works-outside-the-panel', 'panel/usePanelChords.ts', 'paneChordOf(event, platform, inPanel(event.target))', 'paneChordOf(event, platform, true)', r'Panes\.test\.tsx.*does nothing outside the panel'),
   ('the-pane-is-not-in-the-name', 'panel/terminal/TerminalBody.tsx', "${seat === null || seat.count < 2 ? '' : `pane ${String(seat.index + 1)} of ${String(seat.count)}, `}", "${''}", r'TerminalSplit\.test\.tsx.*says which pane it is in'),
-  ('a-gone-terminal-keeps-its-pane', 'panel/terminal/terminals.ts', '    leaveGonePanes(listed);\n  };', '  };', r'terminals\.test\.ts.*leaves the pane of a terminal that is gone'),
-  ('every-terminal-leaves-its-pane', 'panel/terminal/terminals.ts', 'if (!listed.has(pane.session) && sessions.feedOf(pane.session) === undefined) {', 'if (true as boolean) {', r'terminals\.test\.ts.*brings the group back as it was'),
+  ('a-gone-terminal-keeps-its-pane', 'panel/terminal/terminals.ts', '    leaveGonePanes(listed);\n  };', '  };', r'terminals\.test\.ts.*leaves the pane of a terminal that is gone', r'terminals\.test\.ts.*(closes the group when all but one|keeps the pane of a terminal the host LISTS)'),
+  ('every-terminal-leaves-its-pane', 'panel/terminal/terminals.ts', 'if (!listed.has(pane.session) && sessions.feedOf(pane.session) === undefined) {', 'if (true as boolean) {', r'terminals\.test\.ts.*brings the group back as it was', r'terminals\.test\.ts.*(closes the group|LISTS|lists as ended|leaves the pane of a terminal that is gone)'),
   ('a-listed-terminal-whose-open-failed-leaves', 'panel/terminal/terminals.ts', 'if (!listed.has(pane.session) && sessions.feedOf(pane.session) === undefined) {', 'if (sessions.feedOf(pane.session) === undefined) {', r'terminals\.test\.ts.*keeps the pane of a terminal the host LISTS whose opening failed'),
   ('a-silent-host-closes-the-panes', 'panel/terminal/terminals.ts', "console.warn('[panel] the terminals left for this window could not be found again', error);\n        return;", "console.warn('[panel] the terminals left for this window could not be found again', error);\n        leaveGonePanes(new Set());\n        return;", r'terminals\.test\.ts.*keeps the panes of a host that could not answer'),
   ('the-seat-is-not-passed-to-the-body', 'panel/PanelBody.tsx', "value={seat === '' ? null : {", "value={true ? null : {", r'Panes\.test\.tsx.*the seat a body is given'),
@@ -129,7 +129,7 @@ for entry in CONTROLS:
     for t in named[:2]:
         print(f'    {t}')
     if undeclared:
-        print(f'    UNDECLARED: {len(undeclared)} other test(s) catch it too, e.g. {undeclared[0]}')
+        print(f'    UNDECLARED: {len(undeclared)} other test(s) catch it too:'); [print(f'      | {t}') for t in undeclared]
         bad += 1
     titles = [TITLES[t] for t in named + guards]
     code2, rest = tests(skip=titles)
