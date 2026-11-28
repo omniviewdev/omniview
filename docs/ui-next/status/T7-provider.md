@@ -27,6 +27,7 @@ Under the modifier (Command on a Mac, Control elsewhere) a path such as `src/a.g
    - `known`: a command whose line is the last at or above the row owns it, and the shell proved its directory with the nonce (#694). The host is asked with that directory (it vouches for it itself: the shell's current one or one of the record's).
    - `shell`: **no mark has ever come** (no integration). Then the rows have no directory of their own and the host is asked with the empty directory, which it reads as where the shell is now: the documented fallback of the issue (`GetCwd`). A wrong directory is possible there (the shell moved), which is the cost of a shell that cannot say.
    - `unknown`: the integration is on and no proven command owns the row: a row before the first command, a row of a command whose directory the shell did not prove, **a row above the oldest command that is still kept** (the gutter keeps at most 200, and the scrollback drops lines), and rows whose commands were all dropped. **The host is asked nothing for an `unknown` row, and there is no link**: the empty directory would resolve against where the shell is NOW, and a same-named file there is a wrong link. The first version returned `undefined` for these and the hook asked with `''` (found by the independent review).
+   **The rows a command owns are its output** (second review): a row is `known` only at or above the command's end mark (the row the mark stands on counts when the mark is not at its first cell), and a command that has not ended owns none. Rows below the end mark, up to the next prompt, are `unknown`: after `exec sh`, or after the hooks went away (`unset -f precmd`), a later `cd /b; make` prints there with no mark at all, and the last proven directory (`/a`) is not where it ran; while a command really runs the busy fact stops the question as well.
    `integrated` is set by the first mark and cleared when the screen starts afresh (a replay brings the marks again).
 7. **No file link while a program other than the shell holds the foreground** (`ssh`, a container exec): the hook asks the host's own busy fact first, once for a line, and only `idle` allows a question; `busy`, `unknown` and a failed question give no links and the host is not asked about paths. Cost, stated plainly: **a command that runs in the shell's foreground (a compiler, `go test`) has no file links while it runs**, and its output is linked once it has ended; the page cannot tell `ssh` from `make` and a wrong link (a remote path resolved on the local disk, zed#28407) is worse than none. Rows an `ssh` printed that are hovered after it ended still resolve against the local directory of the command's record: the host cannot tell where a command ran (T7-resolve.md, not verified), and a page that guessed by the first word of the command line would be guessing.
 8. **What a click does: Copy path.** `openFile` waits on the owner's decision (step 5). Until then a click with the modifier, and Enter on an item of `Open link`, copy the resolved path with the line and column (`/work/src/a.go:12:3`, or the path alone for a directory or a text with no line) through the existing clipboard call (`copyToClipboard`), once. The tooltip says so ("Copy path (cmd + click)") and so does the menu item ("Copy path /work/src/a.go:12:3"). A clipboard that refuses is one console warning. When the editor registers `openFile` the action and the words change in one place (`copiedText`, `copyWords`).
@@ -51,7 +52,7 @@ Under the modifier (Command on a Mac, Control elsewhere) a path such as `src/a.g
 
 `ui-next/shell/probes/terminal-filelinks-controls.sh` (from the repository root; exit 0 only when every control is seen; `FIXTURE_DIST=<dir>` reuses a build of the fixture).
 
-Result of the last run on the review-round head: **28 of 28 seen** (9 probe, 19 source), exit 0.
+Result of the last run on the review-round head: **29 of 29 seen** (9 probe, 20 source), exit 0.
 
 | half | control | seen by |
 |---|---|---|
@@ -75,6 +76,7 @@ Result of the last run on the review-round head: **28 of 28 seen** (9 probe, 19 
 | | the provider reads a line without a bound (a megabyte) | real-emulator tests |
 | | the provider maps offsets as columns | real-emulator tests |
 | | the gutter names the last command's directory for every row | gutter tests (real xterm) |
+| | the gutter gives a directory to the rows of a command that has not ended or below its end mark | gutter tests (real xterm) |
 | | the gutter gives the shell's directory to a row no command owns | gutter tests (real xterm) |
 | | the page asks about a row whose directory is unknown | hook tests |
 | | the provider reuses an answer for a rewritten row (the text check removed) | real-emulator tests |

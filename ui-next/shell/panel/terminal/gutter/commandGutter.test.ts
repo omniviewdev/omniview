@@ -797,6 +797,33 @@ describe('the directory of a row', () => {
     expect(gutter.directoryAt(-1)).toEqual(UNKNOWN);
   });
 
+  // THE ROWS OF A COMMAND ARE ITS OUTPUT (review of #823): a row below the command's end mark, or of a command that has not ended, can be output of a program the shell started afterwards or of a shell that replaced it, which the marks
+  // cannot see; the directory the last command proved is then not where the row was printed, and a same-named file there is a wrong link.
+  it('is unknown for the rows of a command that has not ended: `exec sh` replaces the shell and nothing marks what a later `cd /b; make` prints', async () => {
+    const { gutter, feed, prompt } = setup();
+    await feed('', [CWD('/a')]);
+    await prompt('c1');
+    await feed('exec sh\r\n', [C('exec sh', 'c1')]);
+    await feed('$ cd /b; make\r\nsrc/a.go:1\r\n');
+    const rows = [0, 1, 2, 3].map((row) => gutter.directoryAt(row));
+    expect(rows).toEqual([UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]);
+  });
+
+  it('is unknown for the rows below the end mark of the command, up to the next prompt: the hooks went away (`unset -f precmd`) and what is printed there is no output of that command', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('ls', 'x\r\n', { id: 'c1' });
+    await feed('src/a.go:1\r\nsrc/b.go:2\r\n');
+    expect([0, 1, 2, 3, 4].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN, UNKNOWN, UNKNOWN]);
+  });
+
+  it('keeps the last row of output that has no line break: the end mark comes on that row, and it is the command\'s', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN]);
+  });
+
   it('is the shell\'s own for a terminal that has had no mark: no integration, the documented fallback', async () => {
     const { gutter, feed } = setup();
     await feed('plain\r\nlines\r\n');

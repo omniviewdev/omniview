@@ -139,6 +139,19 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   /** The marker whose line is the command's line: the line it was typed on, the prompt's when the shell sent no input start, the start's when it sent neither. */
   const home = (entry: Entry): Anchor => entry.input ?? entry.prompt ?? entry.start;
 
+  /**
+   * Whether a row is output of the command: its end mark is in, and the row is at or above it (a row that the end mark stands on holds output when the mark is not at its first cell). A command that has not ended owns no row for
+   * a directory: what is printed after a shell replaced by `exec sh`, or after the hooks went away, is not the command's, and the marks cannot see it. While it really runs the host's busy fact stops the question anyway.
+   */
+  const printedBy = (entry: Entry, row: number): boolean => {
+    if (entry.end === undefined) {
+      return false;
+    }
+
+    const at = entry.end.marker.line();
+    return at >= 0 && row <= (entry.end.column > 0 ? at : at - 1);
+  };
+
   const viewOf = (entry: Entry): GutterCommand => ({
     id: entry.id,
     state: entry.state,
@@ -540,7 +553,11 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
         }
       }
 
-      return owner?.cwd === undefined || row < 0 ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
+      if (owner?.cwd === undefined || row < 0 || !printedBy(owner, row)) {
+        return { kind: 'unknown' };
+      }
+
+      return { kind: 'known', path: owner.cwd };
     },
     onEvent: (listener) => {
       listeners.add(listener);
