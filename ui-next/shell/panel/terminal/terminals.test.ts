@@ -1020,6 +1020,101 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       expect(keyed.closed()).toBe(0);
     });
 
+    describe('and comes back from the back-forward cache (`pageshow` with `persisted`)', () => {
+      const shown = (persisted: boolean): void => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
+      };
+
+      /** A window with two keyed terminals, `term-a` and `term-b`, and a `reattach` that hands out a fresh feed for each id it is asked for. */
+      function away(fresh: (id: string) => FakeTerminalFeed = () => keyedFeed()) {
+        const made: Record<string, FakeTerminalFeed> = {};
+        const reattach = vi.fn((id: string): TerminalTarget => {
+          const feed = fresh(id);
+          made[id] = feed;
+          return found(id, feed);
+        });
+        const r = reloaded({ reattach });
+        const stop = r.terminals.attach();
+        const old = { 'term-a': keyedFeed({ id: 'term-a' }), 'term-b': keyedFeed({ id: 'term-b' }) };
+        r.terminals.sessions.open(found('term-a', old['term-a']));
+        r.terminals.sessions.open(found('term-b', old['term-b']));
+        return { ...r, stop, reattach, made, old };
+      }
+
+      it('attaches each terminal it left, once, and gives each session the new feed in place of the one it left; the next leave and the next restore do the same', () => {
+        const a = away();
+        window.dispatchEvent(new Event('pagehide'));
+        expect(a.reattach).not.toHaveBeenCalled();
+        shown(true);
+        expect(a.reattach).toHaveBeenCalledTimes(2);
+        expect(a.reattach.mock.calls.map(([id]) => id).sort()).toEqual(['term-a', 'term-b']);
+        const first = { ...a.made };
+        expect(a.terminals.sessions.feedOf('term-a')).toBe(first['term-a']);
+        expect(a.terminals.sessions.feedOf('term-b')).toBe(first['term-b']);
+        expect(Object.keys(a.store.getSnapshot().sessions).sort()).toEqual(['term-a', 'term-b']);
+        window.dispatchEvent(new Event('pagehide'));
+        expect(first['term-a']?.left()).toBe(1);
+        shown(true);
+        expect(a.reattach).toHaveBeenCalledTimes(4);
+        expect(a.terminals.sessions.feedOf('term-a')).toBe(a.made['term-a']);
+        expect(a.terminals.sessions.feedOf('term-a')).not.toBe(first['term-a']);
+        a.stop();
+      });
+
+      it('does nothing when the page was not restored from the cache: `persisted` is false at a first load', () => {
+        const a = away();
+        window.dispatchEvent(new Event('pagehide'));
+        shown(false);
+        expect(a.reattach).not.toHaveBeenCalled();
+        expect(a.terminals.sessions.feedOf('term-a')).toBe(a.old['term-a']);
+        a.stop();
+      });
+
+      it('does not attach again at a second `pageshow`: the terminals are held by this page now', () => {
+        const a = away();
+        window.dispatchEvent(new Event('pagehide'));
+        shown(true);
+        const once = a.reattach.mock.calls.length;
+        shown(true);
+        expect(a.reattach).toHaveBeenCalledTimes(once);
+        expect(once).toBeLessThanOrEqual(2);
+        a.stop();
+      });
+
+      it('attaches only what it left: a `pageshow` with no `pagehide` before it, and a terminal that was over before the page went away, are not touched', () => {
+        const a = away();
+        shown(true);
+        expect(a.reattach).not.toHaveBeenCalled();
+        a.old['term-b'].set({ state: 'ended' });
+        window.dispatchEvent(new Event('pagehide'));
+        shown(true);
+        expect(a.reattach.mock.calls.map(([id]) => id).filter((id) => id !== 'term-a')).toEqual([]);
+        expect(a.terminals.sessions.feedOf('term-b')).toBe(a.old['term-b']);
+        a.stop();
+      });
+
+      it('says a terminal that is gone on the host as the host says it, and makes none: each session shows the status of the feed the attach gave', () => {
+        const a = away((id) => keyedFeed({ id, state: id === 'term-a' ? 'failed' : 'running' }));
+        window.dispatchEvent(new Event('pagehide'));
+        shown(true);
+        for (const [id, feed] of Object.entries(a.made)) {
+          expect(stateOf(a.store, id)).toBe(feed.getSnapshot().state);
+        }
+
+        expect(localShellTarget).not.toHaveBeenCalled();
+        expect(Object.keys(a.store.getSnapshot().sessions).sort()).toEqual(['term-a', 'term-b']);
+        a.stop();
+      });
+
+      it('listens from the moment the window attaches until it stops', () => {
+        const a = away();
+        window.dispatchEvent(new Event('pagehide'));
+        a.stop();
+        shown(true);
+        expect(a.reattach).not.toHaveBeenCalled();
+      });
+    });
+
     it('closes the terminal when the person closes its tab, as always: a tab is a shell, and closing it ends the shell', () => {
       const r = reloaded({});
       const stop = r.terminals.attach();
