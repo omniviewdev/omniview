@@ -800,6 +800,17 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       stopSilent();
     });
 
+    it('keeps the pane of a terminal the host LISTS whose opening failed: only a terminal the host leaves out is gone', async () => {
+      const broken: TerminalTarget = { plugin: HOST, id: 'local', title: 'Terminal', sessionId: 'term-b', open: () => { throw new Error('the stream could not be opened'); } };
+      const r = reloadedInPanes({ restore: async () => Promise.resolve([found('term-a'), broken]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const stop = r.terminals.attach();
+      await turns();
+      // term-c is not listed: gone. term-b is listed and could not be opened: its pane stays, as it did before panes.
+      expect(paneSessions(r.store)).toEqual(['term-a', 'term-b']);
+      expect(r.terminals.sessions.feedOf('term-b')).toBeUndefined();
+      stop();
+    });
+
     it('keeps the pane of a terminal the host lists as ended: its lane offers a restart there', async () => {
       const ended = { ...found('term-b', keyedFeed({ state: 'ended' })), ended: true };
       const r = reloadedInPanes({ restore: async () => Promise.resolve([found('term-a'), ended, found('term-c')]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
