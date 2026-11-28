@@ -6,7 +6,11 @@ package reveal
 
 import (
 	"errors"
+	"net/url"
+	"path"
 	"runtime"
+	"strings"
+	"unicode/utf8"
 )
 
 // Reason says why a file was not revealed.
@@ -22,6 +26,9 @@ const (
 	// ReasonFailed: the platform's program could not be started.
 	ReasonFailed Reason = "failed"
 )
+
+// maxPath is the longest path that is revealed, in bytes.
+const maxPath = 4096
 
 // Result is the answer.
 type Result struct {
@@ -46,8 +53,10 @@ type Revealer struct {
 
 var errNoFileManager = errors.New("no file manager answers on D-Bus")
 
-// New makes a revealer for this platform.
-func New() *Revealer { return &Revealer{} }
+// New makes a revealer for this platform: programs are started for real, and on Linux the file manager is asked over the session bus.
+func New() *Revealer {
+	return &Revealer{goos: runtime.GOOS, serverMode: serverMode, launch: start, showItems: showItemsOverDBus}
+}
 
 // NewWith is a revealer for this platform that starts programs with launch and asks the file manager of D-Bus through showItems (Linux): the seam of the tests, which
 // state what the platform would have been asked. A nil showItems says no file manager answers.
@@ -61,4 +70,65 @@ func NewServerWith(launch func(Command) error, showItems func(uris []string) err
 }
 
 // Reveal shows the file or directory at the absolute path in the file manager.
-func (r *Revealer) Reveal(_ string) Result { return Result{Revealed: false, Reason: ""} }
+func (r *Revealer) Reveal(target string) Result {
+	if r.serverMode {
+		return Result{Revealed: false, Reason: ReasonServerMode}
+	}
+	if !validPath(r.goos, target) {
+		return Result{Revealed: false, Reason: ReasonInvalid}
+	}
+	var err error
+	switch r.goos {
+	case "darwin":
+		err = r.launch(Command{Name: "open", Args: []string{"-R", target}, CmdLine: ""})
+	case "windows":
+		err = r.launch(Command{Name: "explorer.exe", Args: []string{"/select," + target}, CmdLine: `explorer.exe /select,"` + target + `"`})
+	case "linux":
+		err = r.revealOnLinux(target)
+	default:
+		return Result{Revealed: false, Reason: ReasonUnsupported}
+	}
+	if err != nil {
+		return Result{Revealed: false, Reason: ReasonFailed}
+	}
+	return Result{Revealed: true, Reason: ""}
+}
+
+// revealOnLinux asks the file manager over D-Bus to show the item. Only when no file manager is there is the PARENT directory opened with xdg-open, which shows a directory
+// and runs nothing; the file itself is never handed to a program that opens it.
+func (r *Revealer) revealOnLinux(target string) error {
+	err := errNoFileManager
+	if r.showItems != nil {
+		err = r.showItems([]string{fileURI(target)})
+	}
+	if !errors.Is(err, errNoFileManager) {
+		return err
+	}
+	return r.launch(Command{Name: "xdg-open", Args: []string{path.Dir(target)}, CmdLine: ""})
+}
+
+// fileURI is the `file://` URI of an absolute path, with every byte that a URI does not hold as it is escaped.
+func fileURI(target string) string {
+	return (&url.URL{Scheme: "file", Path: target}).String()
+}
+
+// validPath is whether the text is an absolute path of the platform and holds nothing that a program would read as more than a name: no control character, no NUL, valid UTF-8,
+// at most 4,096 bytes, and on Windows a drive letter and a backslash, and no quote (which would end the quoting of the name on the command line).
+func validPath(goos, target string) bool {
+	if target == "" || len(target) > maxPath || !utf8.ValidString(target) {
+		return false
+	}
+	for _, c := range target {
+		if c < 0x20 || c == 0x7f || (c >= 0x80 && c < 0xa0) {
+			return false
+		}
+	}
+	if goos == "windows" {
+		if strings.Contains(target, `"`) || len(target) < 3 || target[1] != ':' || target[2] != '\\' {
+			return false
+		}
+		drive := target[0]
+		return (drive >= 'a' && drive <= 'z') || (drive >= 'A' && drive <= 'Z')
+	}
+	return strings.HasPrefix(target, "/")
+}

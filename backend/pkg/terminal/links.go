@@ -124,5 +124,19 @@ func askDirectory(slots chan struct{}, budget time.Duration, ask func() (string,
 // answers, a file or a directory inside the directory of the row (vouched, as in ChannelResolveLink) and the roots. It answers the path to show, or the reason it is refused.
 // Nothing the page says is believed: the path is resolved again, here, as a candidate link.
 func (m *Manager) ChannelRevealPath(presented, rowDirectory, path string) (string, RevealReason, error) {
-	return "", "", nil
+	s, err := m.liveByCapability(presented)
+	if err != nil {
+		return "", "", err
+	}
+	got := s.resolveLink(m.links, m.linkSlots, s.directory, rowDirectory, path)
+	if s.ending.Load() {
+		return "", "", ChannelNotFound()
+	}
+	switch {
+	case got.Kind == LinkUnknown:
+		return "", RevealReason(got.Reason), nil
+	case got.Path != path:
+		return "", RevealMismatch, nil
+	}
+	return got.Path, "", nil
 }

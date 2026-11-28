@@ -28,6 +28,8 @@ export {
     Listed,
     Probe,
     Replay,
+    RevealReason,
+    RevealResult,
     Session,
     Shell,
     Size,

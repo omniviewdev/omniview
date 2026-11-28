@@ -1516,6 +1516,67 @@ export class Replay {
 }
 
 /**
+ * RevealReason says why a file was not revealed in the file manager. The reasons of a link that did not resolve (LinkReason) are used as they are; the others are
+ * those of the reveal itself.
+ */
+export enum RevealReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * RevealMismatch: the path is not the real path the host resolved (a relative path, a link, a path with a position): the page sends the path of a resolution as it was answered.
+     */
+    RevealMismatch = "mismatch",
+
+    /**
+     * RevealServerMode: the host runs as a server with no desktop of its own.
+     */
+    RevealServerMode = "server-mode",
+
+    /**
+     * RevealUnsupported: the platform has no way to reveal a file.
+     */
+    RevealUnsupported = "unsupported",
+
+    /**
+     * RevealFailed: the file manager could not be started.
+     */
+    RevealFailed = "failed",
+
+    /**
+     * RevealInvalid: the path is not one a file manager can be asked to show.
+     */
+    RevealInvalid = "invalid",
+};
+
+/**
+ * RevealResult is the answer of a reveal: revealed, or the reason it was not.
+ */
+export class RevealResult {
+    "revealed": boolean;
+    "reason"?: RevealReason;
+
+    /** Creates a new RevealResult instance. */
+    constructor($$source: Partial<RevealResult> = {}) {
+        if (!("revealed" in $$source)) {
+            this["revealed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RevealResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RevealResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RevealResult($$parsedSource as Partial<RevealResult>);
+    }
+}
+
+/**
  * Session is what the host says about a terminal it started.
  */
 export class Session {

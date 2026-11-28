@@ -92,13 +92,14 @@ func TestAFileTheHostResolvedIsRevealedAndNothingElseIs(t *testing.T) {
 		"a relative path":                     {"", "src/a.go", terminal.RevealMismatch},
 		"a path with a position":              {"", filepath.Join(here, "src/a.go") + ":12:3", terminal.RevealMismatch},
 		"a path that is not there":            {"", filepath.Join(here, "src/missing.go"), terminal.RevealReason(terminal.LinkNotFound)},
-		"a path through ..":                   {"", filepath.Join(here, "src", "..", "..", "x"), terminal.RevealMismatch},
+		"a path that climbs out with ..":      {"", here + "/src/../../x", terminal.RevealReason(terminal.LinkOutside)},
+		"a path with .. that stays inside":    {"", here + "/src/../docs", terminal.RevealMismatch},
 		"a directory the shell did not prove": {outside, filepath.Join(outside, "secret.txt"), terminal.RevealReason(terminal.LinkUnvouched)},
 		"a url":                               {"", "http://example.com/a", terminal.RevealReason(terminal.LinkURL)},
 		"an empty path":                       {"", "", terminal.RevealReason(terminal.LinkInvalid)},
 		"a path with an escape":               {"", filepath.Join(here, "a\x1bb"), terminal.RevealReason(terminal.LinkInvalid)},
 		"a path of 100 KB":                    {"", "/" + strings.Repeat("a", 100*1024), terminal.RevealReason(terminal.LinkTooLong)},
-		"an option":                           {"", "-rf", terminal.RevealMismatch},
+		"an option":                           {"", "-rf", terminal.RevealReason(terminal.LinkNotFound)},
 	} {
 		assert.Equal(t, terminal.RevealResult{Revealed: false, Reason: c.want}, reveal(c.row, c.path), name)
 	}

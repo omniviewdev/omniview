@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 )
 
@@ -396,7 +397,32 @@ func (c *controller) ChannelTerminalResolveLink(capability, rowDirectory, text s
 func (c *controller) ChannelTerminalRevealFile(capability, rowDirectory, path string) (_ terminal.RevealResult, err error) {
 	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalRevealFile")
 	defer finishOp(span, &err)
-	return terminal.RevealResult{}, nil
+	shown, reason, err := c.terminalManager.ChannelRevealPath(capability, rowDirectory, path)
+	if err != nil || reason != "" {
+		return terminal.RevealResult{Revealed: false, Reason: reason}, err
+	}
+	switch answer := c.revealer.Reveal(shown); {
+	case answer.Revealed:
+		return terminal.RevealResult{Revealed: true, Reason: ""}, nil
+	default:
+		return terminal.RevealResult{Revealed: false, Reason: revealReasonOf(answer.Reason)}, nil
+	}
+}
+
+// revealReasonOf is the typed reason of a reveal that was refused or failed, as the terminal's answer says it.
+func revealReasonOf(reason reveal.Reason) terminal.RevealReason {
+	switch reason {
+	case reveal.ReasonServerMode:
+		return terminal.RevealServerMode
+	case reveal.ReasonUnsupported:
+		return terminal.RevealUnsupported
+	case reveal.ReasonInvalid:
+		return terminal.RevealInvalid
+	case reveal.ReasonFailed:
+		return terminal.RevealFailed
+	default:
+		return terminal.RevealFailed
+	}
 }
 
 // ListChannelTerminals lists the channel terminals of the capabilities given, and only those, in the order given. It
