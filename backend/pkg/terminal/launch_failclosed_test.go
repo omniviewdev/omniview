@@ -144,7 +144,7 @@ func TestTheUnrecordedLaunchEnvironmentRefusalIsATypedProblemAndStartsNothing(t 
 	assert.Equal(t, "LAUNCH_ENVIRONMENT_UNRECORDED", app.Code)
 	assert.Equal(t, TypeLaunchEnvironmentUnrecorded, app.Type)
 	assert.Equal(t, http.StatusInternalServerError, app.Status)
-	assert.Contains(t, app.Detail, "launched with")
+	assert.Equal(t, "Restart Omniview.", app.Detail, "the page opens with its own sentence about the code: the detail is only what the user can do")
 	assert.Empty(t, m.running(), "nothing is started")
 	assert.Empty(t, rec.output, "nothing is announced")
 }

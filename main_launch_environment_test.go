@@ -2,10 +2,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,24 +18,56 @@ import (
 // (shellenv.ErrLaunchEnvironmentUnrecorded). So main records it before anything of the host can add to the process
 // environment or start a shell: the first statement of main, and no init function ahead of it.
 
-// launchRecordedFirst says whether source's func main begins with shellenv.RememberLaunchEnvironment() and the package
-// has no init function (an init runs before main).
-func launchRecordedFirst(source string) error {
-	file, err := parser.ParseFile(token.NewFileSet(), "main.go", source, parser.SkipObjectResolution)
-	if err != nil {
-		return err
-	}
-	var mainFunc *ast.FuncDecl
-	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Recv != nil {
-			continue
+// environmentCalls are the calls of package os that change the process environment: what runs before main must not, or
+// the environment main records is not the one the host was launched with. A read (the e2e adapter's init passes
+// os.Environ to a fixture command and exits) changes nothing.
+var environmentCalls = map[string]bool{ //nolint:gochecknoglobals // Fixed names, read only.
+	"Setenv": true, "Unsetenv": true, "Clearenv": true,
+}
+
+// touchesEnvironment says whether node changes the process environment through package os.
+func touchesEnvironment(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		if selector, ok := n.(*ast.SelectorExpr); ok {
+			if pkg, isIdent := selector.X.(*ast.Ident); isIdent && pkg.Name == "os" && environmentCalls[selector.Sel.Name] {
+				found = true
+			}
 		}
-		switch function.Name.Name {
-		case "init":
-			return errors.New("an init function runs before main records the launch environment")
-		case "main":
-			mainFunc = function
+		return !found
+	})
+	return found
+}
+
+// launchRecordedFirst checks the sources of package main (file name to text, every build tag): func main begins with
+// shellenv.RememberLaunchEnvironment(), and nothing that runs before main (an init function, a package-level variable
+// initializer) touches the process environment.
+func launchRecordedFirst(sources map[string]string) error {
+	var mainFunc *ast.FuncDecl
+	for name, source := range sources {
+		file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		for _, declaration := range file.Decls {
+			switch declared := declaration.(type) {
+			case *ast.FuncDecl:
+				if declared.Recv != nil {
+					continue
+				}
+				switch declared.Name.Name {
+				case "init":
+					if touchesEnvironment(declared) {
+						return fmt.Errorf("%s: an init function changes the environment before main records the launch environment", name)
+					}
+				case "main":
+					mainFunc = declared
+				}
+			case *ast.GenDecl:
+				if declared.Tok == token.VAR && touchesEnvironment(declared) {
+					return fmt.Errorf("%s: a package variable initializer changes the environment before main records the launch environment", name)
+				}
+			}
 		}
 	}
 	if mainFunc == nil || mainFunc.Body == nil || len(mainFunc.Body.List) == 0 {
@@ -58,20 +93,43 @@ func launchRecordedFirst(source string) error {
 }
 
 func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.T) {
-	source, err := os.ReadFile("main.go")
+	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
-	require.NoError(t, launchRecordedFirst(string(source)))
+	sources := map[string]string{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		source, readErr := os.ReadFile(name)
+		require.NoError(t, readErr)
+		sources[name] = string(source)
+	}
+	require.Contains(t, sources, "main.go")
+	require.Contains(t, sources, "e2e_application.go", "every build tag is read, the e2e adapter's init among them")
+	require.NoError(t, launchRecordedFirst(sources))
 
 	// Controls, the other half: each faulty copy turns the check red.
 	const record = "shellenv.RememberLaunchEnvironment()"
-	for name, faulty := range map[string]string{
-		"recorded after another call": "package main\nfunc main() {\n\tupdater.HandleHelperMode()\n\t" + record + "\n}\n",
-		"never recorded":              "package main\nfunc main() {\n\tupdater.HandleHelperMode()\n}\n",
-		"recorded in a goroutine":     "package main\nfunc main() {\n\tgo " + record + "\n}\n",
-		"another package's call":      "package main\nfunc main() {\n\tother.RememberLaunchEnvironment()\n}\n",
-		"an init runs first":          "package main\nfunc init() { os.Setenv(\"A\", \"b\") }\nfunc main() {\n\t" + record + "\n}\n",
+	one := func(body string) map[string]string { return map[string]string{"main.go": body} }
+	for name, faulty := range map[string]map[string]string{
+		"recorded after another call": one("package main\nfunc main() {\n\tupdater.HandleHelperMode()\n\t" + record + "\n}\n"),
+		"never recorded":              one("package main\nfunc main() {\n\tupdater.HandleHelperMode()\n}\n"),
+		"recorded in a goroutine":     one("package main\nfunc main() {\n\tgo " + record + "\n}\n"),
+		"another package's call":      one("package main\nfunc main() {\n\tother.RememberLaunchEnvironment()\n}\n"),
+		"an init in main.go":          one("package main\nfunc init() { os.Setenv(\"A\", \"b\") }\nfunc main() {\n\t" + record + "\n}\n"),
+		"an init in another file": {
+			"main.go":  "package main\nfunc main() {\n\t" + record + "\n}\n",
+			"other.go": "package main\nfunc init() { os.Unsetenv(\"WAILS_MCP_TOKEN\") }\n",
+		},
+		"a variable initializer in another file": {
+			"main.go":  "package main\nfunc main() {\n\t" + record + "\n}\n",
+			"other.go": "package main\nvar token = os.Setenv(\"A\", \"b\")\n",
+		},
 	} {
 		require.Error(t, launchRecordedFirst(faulty), name)
 	}
-	require.NoError(t, launchRecordedFirst("package main\nfunc main() {\n\t"+record+"\n\tother()\n}\n"))
+	require.NoError(t, launchRecordedFirst(map[string]string{
+		"main.go":  "package main\nfunc main() {\n\t" + record + "\n\tother()\n}\n",
+		"other.go": "package main\nfunc init() { _ = os.Environ() }\n",
+	}), "an init that only reads the environment is allowed")
 }

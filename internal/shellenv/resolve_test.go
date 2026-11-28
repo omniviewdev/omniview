@@ -1,9 +1,13 @@
 package shellenv
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -179,5 +183,41 @@ func TestAnUnrecordedLaunchEnvironmentFailsClosedAndNeverFallsBackToTheProcessEn
 	remember([]string{"A=1"})
 	if recorded, recordedErr := LaunchEnvironment(); recordedErr != nil || !slices.Equal(recorded, []string{"A=1"}) {
 		t.Fatalf("a recorded launch environment is handed out: %v %v", recorded, recordedErr)
+	}
+}
+
+// The login probe runs the user's login shell and dotfiles. It starts from the launch environment minus what is the host's
+// own (the MCP bearer token among it), so that a dotfile cannot read it, print it or hand it on. The shell here is a real
+// one: its profile writes the environment it was started with to a file.
+func TestTheLoginProbeShellHasNoHostPrivateVariable(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/env"); err != nil {
+		t.Skip("the probe asks /usr/bin/env")
+	}
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	home := t.TempDir()
+	seen := filepath.Join(home, "seen")
+	profile := "/usr/bin/env > " + seen + "\n"
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell, "WAILS_MCP_TOKEN=CANARY", "OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE=/canary/token", "KEEP_ME=user"}
+	if _, err := Capture(context.Background(), base); err != nil {
+		t.Fatalf("the probe ran: %v", err)
+	}
+	data, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatalf("the profile ran (control: it writes its environment): %v", err)
+	}
+	got := string(data)
+	if !strings.Contains(got, "KEEP_ME=user") {
+		t.Fatalf("the user's variables reach the probe: %q", got)
+	}
+	for _, private := range []string{"WAILS_MCP_TOKEN", "CANARY", "OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE"} {
+		if strings.Contains(got, private) {
+			t.Fatalf("the probe's shell holds %s", private)
+		}
 	}
 }
