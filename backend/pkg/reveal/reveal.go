@@ -24,7 +24,7 @@ const (
 	// ReasonUnsupported: this platform has no way to reveal a file.
 	ReasonUnsupported Reason = "unsupported"
 	// ReasonTimeout: the file manager did not answer in time. Nothing else is tried: it may still show the file.
-	ReasonTimeout Reason = "timeout"
+	ReasonTimeout Reason = "file-manager-timeout"
 	// ReasonFailed: the platform's program could not be started.
 	ReasonFailed Reason = "failed"
 )

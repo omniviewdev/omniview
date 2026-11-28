@@ -46,7 +46,12 @@ func TestABusThatNeverAnswersIsATimeoutAndLeavesNoGoroutine(t *testing.T) {
 	default:
 		t.Fatal("the control: the bus was dialled")
 	}
-	require.Eventually(t, func() bool { return runtime.NumGoroutine() <= before }, 10*time.Second, time.Millisecond, "goroutines: %d before", before)
+	// polled here, not with Eventually: its own goroutines would be counted
+	deadline := time.Now().Add(10 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), before, "goroutines")
 }
 
 // No session bus is no file manager: the library is not allowed to start a bus of its own (dbus-launch), and the environment of the host, which the shells it starts inherit, is not changed.
@@ -54,7 +59,7 @@ func TestNoSessionBusStartsNothingAndChangesNoEnvironment(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "launched")
 	script := "#!/bin/sh\necho launched > '" + marker + "'\necho 'DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere;'\n"
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "dbus-launch"), []byte(script), 0o755)) //nolint:gosec // a test's own program
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "dbus-launch"), []byte(script), 0o755))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // holds no bus socket
@@ -73,10 +78,15 @@ func TestTheSessionBusAddressIsTheEnvironmentsOrTheRuntimeDirectoriesAndNothingI
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "autolaunch:")
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	assert.Empty(t, sessionBusAddress(), "autolaunch is not an address")
-	runtimeDir := t.TempDir()
+	runtimeDir, err := os.MkdirTemp("/tmp", "run")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(runtimeDir) })
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	require.NoError(t, os.WriteFile(filepath.Join(runtimeDir, "bus"), nil, 0o600))
+	assert.Empty(t, sessionBusAddress(), "no socket yet")
+	listener, err := net.Listen("unix", filepath.Join(runtimeDir, "bus"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
 	assert.Equal(t, "unix:path="+filepath.Join(runtimeDir, "bus"), sessionBusAddress(), "the user's bus socket")
 	assert.Empty(t, os.Getenv("DBUS_SESSION_BUS_ADDRESS"), "finding it sets nothing")
 }
