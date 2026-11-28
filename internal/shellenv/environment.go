@@ -92,7 +92,7 @@ func LaunchEnvironment() ([]string, error) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.environment == nil {
-		return os.Environ(), nil
+		return nil, ErrLaunchEnvironmentUnrecorded
 	}
 	return slices.Clone(state.environment), nil
 }
