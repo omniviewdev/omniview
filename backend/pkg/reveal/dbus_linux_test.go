@@ -88,7 +88,7 @@ func TestTheSessionBusAddressIsTheEnvironmentsOrTheRuntimeDirectoriesAndNothingI
 	listener, err := net.Listen("unix", filepath.Join(runtimeDir, "bus"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
-	assert.Equal(t, "unix:path="+filepath.Join(runtimeDir, "bus"), sessionBusAddress(), "the user's bus socket")
+	assert.Equal(t, "unix:path="+dbus.EscapeBusAddressValue(filepath.Join(runtimeDir, "bus")), sessionBusAddress(), "the user's bus socket")
 	assert.Empty(t, os.Getenv("DBUS_SESSION_BUS_ADDRESS"), "finding it sets nothing")
 }
 

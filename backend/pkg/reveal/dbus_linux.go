@@ -63,7 +63,7 @@ func sessionBusAddress() string {
 		socket := filepath.Join(dir, "bus")
 		info, err := os.Stat(socket) //nolint:gosec // the runtime directory is the user's own; the path is only stat-ed, and dialled as a socket by godbus
 		if err == nil && info.Mode()&os.ModeSocket != 0 {
-			return "unix:path=" + socket
+			return "unix:path=" + dbus.EscapeBusAddressValue(socket)
 		}
 	}
 	return ""
