@@ -1541,6 +1541,11 @@ export enum RevealReason {
     RevealUnsupported = "unsupported",
 
     /**
+     * RevealTimeout: the file manager did not answer in time; it may still show the file, so nothing else was tried.
+     */
+    RevealTimeout = "timeout",
+
+    /**
      * RevealFailed: the file manager could not be started.
      */
     RevealFailed = "failed",

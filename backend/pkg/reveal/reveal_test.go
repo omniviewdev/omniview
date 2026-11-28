@@ -66,7 +66,7 @@ func TestLinuxWithoutAFileManagerOpensTheParentDirectoryAndNeverTheFile(t *testi
 	got := r.Reveal("/home/me/proj/run.sh")
 	assert.Equal(t, Result{Revealed: true}, got)
 	require.Len(t, l.commands, 1)
-	assert.Equal(t, Command{Name: "xdg-open", Args: []string{"/home/me/proj"}}, l.commands[0])
+	assert.Equal(t, Command{Name: "xdg-open", Args: []string{"/home/me/proj/"}}, l.commands[0])
 	for _, c := range l.commands {
 		assert.NotContains(t, c.Args, "/home/me/proj/run.sh", "the file is never handed to a program that opens it")
 	}
@@ -98,7 +98,7 @@ func TestAPathThatLooksLikeAnOptionIsNeverAnArgumentInjection(t *testing.T) {
 	r, l = forPlatform("linux", func([]string) error { return errNoFileManager })
 	assert.Equal(t, Result{Revealed: true}, r.Reveal("/tmp/-rf/$(touch x)/f"))
 	require.Len(t, l.commands, 1)
-	assert.Equal(t, []string{"/tmp/-rf/$(touch x)"}, l.commands[0].Args)
+	assert.Equal(t, []string{"/tmp/-rf/$(touch x)/"}, l.commands[0].Args)
 }
 
 func TestAControlCharacterOrANulIsRefusedBeforeAnythingIsStarted(t *testing.T) {
@@ -154,15 +154,15 @@ func TestOnlyANameThatIsNotOnTheBusFallsBackAndATimeoutDoesNot(t *testing.T) {
 }
 
 func TestWhatAnErrorOfTheCallMeans(t *testing.T) {
-	assert.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.ServiceUnknown")), errNoFileManager)
-	assert.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NoReply")), errTimeout)
-	assert.ErrorIs(t, classifyDBusError(context.DeadlineExceeded), errTimeout)
-	assert.ErrorIs(t, classifyDBusError(fmt.Errorf("wrapped: %w", context.DeadlineExceeded)), errTimeout)
+	require.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.ServiceUnknown")), errNoFileManager)
+	require.ErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NoReply")), errTimeout)
+	require.ErrorIs(t, classifyDBusError(context.DeadlineExceeded), errTimeout)
+	require.ErrorIs(t, classifyDBusError(fmt.Errorf("wrapped: %w", context.DeadlineExceeded)), errTimeout)
 	other := dbusErrorNamed("org.freedesktop.DBus.Error.AccessDenied")
-	assert.ErrorIs(t, classifyDBusError(other), other, "any other failure is itself, not a reason to try another program")
-	assert.NotErrorIs(t, classifyDBusError(other), errNoFileManager)
+	assert.Equal(t, other, classifyDBusError(other), "any other failure is itself, not a reason to try another program")
+	require.NotErrorIs(t, classifyDBusError(other), errNoFileManager)
 	// NameHasNoOwner is not the same as no name on the bus at all: the name is known and nobody answers
-	assert.NotErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NameHasNoOwner")), errNoFileManager)
+	require.NotErrorIs(t, classifyDBusError(dbusErrorNamed("org.freedesktop.DBus.Error.NameHasNoOwner")), errNoFileManager)
 }
 
 func TestTheCallDoesNotWaitAsLongAsABusDoes(t *testing.T) {

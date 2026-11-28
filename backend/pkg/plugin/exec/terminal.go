@@ -418,6 +418,8 @@ func revealReasonOf(reason reveal.Reason) terminal.RevealReason {
 		return terminal.RevealUnsupported
 	case reveal.ReasonInvalid:
 		return terminal.RevealInvalid
+	case reveal.ReasonTimeout:
+		return terminal.RevealTimeout
 	case reveal.ReasonFailed:
 		return terminal.RevealFailed
 	default:

@@ -93,7 +93,10 @@ func (r *Revealer) Reveal(target string) Result {
 	default:
 		return Result{Revealed: false, Reason: ReasonUnsupported}
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, errTimeout):
+		return Result{Revealed: false, Reason: ReasonTimeout}
+	case err != nil:
 		return Result{Revealed: false, Reason: ReasonFailed}
 	}
 	return Result{Revealed: true, Reason: ""}
@@ -107,9 +110,20 @@ func (r *Revealer) revealOnLinux(target string) error {
 		err = r.showItems([]string{fileURI(target)})
 	}
 	if !errors.Is(err, errNoFileManager) {
-		return err
+		return err // including a timeout: the file manager may be showing the file, and a second way would show it twice
 	}
-	return r.launch(Command{Name: "xdg-open", Args: []string{path.Dir(target)}, CmdLine: ""})
+	return r.launch(Command{Name: "xdg-open", Args: []string{parentOf(target)}, CmdLine: ""})
+}
+
+// parentOf is the parent directory with a trailing slash, as xdg-open is given it: `dir/` names a directory only, so if the directory was swapped for a file, a .desktop file or a
+// script after the path was resolved, xdg-open finds nothing it can open (a path with a trailing slash does not name a file: stat fails with ENOTDIR, and xdg-open reports that the
+// file does not exist) instead of running it. The root is `/`.
+func parentOf(target string) string {
+	dir := path.Dir(target)
+	if dir == "/" {
+		return dir
+	}
+	return dir + "/"
 }
 
 // fileURI is the `file://` URI of an absolute path, with every byte that a URI does not hold as it is escaped.
@@ -118,7 +132,7 @@ func fileURI(target string) string {
 }
 
 // validPath is whether the text is an absolute path of the platform and holds nothing that a program would read as more than a name: no control character, no NUL, valid UTF-8,
-// at most 4,096 bytes, and on Windows a drive letter and a backslash, and no quote (which would end the quoting of the name on the command line).
+// at most 4,096 bytes, and on Windows a drive letter and a backslash, and no quote and no trailing backslash (either would end the quoting of the name on the command line: `\"` reads as an escaped quote).
 func validPath(goos, target string) bool {
 	if target == "" || len(target) > maxPath || !utf8.ValidString(target) {
 		return false
@@ -129,7 +143,7 @@ func validPath(goos, target string) bool {
 		}
 	}
 	if goos == "windows" {
-		if strings.Contains(target, `"`) || len(target) < 3 || target[1] != ':' || target[2] != '\\' {
+		if strings.Contains(target, `"`) || strings.HasSuffix(target, `\`) || len(target) < 3 || target[1] != ':' || target[2] != '\\' {
 			return false
 		}
 		drive := target[0]

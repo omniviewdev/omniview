@@ -16,6 +16,13 @@
 5. **Server mode** (the `server` build tag, as `main.serverBuild`): `server-mode`, nothing started. #818's opener has no such rule (the server build's `OpenExternalURL` opens a browser on the host's machine); that is a gap for a later PR, not changed here.
 6. **Canary.** A secret in a file name is in the file manager's request and nowhere else: no log line, span or error (test).
 
+## After the review (LOWs)
+
+- The Linux fallback hands `xdg-open` the parent directory WITH a trailing slash: `dir/` does not name a file (stat gives ENOTDIR), so a parent swapped for a file, a `.desktop` file or a script after the check is not opened. The root stays `/`.
+- The D-Bus call waits 800 ms at most (`CallWithContext`). Only `ServiceUnknown` (no FileManager1 name on the bus) and no session bus fall back to `xdg-open`; a timeout or the bus's `NoReply` is `{revealed: false, reason: 'timeout'}` with nothing else tried (the file manager may be showing the file, and a second way would show it twice); any other D-Bus error is `failed`.
+- A Windows path ending in a backslash (`C:\`, `C:\Users\`) is `invalid`: it would end explorer's quoting.
+- Known limit (INFO): a name that is not valid UTF-8 cannot be revealed (`invalid`).
+
 ## Commands
 
 `go test -race` of `backend/pkg/reveal` (also `-tags server`), `backend/pkg/plugin/exec/...` (and `streamroute` with `-tags server`) and the root audit tests: pass. `golangci-lint --new-from-rev=origin/main`: 0 issues; `task check:fmt-check`: 0; vet linux, darwin and windows of `backend/pkg/reveal`; `task bindings` then `task check:bindings-check`: exit 0; `task packages` and `task check:ui-typecheck`: exit 0 (the models shim `task packages` dirtied was restored, not committed). Not verified: macOS and Windows (argv per OS is tested behind the launcher; the programs are not run), a real file manager on D-Bus (the call is the specification's; the tests use a recorder).

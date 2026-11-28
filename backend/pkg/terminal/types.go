@@ -600,6 +600,8 @@ const (
 	RevealServerMode RevealReason = "server-mode"
 	// RevealUnsupported: the platform has no way to reveal a file.
 	RevealUnsupported RevealReason = "unsupported"
+	// RevealTimeout: the file manager did not answer in time; it may still show the file, so nothing else was tried.
+	RevealTimeout RevealReason = "timeout"
 	// RevealFailed: the file manager could not be started.
 	RevealFailed RevealReason = "failed"
 	// RevealInvalid: the path is not one a file manager can be asked to show.
