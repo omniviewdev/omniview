@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -89,4 +90,31 @@ func TestTheSessionBusAddressIsTheEnvironmentsOrTheRuntimeDirectoriesAndNothingI
 	t.Cleanup(func() { _ = listener.Close() })
 	assert.Equal(t, "unix:path="+filepath.Join(runtimeDir, "bus"), sessionBusAddress(), "the user's bus socket")
 	assert.Empty(t, os.Getenv("DBUS_SESSION_BUS_ADDRESS"), "finding it sets nothing")
+}
+
+// A runtime directory whose name holds a character that a bus address reads as syntax (`,`, `;`, `%`) is still found: the path is escaped in the address, and godbus dials the socket.
+func TestARuntimeDirectoryWithAddressSyntaxInItsNameIsFound(t *testing.T) {
+	parent, err := os.MkdirTemp("/tmp", "rd")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(parent) })
+	runtimeDir := filepath.Join(parent, "a,b;c%d=e")
+	require.NoError(t, os.Mkdir(runtimeDir, 0o700))
+	listener, err := net.Listen("unix", filepath.Join(runtimeDir, "bus"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	accepted := make(chan struct{}, 1)
+	go func() {
+		if c, acceptErr := listener.Accept(); acceptErr == nil {
+			accepted <- struct{}{}
+			_ = c.Close()
+		}
+	}()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	address := sessionBusAddress()
+	require.NotEmpty(t, address)
+	conn, err := dbus.Dial(address)
+	require.NoError(t, err, "the address names the socket, whatever its directory is called: %s", address)
+	t.Cleanup(func() { _ = conn.Close() })
+	<-accepted
 }
