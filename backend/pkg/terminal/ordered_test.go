@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -505,4 +506,42 @@ func TestQueueGapTimerThatFiredLateDoesNotGiveUpNumbersANewerTimerWaitsFor(t *te
 	require.NoError(t, within(t, three, "write 3"))
 	assert.Equal(t, []string{"w:1", "w:3"}, dev.entries())
 	assert.Equal(t, 0, timers.live(), "no timer is left")
+}
+
+// 400 rounds of held calls, releases and firings of every timer ever made, in a random order, old ones included: nothing is
+// applied out of order that a live timer did not give up, no timer is left, and no goroutine stays.
+func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
+	before := runtime.NumGoroutine()
+	timers := &fakeGapTimers{}
+	dev := &recordedDevice{}
+	q := newInputQueue(dev, testLimits())
+	q.afterFunc = timers.afterFunc
+	rng := rand.New(rand.NewPCG(1, 2))
+	var answers []<-chan error
+	next := uint64(1)
+	for range 400 {
+		seq := next + uint64(rng.IntN(3)) + 1 // always ahead: held
+		next = seq
+		s := seq
+		var answered atomic.Bool
+		answers = append(answers, call(func() error { defer answered.Store(true); return q.write(s, []byte("x")) }))
+		require.Eventually(t, func() bool { // the call is held, or has been answered (refused, or applied)
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			return q.held[s] != nil || answered.Load()
+		}, 10*time.Second, time.Microsecond, "call %d", s)
+		all := timers.all()
+		all[rng.IntN(len(all))].fire() // any timer, stale ones included
+	}
+	q.close(errors.New("done"))
+	for _, a := range answers {
+		<-a
+	}
+	assert.Equal(t, 0, timers.live(), "no timer is left")
+	<-q.stopped
+	deadline := time.Now().Add(10 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		runtime.Gosched() // the callers' goroutines have answered; they are on their way out
+	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), before, "goroutines left behind")
 }

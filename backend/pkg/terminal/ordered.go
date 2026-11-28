@@ -251,7 +251,9 @@ func (q *inputQueue) releaseHeld() {
 
 func (q *inputQueue) armGap() {
 	if q.gap == nil {
-		q.gap = q.afterFunc(q.limit.gapWait, q.giveUp)
+		q.gapGen++
+		gen := q.gapGen
+		q.gap = q.afterFunc(q.limit.gapWait, func() { q.giveUp(gen) })
 	}
 }
 
@@ -264,9 +266,16 @@ func (q *inputQueue) disarmGap() {
 
 // giveUp is the gap timer's function: the operation the held ones wait for did not come, so the
 // numbers up to the first held one are given up and the held ones go on.
-func (q *inputQueue) giveUp() {
+//
+// gen is the generation of the timer that fired. A timer that expired while a call held q.mu has been stopped and replaced
+// by the time it gets the lock, and Stop does not recall a function that already runs: the older firing does nothing, for the
+// newer timer waits for numbers it must not give up.
+func (q *inputQueue) giveUp(gen uint64) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if gen != q.gapGen || q.gap == nil {
+		return
+	}
 	q.gap = nil
 	if q.err != nil || len(q.held) == 0 {
 		return
