@@ -652,7 +652,8 @@
       "panes-reload-forgets-layout",
       "panes-gone-kept",
       "panes-ended-closed",
-      "panes-sash-unfocusable"
+      "panes-sash-unfocusable",
+      "panes-attach-never"
     ]
   },
   "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {

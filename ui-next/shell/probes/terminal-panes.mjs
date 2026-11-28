@@ -151,6 +151,18 @@ export const PANES_CONTROLS = {
       };
     },
   },
+  // The host cannot list the terminals the page holds a capability for, so no terminal is attached again.
+  'panes-attach-never': {
+    assertion: 'panes.reload',
+    section: 'panes-reload',
+    init: () => {
+      const call = window.__host;
+      window.__host = async (id, method, args) => {
+        if (method === 'ListChannelTerminals') throw new Error('the host could not list');
+        return call(id, method, args);
+      };
+    },
+  },
   // The pane chords are taken before the page hears them.
   'panes-chords-lost': {
     assertion: 'panes.keys-focus',
@@ -622,7 +634,8 @@ export function createPanesSections({ check, note, report, runAxe }) {
     const before = host.log.attaches.length;
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForSelector('[data-shell-part="window"]');
-    await until(() => host.log.attaches.length >= before + attaches);
+    // The terminals attach again: an attach that never comes is a page that did not bring its terminals back, and the answer is no.
+    if (!(await until(() => host.log.attaches.length >= before + attaches))) return false;
     const shown = await page.evaluate(() => (document.querySelector('[data-shell-part="panel"]')?.getBoundingClientRect().height ?? 0) > 0);
     if (!shown) await page.click('[data-shell-part="panelToggle"]');
     return until(async () => (await bodies(page)).length === bodies3 && (await bodies(page)).every((one) => one.textarea));
