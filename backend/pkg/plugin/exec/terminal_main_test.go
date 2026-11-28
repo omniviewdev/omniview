@@ -18,8 +18,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	saved, had := os.LookupEnv("HOME")
-	if err := os.Setenv("HOME", home); err != nil {
-		panic(err)
+	if setErr := os.Setenv("HOME", home); setErr != nil {
+		panic(setErr)
 	}
 	shellenv.RememberLaunchEnvironment()
 	if had {

@@ -177,7 +177,7 @@ func TestAnUnrecordedLaunchEnvironmentFailsClosedAndNeverFallsBackToTheProcessEn
 
 	// Control, the other half: once recorded, the same call answers with it and no error.
 	remember([]string{"A=1"})
-	if got, err := LaunchEnvironment(); err != nil || !slices.Equal(got, []string{"A=1"}) {
-		t.Fatalf("a recorded launch environment is handed out: %v %v", got, err)
+	if recorded, recordedErr := LaunchEnvironment(); recordedErr != nil || !slices.Equal(recorded, []string{"A=1"}) {
+		t.Fatalf("a recorded launch environment is handed out: %v %v", recorded, recordedErr)
 	}
 }

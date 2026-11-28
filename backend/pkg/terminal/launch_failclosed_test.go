@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -145,7 +144,7 @@ func TestTheUnrecordedLaunchEnvironmentRefusalIsATypedProblemAndStartsNothing(t 
 	assert.Equal(t, "LAUNCH_ENVIRONMENT_UNRECORDED", app.Code)
 	assert.Equal(t, TypeLaunchEnvironmentUnrecorded, app.Type)
 	assert.Equal(t, http.StatusInternalServerError, app.Status)
-	assert.True(t, strings.Contains(app.Detail, "launched with"), app.Detail)
+	assert.Contains(t, app.Detail, "launched with")
 	assert.Empty(t, m.running(), "nothing is started")
 	assert.Empty(t, rec.output, "nothing is announced")
 }

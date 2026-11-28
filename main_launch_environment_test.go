@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -30,29 +30,29 @@ func launchRecordedFirst(source string) error {
 		}
 		switch function.Name.Name {
 		case "init":
-			return fmt.Errorf("an init function runs before main records the launch environment")
+			return errors.New("an init function runs before main records the launch environment")
 		case "main":
 			mainFunc = function
 		}
 	}
 	if mainFunc == nil || mainFunc.Body == nil || len(mainFunc.Body.List) == 0 {
-		return fmt.Errorf("main has no body")
+		return errors.New("main has no body")
 	}
 	statement, ok := mainFunc.Body.List[0].(*ast.ExprStmt)
 	if !ok {
-		return fmt.Errorf("the first statement of main is not a call")
+		return errors.New("the first statement of main is not a call")
 	}
 	call, ok := statement.X.(*ast.CallExpr)
 	if !ok {
-		return fmt.Errorf("the first statement of main is not a call")
+		return errors.New("the first statement of main is not a call")
 	}
 	selector, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		return fmt.Errorf("the first statement of main is not shellenv.RememberLaunchEnvironment()")
+		return errors.New("the first statement of main is not shellenv.RememberLaunchEnvironment()")
 	}
 	pkg, ok := selector.X.(*ast.Ident)
 	if !ok || pkg.Name != "shellenv" || selector.Sel.Name != "RememberLaunchEnvironment" || len(call.Args) != 0 {
-		return fmt.Errorf("the first statement of main is not shellenv.RememberLaunchEnvironment()")
+		return errors.New("the first statement of main is not shellenv.RememberLaunchEnvironment()")
 	}
 	return nil
 }
