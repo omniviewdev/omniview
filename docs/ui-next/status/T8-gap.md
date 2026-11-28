@@ -1,7 +1,7 @@
 # Status: T8-gap (#698 item 9, the input queue's gap timer)
 
 - Branch: `fix/terminal-gap-timer-generation` (worktree `~/omniview/wt/t698-gap`). No PR.
-- Both paths use the one queue: `Manager` builds `inputQueue` per session (`manager.go:587`), and the channel terminals (#693) write through that same session queue. One fix covers both.
+- The channel terminals (#693) write through the same per-session queue (`manager.go:587`), but their `writeOp` and `resizeOp` use seq 0, which never waits on the gap timer: the bug never reached that path. The fix is in the queue itself, so it holds wherever sequenced calls are used (the events lane).
 
 ## The bug
 
@@ -31,3 +31,8 @@ Each armed timer carries a generation (`gapGen`); `giveUp(gen)` does nothing whe
 - `cd backend && go test -race ./pkg/terminal/... ./pkg/plugin/exec/...` -> ok (terminal 270.7s, exec 55.1s)
 - `task check:fmt-check` -> rc 0
 - Lint: the installed `golangci-lint` v2.1.6 is built with go1.26 and refuses the repo config (go 1.27). Built the latest v2 with the go1.27.4 toolchain into `/tmp/glbin` and ran `golangci-lint run ./pkg/terminal/...`: 0 findings in `ordered.go` / `ordered_test.go`. The run reports 13 findings in files this change does not touch (`manager.go`, `reattach_flood_test.go`, others; `gomoddirectives` on `go.mod`), found with the newer linter version, not by this change.
+
+## Review follow-up (ReviewGap: MERGE after one test)
+
+- Added `TestQueueGapTimerFiringThatWaitsForTheLockReadsTheGenerationUnderIt`: the stale firing is parked on `q.mu` (found by its stack, with back-off) while a locked `admitLocked(1)` arms the newer timer. Control: `giveUp` reading `gapGen` before `q.mu.Lock()` via `-overlay` turns it red (see the commands below).
+- The hammer writes distinct bytes and checks the device saw them in increasing order; its goroutine check backs off instead of spinning.

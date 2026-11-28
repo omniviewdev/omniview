@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -509,7 +510,7 @@ func TestQueueGapTimerThatFiredLateDoesNotGiveUpNumbersANewerTimerWaitsFor(t *te
 }
 
 // 400 rounds of held calls, releases and firings of every timer ever made, in a random order, old ones included: nothing is
-// applied out of order that a live timer did not give up, no timer is left, and no goroutine stays.
+// applied out of order (the device sees the numbers it was given in increasing order), no timer is left, and no goroutine stays.
 func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
 	before := runtime.NumGoroutine()
 	timers := &fakeGapTimers{}
@@ -524,7 +525,7 @@ func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
 		next = seq
 		s := seq
 		var answered atomic.Bool
-		answers = append(answers, call(func() error { defer answered.Store(true); return q.write(s, []byte("x")) }))
+		answers = append(answers, call(func() error { defer answered.Store(true); return q.write(s, []byte(strconv.FormatUint(s, 10))) }))
 		require.Eventually(t, func() bool { // the call is held, or has been answered (refused, or applied)
 			q.mu.Lock()
 			defer q.mu.Unlock()
@@ -538,10 +539,62 @@ func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
 		_ = within(t, a, "a call is answered once the queue is closed") // applied, refused or closed: any
 	}
 	assert.Equal(t, 0, timers.live(), "no timer is left")
+	last := uint64(0)
+	for _, e := range dev.entries() {
+		n, err := strconv.ParseUint(e[len("w:"):], 10, 64)
+		require.NoError(t, err)
+		assert.Greater(t, n, last, "applied out of order: %v", dev.entries())
+		last = n
+	}
 	<-q.stopped
-	deadline := time.Now().Add(10 * time.Second)
-	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
-		runtime.Gosched() // the callers' goroutines have answered; they are on their way out
+	// The callers have answered and are on their way out: look again, backing off, until they have gone or the bound passes.
+	for deadline, pause := time.Now().Add(10*time.Second), time.Microsecond; runtime.NumGoroutine() > before && time.Now().Before(deadline); pause = min(2*pause, 10*time.Millisecond) {
+		time.Sleep(pause)
 	}
 	assert.LessOrEqual(t, runtime.NumGoroutine(), before, "goroutines left behind")
+}
+
+// blockedInGiveUp says a goroutine is parked on the lock inside giveUp.
+func blockedInGiveUp() bool {
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, "(*inputQueue).giveUp") && strings.Contains(g, "sync.(*Mutex).Lock") {
+			return true
+		}
+	}
+	return false
+}
+
+// The old timer's firing is waiting for the lock when a call, holding it, releases 1 and arms a newer timer for 2. The generation is
+// read under the lock, after the call let go of it: a firing that read it before the lock would find its own and give up 2.
+func TestQueueGapTimerFiringThatWaitsForTheLockReadsTheGenerationUnderIt(t *testing.T) {
+	timers := &fakeGapTimers{}
+	dev := &recordedDevice{}
+	q := newInputQueue(dev, testLimits())
+	q.afterFunc = timers.afterFunc
+	defer q.close(errors.New("done"))
+	three := call(func() error { return q.write(3, []byte("3")) })
+	waitPending(t, q, 1)
+	first := timers.all()[0]
+
+	q.mu.Lock()
+	fired := make(chan struct{})
+	go func() { defer close(fired); first.fire() }()
+	for pause := time.Microsecond; !blockedInGiveUp(); pause = min(2*pause, 10*time.Millisecond) {
+		time.Sleep(pause) // backing off until the firing is parked on the lock
+	}
+	one := newOp(opWrite, 1)
+	one.data = []byte("1")
+	require.NoError(t, q.admitLocked(one)) // releases 1, and 3 waits for 2 under a newer timer
+	q.mu.Unlock()
+	<-fired
+	require.NoError(t, within(t, one.done, "write 1"))
+
+	assert.Equal(t, uint64(2), q.expects(), "the firing that waited for the lock gave up 2")
+	assert.Equal(t, []string{"w:1"}, dev.entries())
+	require.Len(t, timers.all(), 2)
+	timers.all()[1].fire()
+	require.NoError(t, within(t, three, "write 3"))
+	assert.Equal(t, 0, timers.live(), "no timer is left")
 }
