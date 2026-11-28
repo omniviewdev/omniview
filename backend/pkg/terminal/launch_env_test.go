@@ -33,9 +33,9 @@ func TestALaunchEnvValueIsVisibleToTheShell(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	m.base = func() []string {
+	m.base = recordedEnvironment(func() []string {
 		return []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "FROM_BASE=base", "REPLACED=base"}
-	}
+	})
 	out := envOutput(t, m, sink, `echo a=$OMNI_A; echo b=$OMNI_B; echo base=$FROM_BASE; echo replaced=$REPLACED; echo lower=$omni_lower; env | grep -c '^REPLACED='`,
 		map[string]string{"OMNI_A": "plain", "OMNI_B": "has space = and \"quotes\" 'x' $HOME", "REPLACED": "launch", "omni_lower": "ok", "_UNDER9": ""})
 	assert.Contains(t, out, "a=plain\r\n")
@@ -116,9 +116,9 @@ func TestAHostVariableNeverReachesTheShellThroughLaunchEnv(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	m.base = func() []string {
+	m.base = recordedEnvironment(func() []string {
 		return []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "WAILS_MCP_TOKEN=" + envCanary}
-	}
+	})
 	_, err := m.Start(Options{Command: []string{sh(t), "-c", "echo token=$WAILS_MCP_TOKEN"}, Env: map[string]string{"WAILS_MCP_TOKEN": envCanary}}, nil)
 	require.Error(t, err)
 	// And with no launch.env the host's canary is stripped as before.
@@ -131,7 +131,7 @@ func TestLaunchEnvBoundsAreInclusive(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	m.base = func() []string { return []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin"} }
+	m.base = func() ([]string, error) { return []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin"}, nil }
 
 	exact := map[string]string{"OMNI_BIG": strings.Repeat("v", MaxEnvValue), strings.Repeat("N", MaxEnvName): "x"}
 	out := envOutput(t, m, sink, `printf 'len=%s\n' "${#OMNI_BIG}"`, exact)
@@ -169,7 +169,7 @@ func TestAZDOTDIRInLaunchEnvIsTheUsersAndTheIntegrationStillWorks(t *testing.T) 
 	zd := filepath.Join(f.home, "launched-zd")
 	require.NoError(t, os.MkdirAll(zd, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(zd, ".zshrc"), []byte("PS1='"+integrationPrompt+"'\nHISTFILE=/dev/null\nUSER_RC=ran\n"), 0o600))
-	f.m.base = func() []string { return userEnvironment(f.home) }
+	f.m.base = func() ([]string, error) { return userEnvironment(f.home), nil }
 	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"ZDOTDIR": zd}}, nil)
 	require.NoError(t, err)
 	f.sink.waitFor(t, info.ID, integrationPrompt)
@@ -183,7 +183,7 @@ func TestAZDOTDIRInLaunchEnvIsTheUsersAndTheIntegrationStillWorks(t *testing.T) 
 func TestXDGDataDirsInLaunchEnvIsTheUsersAndTheIntegrationStillWorks(t *testing.T) {
 	shell := integrationShell(t, "fish")
 	f := newIntegrationFixture(t, "fish", shell)
-	f.m.base = func() []string { return userEnvironment(f.home) }
+	f.m.base = func() ([]string, error) { return userEnvironment(f.home), nil }
 	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"XDG_DATA_DIRS": "/opt/share:/usr/share"}}, nil)
 	require.NoError(t, err)
 	f.sink.waitFor(t, info.ID, integrationPrompt)

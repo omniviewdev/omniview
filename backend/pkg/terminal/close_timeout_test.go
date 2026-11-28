@@ -39,7 +39,7 @@ func TestACloseThatGaveUpWaitingForTheSessionSaysSo(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newGatedSink()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	m.closeWait = 200 * time.Millisecond
 	t.Cleanup(func() {
 		select {

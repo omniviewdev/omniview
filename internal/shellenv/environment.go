@@ -38,6 +38,10 @@ type ProbeResult struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ErrLaunchEnvironmentUnrecorded is the refusal to hand out a launch environment nobody recorded
+// (RememberLaunchEnvironment or Restore never ran). A caller that starts a process for the user stops with it.
+var ErrLaunchEnvironmentUnrecorded = errors.New("the environment the host was launched with was not recorded")
+
 type processState struct {
 	mu          sync.Mutex
 	environment []string
@@ -79,15 +83,18 @@ func recordProbe(err error) {
 // Finder, the caller's for one started from a terminal. A terminal's shell starts from it, as a login
 // shell, and computes the user's environment itself, once, as Terminal.app's does. Starting it from the
 // restored environment instead runs the user's profile on a PATH that /usr/libexec/path_helper has
-// already put in order, and path_helper then moves the user's directories behind the system's. If
-// Restore never ran, it is the environment of the process now.
-func LaunchEnvironment() []string {
+// already put in order, and path_helper then moves the user's directories behind the system's.
+//
+// If nothing recorded it yet, it fails closed with ErrLaunchEnvironmentUnrecorded: the live process
+// environment holds what the host added after it launched (its MCP bearer token, its runtime directories),
+// and none of it may reach a shell.
+func LaunchEnvironment() ([]string, error) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.environment == nil {
-		return os.Environ()
+		return os.Environ(), nil
 	}
-	return slices.Clone(state.environment)
+	return slices.Clone(state.environment), nil
 }
 
 // Probe says how the host's own login-environment probe went at start. A failure is recorded here and

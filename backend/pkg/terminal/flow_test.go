@@ -60,7 +60,7 @@ func newTransportManager(t *testing.T) (*Manager, *transportSink) {
 	t.Setenv("HOME", t.TempDir())
 	sink := &transportSink{}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	sink.m = m
 	t.Cleanup(func() {
 		for _, id := range m.running() {
@@ -153,13 +153,13 @@ func TestTenMebibytesOfOutputArriveCompleteAndInOrderWhoeverGivesTheCredit(t *te
 			case "a transport that reports its deliveries":
 				reporting := &deliveringSink{chunkSink: chunks}
 				sink = reporting
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 				reporting.m = m
 			case "a client that acknowledges":
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 				chunks.onOutput = func(id string, n int) { _ = m.Ack(id, n) }
 			default:
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 			}
 			tee := teePty(m) // what the kernel gives the host: the oracle (pty_cr_test.go)
 			info, err := m.Start(Options{Command: []string{sh(t), "-c", script}}, nil)

@@ -31,6 +31,9 @@ const (
 	TypeShellUnsupported = "omniview:terminal/shell-unsupported"
 	// TypeStartFailed (code START_FAILED, 500): the pty or the process could not start.
 	TypeStartFailed = "omniview:terminal/start-failed"
+	// TypeLaunchEnvironmentUnrecorded (code LAUNCH_ENVIRONMENT_UNRECORDED, 500): the host never recorded the environment it was
+	// launched with, so no shell starts: the process environment holds what the host added after launch, secrets among it.
+	TypeLaunchEnvironmentUnrecorded = "omniview:terminal/launch-environment-unrecorded"
 	// TypeCloseTimeout (code CLOSE_TIMEOUT, 504): the close was ordered and the session was not gone when the wait for it
 	// ended (a sink that holds the last output): the session is still ending and its CLOSE may still come.
 	TypeCloseTimeout = "omniview:terminal/close-timeout"
@@ -154,6 +157,14 @@ func shellError(err error) error {
 
 func startError(err error) error {
 	return coded(apperror.Wrap(err, TypeStartFailed, http.StatusInternalServerError, "Failed to start terminal"), "START_FAILED")
+}
+
+// launchEnvironmentError is the refusal to start a shell from an environment the host did not record at launch.
+func launchEnvironmentError(err error) error {
+	return coded(apperror.WrapWithDetail(err, TypeLaunchEnvironmentUnrecorded, http.StatusInternalServerError,
+		"Terminal environment not recorded",
+		"The host did not record the environment it was launched with, so it starts no shell: the environment it runs in now holds what it added after launch. Restart Omniview."),
+		"LAUNCH_ENVIRONMENT_UNRECORDED")
 }
 
 // resolveSize reads the size of a new terminal. Zero is "not given" and becomes the default; a value

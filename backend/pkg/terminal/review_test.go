@@ -122,7 +122,7 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 			sink := newChunkSink()
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := NewManager(ctx, logging.NewNop(), sink)
+			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 			info, err := m.Start(Options{Command: []string{path}}, nil)
 			require.NoError(t, err)
 			pidFile := filepath.Join(t.TempDir(), "job")
@@ -271,7 +271,7 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			sink := &countSink{}
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := NewManager(ctx, logging.NewNop(), sink)
+			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 			info, startErr := m.Start(Options{Command: []string{bash}}, nil)
 			require.NoError(t, startErr)
 			send(t, m, info.ID, job+" echo $! > "+pidFile)
@@ -344,7 +344,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 	}
 
 	dump := func(base []string, label string) map[string]string {
-		m.base = func() []string { return base }
+		m.base = func() ([]string, error) { return base, nil }
 		info, startErr := m.Start(Options{Command: []string{shell, "-c", "env"}}, nil)
 		require.NoError(t, startErr, label)
 		require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason, label)

@@ -140,12 +140,44 @@ func TestTheLaunchEnvironmentIsTheFirstOneRememberedAndIsACopy(t *testing.T) {
 
 	remember([]string{"A=1"})
 	remember([]string{"A=2"})
-	first := LaunchEnvironment()
+	first, err := LaunchEnvironment()
+	if err != nil {
+		t.Fatalf("a recorded launch environment is handed out: %v", err)
+	}
 	if !slices.Equal(first, []string{"A=1"}) {
 		t.Fatalf("the launch environment is the first one remembered: %v", first)
 	}
 	first[0] = "A=3"
-	if again := LaunchEnvironment(); again[0] != "A=1" {
+	if again, _ := LaunchEnvironment(); again[0] != "A=1" {
 		t.Fatal("a caller changed the recorded environment")
+	}
+}
+
+// Fail closed: with nothing recorded the live process environment is not a stand-in, because it holds what the host
+// added after it launched (its MCP bearer token). The caller gets the typed error and no environment at all.
+func TestAnUnrecordedLaunchEnvironmentFailsClosedAndNeverFallsBackToTheProcessEnvironment(t *testing.T) {
+	state.mu.Lock()
+	saved := state.environment
+	state.environment = nil
+	state.mu.Unlock()
+	t.Cleanup(func() {
+		state.mu.Lock()
+		state.environment = saved
+		state.mu.Unlock()
+	})
+	t.Setenv("WAILS_MCP_TOKEN", "CANARY")
+
+	got, err := LaunchEnvironment()
+	if !errors.Is(err, ErrLaunchEnvironmentUnrecorded) {
+		t.Fatalf("an unrecorded launch environment is the typed error: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("an unrecorded launch environment hands out no environment: %v", got)
+	}
+
+	// Control, the other half: once recorded, the same call answers with it and no error.
+	remember([]string{"A=1"})
+	if got, err := LaunchEnvironment(); err != nil || !slices.Equal(got, []string{"A=1"}) {
+		t.Fatalf("a recorded launch environment is handed out: %v %v", got, err)
 	}
 }

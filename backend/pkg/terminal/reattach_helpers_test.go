@@ -173,7 +173,7 @@ func newPageManager(t *testing.T) (*Manager, *pageSink) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newPageSink()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	t.Cleanup(func() {
 		for _, id := range m.running() {
 			_ = m.CloseSession(id)

@@ -243,7 +243,7 @@ func newIntegrationFixture(t *testing.T, name, shell string, env ...string) *int
 			_ = f.m.CloseSession(id)
 		}
 	})
-	f.m.base = func() []string { return userEnvironment(home, env...) }
+	f.m.base = func() ([]string, error) { return userEnvironment(home, env...), nil }
 	return f
 }
 
@@ -439,7 +439,7 @@ func TestAZDOTDIRTheUserSetIsHonouredAndRestored(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newIntegrationFixture(t, "zsh", shell)
 			env, files, want := setup(t, f.home)
-			f.m.base = func() []string { return userEnvironment(f.home, env...) }
+			f.m.base = func() ([]string, error) { return userEnvironment(f.home, env...), nil }
 			before := digests(t, files)
 			info := f.started()
 			assert.Equal(t, IntegrationOn, info.Integration.State)

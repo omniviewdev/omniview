@@ -86,7 +86,7 @@ func (c *chunkSink) waitEnd(t *testing.T, sessionID string, within time.Duration
 func newChunkManager(t *testing.T, sink Sink) *Manager {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	t.Cleanup(func() {
 		for _, id := range m.running() {
 			_ = m.CloseSession(id)
