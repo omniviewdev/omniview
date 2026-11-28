@@ -236,7 +236,14 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
       return [];
     }
 
-    const directory = where?.directoryAt?.(row) ?? '';
+    // The directory of the command that printed the row, as the shell proved it. A row of a shell with integration that no proven command owns is asked about nowhere: it would resolve against where the shell is now, and
+    // a file of the same name there is a wrong link (`RowDirectory`). A terminal with no integration is asked in where the shell is now (the empty directory), the documented fallback.
+    const place = where?.directoryAt?.(row) ?? { kind: 'shell' };
+    if (place.kind === 'unknown') {
+      return texts.slice(0, MAX_ASKED).map(() => undefined);
+    }
+
+    const directory = place.kind === 'known' ? place.path : '';
     const ask = feed.resolveLink.bind(feed);
     return Promise.all(
       texts.slice(0, MAX_ASKED).map(async (text): Promise<ResolvedFile | undefined> => {

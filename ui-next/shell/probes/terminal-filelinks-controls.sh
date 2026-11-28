@@ -109,7 +109,13 @@ control "provider holds back the web links" $links/fileProvider.ts '/^      call
 control "provider does not settle" $links/fileProvider.ts "s/}, FILE_LINK_SETTLE_MS);/}, 0);/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider reads a line without a bound" $links/cells.ts "s/if (up >= reach) {/if (false) {/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider maps offsets as columns" $links/fileProvider.ts "s/return { start: { x: first.x + 1, y: first.row + 1 }/return { start: { x: candidate.start + 1, y: first.row + 1 }/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
-control "gutter names the shell's directory for every row" $terminal/gutter/commandGutter.ts "s/      return owner?.cwd;/      return entries.at(-1)?.cwd;/" vt $terminal/gutter/commandGutter.test.ts
+control "gutter names the last command's directory for every row" $terminal/gutter/commandGutter.ts "s/      return owner?.cwd === undefined || row < 0/      owner = entries.at(-1);return owner?.cwd === undefined || row < 0/" vt $terminal/gutter/commandGutter.test.ts
+control "gutter gives the shell's directory to a row no command owns" $terminal/gutter/commandGutter.ts "s/return owner?.cwd === undefined || row < 0 ? { kind: 'unknown' }/return owner?.cwd === undefined || row < 0 ? { kind: 'shell' }/" vt $terminal/gutter/commandGutter.test.ts
+control "page asks about a row whose directory is unknown" $links/useTerminalLinks.tsx "s/if (place.kind === 'unknown') {/if (false) {/" vt $links/useTerminalLinks.test.tsx
+control "provider reuses an answer for a rewritten row" $links/fileProvider.ts "s/ \&\& same.text === memo.text//" vt $terminal/xtermEngine.test.ts -t "file links of a real"
+control "provider narrows the last cell of a link" $links/fileProvider.ts "s/last.x + last.width/last.x + 1/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
+control "provider keeps its listeners after dispose" $links/fileProvider.ts "0,/window.removeEventListener('keydown', onKey, true);/{/window.removeEventListener('keydown', onKey, true);/d}" vt $terminal/xtermEngine.test.ts -t "file links of a real"
+control "walk counts rows as characters" $links/cells.ts "s/if (!reachedEnd) {/if (false) {/" vt $links/fileLinksXterm.test.ts
 control "feed accepts a file with no path" $terminal/execFeed.ts "s/(kind === 'file' || kind === 'dir') \&\& typeof path === 'string' \&\& path !== ''/kind === 'file'/" vt $terminal/execFeed.test.ts -t "what a candidate link names"
 
 if [ $wrong -eq 0 ]; then

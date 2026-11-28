@@ -168,14 +168,14 @@ describe('the directory of a row (#696 step 4)', () => {
     const { feed, frame, screen } = await rig();
     feed.push('$ ls\r\nout1\r\nout2\r\n', [placed(0, mark('cwd', { cwd: '/srv', trust: 'nonce' })), placed(6, B()), placed(6, C('ls'))]);
     frame();
-    expect([0, 1, 2, 3].map((row) => screen.directoryAt(row))).toEqual([undefined, '/srv', '/srv', '/srv']);
+    expect([0, 1, 2, 3].map((row) => screen.directoryAt(row))).toEqual([{ kind: 'unknown' }, { kind: 'known', path: '/srv' }, { kind: 'known', path: '/srv' }, { kind: 'known', path: '/srv' }]);
   });
 
-  it('is nothing for a terminal that has no marks', async () => {
+  it('is the shell\'s own for a terminal that has no marks: no integration, the documented fallback', async () => {
     const { feed, frame, screen } = await rig();
     feed.push('plain\r\n');
     frame();
-    expect(screen.directoryAt(0)).toBeUndefined();
+    expect(screen.directoryAt(0)).toEqual({ kind: 'shell' });
   });
 });
 

@@ -24,6 +24,17 @@ export type GutterCommand = {
   readonly line: number;
 };
 
+/**
+ * The directory a row of the buffer is resolved against (#696 step 4). THE RULE: a terminal that has had no mark has no integration, and its rows are asked in where the shell is now (`shell`: the documented fallback of the issue,
+ * the host's own `GetCwd`); once a mark has come, a row is `known` only when a command that has a directory the shell proved with the nonce owns it, and is `unknown` in every other case (a row before the first command, a row of a
+ * command whose directory was not proven, a row above the oldest command that is still kept because the gutter keeps at most `MAX_COMMANDS` or the scrollback dropped the line). An `unknown` row is never asked about: it would resolve
+ * against the directory the shell moved to later, and a same-named file there is a wrong link.
+ */
+export type RowDirectory =
+  | { readonly kind: 'known'; readonly path: string }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'shell' };
+
 export type GutterEvent =
   | { readonly kind: 'hover'; readonly command: GutterCommand | undefined; readonly x: number; readonly y: number }
   | { readonly kind: 'said'; readonly words: string }
@@ -63,8 +74,8 @@ export type CommandGutter = {
   readonly rerun: (command?: GutterCommand) => { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined;
   /** A command runs now (the shell's own word). */
   readonly busy: () => boolean;
-  /** The directory of the command that printed a row of the buffer (0 is the oldest row), as the shell proved it: `undefined` for a row before any command, one whose command had no proven directory, and one outside the buffer. */
-  readonly directoryAt: (row: number) => string | undefined;
+  /** The directory a row of the buffer is resolved against (0 is the oldest row): see `RowDirectory` for the rule. */
+  readonly directoryAt: (row: number) => RowDirectory;
   readonly onEvent: (listener: (event: GutterEvent) => void) => () => void;
   readonly dispose: () => void;
 };
@@ -96,6 +107,8 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   let pending: { prompt?: Anchor | undefined; input?: Anchor | undefined } = {};
   let running: Entry | undefined;
   let cwd: string | undefined;
+  /** A mark has come since the screen was made or last started afresh: the shell has its integration on, and a row no command owns is no row of this shell's directory. */
+  let integrated = false;
   let counter = 0;
   /** The terminals this gutter has seen before the one now: a new terminal's ids are its own, so they are told apart from the old ones' by it. */
   let epoch = 0;
@@ -450,12 +463,17 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     pending = {};
     running = undefined;
     cwd = undefined;
+    integrated = false;
     focused = undefined;
     hovered = undefined;
   };
 
   return {
     ingest: (marks) => {
+      if (marks.length > 0) {
+        integrated = true;
+      }
+
       for (const mark of marks) {
         switch (mark.kind) {
           case 'prompt-start':
@@ -507,7 +525,11 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     rerun,
     busy: () => running !== undefined,
     directoryAt: (row) => {
-      // The command whose line is the last at or above the row: its output runs down to the line of the next. A command whose directory the shell did not prove has none, and does not borrow an earlier one's.
+      if (!integrated) {
+        return { kind: 'shell' };
+      }
+
+      // The command whose line is the last at or above the row: its output runs down to the line of the next.
       let owner: Entry | undefined;
       let at = -1;
       for (const entry of entries) {
@@ -518,7 +540,7 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
         }
       }
 
-      return owner?.cwd;
+      return owner?.cwd === undefined || row < 0 ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
     },
     onEvent: (listener) => {
       listeners.add(listener);

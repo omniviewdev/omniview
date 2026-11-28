@@ -40,9 +40,12 @@ export function logicalLine(buffer: CellBuffer, cols: number, y: number, maxChar
 
   let text = '';
   const cells: Cell[] = [];
+  /** The walk reached the last row of the chain: it did not stop for want of rows. */
+  let reachedEnd = false;
   for (let row = first; row < first + reach + 1; row += 1) {
     const line = buffer.getLine(row);
     if (line === undefined) {
+      reachedEnd = true;
       break;
     }
 
@@ -66,8 +69,15 @@ export function logicalLine(buffer: CellBuffer, cols: number, y: number, maxChar
     }
 
     if (!wrapsOn) {
+      reachedEnd = true;
       break;
     }
+  }
+
+  // A budget of rows is not a budget of characters: a wide character takes two cells, so a line of CJK fills more rows than its length says, and the walk can run out of rows with the chain still wrapped. What was read is then the
+  // front of a longer line, and a candidate cut at its end (`src/main` of `src/main.go`) must never be given as a whole line.
+  if (!reachedEnd) {
+    return { text: '', cells: [], first, tooLong: true };
   }
 
   // The blanks that end the last row are the screen's, not the program's.

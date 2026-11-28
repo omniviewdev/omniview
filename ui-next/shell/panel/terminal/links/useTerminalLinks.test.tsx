@@ -3,6 +3,7 @@ import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Platform } from '../../../core/chords';
 import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHandler, LinkHover } from '../engine';
+import type { RowDirectory } from '../gutter/commandGutter';
 import type { TerminalBusy, TerminalLink } from '../feed';
 import { isWebAddress } from './links';
 import { useTerminalLinks, type TerminalLinks, type TerminalLinksOptions, type TerminalLinksScreen } from './useTerminalLinks';
@@ -591,7 +592,7 @@ describe('the file links', () => {
     readonly resolveLink: Mock<(rowDirectory: string, text: string) => Promise<TerminalLink>>;
     readonly busy: Mock<() => Promise<TerminalBusy>>;
     readonly copyPath: Mock<(text: string) => Promise<boolean>>;
-    readonly directoryAt: Mock<(row: number) => string | undefined>;
+    readonly directoryAt: Mock<(row: number) => RowDirectory>;
     readonly handler: () => FileLinkHandler;
     readonly hover: (hover: FileLinkHover | undefined) => void;
     readonly rerender: (more?: Partial<TerminalLinksOptions>) => void;
@@ -600,13 +601,13 @@ describe('the file links', () => {
   };
 
   function mountFiles(
-    options: { readonly platform?: Platform; readonly table?: Record<string, TerminalLink>; readonly state?: TerminalBusy; readonly candidates?: readonly FileCandidates[]; readonly directory?: string; readonly noResolver?: boolean; readonly noFiles?: boolean } = {},
+    options: { readonly platform?: Platform; readonly table?: Record<string, TerminalLink>; readonly state?: TerminalBusy; readonly candidates?: readonly FileCandidates[]; readonly where?: RowDirectory; readonly noResolver?: boolean; readonly noFiles?: boolean } = {},
   ): FileRig {
     const setFileLinks = vi.fn<NonNullable<TerminalLinksScreen['setFileLinks']>>();
     const resolveLink = vi.fn<(rowDirectory: string, text: string) => Promise<TerminalLink>>(async (_directory, text) => Promise.resolve(options.table?.[text] ?? { kind: 'unknown', reason: 'not-found' }));
     const busy = vi.fn<() => Promise<TerminalBusy>>(async () => Promise.resolve(options.state ?? { state: 'idle' }));
     const copyPath = vi.fn<(text: string) => Promise<boolean>>(async () => Promise.resolve(true));
-    const directoryAt = vi.fn<(row: number) => string | undefined>(() => options.directory);
+    const directoryAt = vi.fn<(row: number) => RowDirectory>(() => options.where ?? { kind: 'shell' });
     const screen: TerminalLinksScreen = { setLinks: vi.fn(), setFileLinks, directoryAt, fileCandidatesInView: () => options.candidates ?? [] };
     const sessions = { canOpenExternal: () => true, canFollow: isWebAddress, openExternal: vi.fn() };
     let latest: TerminalLinks | undefined;
@@ -681,17 +682,23 @@ describe('the file links', () => {
 
   describe('resolving', () => {
     it('asks the host about each candidate with the directory of the row\'s command, and keeps the files and directories it found: any other answer is no link', async () => {
-      const rig = mountFiles({ directory: '/srv', table: { 'a.go:1': SRC, 'dir/': { kind: 'dir', path: '/work/dir' }, 'gone.go:2': { kind: 'unknown', reason: 'gone' } } });
+      const rig = mountFiles({ where: { kind: 'known', path: '/srv' }, table: { 'a.go:1': SRC, 'dir/': { kind: 'dir', path: '/work/dir' }, 'gone.go:2': { kind: 'unknown', reason: 'gone' } } });
       const answers = await rig.handler().resolve(7, ['a.go:1', 'dir/', 'gone.go:2', 'nowhere.go:3']);
       expect(rig.directoryAt).toHaveBeenCalledWith(7);
       expect(rig.resolveLink.mock.calls).toEqual([['/srv', 'a.go:1'], ['/srv', 'dir/'], ['/srv', 'gone.go:2'], ['/srv', 'nowhere.go:3']]);
       expect(answers).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }, { path: '/work/dir', kind: 'dir' }, undefined, undefined]);
     });
 
-    it('names no directory of its own: a row that no proven command owns is asked with an empty directory, which is where the shell is now', async () => {
+    it('asks with an empty directory for a terminal with no integration: the documented fallback is where the shell is now', async () => {
       const rig = mountFiles({ table: { 'a.go:1': SRC } });
       await rig.handler().resolve(0, ['a.go:1']);
       expect(rig.resolveLink.mock.calls).toEqual([['', 'a.go:1']]);
+    });
+
+    it('asks the host nothing about a row whose directory the shell did not prove, once the integration is on: a path there never resolves against where the shell is now', async () => {
+      const rig = mountFiles({ where: { kind: 'unknown' }, table: { 'a.go:1': SRC } });
+      expect(await rig.handler().resolve(0, ['a.go:1'])).toEqual([undefined]);
+      expect(rig.resolveLink).not.toHaveBeenCalled();
     });
 
     it.each<[string, TerminalBusy]>([

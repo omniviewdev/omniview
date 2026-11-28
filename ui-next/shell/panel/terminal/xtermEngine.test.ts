@@ -2810,6 +2810,58 @@ describe('the file links of a real emulator (#696 step 4)', () => {
     close();
   });
 
+  it('asks about the new text when a row is rewritten under a resting pointer: the answer the host gave for the old text is not given to the new', async () => {
+    const { engine, write, pointer, asked, hovers, timed, settle, close } = filed({ 'src/a.go:12:3': SRC });
+    await write('see src/a.go:12:3 now\r\n');
+    timed();
+    pointer.over(8, 1, CMD);
+    await settle();
+    expect(hovers.at(-1)).toMatchObject({ path: '/work/src/a.go' });
+    const before = hovers.length;
+    // The program rewrites the row, with the same length: the cells under the pointer now hold `src/z.go`, which the host never confirmed.
+    const rewritten = write('\u001b[1;1Hsee src/z.go:12:3 now');
+    await vi.advanceTimersByTimeAsync(10);
+    await rewritten;
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      });
+    });
+    await settle();
+    expect(asked.at(-1)).toEqual({ row: 0, texts: ['src/z.go:12:3'] });
+    expect(hovers.slice(before).filter((one) => one !== undefined)).toEqual([]);
+    expect(engine).toBeDefined();
+    close();
+  });
+
+  it('covers a link that ends on a wide character down to its last cell: the pointer on the second half of the last character is on the link', async () => {
+    const { write, pointer, hovers, timed, settle, close } = filed({ 'src/\u65e5\u672c': { path: '/work/src/\u65e5\u672c', kind: 'dir' } });
+    await write('open src/\u65e5\u672c now\r\n');
+    timed();
+    // `open ` is five cells, `src/` four more, then two wide characters of two cells each: the last cell is the thirteenth.
+    pointer.over(13, 1, CMD);
+    await settle();
+    expect(hovers.at(-1)).toMatchObject({ path: '/work/src/\u65e5\u672c' });
+    expect(pointer.pointing()).toBe(true);
+    close();
+  });
+
+  it('listens to nothing once the handler is taken away: no key, no move, no blur reaches it', async () => {
+    const { engine, write, pointer, handler, timed, press, close } = filed();
+    await write('see src/a.go:12:3 now\r\n');
+    timed();
+    const held = vi.spyOn(handler, 'held');
+    engine.setFileLinks(undefined);
+    press('Meta');
+    press('Meta', 'keyup');
+    window.dispatchEvent(new Event('blur'));
+    pointer.over(8, 1, CMD);
+    expect(held).not.toHaveBeenCalled();
+    close();
+  });
+
   it('asks nothing on the alternate screen: a program that has the whole screen has no paths of a command', async () => {
     const { write, pointer, asked, timed, settle, close } = filed();
     await write('\u001b[?1049hsrc/a.go:12:3\r\n');

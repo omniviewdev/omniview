@@ -5,7 +5,7 @@ import { keyOf, sequenceOf } from './keys';
 import { optionIsMeta } from './layout';
 import { DEFAULT_PREFERENCES_SOURCE, type PreferencesSource, type TerminalPreferences } from './preferences';
 import type { ScreenReaderSource } from './screenReader';
-import { createCommandGutter, type CommandGutter, type GutterEvent } from './gutter/commandGutter';
+import { createCommandGutter, type CommandGutter, type GutterEvent, type RowDirectory } from './gutter/commandGutter';
 import { COPIED_OUTPUT, COULD_NOT_COPY, INPUT_OFF, NO_COMMANDS, NO_LINE, NO_OUTPUT, NO_SUCH_COMMAND, RERUN_EARLIER, RERUN_RUNNING, RERUN_SENT, RERUN_TYPED, SCREEN_TAKEN } from './gutter/words';
 import { drainLine, exitLine, failureLines } from './state';
 
@@ -185,7 +185,7 @@ export type TerminalScreen = {
   /** The candidates of the lines in view (`Engine.fileCandidatesInView`): none before the emulator is made. */
   readonly fileCandidatesInView: () => readonly FileCandidates[];
   /** The directory of the command that printed a row of the buffer, as the shell proved it (the marks): `undefined` for a row no proven command owns. */
-  readonly directoryAt: (row: number) => string | undefined;
+  readonly directoryAt: (row: number) => RowDirectory;
   /** The targets of the links in view (`Engine.viewLinks`): none before the emulator is made. */
   readonly viewLinks: () => readonly string[];
   /** Selects the whole buffer, the screen and the scrollback (nothing before the emulator is made): the key does it too. */
@@ -1399,7 +1399,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
     fileCandidatesInView: () => engine?.fileCandidatesInView() ?? [],
 
-    directoryAt: (row) => gutter?.directoryAt(row),
+    directoryAt: (row) => gutter?.directoryAt(row) ?? { kind: 'shell' },
 
     copy,
 

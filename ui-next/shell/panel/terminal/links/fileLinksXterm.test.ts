@@ -115,4 +115,33 @@ describe('the offsets of a candidate select its cells in a real xterm buffer', (
     expect(findFileLinks(first).map((c) => c.path)).not.toContain('src/deeply/nested/dir/a.go');
     terminal.dispose();
   });
+  // THE ROW BUDGET COUNTS ROWS, NOT CHARACTERS (#696 step 4, review): a wide character is two cells, so a line of 3,136 mostly-CJK characters fills 79 rows of 80 cells and a walk that stops after the rows 2,001 narrow characters
+  // would fill read 1,100 of them and called the line short; the candidate cut at its end (`src/main`) went to the host.
+  it('a mostly-wide line that the walk cannot read to its end is too long: it is never cut and given as a short line', async () => {
+    const terminal = await make(80);
+    await write(terminal, `src/main${'\u65e5'.repeat(3128)}`);
+    const buffer = terminal.buffer.active;
+    let first = buffer.length - 1;
+    while (buffer.getLine(first)?.isWrapped === true) {
+      first -= 1;
+    }
+
+    expect(buffer.length - first, 'the line wraps over more rows than a walk of 2,001 narrow characters reads').toBeGreaterThan(60);
+    for (const at of [first, first + 2, first + 20, buffer.length - 1]) {
+      const line = readLine(buffer, 80, at, 2000);
+      expect([at, line.tooLong, line.text]).toEqual([at, true, '']);
+    }
+
+    terminal.dispose();
+  });
+
+  it('a line of wide characters that fits in 2,000 characters is read whole', async () => {
+    const terminal = await make(80);
+    await write(terminal, `src/main.go:1 ${'\u65e5'.repeat(500)}`);
+    const line = readLine(terminal.buffer.active, 80, 0, 2000);
+    expect(line.tooLong).toBe(false);
+    expect(line.text.startsWith('src/main.go:1 ')).toBe(true);
+    expect(line.text).toHaveLength(14 + 500);
+    terminal.dispose();
+  });
 });

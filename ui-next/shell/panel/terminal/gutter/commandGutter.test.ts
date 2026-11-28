@@ -768,10 +768,15 @@ describe('revealing a command of an earlier terminal', () => {
   });
 });
 
-// WHAT DIRECTORY A ROW BELONGS TO (#696 step 4): the file links resolve a path against the directory of the command that printed the row, as the shell proved it. A row before any command, and a command whose directory
-// the shell did not prove, belong to no directory: the host then uses the shell's own, and the page never names one of its own.
+// WHAT DIRECTORY A ROW BELONGS TO (#696 step 4). The file links resolve a path against the directory of the command that printed the row, as the shell proved it. THE RULE: a terminal with no integration (no mark has come) has no
+// directory of its rows, and the host is asked in where the shell is now (`shell`: the documented fallback); once the integration is on, a row is `known` only when a command that has a proven directory owns it, and is `unknown`
+// otherwise (a row before the first command, a row of a command whose directory the shell did not prove, a row above the oldest command that is still kept): never the directory the shell moved to later.
 describe('the directory of a row', () => {
-  it('is the directory of the command whose line is at or above the row and whose successor is below it', async () => {
+  const known = (path: string) => ({ kind: 'known', path });
+  const UNKNOWN = { kind: 'unknown' };
+  const SHELL = { kind: 'shell' };
+
+  it('is the directory of the command whose line is at or above the row and whose successor is below it; a row before the first command is unknown', async () => {
     const { gutter, feed, run } = setup();
     await feed('banner\r\n');
     await feed('', [CWD('/a')]);
@@ -780,19 +785,25 @@ describe('the directory of a row', () => {
     await run('ls', 'x\r\n', { id: 'c2' });
     const lines = gutter.commands().map((one) => one.line);
     expect(lines).toEqual([1, 4]);
-    expect([0, 1, 2, 3, 4, 5].map((row) => gutter.directoryAt(row))).toEqual([undefined, '/a', '/a', '/a', '/b', '/b']);
+    expect([0, 1, 2, 3, 4, 5].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, known('/a'), known('/a'), known('/a'), known('/b'), known('/b')]);
   });
 
-  it('is nothing for a command whose directory the shell did not prove, and nothing past the buffer', async () => {
+  it('is unknown for a command whose directory the shell did not prove: a directory a program printed is no directory, and the host\'s own is not borrowed', async () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/forged', 'unverified')]);
     await run('ls', 'x\r\n', { id: 'c1' });
-    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([undefined, undefined, undefined]);
-    expect(gutter.directoryAt(-1)).toBeUndefined();
-    expect(gutter.directoryAt(10_000)).toBeUndefined();
+    expect(gutter.commands().map((one) => one.cwd)).toEqual([undefined]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect(gutter.directoryAt(-1)).toEqual(UNKNOWN);
   });
 
-  it('is gone with the command when its line leaves the scrollback: a row that no command owns belongs to no directory', async () => {
+  it('is the shell\'s own for a terminal that has had no mark: no integration, the documented fallback', async () => {
+    const { gutter, feed } = setup();
+    await feed('plain\r\nlines\r\n');
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([SHELL, SHELL, SHELL]);
+  });
+
+  it('is unknown, and not the shell\'s, when the integration was on and the commands are gone: rows that no kept command owns never resolve against where the shell is now', async () => {
     const { gutter, feed, run } = setup({ rows: 5, scrollback: 3 });
     await feed('', [CWD('/a')]);
     await run('first', 'a\r\n', { id: 'c1' });
@@ -801,6 +812,21 @@ describe('the directory of a row', () => {
     }
 
     expect(gutter.commands()).toEqual([]);
-    expect(gutter.directoryAt(0)).toBeUndefined();
+    expect(gutter.directoryAt(0)).toEqual(UNKNOWN);
+  });
+
+  it('is unknown for the rows of the commands that were dropped past the most the gutter keeps, and known for the rest', async () => {
+    const { gutter, feed, run } = setup({ rows: 24, scrollback: 5_000 });
+    await feed('', [CWD('/work')]);
+    for (let index = 0; index < MAX_COMMANDS + 5; index += 1) {
+      await run(`c${String(index)}`, 'out\r\n', { id: `c${String(index + 1)}` });
+    }
+
+    const kept = gutter.commands();
+    expect(kept).toHaveLength(MAX_COMMANDS);
+    const oldest = kept[0]?.line ?? 0;
+    expect(oldest).toBeGreaterThan(0);
+    expect([0, 1, oldest - 1].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect(gutter.directoryAt(oldest)).toEqual(known('/work'));
   });
 });
