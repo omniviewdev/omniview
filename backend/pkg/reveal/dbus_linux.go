@@ -29,3 +29,6 @@ func showItemsOverDBus(uris []string) error {
 	}
 	return classifyDBusError(call.Err)
 }
+
+// sessionBusAddress is a stub.
+func sessionBusAddress() string { return "" }

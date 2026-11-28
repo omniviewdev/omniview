@@ -172,3 +172,28 @@ func TestASecretInAFileNameAppearsInNoLogLineSpanOrErrorOfAReveal(t *testing.T) 
 		assert.NotContains(t, line, secret, "the secret is in %.200s", line)
 	}
 }
+
+// A capability is a terminal's own: a file that only another terminal resolves is not revealed through it, and is through that other terminal's capability.
+func TestACapabilityRevealsOnlyWhatItsOwnTerminalResolves(t *testing.T) {
+	inA := realTemp(t, "only-a.go")
+	inB := realTemp(t, "only-b.go")
+	fx := newTerminalFixture(t)
+	shown := fx.withShown()
+	a := fx.openChannelIn(inA)
+	b := fx.openChannelIn(inB)
+	asB, err := fx.wrapper.ChannelTerminalRevealFile(a.Cap, "", filepath.Join(inB, "only-b.go"))
+	require.NoError(t, err)
+	assert.Equal(t, terminal.RevealResult{Revealed: false, Reason: terminal.RevealReason(terminal.LinkOutside)}, asB, "terminal A's capability does not reveal what only terminal B resolves")
+	assert.Zero(t, shown.asked(), "nothing was asked of the file manager")
+	// the controls: each capability reveals its own, and only its own
+	own, err := fx.wrapper.ChannelTerminalRevealFile(b.Cap, "", filepath.Join(inB, "only-b.go"))
+	require.NoError(t, err)
+	assert.Equal(t, terminal.RevealResult{Revealed: true}, own)
+	ownA, err := fx.wrapper.ChannelTerminalRevealFile(a.Cap, "", filepath.Join(inA, "only-a.go"))
+	require.NoError(t, err)
+	assert.Equal(t, terminal.RevealResult{Revealed: true}, ownA)
+	assert.Equal(t, 2, shown.asked())
+	crossed, err := fx.wrapper.ChannelTerminalRevealFile(b.Cap, "", filepath.Join(inA, "only-a.go"))
+	require.NoError(t, err)
+	assert.Equal(t, terminal.RevealResult{Revealed: false, Reason: terminal.RevealReason(terminal.LinkOutside)}, crossed)
+}
