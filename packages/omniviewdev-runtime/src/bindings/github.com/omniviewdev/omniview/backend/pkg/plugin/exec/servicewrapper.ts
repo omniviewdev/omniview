@@ -118,6 +118,19 @@ export function ChannelTerminalResolveLink(capability: string, rowDirectory: str
 }
 
 /**
+ * ChannelTerminalRevealFile shows a file in the system's file manager: the one that `path` names, which must be a real path that the host resolves for the channel terminal the
+ * capability names (`ChannelTerminalResolveLink` answered it; `rowDirectory` is as there). The host checks it again and shows nothing else: a path outside the directory of the
+ * row and the terminal's roots, under /dev, /proc or /sys, relative, through a link, or that does not exist is refused with a typed reason. It never starts a program that opens
+ * or runs the file: macOS `open -R`, Windows `explorer.exe /select,`, Linux the file manager's D-Bus `ShowItems` (the parent directory with `xdg-open` when none answers). A
+ * server has no desktop: `server-mode`.
+ */
+export function ChannelTerminalRevealFile(capability: string, rowDirectory: string, path: string): $CancellablePromise<terminal$0.RevealResult> {
+    return $Call.ByID(2248873144, capability, rowDirectory, path).then(($result: any) => {
+        return $$createType8($result);
+    });
+}
+
+/**
  * CheckResourceShell never creates or restores a shell. An empty root checks only the original
  * attachment before mounting a menu hook. Hook dispatch and delivery must supply its current root.
  */
@@ -149,7 +162,7 @@ export function CloseSession(sessionID: string): $CancellablePromise<void> {
  */
 export function CreateResourceShell(owner: string, encoded: string): $CancellablePromise<$models.ResourceShellAttachment | null> {
     return $Call.ByID(2605916134, owner, encoded).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -182,7 +195,7 @@ export function CreateSession(plugin: string, connectionID: string, encoded: str
  */
 export function CreateTerminal(opts: exec$0.SessionOptions, launch: terminal$0.Launch): $CancellablePromise<terminal$0.Session | null> {
     return $Call.ByID(4182196712, opts, launch).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -203,7 +216,7 @@ export function DetachSession(sessionID: string): $CancellablePromise<exec$0.Ses
  */
 export function DetachTerminal(sessionID: string, request: terminal$0.DetachRequest): $CancellablePromise<terminal$0.Detached | null> {
     return $Call.ByID(3844471071, sessionID, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
@@ -228,13 +241,13 @@ export function GetCwd(sessionID: string): $CancellablePromise<terminal$0.Direct
 
 export function GetHandler(plugin: string, resource: string): $CancellablePromise<exec$0.Handler | null> {
     return $Call.ByID(1779192716, plugin, resource).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType16($result);
     });
 }
 
 export function GetHandlers(): $CancellablePromise<{ [_ in string]?: { [_ in string]?: exec$0.Handler } }> {
     return $Call.ByID(4033362541).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType18($result);
     });
 }
 
@@ -243,7 +256,7 @@ export function GetHandlers(): $CancellablePromise<{ [_ in string]?: { [_ in str
  */
 export function GetNativeTerminalApplications(): $CancellablePromise<nativeapps$0.Application[]> {
     return $Call.ByID(2940999236).then(($result: any) => {
-        return $$createType19($result);
+        return $$createType20($result);
     });
 }
 
@@ -253,7 +266,7 @@ export function GetNativeTerminalSupport(): $CancellablePromise<boolean> {
 
 export function GetPluginHandlers(plugin: string): $CancellablePromise<{ [_ in string]?: exec$0.Handler }> {
     return $Call.ByID(2619212338, plugin).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType17($result);
     });
 }
 
@@ -285,19 +298,19 @@ export function IsBusy(sessionID: string): $CancellablePromise<terminal$0.Foregr
  */
 export function ListChannelTerminals(capabilities: string[]): $CancellablePromise<terminal$0.ChannelListed[]> {
     return $Call.ByID(3911742752, capabilities).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType22($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<string[]> {
     return $Call.ByID(3006426324).then(($result: any) => {
-        return $$createType22($result);
+        return $$createType23($result);
     });
 }
 
 export function ListSessions(): $CancellablePromise<(exec$0.Session | null)[]> {
     return $Call.ByID(265791345).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType24($result);
     });
 }
 
@@ -308,7 +321,7 @@ export function ListSessions(): $CancellablePromise<(exec$0.Session | null)[]> {
  */
 export function ListTerminalShells(): $CancellablePromise<shellenv$0.Shell[]> {
     return $Call.ByID(2954183303).then(($result: any) => {
-        return $$createType25($result);
+        return $$createType26($result);
     });
 }
 
@@ -321,7 +334,7 @@ export function ListTerminalShells(): $CancellablePromise<shellenv$0.Shell[]> {
  */
 export function ListTerminals(pageKey: string): $CancellablePromise<terminal$0.Listed[]> {
     return $Call.ByID(867361533, pageKey).then(($result: any) => {
-        return $$createType27($result);
+        return $$createType28($result);
     });
 }
 
@@ -339,7 +352,7 @@ export function OpenNativeSession(plugin: string, connectionID: string, encoded:
  */
 export function ReadResourceShell(id: string, attachment: string): $CancellablePromise<$models.ResourceShellRead | null> {
     return $Call.ByID(1383870462, id, attachment).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType30($result);
     });
 }
 
@@ -384,25 +397,26 @@ const $$createType4 = terminal$0.Foreground.createFrom;
 const $$createType5 = terminal$0.Commands.createFrom;
 const $$createType6 = terminal$0.Directory.createFrom;
 const $$createType7 = terminal$0.LinkResolution.createFrom;
-const $$createType8 = $models.ResourceShellAttachment.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = terminal$0.Session.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = terminal$0.Detached.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = exec$0.Handler.createFrom;
-const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $Create.Map($Create.Any, $$createType14);
-const $$createType17 = $Create.Map($Create.Any, $$createType16);
-const $$createType18 = nativeapps$0.Application.createFrom;
-const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = terminal$0.ChannelListed.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $Create.Array($Create.Any);
-const $$createType23 = $Create.Array($$createType1);
-const $$createType24 = shellenv$0.Shell.createFrom;
-const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = terminal$0.Listed.createFrom;
-const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = $models.ResourceShellRead.createFrom;
-const $$createType29 = $Create.Nullable($$createType28);
+const $$createType8 = terminal$0.RevealResult.createFrom;
+const $$createType9 = $models.ResourceShellAttachment.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = terminal$0.Session.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = terminal$0.Detached.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = exec$0.Handler.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = $Create.Map($Create.Any, $$createType15);
+const $$createType18 = $Create.Map($Create.Any, $$createType17);
+const $$createType19 = nativeapps$0.Application.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = terminal$0.ChannelListed.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $Create.Array($Create.Any);
+const $$createType24 = $Create.Array($$createType1);
+const $$createType25 = shellenv$0.Shell.createFrom;
+const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = terminal$0.Listed.createFrom;
+const $$createType28 = $Create.Array($$createType27);
+const $$createType29 = $models.ResourceShellRead.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);

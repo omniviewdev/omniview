@@ -185,7 +185,7 @@ func channelBindingKinds() ([]string, []string, []string) {
 		"ResizeTerminal", "IsBusy", "GetCwd", "AckTerminal", "AttachTerminal", "DetachTerminal",
 		"CheckResourceShell", "ReadResourceShell", "WriteResourceShell", "ResizeResourceShell", "CloseResourceShell",
 	}
-	byCapability := []string{"CloseChannelTerminal", "ChannelTerminalBusy", "ChannelTerminalCwd", "ChannelTerminalCommands", "ChannelTerminalResolveLink", "ListChannelTerminals", "DismissChannelTerminal"}
+	byCapability := []string{"CloseChannelTerminal", "ChannelTerminalBusy", "ChannelTerminalCwd", "ChannelTerminalCommands", "ChannelTerminalResolveLink", "ChannelTerminalRevealFile", "ListChannelTerminals", "DismissChannelTerminal"}
 	unrelated := []string{
 		"ServiceStartup", "ServiceShutdown", "CreateSession", "OpenNativeSession", "GetNativeTerminalSupport", "GetNativeTerminalApplications",
 		"CreateTerminal", "ListTerminalShells", "ListSessions", "ListTerminals", "GetHandler", "GetHandlers", "GetPluginHandlers", "ListPlugins", "HasPlugin",
@@ -393,6 +393,7 @@ func TestTheFiveNewBindingsAnswerTheOneNotFoundForACapabilityThatOpensNothing(t 
 			"ChannelTerminalCwd":         func(c string) error { _, err := fx.wrapper.ChannelTerminalCwd(c); return err },
 			"ChannelTerminalCommands":    func(c string) error { _, err := fx.wrapper.ChannelTerminalCommands(c); return err },
 			"ChannelTerminalResolveLink": func(c string) error { _, err := fx.wrapper.ChannelTerminalResolveLink(c, "", "a.go"); return err },
+			"ChannelTerminalRevealFile":  func(c string) error { _, err := fx.wrapper.ChannelTerminalRevealFile(c, "", "/a.go"); return err },
 		} {
 			err := call(capability)
 			require.Error(t, err, "%s(%q)", name, capability)
@@ -572,6 +573,7 @@ func TestTheCapabilityAppearsNowhereInALogAnEventAnErrorAFrameOrASpan(t *testing
 			func() error { _, err := fx.wrapper.ChannelTerminalCwd(wrong); return err }(),
 			func() error { _, err := fx.wrapper.ChannelTerminalCommands(wrong); return err }(),
 			func() error { _, err := fx.wrapper.ChannelTerminalResolveLink(wrong, "", "a.go"); return err }(),
+			func() error { _, err := fx.wrapper.ChannelTerminalRevealFile(wrong, "", "/a.go"); return err }(),
 		} {
 			require.Error(t, err)
 			note("an error", err)

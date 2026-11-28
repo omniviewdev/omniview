@@ -588,3 +588,28 @@ type LinkResolution struct {
 func UnknownLink(reason LinkReason) LinkResolution {
 	return LinkResolution{Kind: LinkUnknown, Path: "", Line: 0, Col: 0, Reason: reason}
 }
+
+// RevealReason says why a file was not revealed in the file manager. The reasons of a link that did not resolve (LinkReason) are used as they are; the others are
+// those of the reveal itself.
+type RevealReason string
+
+const (
+	// RevealMismatch: the path is not the real path the host resolved (a relative path, a link, a path with a position): the page sends the path of a resolution as it was answered.
+	RevealMismatch RevealReason = "mismatch"
+	// RevealServerMode: the host runs as a server with no desktop of its own.
+	RevealServerMode RevealReason = "server-mode"
+	// RevealUnsupported: the platform has no way to reveal a file.
+	RevealUnsupported RevealReason = "unsupported"
+	// RevealTimeout: the file manager did not answer in time; it may still show the file, so nothing else was tried.
+	RevealTimeout RevealReason = "file-manager-timeout"
+	// RevealFailed: the file manager could not be started.
+	RevealFailed RevealReason = "failed"
+	// RevealInvalid: the path is not one a file manager can be asked to show.
+	RevealInvalid RevealReason = "invalid"
+)
+
+// RevealResult is the answer of a reveal: revealed, or the reason it was not.
+type RevealResult struct {
+	Revealed bool         `json:"revealed"`
+	Reason   RevealReason `json:"reason,omitempty"`
+}
