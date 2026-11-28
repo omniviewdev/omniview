@@ -563,6 +563,10 @@
       "ack-stale-restore",
       "takeback-unguarded",
       "refresh-skipped",
+      "bfcache-no-listener",
+      "bfcache-persisted-ignored",
+      "bfcache-gone-transient",
+      "bfcache-ended-code-lost",
       "find-chord-lost",
       "find-pushes-grid",
       "find-button-unpressed",
@@ -666,6 +670,10 @@
     "controls": []
   },
   "ui-next/shell/probes/terminal-reattach-f-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-g-probe.mjs": {
     "probe": true,
     "controls": []
   },

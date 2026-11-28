@@ -21,6 +21,12 @@
 //                       says the terminal is taken over again and the third tab goes on typing (reattach.takeback-guard)
 //   reattach-takeback-offline  a tab whose connection was cut while it watched (it cannot be told `released`) asks the host when its watcher closes, and again on the schedule of a reconnect while the host cannot be reached: it is told
 //                       nothing and shows what it showed meanwhile, and shows the button once the host can be asked (reattach.takeback-offline)
+//   reattach-bfcache-real  Back after another document: the engine restores the page from the back-forward cache (`pageshow` with `persisted`, no load) or loads it again, and says which; either way each of two terminals is attached once in its tab,
+//                       its screen replayed, its input working (reattach.bfcache-real)
+//   reattach-bfcache    the page that left its terminals at `pagehide` and is shown again with `persisted` attaches each of them once, in the tabs it left, with the screen replayed and input working, and makes none (reattach.bfcache)
+//   reattach-bfcache-fresh  a `pageshow` with `persisted` false attaches nothing (reattach.bfcache-fresh)
+//   reattach-bfcache-once   a second `pageshow` with `persisted` attaches nothing more (reattach.bfcache-once)
+//   reattach-bfcache-gone   a terminal that vanished while the page was away is reported as not there any more, one attach answered `not-found`, none made (reattach.bfcache-gone); one whose shell ended is shown as it ended, with its last words (reattach.bfcache-ended)
 
 /** The lines of the flood of the blips, and the bytes they are: a flood that is still running when the stream is lost, and that the host's backlog stops. */
 const LINES = 60_000;
@@ -47,6 +53,7 @@ export const FOLLOWUP_PARTS = {
   'reattach-d': ['restore-open'],
   'reattach-e': ['reattach-takeback', 'reattach-takeback-guard', 'reattach-takeback-offline'],
   'reattach-f': ['reattach-reconnect', 'reattach-reconnect-gap', 'reattach-gone', 'reattach-reconnect-keys', 'reattach-reconnect-acks'],
+  'reattach-g': ['reattach-bfcache-real', 'reattach-bfcache', 'reattach-bfcache-fresh', 'reattach-bfcache-once', 'reattach-bfcache-gone'],
 };
 
 /** The negative controls of the follow-ups, in the shape of the probe's own table (see terminal-reattach.mjs). A `query` is a control of the fixture page, a `host` one of the far end, a `stage` and an `after` one of the page the probe plants. */
@@ -76,6 +83,13 @@ export const FOLLOWUP_CONTROLS = {
   'takeback-unguarded': { assertion: 'reattach.takeback-guard', section: 'reattach-takeback-guard', engines: ['chromium'], host: { faults: { attachedHidden: true } } },
   // The host's list fails again once the tab can reach the host, so that a page that missed that the tab that took the terminal had gone cannot learn it (as a page that never asks).
   'refresh-skipped': { assertion: 'reattach.takeback-offline', section: 'reattach-takeback-offline', engines: ['chromium'], stage: 'offline', after: (page) => page.evaluate(() => { window.__link.failLists(true); }) },
+  // The page after it went away (`pagehide` sent, nothing attached yet): a window that never delivers `pageshow` to the page's code (a page that never listens for it), and an event whose `persisted` is always true (a listener that
+  // never looks at it).
+  'bfcache-no-listener': { assertion: 'reattach.bfcache', section: 'reattach-bfcache', engines: ['chromium'], stage: 'away', after: (page) => page.evaluate(() => { const send = window.dispatchEvent.bind(window); window.dispatchEvent = (event) => (event.type === 'pageshow' ? true : send(event)); }) },
+  'bfcache-persisted-ignored': { assertion: 'reattach.bfcache-fresh', section: 'reattach-bfcache-fresh', engines: ['chromium'], stage: 'away', after: (page) => page.evaluate(() => { Object.defineProperty(PageTransitionEvent.prototype, 'persisted', { get: () => true }); }) },
+  // A terminal that is gone is answered by closing the stream with no word (the page cannot tell it from a blip and attaches again), and a shell whose end lost its exit code.
+  'bfcache-gone-transient': { assertion: 'reattach.bfcache-gone', section: 'reattach-bfcache-gone', engines: ['chromium'], host: { faults: { goneTransient: true } } },
+  'bfcache-ended-code-lost': { assertion: 'reattach.bfcache-ended', section: 'reattach-bfcache-gone', engines: ['chromium'], host: { faults: { exitCodeLost: true } } },
 };
 
 /**
@@ -837,6 +851,207 @@ export function createFollowupSections({ check, note, runAxe, helpers }) {
         `${engine} ${vp}: with the host out of reach while the tab that took the terminal went the page tried to ask ${String(triedDown)} time(s) and the lane says ${JSON.stringify(laneDown)} with ${String(buttonsDown)} buttons (the old words, which do not claim the taker has gone, and one button is right: the page lost its watcher and cannot be told); once the host could be reached it asked ${String(asks)} time(s) (once or more) and has ${String(freed)} button (one is right) and the lane says ${JSON.stringify(laneFreed)} (${JSON.stringify(FREE.closed)} and ${JSON.stringify(FREE.lease)} are right); it made ${String(attaches)} attach(es) (none: only a press takes the terminal back)`,
       );
       note(`reattach takeback-offline ${engine} ${vp}: the button offered at once while the host could not be reached (the lane not claiming the taker had gone), the words of a taker that has gone once it could and the page had asked (${String(asks)} call(s)), no attach`);
+    } finally {
+      await w.close();
+    }
+  };
+
+  // ------------------------------------------------------------------------------------------------ the back-forward cache (#698 item 20)
+
+  /** The page is going into the back-forward cache: the engine's own `pagehide` for a page it caches (`persisted`), sent the way the engine sends it when it does not do it itself. */
+  const hide = async (page) => page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })); });
+  /** The page is shown again: `pageshow`, `persisted` as given. */
+  const show = async (page, persisted) => page.evaluate((flag) => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: flag })); }, persisted);
+
+  /** A page holding two terminals of one host, with something typed in the active one and the window's saved session holding both: what a page has when it goes away. */
+  async function twoTerminals(ctx) {
+    const w = await world(ctx);
+    const { host } = w;
+    const page = await w.open();
+    await start(page);
+    await page.click('[data-shell-part="sessionAdd"] button');
+    await until(() => host.log.attaches.length, (count) => count >= 2, 8000);
+    await typeLine(page, 'hello');
+    await until(async () => rowsOf(page), (rows) => rows.some((row) => HELLO.test(row)), 8000);
+    const ids = host.ids();
+    await until(async () => slotOf(host, 'session'), (text) => typeof text === 'string' && ids.every((id) => text.includes(id)), 8000);
+    return { w, host, page, ids, tabs: await tabsOf(page) };
+  }
+
+  /** The attaches the host answered since `mark`, for each of `ids`: how many, and what they were answered. */
+  const attachesOf = (host, mark, ids) => ids.map((id) => host.log.attaches.slice(mark).filter((entry) => entry.id === id).map((entry) => entry.outcome));
+
+  /** The lane of the terminal on screen: every tab keeps its own, and the others are laid out with no height. */
+  const shownLane = async (page) => page.evaluate(() => [...document.querySelectorAll('[data-shell-part="terminalLane"]')].filter((lane) => lane.getBoundingClientRect().height > 0).map((lane) => (lane.textContent ?? '').trim()).join(' '));
+
+  /**
+   * The real thing, as far as the engine goes: the page goes to another document and comes back with the browser's Back. An engine that keeps the page (the back-forward cache) fires `pagehide` and, on the way back, `pageshow` with
+   * `persisted`, and runs no load: the page's own listener attaches the terminals. An engine that does not (Playwright's Chromium turns the cache off) loads the page again, and a reload attaches them. Either way every terminal is
+   * attached ONCE, in the tab it was in, with what it had written replayed, and what is typed reaches its shell. The note says which of the two the engine did (`persisted` seen, or not).
+   */
+  sections['reattach-bfcache-real'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const { w, host, page, ids, tabs } = await twoTerminals(ctx);
+    try {
+      await page.evaluate(() => {
+        window.__trips = [];
+        for (const type of ['pagehide', 'pageshow']) window.addEventListener(type, (event) => { window.__trips.push(`${type}:${String(event.persisted)}`); });
+      });
+      const detaches = host.log.detaches.length;
+      const mark = host.log.attaches.length;
+      await page.goto('about:blank');
+      await page.goBack({ waitUntil: 'load' });
+      await page.waitForSelector('[data-shell-part="window"]');
+      await until(() => host.log.attaches.length, (count) => count >= mark + 2, 8000);
+      await reveal(page);
+      await page.waitForSelector('.xterm-helper-textarea', { timeout: 6000 });
+      const trips = await page.evaluate(() => window.__trips ?? null);
+      const restored = Array.isArray(trips) && trips.includes('pageshow:true');
+      const rows = await until(async () => rowsOf(page), (shown) => shown.some((row) => HELLO.test(row)), 8000);
+      const each = attachesOf(host, mark, ids);
+      const writes = host.log.writes.length;
+      await typeLine(page, 'again');
+      await until(() => wroteBy(host, writes), (text) => text === 'again\r', 5000);
+      const after = await tabsOf(page);
+      check(
+        'reattach.bfcache-real',
+        each.every((outcomes) => outcomes.length === 1 && outcomes[0] === 'ready') &&
+          host.log.detaches.length >= detaches + 2 &&
+          JSON.stringify(after) === JSON.stringify(tabs) &&
+          rows.some((row) => HELLO.test(row)) &&
+          wroteBy(host, writes) === 'again\r',
+        `${engine} ${vp}: after Back the engine ${restored ? 'restored the page (pageshow persisted)' : 'loaded the page again (no pageshow persisted)'}; the host answered ${JSON.stringify(each)} attach(es) for the two terminals (one 'ready' each is right) after ${String(host.log.detaches.length - detaches)} detach(es) (2 is right); the tabs are ${JSON.stringify(after)} (${JSON.stringify(tabs)}), the screen replays ${JSON.stringify(rows.find((row) => HELLO.test(row)) ?? null)} and a key typed reached the shell as ${JSON.stringify(wroteBy(host, writes))} ('again\\r' is right)`,
+      );
+      note(`reattach bfcache-real ${engine} ${vp}: ${restored ? 'the engine restored the page from the back-forward cache (pageshow persisted=true, no load): the page attached the terminals itself' : `the engine did NOT restore it from the back-forward cache (events seen: ${JSON.stringify(trips)}; the page loaded again and the reload attached the terminals)`}; one attach for each of two terminals, the tabs the same, the screen replayed, input working`);
+    } finally {
+      await w.close();
+    }
+  };
+
+  /**
+   * The page that left its terminals comes back from the cache: `pagehide`, then `pageshow` with `persisted`. Each terminal is attached once, as a reload attaches it: its tab and panes are the ones it left, what it wrote before is
+   * replayed, what is typed reaches its shell, and no terminal is made.
+   */
+  sections['reattach-bfcache'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const { w, host, page, ids, tabs } = await twoTerminals(ctx);
+    try {
+      const detaches = host.log.detaches.length;
+      const created = host.log.created.length;
+      await hide(page);
+      await until(() => host.log.detaches.length, (count) => count >= detaches + 2, 8000);
+      await perturbed(ctx, page, 'away');
+      const mark = host.log.attaches.length;
+      await show(page, true);
+      await until(() => host.log.attaches.length, (count) => count >= mark + 2, 8000);
+      await frames(page);
+      const each = attachesOf(host, mark, ids);
+      const rows = await until(async () => rowsOf(page), (shown) => shown.some((row) => HELLO.test(row)), 8000);
+      const writes = host.log.writes.length;
+      await typeLine(page, 'again');
+      await until(() => wroteBy(host, writes), (text) => text === 'again\r', 5000);
+      const after = await tabsOf(page);
+      check(
+        'reattach.bfcache',
+        each.every((outcomes) => outcomes.length === 1 && outcomes[0] === 'ready') &&
+          host.log.created.length === created &&
+          JSON.stringify(after) === JSON.stringify(tabs) &&
+          rows.some((row) => HELLO.test(row)) &&
+          wroteBy(host, writes) === 'again\r',
+        `${engine} ${vp}: ${String(host.log.detaches.length - detaches)} detach(es) at pagehide (2 is right); after pageshow with persisted the host answered ${JSON.stringify(each)} attach(es) for the two terminals (one 'ready' each is right), made ${String(host.log.created.length - created)} terminal(s) (none is right), the tabs are ${JSON.stringify(after)} (${JSON.stringify(tabs)}), the screen replays ${JSON.stringify(rows.find((row) => HELLO.test(row)) ?? null)} and a key typed reached the shell as ${JSON.stringify(wroteBy(host, writes))} ('again\\r' is right)`,
+      );
+      note(`reattach bfcache ${engine} ${vp}: pageshow with persisted attached each of the two left terminals once, in the same tabs, replayed the screen, took input, made none`);
+    } finally {
+      await w.close();
+    }
+  };
+
+  /** A `pageshow` that is not a restore (`persisted` is false: the page's first load shows one) attaches nothing: the page that left its terminals and was not cached is a page that is gone. */
+  sections['reattach-bfcache-fresh'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const { w, host, page, ids } = await twoTerminals(ctx);
+    try {
+      const detaches = host.log.detaches.length;
+      await hide(page);
+      await until(() => host.log.detaches.length, (count) => count >= detaches + 2, 8000);
+      await perturbed(ctx, page, 'away');
+      const mark = host.log.attaches.length;
+      await show(page, false);
+      await frames(page);
+      // Nothing happening is waited for a moment: a bound that can only get weaker on a busy machine.
+      await sleep(700);
+      const each = attachesOf(host, mark, ids);
+      check('reattach.bfcache-fresh', each.every((outcomes) => outcomes.length === 0), `${engine} ${vp}: after pageshow with persisted false the host answered ${JSON.stringify(each)} attach(es) for the two terminals (none is right)`);
+      note(`reattach bfcache-fresh ${engine} ${vp}: pageshow with persisted=false attached nothing`);
+    } finally {
+      await w.close();
+    }
+  };
+
+  /** A second `pageshow` with `persisted` does not attach what the first attached: the terminals are this page's now. */
+  sections['reattach-bfcache-once'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const { w, host, page, ids } = await twoTerminals(ctx);
+    try {
+      const detaches = host.log.detaches.length;
+      await hide(page);
+      await until(() => host.log.detaches.length, (count) => count >= detaches + 2, 8000);
+      const mark = host.log.attaches.length;
+      await show(page, true);
+      await until(() => host.log.attaches.length, (count) => count >= mark + 2, 8000);
+      await show(page, true);
+      await frames(page);
+      await sleep(700);
+      const each = attachesOf(host, mark, ids);
+      check('reattach.bfcache-once', each.every((outcomes) => outcomes.length === 1), `${engine} ${vp}: after two pageshow with persisted the host answered ${JSON.stringify(each)} attach(es) for the two terminals (one each is right)`);
+      note(`reattach bfcache-once ${engine} ${vp}: a second pageshow with persisted attached nothing more`);
+    } finally {
+      await w.close();
+    }
+  };
+
+  /**
+   * While the page was away one terminal vanished from the host and another's shell ended. The vanished one is reported as the host says it (not there any more), after one attach that is answered `not-found`, and none is made; the
+   * ended one is shown as a reload shows it: how it ended, with what it wrote.
+   */
+  sections['reattach-bfcache-gone'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const { w, host, page, ids } = await twoTerminals(ctx);
+    try {
+      const tabs = await tabsOf(page);
+      // The tab on screen is the one whose terminal vanishes, so that what the page says of it is what is read; the other one ended.
+      const second = tabs.find((tab) => tab.selected)?.id ?? '';
+      const first = ids.find((id) => id !== second) ?? '';
+      const detaches = host.log.detaches.length;
+      const created = host.log.created.length;
+      await hide(page);
+      await until(() => host.log.detaches.length, (count) => count >= detaches + 2, 8000);
+      await until(() => host.state(first)?.holder, (holder) => holder === null, 8000);
+      host.append(first, 'last words\r\n');
+      host.type(first, 'exit 7\r');
+      host.vanish(second);
+      const mark = host.log.attaches.length;
+      await show(page, true);
+      await until(() => host.log.attaches.length, (count) => count >= mark + 2, 8000);
+      const [ended] = attachesOf(host, mark, [first]);
+      const words = await until(async () => shownLane(page), (text) => FREE.gone.test(text) || FREE.lost.test(text), 8000);
+      // A definitive refusal leaves no retry (the feed's first would come after 250 ms): the attaches are counted after it could have run. The host names no terminal in its `not-found`, so it is counted by what it answered.
+      await sleep(1500);
+      const gone = host.log.attaches.slice(mark).filter((entry) => entry.id === null).map((entry) => entry.outcome);
+      check(
+        'reattach.bfcache-gone',
+        gone.length === 1 && gone[0] === 'not-found' && FREE.gone.test(words) && host.log.created.length === created,
+        `${engine} ${vp}: the terminal that vanished while the page was away was answered ${JSON.stringify(gone)} (one 'not-found' is right), the tab says ${JSON.stringify(words.slice(0, 200))} (it is not there any more), and ${String(host.log.created.length - created)} terminal(s) were made (none is right)`,
+      );
+      await page.click(`[data-shell-part="sessionTabs"] [data-tab-id="${first}"]`);
+      const lane = await until(async () => shownLane(page), (text) => /Exited with code 7/.test(text), 8000);
+      const rows = await until(async () => rowsOf(page), (shown) => shown.some((row) => /last words/.test(row)), 8000);
+      check(
+        'reattach.bfcache-ended',
+        ended.length === 1 && /Exited with code 7/.test(lane) && rows.some((row) => /last words/.test(row)),
+        `${engine} ${vp}: the terminal whose shell ended while the page was away was attached ${JSON.stringify(ended)} (once is right), its lane says ${JSON.stringify(lane)} ('Exited with code 7' is right) and its screen has ${JSON.stringify(rows.find((row) => /last words/.test(row)) ?? null)} (what it wrote last)`,
+      );
+      note(`reattach bfcache-gone ${engine} ${vp}: the vanished terminal said ${JSON.stringify(words.slice(0, 60))} after one not-found attach and none was made; the ended one said ${JSON.stringify(lane.slice(0, 40))} with its last words`);
     } finally {
       await w.close();
     }

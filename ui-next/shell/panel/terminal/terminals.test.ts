@@ -1106,10 +1106,14 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
         a.stop();
       });
 
-      it('listens from the moment the window attaches until it stops', () => {
+      it('listens from the moment the window attaches until it stops, and not after', () => {
+        const add = vi.spyOn(window, 'addEventListener');
+        const remove = vi.spyOn(window, 'removeEventListener');
+        const listeners = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === 'pageshow').map(([, listener]) => listener);
         const a = away();
         window.dispatchEvent(new Event('pagehide'));
         a.stop();
+        expect(listeners(add).filter((listener) => !listeners(remove).includes(listener))).toEqual([]);
         shown(true);
         expect(a.reattach).not.toHaveBeenCalled();
       });

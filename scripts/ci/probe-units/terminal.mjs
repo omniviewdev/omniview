@@ -227,6 +227,17 @@ export const units = [
     seconds: 100,
   },
 
+  // A page restored from the back-forward cache (#698 item 20): the terminals it left at `pagehide` are attached again at `pageshow` with `persisted`, once, in their tabs, with the screen replayed and the input working; a `pageshow` that is not a
+  // restore attaches nothing; a terminal that vanished or ended while the page was away is shown as a reload shows it (the sections are in terminal-reattach-followups.mjs). Neither Playwright engine restores a page from the cache, so the first
+  // section drives the engine's own Back and says what it did, and the others send the event sequence through the page. WebKit and Chromium at both viewports. The seconds are the laptop's 74 s times 1.3.
+  {
+    id: 'terminal-reattach-g',
+    name: 'Probe that a page restored from the back-forward cache attaches the terminals it left, once, and shows one that vanished or ended as a reload does',
+    script: 'ui-next/shell/probes/terminal-reattach-g-probe.mjs',
+    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-g-probe.json' },
+    seconds: 100,
+  },
+
   // The faults of the follow-ups, each in Chromium at one viewport, in three units by what they cost: a saved panel that comes back the other way (the first, 13 s on the laptop); a take-back that is not offered when the taker has gone, one
   // that attaches twice, a violation in the lane with its button, a take-back that is not asked of the host, and a tab that never asks it again (the second, 32 s); and a reconnect that starts from the first byte, one given
   // nothing of what was missed, one that never credits the replay, a gap that the host hides, a terminal that is gone and answered with a plain close, a screen that drops the keys typed while a replay is written, an engine that gives the
@@ -257,6 +268,17 @@ export const units = [
     controls: ['rejoin-from-zero', 'reconnect-drops-missed', 'reconnect-replay-unacked', 'gap-hidden', 'gone-keeps-attaching', 'keys-dropped', 'replies-as-keys', 'ack-stale-restore'],
     plants: 'page',
     seconds: 158,
+  },
+  // The faults of a page restored from the back-forward cache, each in Chromium at one viewport (the source faults are in ui-next/shell/probes/terminal-bfcache-controls.sh): a window that never delivers `pageshow`, a `persisted` that is always
+  // true, a terminal that is gone and answered with a plain close, and a shell whose end lost its code.
+  {
+    id: 'terminal-controls-reattach-h',
+    name: 'Probe that the reattach probe sees a restored page that does not attach, attaches a page that was not restored, or shows a gone or ended terminal wrongly',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['bfcache-no-listener', 'bfcache-persisted-ignored', 'bfcache-gone-transient', 'bfcache-ended-code-lost'],
+    plants: 'page',
+    seconds: 100,
   },
 
   // The command gutter (issue #694 step 5): a mark for each command beside its row and over no cell, hidden by the alternate screen, the words of the pointer on it, the keys that jump and the copy of an output, the gutter after a reload,

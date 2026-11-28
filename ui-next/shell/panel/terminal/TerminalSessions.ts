@@ -13,6 +13,7 @@ import { TERMINAL_TOOL_ID } from './tool';
 //     entry stays, with the very feed the view over it was made for, until the tab closes, so what a person was reading stays readable;
 //   - it LEAVES a feed that can be left, where it closes any other, when the page goes away (`leave`) and when the registry itself ends (the window unmounts): the host holds a terminal that has a key for its lease,
 //     and the page that comes back finds it (T2-go). A tab the person closes is still a close: the shell ends;
+//   - it ATTACHES what it left when the page comes back from the back-forward cache (`resume`): no load follows to find those terminals, so each running host terminal that was left gets a new feed from `reattach`, as a reload gives one;
 //   - it never reads the feed and never writes to it: the view is the one reader (a feed has one);
 //   - it does NOT look for a session a target already has (A22 is the Logs tool's rule: reading one item's log twice is reading it). A press of "New terminal" is a new process, and so is a second shell in
 //     the same container: two sessions of one title are twins, which the strip already tells apart;
@@ -103,6 +104,13 @@ export type TerminalSessions = {
    * that comes back finds it. A feed that cannot be left is not touched, because the page may come back to it. The end of the registry leaves the same feeds, closes the others, and does not tell a feed twice.
    */
   readonly leave: () => void;
+  /**
+   * The page came back from the back-forward cache (`pageshow` with `persisted`, after the `leave` of its `pagehide`): every host terminal whose feed the page left and whose status says it runs (or starts) is attached again, with the
+   * target the window makes for the terminal (`TerminalSessionsOptions.reattach`), exactly as a reload attaches what it finds: the session is given a new feed in its place (the same tab, pane and place in the strip), the host replays the
+   * scrollback to it, and what the host says (the terminal ended while the page was away, another tab holds it, the host does not know it) is the new feed's status, as after a reload. A terminal this page lost before it went, one that was over,
+   * a feed that was not left and one the registry let go of are not touched, and a terminal the host does not have is not made. Once for each leave: a feed attached here is not left, so a second call does nothing.
+   */
+  readonly resume: () => void;
   /**
    * Asks every feed that can no longer be told when its lost terminal is free (`detached.unwatched`, its end not known) who holds it now, anew (`TerminalFeedHandle.refresh` with `fresh`): what a tab does when the person comes back to it. Answers whether any feed
    * was asked. No timer is behind it.
@@ -596,6 +604,31 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       for (const entry of [...entries.values()]) {
         if (!entry.ended && typeof entry.feed.leave === 'function') {
           leaveFeed(entry);
+        }
+      }
+    },
+
+    resume: () => {
+      const { reattach } = options;
+      if (reattach === undefined) {
+        return;
+      }
+
+      for (const [session, entry] of [...entries]) {
+        if (entry.ended || !entry.left || entry.plugin !== HOST || entries.get(session) !== entry) {
+          continue;
+        }
+
+        let state: TerminalFeedSnapshot['state'];
+        try {
+          ({ state } = entry.feed.getSnapshot());
+        } catch (error) {
+          warn(`[panel] ${entry.plugin} could not say whether the terminal runs`, error);
+          continue;
+        }
+
+        if (state === 'running' || state === 'starting') {
+          replaceFeed(session, entry, () => reattach(entry.feed.id ?? session, entry.feed), 'take the terminal back');
         }
       }
     },
