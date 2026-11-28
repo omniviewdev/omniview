@@ -535,7 +535,7 @@ func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
 	}
 	q.close(errors.New("done"))
 	for _, a := range answers {
-		<-a
+		_ = within(t, a, "a call is answered once the queue is closed") // applied, refused or closed: any
 	}
 	assert.Equal(t, 0, timers.live(), "no timer is left")
 	<-q.stopped
