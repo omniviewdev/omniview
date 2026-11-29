@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -205,7 +207,14 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 	// One cycle first: the manager and the runtime start what they keep for good (a poller, a reaper) on the first terminal.
 	warm, err := m.Start(Options{Command: []string{shell}}, nil)
 	require.NoError(t, err)
+	warmSession := m.session(t, warm.ID)
 	require.NoError(t, m.CloseSession(warm.ID))
+	// CloseSession can return while the ladder's observer is still running: the baseline is taken once it has finished.
+	select {
+	case <-warmSession.ladderDone:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the close ladder of the warm-up terminal never finished")
+	}
 	startPtys, startGoroutines := ptyDescriptors(t), settle()
 	// The count #698 asks for is 1,000; a short run (`go test -short`) does 50.
 	cycles := 1000
@@ -288,12 +297,22 @@ func TestShutdownWaitsForALadderWhoseSessionHasLeftTheTable(t *testing.T) {
 	m, _ := newTestManager(t)
 	running := make(chan struct{})
 	m.ladders.add(running)
+	// Shutdown says when it begins to wait for the ladders that run: the test releases the ladder only after that, so that a Shutdown
+	// that does not look at the book cannot pass.
+	waiting := make(chan struct{})
+	var once sync.Once
+	m.onLadderWait = func() { once.Do(func() { close(waiting) }) }
 	returned := make(chan struct{})
 	go func() { m.Shutdown(); close(returned) }()
 	select {
+	case <-waiting:
+	case <-time.After(settle):
+		require.FailNow(t, "Shutdown never began to wait for the close ladder that runs")
+	}
+	select {
 	case <-returned:
 		require.FailNow(t, "Shutdown returned with a close ladder still running")
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	m.ladders.remove(running)
 	close(running)
@@ -411,8 +430,11 @@ time.sleep(600)
 		<-holderEnded
 	})
 	// The probe passed, so the holder must write its pid: one that ends first is a failure, with what it said.
+	setup := time.After(60 * time.Second)
 	for waiting := true; waiting; {
 		select {
+		case <-setup:
+			require.FailNow(t, "the holder neither held a pts of the number nor ended within 60 s")
 		case <-holderEnded:
 			require.FailNow(t, "the holder ended before it held a pts of the number", "%v: %s", holderWaitErr, strings.TrimSpace(holderOutput.String()))
 		case <-time.After(10 * time.Millisecond):
@@ -484,4 +506,50 @@ func TestScanHoldersComparesTheDeviceAndNotTheTextOfTheLink(t *testing.T) {
 		return ours, true
 	}
 	assert.Equal(t, []int{100}, scanHolders(root, ours, at))
+}
+
+// A process that has exited and is waiting to be reaped is not a process of the terminal: the table leaves it out, so that it cannot
+// keep a ladder waiting for a kill that has nothing to end.
+func TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped(t *testing.T) {
+	dir := t.TempDir()
+	childFile := filepath.Join(dir, "child")
+	// The outer shell becomes `sleep`, which never waits: its child, which writes its pid and exits, stays a zombie.
+	holder := exec.Command("sh", "-c", "sh -c 'echo $$ > "+childFile+"' & exec sleep 60026")
+	require.NoError(t, holder.Start())
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	child := pidIn(t, childFile)
+	require.Eventually(t, func() bool { return exitedUnreaped(child) }, settle, 5*time.Millisecond, "the child never became a zombie")
+	table, ok := processTable()
+	require.True(t, ok)
+	for _, p := range table {
+		assert.NotEqual(t, child, p.pid, "a zombie is in the table")
+	}
+	assert.True(t, slices.ContainsFunc(table, func(p procInfo) bool { return p.pid == holder.Process.Pid }), "the live parent is")
+}
+
+// A process whose row cannot be read is not a process that is not there: the table is then incomplete, so that the ladder falls back to
+// the shell and the foreground group, while a process that has gone is skipped. (A directory where the stat file should be cannot be
+// read by anyone, whatever user the test runs as.)
+func TestTheProcessTableIsIncompleteWhenARowCannotBeRead(t *testing.T) {
+	root := t.TempDir()
+	row := "1 (init) S 0 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 100 0 0"
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "1"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "1", "stat"), []byte(row), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "2"), 0o700)) // a process that is gone: no stat file in its directory
+	table, ok := readTable(root)
+	require.True(t, ok, "a process that has gone is skipped")
+	assert.Len(t, table, 1)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "3", "stat"), 0o700)) // a row that is there and cannot be read
+	_, ok = readTable(root)
+	assert.False(t, ok, "a row that cannot be read makes the table incomplete")
+}
+
+// The state letter of a row is kept, and the letters of a process that has exited are told from the others.
+func TestAStatRowKeepsItsStateAndAZombieIsExited(t *testing.T) {
+	p, ok := parseStat(7, []byte("7 (x) Z 1 7 7 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 100 0 0"))
+	require.True(t, ok)
+	assert.Equal(t, byte('Z'), p.state)
+	assert.True(t, exited(p.state))
+	assert.False(t, exited('S'))
 }

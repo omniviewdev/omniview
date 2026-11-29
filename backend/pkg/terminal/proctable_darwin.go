@@ -24,6 +24,9 @@ func startOf(p *unix.KinfoProc) uint64 {
 	return uint64(p.Proc.P_starttime.Sec)*1_000_000 + uint64(p.Proc.P_starttime.Usec)
 }
 
+// listingSupported: see lineage.listing.
+const listingSupported = true
+
 // sessionKeyIsStable: see lineage.stableSession.
 const sessionKeyIsStable = false
 
@@ -36,8 +39,11 @@ func processTable() ([]procInfo, bool) {
 	table := make([]procInfo, 0, len(procs))
 	for i := range procs {
 		p := &procs[i]
+		if p.Proc.P_stat == zombie {
+			continue
+		}
 		table = append(table, procInfo{
-			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(p), start: startOf(p), tty: sessionOf(p),
+			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(p), start: startOf(p), tty: sessionOf(p), state: 0,
 		})
 	}
 	return table, true

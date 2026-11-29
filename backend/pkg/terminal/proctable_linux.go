@@ -4,9 +4,12 @@ package terminal
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -24,13 +27,14 @@ const (
 func parseStat(pid int, raw []byte) (procInfo, bool) {
 	end := bytes.LastIndexByte(raw, ')')
 	if end < 0 {
-		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0}, false
+		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0, state: 0}, false
 	}
 	fields := bytes.Fields(raw[end+1:])
 	// state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice threads itrealvalue starttime
 	if len(fields) <= statStarttime {
-		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0}, false
+		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0, state: 0}, false
 	}
+	state := fields[0][0]
 	ppid, e1 := strconv.Atoi(string(fields[statPpid]))
 	pgid, e2 := strconv.Atoi(string(fields[statPgrp]))
 	session, e3 := strconv.ParseUint(string(fields[statSession]), 10, 64)
@@ -39,18 +43,31 @@ func parseStat(pid int, raw []byte) (procInfo, bool) {
 	ttySigned, e5 := strconv.ParseInt(string(fields[statTTY]), 10, 64)
 	tty := uint64(ttySigned) & 0xffffffff //nolint:gosec,mnd // the low 32 bits of the printed value are the encoded device
 	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil {
-		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0}, false
+		return procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0, state: 0}, false
 	}
-	return procInfo{pid: pid, ppid: ppid, pgid: pgid, session: session, start: start, tty: tty}, true
+	return procInfo{pid: pid, ppid: ppid, pgid: pgid, session: session, start: start, tty: tty, state: state}, true
 }
 
 // sessionKeyIsStable: see lineage.stableSession.
 const sessionKeyIsStable = true
 
+// listingSupported says that the host can list the system's processes (see lineage.listing).
+const listingSupported = true
+
+// exited says that a process is one that has exited and is only waiting to be reaped (or is on its way out): it is no process of the
+// terminal that anything can still end, and it must not keep a ladder waiting.
+func exited(state byte) bool { return state == 'Z' || state == 'X' || state == 'x' }
+
 // processTable lists the processes from /proc, with the parent, group, session and start time of each: the fields after the command
-// name in /proc/<pid>/stat (the name is in parentheses and may hold anything, so the line is read from its last parenthesis).
-func processTable() ([]procInfo, bool) {
-	entries, err := os.ReadDir("/proc")
+// name in /proc/<pid>/stat (the name is in parentheses and may hold anything, so the line is read from its last parenthesis). Processes
+// that have exited are left out. A listing is complete or it is not given: a process that is gone by the time its row is read is
+// skipped, any other row that cannot be read or understood makes the table incomplete (false), so that the caller does not take the
+// absence of a row for the absence of a process.
+func processTable() ([]procInfo, bool) { return readTable("/proc") }
+
+// readTable is processTable of a /proc at root.
+func readTable(root string) ([]procInfo, bool) {
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, false
 	}
@@ -60,11 +77,18 @@ func processTable() ([]procInfo, bool) {
 		if convErr != nil {
 			continue
 		}
-		raw, readErr := os.ReadFile("/proc/" + entry.Name() + "/stat")
+		raw, readErr := os.ReadFile(root + "/" + entry.Name() + "/stat")
 		if readErr != nil {
-			continue
+			if errors.Is(readErr, fs.ErrNotExist) || errors.Is(readErr, syscall.ESRCH) {
+				continue
+			}
+			return nil, false
 		}
-		if p, ok := parseStat(pid, raw); ok {
+		p, ok := parseStat(pid, raw)
+		if !ok {
+			return nil, false
+		}
+		if !exited(p.state) {
 			table = append(table, p)
 		}
 	}

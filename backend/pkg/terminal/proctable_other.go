@@ -4,6 +4,9 @@ package terminal
 
 import "os"
 
+// listingSupported: see lineage.listing.
+const listingSupported = false
+
 // sessionKeyIsStable: see lineage.stableSession.
 const sessionKeyIsStable = false
 

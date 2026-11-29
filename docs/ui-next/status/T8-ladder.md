@@ -49,9 +49,53 @@ Pull request: https://github.com/omniviewdev/omniview/pull/834 (its body has the
 - `golangci-lint` v2.15.0 on the diff against `origin/main` (built with Go 1.27): 0 issues. `GOOS=darwin go vet ./backend/pkg/terminal`: clean.
 - `env -i HOME=$HOME PATH=<go1.27.4>:... LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu SEAM_SHELL=/bin/bash task local:seam -- terminal-core`: exit 0, PASS in webkit and chromium.
 
+## Controls, both halves (AGENTS rule 28; the method of #838)
+
+`bash docs/ui-next/status/T8-ladder/mutations.sh.txt` (33 controls; Linux, go1.27.4, `go test -short` on the whole package, as CI runs it). (a) = the named tests fail by their assertion and nothing undeclared fails (a co-guard is declared as the 6th member of a control). (b) = with the named tests and the co-guards skipped (`go test -skip`) the package passes: the fault goes undetected. A build failure, panic, race or timeout is refused, a control whose named tests do not fail is vacuous, and the script's status is nonzero otherwise. Run in four parts with `ONLY=` (the tool's time limit, load average 12 to 25); every one of the 33 ended `OK` at the head that carries this table (no code changed after the runs: the commit adds the script, this file and the replies).
+
+Four tests of the package fail by themselves on main with no fault in and are skipped in every run: the two of #838 and two of `channel_marks_test.go` (`TestAReplayGivesTheSameMarksAtTheSameOffsets` failed 6 of 400 runs and `TestTheRecordIsReadByItsCapabilityWithOffsetsExitStatusDirectoryAndTimes` 3 of 400, `-short -count=400`, on a clean worktree of `origin/main` `875f4da2a`). They are not fixed here.
+
+Co-guards are counted in the fourth column (a co-guard is allowed to fail, never required to); the ones with many are the faults at the centre of the ladder (`signalled-twice`, `snapshot-forgets-its-session`, `no-group-kill`, `master-never-closed`).
+
+| Control | Named test(s) that went red | Co-guards that also went red | (a) | (b) |
+|---|---|---|---|---|
+| `no-terminate-step` | `TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace`, `TestTheLadderSendsHangupAtOnceTerminateAtItsInstantAndKillAtTheGraceAndNotBefore` | 4 | red | pass |
+| `kill-at-the-term-instant` | `TestTheLadderSendsHangupAtOnceTerminateAtItsInstantAndKillAtTheGraceAndNotBefore` | 5 | red | pass |
+| `ladder-stops-with-the-shell` | `TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone`, `TestALadderWhoseShellEndedWithNothingLeftStopsItsTimersAndSendsNothingMore`, `TestALadderWhoseShellEndedWithAProcessLeftStillTerminatesAndKillsIt` | 5 | red | pass |
+| `no-session-scan` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone` | - | red | pass |
+| `reused-pid-trusted` | `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid` | - | red | pass |
+| `shell-start-ignored` | `TestALineageDoesNotTakeAProcessThatHasTheShellsPidButNotItsStartTime` | 1 | red | pass |
+| `signalled-twice` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse` | 8 | red | pass |
+| `no-identity-recheck` | `TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead` | 1 | red | pass |
+| `session-trusted-when-empty` | `TestALineageForgetsItsSessionWhenNothingOfItIsLeft` | - | red | pass |
+| `no-holder-scan` | `TestTheCloseLadderKillsADaemonThatLeftEveryGroupButStillHoldsTheTerminal`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn` | 2 | red | pass |
+| `shutdown-does-not-wait` | `TestShutdownWaitsForTheLadderAndEndsWhatOutlivesItsShell` | 1 | red | pass |
+| `no-descendants` | `TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone` | 2 | red | pass |
+| `no-group-kill` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone`, `TestALineageLooksAtEachProcessRightBeforeItsOwnSignal`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession` | - | red | pass |
+| `master-never-closed` | `TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess` | 3 | red | pass |
+| `holders-by-device-number-only` | `TestTheCloseLadderLeavesAProcessThatHoldsTheSameNumberInAnotherDevptsInstance`, `TestScanHoldersComparesTheDeviceAndNotTheTextOfTheLink` | - | red | pass |
+| `holder-of-another-terminal-taken` | `TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts`, `TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell` | - | red | pass |
+| `session-key-kept-after-the-shell` | `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone` | 1 | red | pass |
+| `term-at-1400ms` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | - | red | pass |
+| `grace-at-1s` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | - | red | pass |
+| `kill-at-the-term-instant-in-hangup` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | 2 | red | pass |
+| `rungs-not-ordered` | `TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered` | 1 | red | pass |
+| `unreadable-table-is-empty` | `TestALineageThatCannotReadTheTableIsNotEmpty` | - | red | pass |
+| `group-of-a-holder-signalled` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession` | 2 | red | pass |
+| `identity-looked-at-once` | `TestALineageLooksAtEachProcessRightBeforeItsOwnSignal` | - | red | pass |
+| `stable-session-ignored` | `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone` | - | red | pass |
+| `ladder-book-not-read` | `TestShutdownWaitsForALadderWhoseSessionHasLeftTheTable` | 1 | red | pass |
+| `negative-tty-row-dropped` | `TestAStatRowWhoseTtyNumberIsNegativeIsStillRead` | - | red | pass |
+| `kill-overtakes-the-terminate` | `TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup` | - | red | pass |
+| `observer-stops-without-the-delivery-lock` | `TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered` | - | red | pass |
+| `unsupported-listing-keeps-the-ladder` | `TestALineageWhereProcessesCannotBeListedIsEmptyWhenTheShellHasEnded` | - | red | pass |
+| `snapshot-forgets-its-session` | `TestASnapshotKeepsTheSessionItWasJudgedBy` | 9 | red | pass |
+| `zombie-in-the-table` | `TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped` | - | red | pass |
+| `unreadable-row-skipped` | `TestTheProcessTableIsIncompleteWhenARowCannotBeRead` | - | red | pass |
+
 ## Not verified
 
-- macOS: nothing of this ran there (the reviewer's macOS list: `go test -race -count=3` of the package; the real-process and leak tests need a macOS twin; HOW-WE-WORK section 18 with a `yes` child holding unread output; that `kern.proc.all` gives the same `e_tdev` to every member of a session and -1 after `setsid`; that start times differ for a reused pid; the seam `terminal-core` with zsh). `proctable_darwin.go` compiles (`GOOS=darwin go vet`), no more. What must be run on macOS: (1) `go test -race -count=3 ./backend/pkg/terminal/` for `TestTheLadder*`, `TestALineage*`, `TestALadder*` (platform-free) and a macOS twin of the three real-process tests in `close_ladder_linux_test.go` and the leak test (they are `//go:build linux`; the /dev/ptmx count is `lsof`/`/dev/fd`-based there); (2) the claim of HOW-WE-WORK section 18: a process cannot finish exiting while its tty holds unread output: close a terminal with a SIGHUP-ignoring `yes` child under flow control and check it is gone within the grace plus `closeWait`; (3) that `sysctl kern.proc.all` reports the same session record (`e_sess`) for every member of a session, and a start time that does not repeat for a reused pid; (4) the seam `terminal-core` with zsh.
+- macOS: nothing of this ran there (the reviewer's macOS list: `go test -race -count=3` of the package; the real-process and leak tests need a macOS twin; HOW-WE-WORK section 18 with a `yes` child holding unread output; that `kern.proc.all` gives the same `e_tdev` (the session key used here; `e_sess` is empty on XNU) to every member of a session, and no controlling terminal (-1) to a process after `setsid`, and that it stays on the processes that did not call `setsid` (a double-forked job); that start times differ for a reused pid; the seam `terminal-core` with zsh). `proctable_darwin.go` compiles (`GOOS=darwin go vet`), no more. What must be run on macOS: (1) `go test -race -count=3 ./backend/pkg/terminal/` for `TestTheLadder*`, `TestALineage*`, `TestALadder*` (platform-free) and a macOS twin of the three real-process tests in `close_ladder_linux_test.go` and the leak test (they are `//go:build linux`; the /dev/ptmx count is `lsof`/`/dev/fd`-based there); (2) the claim of HOW-WE-WORK section 18: a process cannot finish exiting while its tty holds unread output: close a terminal with a SIGHUP-ignoring `yes` child under flow control and check it is gone within the grace plus `closeWait`; (3) that `sysctl kern.proc.all` reports the same session record (`e_sess`) for every member of a session, and a start time that does not repeat for a reused pid; (4) the seam `terminal-core` with zsh.
 - Windows: the file is `!windows`.
 - Controls removed assertion by assertion (the second half of HOW-WE-WORK section 5): each control trips its named tests (the script checks it); the same fault was not run with each assertion removed, one by one.
 

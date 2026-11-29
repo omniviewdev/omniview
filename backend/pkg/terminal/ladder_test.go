@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -31,6 +30,21 @@ type recordedLadder struct {
 	// unreadable makes the listing of the terminal's processes fail, which is not the same as finding none.
 	unreadable bool
 	exitOnce   sync.Once
+	// events is what the ladder did, in order: "kill" and "finish".
+	events []string
+}
+
+// event writes down what the ladder did.
+func (r *recordedLadder) event(what string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, what)
+}
+
+func (r *recordedLadder) happened() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.events...)
 }
 
 // exit says the shell has ended, once: the observer of the ladder is released when the test ends.
@@ -65,10 +79,11 @@ func newRecordedLadder() *recordedLadder {
 		},
 		kill: func() {
 			r.mu.Lock()
-			defer r.mu.Unlock()
 			r.killed++
+			r.mu.Unlock()
+			r.event("kill")
 		},
-		finish: func() {}, delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
+		finish: func() { r.event("finish") }, arrived: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
 	}
 	return r
 }
@@ -179,22 +194,29 @@ func lineageOn(table *[]procInfo, k *kills) *lineage {
 		return 0, false
 	}
 	l.kill = k.send
+	// The host's identity is a fixture's too, so that no test depends on the pid and group the runner has.
+	l.ownPid, l.ownGroup, l.listing = hostPid, hostGroup, true
 	return l
 }
+
+// The host of the fixtures: a pid and a group that no fixture process has.
+const (
+	hostPid   = 7777
+	hostGroup = 7776
+)
 
 // One shell, its job in a group of its own (same session), a child that called setsid and a grandchild of that child, a stranger's
 // process, and the host's own: the terminal's are the first four, signalled by pid and by group, and the host's group never.
 func TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse(t *testing.T) {
-	own := os.Getpid()
 	table := []procInfo{
 		{pid: 1, ppid: 0, pgid: 1, session: 1, start: 1},
-		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},  // the shell, the leader of its session
-		{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11}, // a job in a group of its own
-		{pid: 102, ppid: 1, pgid: 102, session: 100, start: 12},   // a daemonized job: handed to init, still in the session
-		{pid: 200, ppid: 100, pgid: 200, session: 200, start: 20}, // called setsid
-		{pid: 201, ppid: 200, pgid: 200, session: 200, start: 21}, // its child
-		{pid: 300, ppid: 1, pgid: 300, session: 300, start: 30},   // a stranger's
-		{pid: own, ppid: 100, pgid: syscall.Getpgrp(), session: 100, start: 40},
+		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},            // the shell, the leader of its session
+		{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11},           // a job in a group of its own
+		{pid: 102, ppid: 1, pgid: 102, session: 100, start: 12},             // a daemonized job: handed to init, still in the session
+		{pid: 200, ppid: 100, pgid: 200, session: 200, start: 20},           // called setsid
+		{pid: 201, ppid: 200, pgid: 200, session: 200, start: 21},           // its child
+		{pid: 300, ppid: 1, pgid: 300, session: 300, start: 30},             // a stranger's
+		{pid: hostPid, ppid: 100, pgid: hostGroup, session: 100, start: 40}, // the host's own: in the session, and never signalled
 	}
 	k := &kills{}
 	l := lineageOn(&table, k)
@@ -391,13 +413,14 @@ func TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession(t 
 }
 
 // A step is delivered only after the one before it is: a reading of the table for the hangup that takes longer than the terminate's
-// instant does not let the terminate overtake it.
+// instant does not let the terminate overtake it. The test waits for the terminate to be waiting for its turn (the ladder says so), then
+// for it not to be delivered meanwhile (a wait for something not to happen can only get weaker on a busy machine).
 func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) {
 	r := newRecordedLadder()
 	t.Cleanup(r.exit)
 	hangupStarted, release := make(chan struct{}), make(chan struct{})
 	inner := r.signal
-	terminateTried := make(chan struct{})
+	terminateTried, terminateWaits := make(chan struct{}), make(chan struct{})
 	r.signal = func(sig syscall.Signal) bool {
 		switch sig { //nolint:exhaustive // only the two steps that are ordered
 		case syscall.SIGHUP:
@@ -408,22 +431,119 @@ func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) 
 		}
 		return inner(sig)
 	}
+	r.arrived = func(sig syscall.Signal) {
+		if sig == syscall.SIGTERM {
+			close(terminateWaits)
+		}
+	}
 	ran := make(chan struct{})
 	go func() { r.run(r.exited); close(ran) }()
 	<-hangupStarted
-	// The clock reaches the terminate's instant while the hangup is still being delivered.
 	advanced := make(chan struct{})
 	go func() { r.clock.Advance(HangupTerm); close(advanced) }()
-	// A terminate that is delivered while the hangup still is not is seen here; one that waits for it is not (the wait for something not to
-	// happen can only get weaker on a busy machine).
+	select {
+	case <-terminateWaits:
+	case <-time.After(settle):
+		require.FailNow(t, "the terminate never came to wait for its turn")
+	}
 	select {
 	case <-terminateTried:
-	case <-time.After(100 * time.Millisecond):
+		require.FailNow(t, "the terminate was delivered while the hangup was still being delivered")
+	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
 	<-ran
 	<-advanced
 	assert.Equal(t, []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM}, r.signals(), "the hangup first, then the terminate")
+}
+
+// The kill never overtakes a terminate that is pending, even when the hangup is delivered late and both callbacks wait for it: the
+// kill is queued first here, and the terminate still comes before it.
+func TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup(t *testing.T) {
+	r := newRecordedLadder()
+	t.Cleanup(r.exit)
+	hangupStarted, release := make(chan struct{}), make(chan struct{})
+	inner := r.signal
+	r.signal = func(sig syscall.Signal) bool {
+		if sig == syscall.SIGHUP {
+			close(hangupStarted)
+			<-release
+		}
+		return inner(sig)
+	}
+	killWaits := make(chan struct{})
+	r.arrived = func(sig syscall.Signal) {
+		if sig == syscall.SIGKILL {
+			close(killWaits)
+		}
+	}
+	ran := make(chan struct{})
+	go func() { r.run(r.exited); close(ran) }()
+	<-hangupStarted
+	var steps sync.WaitGroup
+	steps.Add(2)
+	go func() { defer steps.Done(); r.step(syscall.SIGKILL) }()
+	<-killWaits // the kill is the first to ask for its turn
+	go func() { defer steps.Done(); r.step(syscall.SIGTERM) }()
+	close(release)
+	<-ran
+	steps.Wait()
+	assert.Equal(t, []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM, syscall.SIGKILL}, r.signals(), "hangup, terminate, kill")
+}
+
+// The ladder is not over while a signal is on its way: the observer that finds nothing left waits for the step that is being delivered,
+// and the kill is sent before the ladder reports that it has finished.
+func TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered(t *testing.T) {
+	r := newRecordedLadder()
+	t.Cleanup(r.exit)
+	r.present = false
+	killStarted, release := make(chan struct{}), make(chan struct{})
+	inner := r.signal
+	r.signal = func(sig syscall.Signal) bool {
+		if sig == syscall.SIGKILL {
+			close(killStarted)
+			<-release
+		}
+		return inner(sig)
+	}
+	r.run(r.exited)
+	stepped := make(chan struct{})
+	go func() { r.step(syscall.SIGTERM); r.step(syscall.SIGKILL); close(stepped) }()
+	<-killStarted
+	r.exit() // the shell ends: the observer finds nothing left while the kill is on its way
+	r.waitChecked(t)
+	select {
+	case <-time.After(50 * time.Millisecond):
+	case <-stepped:
+	}
+	assert.Equal(t, []string(nil), r.happened(), "the ladder has neither killed nor finished while the kill is being delivered")
+	close(release)
+	<-stepped
+	require.Eventually(t, func() bool { return len(r.happened()) == 2 }, settle, time.Millisecond)
+	assert.Equal(t, []string{"kill", "finish"}, r.happened(), "the kill, then the end of the ladder")
+}
+
+// Where the system cannot list processes the ladder is over when the shell is: nothing else is known of the terminal.
+func TestALineageWhereProcessesCannotBeListedIsEmptyWhenTheShellHasEnded(t *testing.T) {
+	table := []procInfo{}
+	l := lineageOn(&table, &kills{})
+	l.listing = false
+	assert.False(t, l.empty(true), "the shell lives")
+	assert.True(t, l.empty(false), "the shell has ended and there is nothing else to look for")
+}
+
+// What one reading found is judged by what that reading knew: a later reading that finds nothing and forgets the session does not change
+// it.
+func TestASnapshotKeepsTheSessionItWasJudgedBy(t *testing.T) {
+	table := []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10, tty: 5}}
+	l := lineageOn(&table, &kills{})
+	snap, ok := l.scan(true)
+	require.True(t, ok)
+	table = nil
+	_, ok = l.scan(false) // finds nothing: the lineage forgets its session
+	require.True(t, ok)
+	assert.Equal(t, uint64(100), snap.session)
+	assert.True(t, snap.owned(procInfo{pid: 100, pgid: 100, session: 100, start: 10, tty: 5, ppid: 50, state: 0}))
 }
 
 // A table that could not be read is not a table that has nothing in it: the ladder keeps its steps.

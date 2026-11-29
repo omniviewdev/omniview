@@ -126,6 +126,8 @@ type Manager struct {
 	clock clock
 	// ladders are the close ladders that run.
 	ladders *ladderBook
+	// onLadderWait, when set, is called each time Shutdown begins to wait for the ladders that run (the tests' view of it).
+	onLadderWait func()
 }
 
 // endedMemory is how many ended sessions' ids the manager remembers.
@@ -154,7 +156,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
 		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
-		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(),
+		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil,
 	}
 	go m.forwardSignals()
 	go m.shutdownWhenDone()
@@ -337,10 +339,10 @@ func (s *session) hangup(term, grace time.Duration) {
 			signalForeground(cmd, master, sig)
 			_ = cmd.Process.Signal(sig)
 		},
-		empty:    func() bool { return l.empty(shellLives()) },
-		kill:     cancel,
-		finish:   func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
-		delivery: sync.Mutex{}, mu: sync.Mutex{},
+		empty:   func() bool { return l.empty(shellLives()) },
+		kill:    cancel,
+		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
+		arrived: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{},
 		timers:  nil,
 		stopped: false,
 	}
@@ -1257,6 +1259,9 @@ func (m *Manager) awaitLadders() {
 		running := m.ladders.pending()
 		if len(running) == 0 {
 			return
+		}
+		if m.onLadderWait != nil {
+			m.onLadderWait()
 		}
 		for _, done := range running {
 			select {

@@ -19,6 +19,8 @@ type procInfo struct {
 	start   uint64
 	// tty names the process's controlling terminal (the device number the system gives it); zero when it has none.
 	tty uint64
+	// state is the system's letter for what the process is doing ('Z' is one that has exited and is not reaped yet); zero where unknown.
+	state byte
 }
 
 // lineage is every process that belongs to a terminal: those of the shell's session (the shell, its foreground program, its jobs,
@@ -42,31 +44,56 @@ type lineage struct {
 	holders    func() ([]int, uint64)
 	shellStart uint64
 	kill       func(pid int, sig syscall.Signal)
+	// ownPid and ownGroup are the host's: never listed as a member, and its group never signalled.
+	ownPid, ownGroup int
+	// listing says that the system can list processes at all: where it cannot, the ladder falls back to the shell and the foreground
+	// group, and an unreadable table is the way things are and not a failure that may pass.
+	listing bool
 }
 
 func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
 	return &lineage{
 		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{}, stableSession: sessionKeyIsStable,
 		list: processTable, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
-		kill: func(pid int, sig syscall.Signal) { _ = syscall.Kill(pid, sig) },
+		kill:   func(pid int, sig syscall.Signal) { _ = syscall.Kill(pid, sig) },
+		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
 }
 
-// refresh reads the table and returns the terminal's processes now, and whether the table could be read. The shell is the process with
-// its pid and the start time it had at its spawn, and only while it has not been reaped (a reaped shell's pid may be anyone's); a session
-// is never reused while a process of it lives, so the session's members are found either way. What was seen before counts while it is
-// the same process (same start time). It keeps nothing but the table and the set it returns (no index of the table): it runs
-// after the terminal has ended, when the host's heap is read.
+// snapshot is what one reading of the table found: the terminal's processes, and the session and controlling terminal they were
+// judged by, which are the values of that reading and no later one's.
+type snapshot struct {
+	members      []procInfo
+	session, tty uint64
+}
+
+// owned says whether a process is in the terminal's own session or has its controlling terminal: the group of such a process is
+// the terminal's (a group lies in one session). A process found by what it holds, or as a descendant of one that left the session, says
+// nothing of its group, which may hold what is not the terminal's.
+func (s snapshot) owned(p procInfo) bool {
+	return (s.session != 0 && p.session == s.session) || (s.tty != 0 && p.tty == s.tty)
+}
+
+// refresh reads the table and returns the terminal's processes now, and whether the table could be read.
 func (l *lineage) refresh(shellLives bool) ([]procInfo, bool) {
+	snap, ok := l.scan(shellLives)
+	return snap.members, ok
+}
+
+// scan reads the table and finds the terminal's processes. The shell is the process with its pid and the start time it had at its spawn,
+// and only while it has not been reaped (a reaped shell's pid may be anyone's); where the key of a session is stable the session's
+// members are found after the shell is gone too. What was seen before counts while it is the same process (same start time). It keeps
+// nothing but the table and the set it returns (no index of the table): it runs after the terminal has ended, when the host's heap is read.
+func (l *lineage) scan(shellLives bool) (snapshot, bool) {
 	scansRunning.Add(1)
 	defer scansRunning.Add(-1)
 	table, ok := l.list()
 	if !ok {
-		return nil, false
+		return snapshot{members: nil, session: 0, tty: 0}, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	members := &memberSet{own: os.Getpid(), byPid: map[int]procInfo{}}
+	members := &memberSet{own: l.ownPid, byPid: map[int]procInfo{}}
 	l.seed(members, table, shellLives)
 	members.descend(table)
 	// Nothing is left of the terminal: its session id is free for anyone, and is not trusted again.
@@ -78,7 +105,7 @@ func (l *lineage) refresh(shellLives bool) ([]procInfo, bool) {
 	for _, p := range members.byPid {
 		out = append(out, p)
 	}
-	return out, true
+	return snapshot{members: out, session: l.session, tty: l.tty}, true
 }
 
 // scansRunning counts the reads of the process table that are going on: a table is alive for a moment, and a reading of the host's heap
@@ -165,15 +192,12 @@ func (l *lineage) sessionHeld(table []procInfo) bool {
 	return false
 }
 
-// owned says whether a process is in the terminal's own session or has its controlling terminal: the group of such a process is
-// the terminal's (a group lies in one session). A process found by what it holds, or as a descendant of one that left the session, says
-// nothing of its group, which may hold what is not the terminal's.
-func (l *lineage) owned(p procInfo) bool {
-	return (l.session != 0 && p.session == l.session) || (l.tty != 0 && p.tty == l.tty)
-}
-
 // empty says that the table could be read and nothing of the terminal is in it: a table that could not be read says nothing.
 func (l *lineage) empty(shellLives bool) bool {
+	if !l.listing {
+		// The system cannot list processes: nothing but the shell is known, and it is gone when it has been reaped.
+		return !shellLives
+	}
 	members, ok := l.refresh(shellLives)
 	return ok && len(members) == 0
 }
@@ -185,14 +209,14 @@ func (l *lineage) empty(shellLives bool) bool {
 // listed (its pid was reused) is not signalled: what remains is the moment between that look and the kill(2) itself, which the
 // system's numeric kill cannot close. A stopped process gets no signal but a kill until it is continued, so cont continues them after.
 func (l *lineage) signal(sig syscall.Signal, shellLives, cont bool) bool {
-	members, ok := l.refresh(shellLives)
+	snap, ok := l.scan(shellLives)
 	if !ok {
 		return false
 	}
-	own := syscall.Getpgrp()
+	members, own := snap.members, l.ownGroup
 	groups := map[int][]procInfo{}
 	for _, p := range members {
-		if l.owned(p) && p.pgid > 1 && p.pgid != own {
+		if snap.owned(p) && p.pgid > 1 && p.pgid != own {
 			groups[p.pgid] = append(groups[p.pgid], p)
 		}
 	}
@@ -202,7 +226,7 @@ func (l *lineage) signal(sig syscall.Signal, shellLives, cont bool) bool {
 		}
 	}
 	for _, p := range members {
-		if _, covered := groups[p.pgid]; covered && l.owned(p) {
+		if _, covered := groups[p.pgid]; covered && snap.owned(p) {
 			continue
 		}
 		if l.same(p) {
@@ -258,6 +282,13 @@ type ladder struct {
 	// finish is called once, when the ladder has nothing more to do: after its kill, or when nothing of the terminal was left.
 	finish func()
 
+	// arrived, when set, is told of every step as it begins to wait for its turn (the tests' view of the order).
+	arrived func(sig syscall.Signal)
+	// termDone is closed when the terminate step is over (delivered, or cancelled): the kill waits for it, so that the terminate always
+	// comes before it whenever it is pending.
+	termDone chan struct{}
+	termOnce sync.Once
+
 	// delivery orders the steps: a step is delivered only after the one before it is, whatever the clock says.
 	delivery sync.Mutex
 	mu       sync.Mutex
@@ -280,6 +311,9 @@ func (l *ladder) run(exited <-chan struct{}) {
 	go func() {
 		<-exited
 		if l.empty() {
+			// After the step that is being delivered, if one is: the ladder is not over while a signal is on its way.
+			l.delivery.Lock()
+			defer l.delivery.Unlock()
 			l.stop()
 		}
 	}()
@@ -292,6 +326,15 @@ func (l *ladder) send(sig syscall.Signal) {
 }
 
 func (l *ladder) step(sig syscall.Signal) {
+	if l.arrived != nil {
+		l.arrived(sig)
+	}
+	switch sig { //nolint:exhaustive // only the two steps that come late
+	case syscall.SIGKILL:
+		<-l.termDone
+	case syscall.SIGTERM:
+		defer l.endTerm()
+	}
 	l.delivery.Lock()
 	defer l.delivery.Unlock()
 	l.mu.Lock()
@@ -307,6 +350,9 @@ func (l *ladder) step(sig syscall.Signal) {
 	}
 }
 
+// endTerm says that the terminate step is over.
+func (l *ladder) endTerm() { l.termOnce.Do(func() { close(l.termDone) }) }
+
 // stop ends the ladder: its steps that have not run are cancelled.
 func (l *ladder) stop() {
 	l.mu.Lock()
@@ -318,6 +364,7 @@ func (l *ladder) stop() {
 	for _, t := range l.timers {
 		t.Stop()
 	}
+	l.endTerm()
 }
 
 // ladderBook is the close ladders that have started and not finished, whatever became of their sessions: a host that quits waits for
