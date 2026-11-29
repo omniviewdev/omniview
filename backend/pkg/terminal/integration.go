@@ -211,6 +211,7 @@ func prepareInjection(kind shellKind, env []string) (_ *injection, err error) {
 		}
 		original = originalOf(env, "ZDOTDIR")
 		inj.env = []string{"ZDOTDIR=" + inj.dir}
+		inj.env = append(inj.env, userPathEnv(env)...)
 	case kindFish:
 		vendor := filepath.Join(inj.dir, "data", "fish", "vendor_conf.d")
 		if err = os.MkdirAll(vendor, 0o700); err != nil {
@@ -232,6 +233,9 @@ func prepareInjection(kind shellKind, env []string) (_ *injection, err error) {
 		}
 		// No -l: the script emulates the login (/etc/profile, then the first of ~/.bash_profile, ~/.bash_login and ~/.profile).
 		inj.args = []string{"--rcfile", script, "-i"}
+		// The script's second line is the system profile it runs, which is /etc/profile.
+		original = systemProfile()
+		inj.env = userPathEnv(env)
 	case kindPwsh:
 		script := filepath.Join(inj.dir, "integration.ps1")
 		if err = copyScript("integration_scripts/pwsh/integration.ps1", script); err != nil {
@@ -254,6 +258,14 @@ func prepareInjection(kind shellKind, env []string) (_ *injection, err error) {
 		return nil, fmt.Errorf("writing to the integration channel: %w", err)
 	}
 	return inj, nil
+}
+
+// userPathEnv is the variable that hands the user's PATH entries to the script of a shell whose login runs path_helper.
+func userPathEnv(env []string) []string {
+	if entries := userPathEntries(envValue(env, "PATH")); entries != "" {
+		return []string{userPathVariable + "=" + entries}
+	}
+	return nil
 }
 
 // originalOf is how the script learns the user's value of a variable the injection takes over: "s:<value>" or "u:".

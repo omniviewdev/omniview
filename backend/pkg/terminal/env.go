@@ -49,7 +49,9 @@ func environmentOf(probe shellenv.ProbeResult) Environment {
 // flags, what a framework publishes). The shell is started as an interactive login shell (shellenv.Resolve):
 // the user's startup files run once, on the environment a Terminal.app window starts from. (Started from the
 // restored environment they ran on a PATH that /usr/libexec/path_helper had already put in order, and
-// path_helper then moved the user's directories behind the system's.)
+// path_helper then moved the user's directories behind the system's.) path_helper still runs in the login profile
+// and still moves the launch PATH's directories behind the system's; the shell integration of bash and zsh puts them
+// back in front, once, after the system's profile and before the user's files (path_order.go, #698 item 11).
 //
 // Out of the launch environment come the variables that are the host's own or that describe the terminal
 // the host was launched from, which is not this one (hostPrivate). What is added is what a terminal emulator

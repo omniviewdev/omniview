@@ -11,6 +11,9 @@
 # user's own .zshenv with the user's ZDOTDIR. The other files of this directory do the same for their namesakes, so
 # the user's files run in the order zsh would have run them and are never edited. The last of them gives ZDOTDIR back.
 typeset -g __omniview_shim=${ZDOTDIR-} __omniview_nonce= __omniview_zd_set=0 __omniview_zd_val= __omniview_fd= __omniview_line=
+# The entries to put back in front of the PATH (see .zprofile): taken out of the environment before any file of the user's runs.
+typeset -g __omniview_user_path=${OMNIVIEW_USER_PATH-}
+unset OMNIVIEW_USER_PATH
 {
   if IFS= read -r -t 5 -u 3 __omniview_nonce && IFS= read -r -t 5 -u 3 __omniview_line; then
     # A descriptor above 9 is not inherited by the programs the user starts.
@@ -26,10 +29,26 @@ typeset -g __omniview_shim=${ZDOTDIR-} __omniview_nonce= __omniview_zd_set=0 __o
 unset __omniview_line
 if [[ -z $__omniview_nonce ]]; then
   # No channel from the host: this is a shell that only inherited the shim. Behave as zsh would without it.
-  unset ZDOTDIR __omniview_shim
+  unset ZDOTDIR __omniview_shim __omniview_user_path
 else
   if (( __omniview_zd_set )); then ZDOTDIR=$__omniview_zd_val; else unset ZDOTDIR; fi
   [[ -r ${ZDOTDIR:-$HOME}/.zshenv ]] && builtin source ${ZDOTDIR:-$HOME}/.zshenv
+  # The user's .zshenv may have ordered the PATH: the entries to put back keep the order the PATH has now (see .zprofile).
+  __omniview_list=$PATH: __omniview_rest=
+  while [[ -n $__omniview_list ]]; do
+    __omniview_entry=${__omniview_list%%:*}
+    __omniview_list=${__omniview_list#*:}
+    case ":$__omniview_user_path:" in
+      *":$__omniview_entry:"*)
+        case ":$__omniview_rest:" in
+          *":$__omniview_entry:"*) ;;
+          *) __omniview_rest=${__omniview_rest:+$__omniview_rest:}$__omniview_entry ;;
+        esac
+        ;;
+    esac
+  done
+  __omniview_user_path=$__omniview_rest
+  unset __omniview_list __omniview_rest __omniview_entry
   __omniview_zd_set=${+ZDOTDIR} __omniview_zd_val=${ZDOTDIR-}
   export ZDOTDIR=$__omniview_shim
 fi
