@@ -30,8 +30,8 @@ type Declare = (publish: Publish) => {
 type Registration = { readonly dependencies: readonly Specifier[]; readonly declare: Declare };
 type Exports = ReadonlyMap<string, Callable>;
 
-/** Native admission parsed the whole AST: exactly one anonymous register, declarative linking, no follow-on import.
- * ReadExtensionAsset checks these same bytes under the verified pin and Running generation. Never call this on a URL. */
+/** The one anonymous `System.register` of a role module's text, linked only to the shared names. ReadExtensionAsset answered these bytes
+ * for the generation of the binding while that load of the plugin was current. Never call this on a URL. */
 function registration(source: string, role: Role): Registration {
   if (typeof source !== 'string' || !source.length || source.length > MAX_BYTES ||
       (source.length > MAX_BYTES / 3 && new Blob([source]).size > MAX_BYTES)) {
@@ -120,7 +120,7 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
   const { PluginManager } = await import('@omniviewdev/runtime/api');
   check();
   const peer = binding.offer.slice(0, binding.offer.indexOf('/'));
-  const read = PluginManager.ReadExtensionAsset(peer, binding.contributorPin, binding.contributorGeneration, role);
+  const read = PluginManager.ReadExtensionAsset(peer, binding.contributorGeneration, role);
   const cancel = () => {
     void read.cancel().catch(() => { /* The lease, not native cancellation, fences the response. */ });
   };

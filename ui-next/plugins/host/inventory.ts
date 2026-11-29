@@ -12,7 +12,7 @@ export type InstalledPlugin = {
   readonly enabled: boolean;
   readonly phase: string;
   readonly hasPage?: boolean | null;
-  readonly extension?: { readonly pin: string; readonly generation: string; readonly pageDigest?: string } | null;
+  readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
   readonly metadata: { readonly name: string };
   readonly incompatible?: unknown;
 };
@@ -33,7 +33,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
         const incompatible = readIncompatibility(plugin.incompatible);
         return {
           id: plugin.id,
-          ...(plugin.hasPage === true && plugin.extension?.pageDigest ? { artifact: { pin: plugin.extension.pin, generation: plugin.extension.generation } } : {}),
+          ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),

@@ -145,8 +145,8 @@ export function LoadPlugin(id: string, opts: $models.LoadPluginOptions | null): 
     });
 }
 
-export function ReadExtensionAsset(id: string, pin: string, generation: string, role: string): $CancellablePromise<string> {
-    return $Call.ByID(242585811, id, pin, generation, role);
+export function ReadExtensionAsset(id: string, generation: string, role: string): $CancellablePromise<string> {
+    return $Call.ByID(242585811, id, generation, role);
 }
 
 export function ReloadPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {

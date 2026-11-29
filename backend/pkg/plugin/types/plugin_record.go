@@ -14,24 +14,21 @@ type PluginInfo struct {
 	Origin         string `json:"origin"`
 	FrontendModule string `json:"frontendModule"`
 	ReleaseChannel string `json:"releaseChannel"`
-	// HasPage is known only for an inventoried archive. A route-less package
-	// does not require discovery or evaluation of an ordinary page entry.
-	HasPage          *bool            `json:"hasPage,omitempty"`
-	Extension        *ExtensionSource `json:"extension,omitempty"`
-	ExtensionRefused bool             `json:"extensionRefused,omitempty"`
+	// HasPage is known only for a package that ships an extension manifest. A route-less
+	// package does not require discovery or evaluation of an ordinary page entry.
+	HasPage   *bool            `json:"hasPage,omitempty"`
+	Extension *ExtensionSource `json:"extension,omitempty"`
 	// Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
 }
 
-// ExtensionSource carries static facts, not authority to load or run a module.
-// The host's canonical decoder admits Manifest and checks the exact role exports.
+// ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
+// issues on every load: a reload, an update or a rebuild gives the plugin a new one, and everything bound to the old
+// one is dropped. It carries static facts, not authority to load or run a module.
 type ExtensionSource struct {
-	Pin        string   `json:"pin"`
-	PageDigest string   `json:"pageDigest,omitempty"`
-	Generation string   `json:"generation"`
-	Manifest   string   `json:"manifest"`
-	Features   []string `json:"features"`
-	Views      []string `json:"views"`
+	Generation string `json:"generation"`
+	Manifest   string `json:"manifest,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // PluginRecord is the host-side runtime state for a managed plugin.

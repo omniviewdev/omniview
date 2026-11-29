@@ -1,5 +1,3 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';
@@ -28,9 +26,9 @@ const offers = [
 ];
 const bindings = offers.map(o => ({ offer: o.id, target: `owner/${o.kind === 'section' ? 'facts' : o.kind === 'menu' ? 'actions' : 'views'}`,
   ...(o.id === 'describe' ? { when: [{ field: 'fact', equals: 'yes' }] } : {}) }));
-const owner: ExtensionSource = { id: 'owner', pin: `sha256:${'a'.repeat(64)}`, generation: 'owner-one', ordinaryReady: true, features: [], views: [],
+const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
-const peer: ExtensionSource = { id: 'peer', pin: `sha256:${'b'.repeat(64)}`, generation: 'peer-one', ordinaryReady: false, features: names, views: ['panel'],
+const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings }) };
 function response(source: string | Promise<string>): PromiseLike<string> & { readonly cancel: () => Promise<void> } {
   return Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
@@ -54,7 +52,6 @@ async function host() {
 }
 
 beforeAll(() => {
-  vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('TextEncoder', TextEncoder);
   vi.stubGlobal('__roleInvocation', invoke);
 });
 afterAll(() => vi.unstubAllGlobals());
@@ -67,7 +64,7 @@ afterEach(() => {
 });
 
 describe('foreground scalar execution', () => {
-  it('lists and selects openView without reading code; shares pinned feature code, never a projection, invocation or result', async () => {
+  it('lists and selects openView without reading code; shares the feature code of one generation, never a projection, invocation or result', async () => {
     const { a, demand } = await host();
     await expect(evaluateExtensionFeature(a, demand('jump'))).rejects.toThrow('Feature unavailable');
     await expect(evaluateExtensionFeature(a, demand('panel'))).rejects.toThrow('Feature unavailable');
@@ -75,7 +72,7 @@ describe('foreground scalar execution', () => {
     const one = demand('first');
     const two = demand('describe');
     const result = await Promise.all([evaluateExtensionFeature(a, one), evaluateExtensionFeature(a, two)]);
-    expect(native.mock.calls).toEqual([['peer', peer.pin, peer.generation, 'features']]);
+    expect(native.mock.calls).toEqual([['peer', peer.generation, 'features']]);
     expect(invoke.mock.calls[0][3]).toBe(invoke.mock.calls[1][3]); // One evaluated module, not just one native read.
     expect(invoke).toHaveBeenCalledTimes(2);
     expect(result).toEqual([{ label: 'first', value: '7' }, { text: 'yes' }]);
@@ -245,7 +242,7 @@ describe('foreground scalar execution', () => {
       await expect(evaluateExtensionFeature(h.a, h.demand('describe'))).rejects.toThrow('Feature unavailable');
     }
 
-    expect(native.mock.calls.map(call => call[3])).toEqual(['features', 'features']);
+    expect(native.mock.calls.map(call => call[2])).toEqual(['features', 'features']);
     expect(invoke).not.toHaveBeenCalled();
     h.a.dispose();
   });

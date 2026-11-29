@@ -1,171 +1,95 @@
 package plugin
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	json "encoding/json/v2"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
-	"slices"
-	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
-	extensionReceiptLimit = 1 << 20
-	extensionReceiptPerm  = 0o600
-	builtinPluginOrigin   = "builtin"
+	extensionManifestFile  = "extensions.v1.json"
+	extensionFeaturesFile  = "extensions.js"
+	extensionViewsFile     = "views.js"
+	extensionPageEntry     = "entry.js"
+	extensionManifestLimit = 256 << 10
+	extensionModuleLimit   = 1 << 20
+	extensionSegmentLimit  = 128
+	builtinPluginOrigin    = "builtin"
 )
 
-var errExtensionUnavailable = errors.New("verified extension asset unavailable")
+var (
+	errExtensionUnavailable = errors.New("extension asset unavailable")
+	errExtensionTooLarge    = errors.New("extension asset too large")
+)
 
-// Immutable after publication. Replacing this pointer under recordsMu fences
-// even an in-flight read across a reload of exactly the same signed archive.
+// extensionInstall is one load of one plugin. Everything that was bound to it, a read of its module, a related read
+// that names it, an answer on its way back, is fenced by it: replacing or removing it under recordsMu cancels life, and
+// no later check finds it current, even when the plugin is loaded again from exactly the same files.
 type extensionInstall struct {
-	receipt    *extensionReceipt
 	machine    *lifecycle.PluginStateMachine
 	generation string
-	refused    bool
-	reads      *extensionReadCache
-}
+	life       context.Context
+	cancel     context.CancelFunc
 
-func receiptName(id string) string { return ".ui-archive-" + id + ".json" }
+	readsOnce sync.Once
+	reads     map[string]declaredRead // local point ID -> declared read; decoded once per generation
+	readsErr  error
+}
 
 func extensionStartupDisabled() bool { return os.Getenv("OMNIVIEW_DISABLE_UI_EXTENSIONS") == "1" }
 
-func (pm *pluginManager) removeExtensionReceipt(id string) error {
-	pm.recordsMu.Lock()
-	pm.replaceExtensionLocked(id, nil)
-	pm.recordsMu.Unlock()
-	if !extensionSegment(id) {
-		return nil
-	}
-	err := pm.stateRoot.Remove(receiptName(id))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return syncUninstallDirectory(pm.stateRoot, ".")
-}
-
-// Persist outside all plugin directories. In particular an archive-supplied
-// receipt, public LoadPluginOptions.ExistingState, dev link, or reconstructed
-// filesystem inventory cannot create a trusted pin. Only the durably committed
-// archive may publish this file; an interrupted replacement never adopts the
-// prior receipt because the canonical directory identity also has to match.
-func (pm *pluginManager) publishExtensionReceipt(recovery *archiveRecovery, r *extensionReceipt) error {
-	if !extensionSegment(r.ID) {
-		return nil // outside the extension namespace; preserve legacy installations
-	}
-	if !recovery.committed || r.ID != recovery.ID || r.Directory != recovery.CandidateIdentity || !pm.sameExtensionDir(r.ID, r.Directory) {
-		return errExtensionUnavailable
-	}
-	data, err := json.Marshal(r)
-	if err != nil || len(data) > extensionReceiptLimit {
-		return errExtensionUnavailable
-	}
-	name := receiptName(r.ID)
-	tmp := name + "." + rand.Text()
-	file, err := pm.stateRoot.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, extensionReceiptPerm)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err = errors.Join(err, file.Close()); err == nil {
-		err = pm.stateRoot.Rename(tmp, name)
-	}
-	if err != nil {
-		_ = pm.stateRoot.Remove(tmp)
-		return err
-	}
-	if err = syncUninstallDirectory(pm.stateRoot, "."); err != nil {
-		return err
-	}
-	pm.recordsMu.Lock()
-	if rec := pm.records[r.ID]; rec != nil {
-		pm.setExtensionLocked(rec, r)
-	}
-	pm.recordsMu.Unlock()
-	return nil
-}
-
-func (pm *pluginManager) sameExtensionDir(name string, expected appstate.FilesystemIdentity) bool {
-	var missing appstate.FilesystemIdentity
-	if expected == missing {
+func extensionSegment(id string) bool {
+	if len(id) == 0 || len(id) > extensionSegmentLimit || id == "constructor" || id == "prototype" || id == "__proto__" {
 		return false
 	}
-	if st, err := pm.pluginsRoot.Stat(name); err != nil || !st.IsDir() {
+	for i := range len(id) {
+		c := id[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || i > 0 && (c == '.' || c == '-' || c == '_') {
+			continue
+		}
 		return false
 	}
-	actual, err := pm.pluginsRoot.DirectoryIdentity(name)
-	return err == nil && actual == expected
+	return true
 }
 
-func (pm *pluginManager) extensionDirectoriesCurrent(r *extensionReceipt) bool {
-	return pm.sameExtensionDir(r.ID, r.Directory) && pm.sameExtensionDir(r.ID+"/assets", r.Assets)
+// extensionOwnerID reports whether an ID can name an extension source: a segment that is none of the identities the host reserves.
+func extensionOwnerID(id string) bool {
+	return id != "host" && id != "visuals" && id != "navigation" && extensionSegment(id)
 }
 
-func (pm *pluginManager) readExtensionReceipt(rec *plugintypes.PluginRecord) *extensionReceipt {
-	if rec.DevMode || rec.DevPath != "" || rec.Origin == builtinPluginOrigin || !extensionSegment(rec.ID) {
-		return nil
-	}
-	if st, err := pm.stateRoot.Stat(receiptName(rec.ID)); err != nil || !st.Mode().IsRegular() ||
-		st.Size() < 1 || st.Size() > extensionReceiptLimit {
-		return nil
-	}
-	file, _, err := pm.stateRoot.OpenPrivateFile(receiptName(rec.ID), os.O_RDONLY)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	st, err := file.Stat()
-	if err != nil || st.Size() < 1 || st.Size() > extensionReceiptLimit {
-		return nil
-	}
-	data, err := readExactFile(file, st.Size())
-	var r extensionReceipt
-	if err != nil || json.Unmarshal(data, &r, json.RejectUnknownMembers(true)) != nil || r.ID != rec.ID || r.Version != 1 || !pm.sameExtensionDir(r.ID, r.Directory) {
-		return nil
-	}
-	return &r
+// publishesExtensions reports whether a plugin can have extension points and offers: a user-installed plugin with a UI
+// whose ID can name a source. Where the plugin came from does not matter.
+func publishesExtensions(id, origin string, meta config.PluginMeta) bool {
+	return origin != builtinPluginOrigin && meta.HasUICapabilities() && extensionOwnerID(id)
 }
 
-func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord, r *extensionReceipt) {
-	if rec.DevMode || rec.DevPath != "" || rec.Origin == builtinPluginOrigin || r == nil {
+// setExtensionLocked issues the generation of this load of rec, a random token nobody can reuse, and fences the
+// previous load of the plugin. A plugin that publishes no extensions, or any plugin under the startup override, gets none.
+func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord) {
+	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
 		pm.replaceExtensionLocked(rec.ID, nil)
 		return
 	}
-	s := &extensionInstall{receipt: r, machine: rec.StateMachine, generation: "", refused: r.Refused, reads: nil}
-	if r.Pin != "" && !r.Refused {
-		if rec.Metadata.HasUICapabilities() && validArtifactPin(r.Pin) && r.Manifest.valid(extensionManifestLimit) &&
-			(!r.HasPage || validArtifactPin(r.PageDigest) && r.PageDigest[len("sha256:"):] == r.PageFiles[extensionPageEntry].Digest) {
-			s.generation = rand.Text()
-			if !pm.extensionsOff {
-				s.reads = newExtensionReadCache()
-			}
-		} else {
-			s.refused = true
-		}
-	}
-	pm.replaceExtensionLocked(rec.ID, s)
+	life, cancel := context.WithCancel(context.Background())
+	pm.replaceExtensionLocked(rec.ID, &extensionInstall{
+		machine: rec.StateMachine, generation: rand.Text(), life: life, cancel: cancel,
+		readsOnce: sync.Once{}, reads: nil, readsErr: nil,
+	})
 }
 
-// Fence both dispatch and blocked native reads before another installation
-// can occupy this slot, including a reload of exactly the same archive.
+// replaceExtensionLocked fences both dispatch and blocked native reads of the old load before another can occupy the slot.
 func (pm *pluginManager) replaceExtensionLocked(id string, next *extensionInstall) {
-	if old := pm.extensionInstalls[id]; old != nil && old.reads != nil {
-		old.reads.cancel()
+	if old := pm.extensionInstalls[id]; old != nil {
+		old.cancel()
 	}
 	if next == nil {
 		delete(pm.extensionInstalls, id)
@@ -177,48 +101,25 @@ func (pm *pluginManager) replaceExtensionLocked(id string, next *extensionInstal
 	pm.extensionInstalls[id] = next
 }
 
-func validArtifactPin(pin string) bool {
-	if !strings.HasPrefix(pin, "sha256:") || len(pin) != len("sha256:")+sha256.Size*2 {
-		return false
-	}
-	for _, c := range pin[len("sha256:"):] {
-		if c >= '0' && c <= '9' {
-			continue
-		}
-		if c < 'a' || c > 'f' {
-			return false
-		}
-	}
-	return true
-}
-
-func (f *extensionFile) valid(limit int) bool {
-	return f != nil && (f.Size > 0 || limit == MaxPluginSize && f.Size == 0) && f.Size <= limit && len(f.Digest) == sha256.Size*2
-}
-
 func (pm *pluginManager) retireExtension(id string) {
 	pm.recordsMu.Lock()
 	pm.retireExtensionLocked(id)
 	pm.recordsMu.Unlock()
 }
 
-func (pm *pluginManager) retireExtensionLocked(id string) {
-	if active := pm.extensionInstalls[id]; active != nil && active.generation != "" {
-		retired := *active
-		retired.generation, retired.reads = "", nil
-		pm.replaceExtensionLocked(id, &retired)
-	}
-}
+func (pm *pluginManager) retireExtensionLocked(id string) { pm.replaceExtensionLocked(id, nil) }
 
+// extensionCurrentLocked reports whether s is the load of id that is running now: its slot, its state machine, no
+// archive publication in progress and a live process.
 func (pm *pluginManager) extensionCurrentLocked(id string, s *extensionInstall) bool {
-	if s == nil || s.generation == "" || pm.extensionInstalls[id] != s || pm.extensionsOff {
+	if s == nil || pm.extensionInstalls[id] != s {
 		return false
 	}
 	if _, pending := pm.pendingArchiveState[id]; pending {
 		return false
 	}
 	r := pm.records[id]
-	if r == nil || !r.Enabled || r.DevMode || r.DevPath != "" || r.Incompatible != nil || r.Phase != lifecycle.PhaseRunning ||
+	if r == nil || !r.Enabled || r.Incompatible != nil || r.Phase != lifecycle.PhaseRunning ||
 		r.StateMachine != s.machine || s.machine == nil || s.machine.Phase() != lifecycle.PhaseRunning {
 		return false
 	}
@@ -229,135 +130,141 @@ func (pm *pluginManager) extensionCurrentLocked(id string, s *extensionInstall) 
 	return r.Backend != nil && !processBackendExited(r.Backend)
 }
 
+func (pm *pluginManager) extensionCurrent(id string, s *extensionInstall) bool {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	return pm.extensionCurrentLocked(id, s)
+}
+
+// currentInstall answers the load of id that issued generation, if it is still the running one.
+func (pm *pluginManager) currentInstall(id, generation string) *extensionInstall {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	s := pm.extensionInstalls[id]
+	if s == nil || s.generation != generation || !pm.extensionCurrentLocked(id, s) {
+		return nil
+	}
+	return s
+}
+
+// extensionInfoLocked describes a record and answers its current load, if it has one. A plugin whose archive
+// publication is pending shows no page and no source: its candidate can be Running before the commit is durable.
 func (pm *pluginManager) extensionInfoLocked(r *plugintypes.PluginRecord) (plugintypes.PluginInfo, *extensionInstall) {
 	info := r.ToInfo()
 	if _, pending := pm.pendingArchiveState[r.ID]; pending {
 		info.HasPage = new(false)
 		return info, nil
 	}
-	s := pm.extensionInstalls[r.ID]
-	if s == nil || s.machine != r.StateMachine || r.DevMode || r.DevPath != "" {
-		return info, nil
+	if s := pm.extensionInstalls[r.ID]; pm.extensionCurrentLocked(r.ID, s) {
+		return info, s
 	}
-	info.HasPage = new(s.receipt.HasPage)
-	info.ExtensionRefused = s.refused
-	if !pm.extensionCurrentLocked(r.ID, s) {
-		return info, nil
-	}
-	return info, s
+	return info, nil
 }
 
+// addExtensionManifest adds what a window reads of a package's extension files: whether it also ships an ordinary page
+// (a route-less contributor does not) and, for the current load s, its source. A package without a manifest has
+// neither, and behaves as it did before extension points. The bytes are read after the lock is released.
 func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *extensionInstall) {
+	if info.HasPage != nil || !publishesExtensions(info.ID, info.Origin, info.Metadata) {
+		return
+	}
+	assets, err := pm.assetsRoot(info.ID)
+	if err != nil {
+		return
+	}
+	defer assets.Close()
+	if _, err = assets.Lstat(extensionManifestFile); errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	entry, entryErr := assets.Lstat(extensionPageEntry)
+	info.HasPage = new(entryErr == nil && entry.Mode().IsRegular())
 	if s == nil {
 		return
 	}
-	r := s.receipt
-	data, err := pm.readPinnedFile(r, extensionManifestFile, r.Manifest, extensionManifestLimit)
-	if !pm.finishExtensionRead(r.ID, s, err) {
-		info.ExtensionRefused = err != nil
+	data, err := readRegularFile(assets, extensionManifestFile, extensionManifestLimit)
+	if !pm.extensionCurrent(info.ID, s) {
 		return
 	}
-	info.Extension = &plugintypes.ExtensionSource{
-		Pin: r.Pin, Generation: s.generation, Manifest: string(data), PageDigest: r.PageDigest,
-		Features: exportNames(r.Features), Views: exportNames(r.Views),
+	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
+	switch {
+	case err == nil:
+		source.Manifest = string(data)
+	case errors.Is(err, errExtensionTooLarge):
+		source.Error = "extensions.v1.json is larger than 256 KiB."
+	default:
+		source.Error = "extensions.v1.json could not be read."
 	}
+	info.Extension = source
 }
 
-func exportNames(f *extensionFile) []string {
-	if f == nil {
-		return []string{}
-	}
-	return slices.Clone(f.Exports)
-}
-
-// finishExtensionRead checks again after I/O. A bad byte or redirected file
-// withdraws both roles for this generation, never a newer installation. Emit
-// outside the mutex: an inventory listener may immediately call ListPlugins.
-func (pm *pluginManager) finishExtensionRead(id string, s *extensionInstall, readErr error) bool {
-	pm.recordsMu.Lock()
-	current := pm.extensionCurrentLocked(id, s)
-	if current && readErr != nil {
-		refused := *s
-		refused.generation, refused.reads = "", nil
-		refused.refused = true
-		pm.replaceExtensionLocked(id, &refused)
-	}
-	pm.recordsMu.Unlock()
-	if current && readErr != nil && pm.emitter != nil {
-		pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
-	}
-	return current && readErr == nil
-}
-
-func (pm *pluginManager) pinnedInstall(id, pin, generation string) *extensionInstall {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	s := pm.extensionInstalls[id]
-	if !pm.extensionCurrentLocked(id, s) || s.generation != generation || s.receipt.Pin != pin {
-		return nil
-	}
-	return s
-}
-
-func (pm *pluginManager) ReadExtensionAsset(id, pin, generation, role string) (string, error) {
-	s := pm.pinnedInstall(id, pin, generation)
-	if s == nil {
-		return "", errExtensionUnavailable
-	}
+// ReadExtensionAsset returns the module of one role, "features" or "views", of the load that issued generation. It
+// answers only a load that is still the running one, before and after the read.
+func (pm *pluginManager) ReadExtensionAsset(id, generation, role string) (string, error) {
 	var name string
-	var f *extensionFile
 	switch role {
 	case "features":
-		name, f = extensionFeaturesFile, s.receipt.Features
+		name = extensionFeaturesFile
 	case "views":
-		name, f = extensionViewsFile, s.receipt.Views
+		name = extensionViewsFile
 	default:
 		return "", errExtensionUnavailable
 	}
-	if f == nil {
-		return "", errExtensionUnavailable
-	}
-	data, err := pm.readPinnedFile(s.receipt, name, f, extensionModuleLimit)
-	if !pm.finishExtensionRead(id, s, err) {
+	data, err := pm.readCurrentAsset(id, generation, name, extensionModuleLimit, pm.readAsset)
+	if err != nil {
 		return "", errExtensionUnavailable
 	}
 	return string(data), nil
 }
 
-// ReadPinnedPageFile serves the ordinary adapter of an admitted owner. The HTTP
-// handler supplies a canonical archive member, never a filesystem path. There
-// is no Wails binding. Each chunk has to belong to this same signed artifact.
-func (pm *pluginManager) ReadPinnedPageFile(id, pin, generation, assetPath string) ([]byte, error) {
-	s := pm.pinnedInstall(id, pin, generation)
-	if s == nil || !s.receipt.HasPage || !pageAssetPath(assetPath) {
+// readCurrentAsset reads one member of the load that issued generation. A read that spans a reload, an update or a
+// retirement gets nothing: the bytes may belong to the load that replaced it.
+func (pm *pluginManager) readCurrentAsset(
+	id, generation, name string, limit int64, read func(id, name string, limit int64) ([]byte, error),
+) ([]byte, error) {
+	s := pm.currentInstall(id, generation)
+	if s == nil {
 		return nil, errExtensionUnavailable
 	}
-	f, exists := s.receipt.PageFiles[assetPath]
-	if !exists {
-		return nil, errExtensionUnavailable
-	}
-	data, err := pm.readPinnedFile(s.receipt, assetPath[len("assets/"):], &f, MaxPluginSize)
-	if !pm.finishExtensionRead(id, s, err) {
+	data, err := read(id, name, limit)
+	if err != nil || !pm.extensionCurrent(id, s) {
 		return nil, errExtensionUnavailable
 	}
 	return data, nil
 }
 
-func readExactFile(file *os.File, size int64) ([]byte, error) {
-	data := make([]byte, size+1)
-	n, err := io.ReadFull(file, data)
-	atEOF := errors.Is(err, io.ErrUnexpectedEOF) || size == 0 && errors.Is(err, io.EOF)
-	if int64(n) != size || !atEOF {
-		return nil, errExtensionUnavailable
+// readAsset reads one regular file of plugins/<id>/assets. A name that is absent answers fs.ErrNotExist and one over
+// the limit errExtensionTooLarge; anything else that is not exactly that plugin's own file answers errExtensionUnavailable.
+func (pm *pluginManager) readAsset(id, name string, limit int64) ([]byte, error) {
+	assets, err := pm.assetsRoot(id)
+	if err != nil {
+		return nil, err
 	}
-	return data[:n], nil
+	defer assets.Close()
+	return readRegularFile(assets, name, limit)
 }
 
-// Descend one non-symlink directory at a time through held os.Root handles;
-// do not allow even a redirect that would end at another valid plugin's file.
+// assetsRoot opens plugins/<id>/assets one directory at a time through held os.Root handles. No component may be
+// a link: even one that stays inside the plugins directory would pass another plugin's files off as this one's.
+func (pm *pluginManager) assetsRoot(id string) (*os.Root, error) {
+	root, err := pm.pluginsRoot.OpenRoot(".")
+	if err != nil {
+		return nil, errExtensionUnavailable
+	}
+	defer root.Close()
+	pkg, err := openDirectDirectory(root, id)
+	if err != nil {
+		return nil, err
+	}
+	defer pkg.Close()
+	return openDirectDirectory(pkg, "assets")
+}
+
 func openDirectDirectory(root *os.Root, name string) (*os.Root, error) {
 	before, err := root.Lstat(name)
-	if err != nil || !before.IsDir() {
+	if err != nil {
+		return nil, err
+	}
+	if !before.IsDir() {
 		return nil, errExtensionUnavailable
 	}
 	child, err := root.OpenRoot(name)
@@ -372,128 +279,32 @@ func openDirectDirectory(root *os.Root, name string) (*os.Root, error) {
 	return child, nil
 }
 
-func (pm *pluginManager) extensionAssetRoot(r *extensionReceipt) (*os.Root, error) {
-	if !pm.extensionDirectoriesCurrent(r) {
-		return nil, errExtensionUnavailable
-	}
-	root, err := pm.pluginsRoot.OpenRoot(".")
-	if err != nil {
-		return nil, errExtensionUnavailable
-	}
-	defer root.Close()
-	pkg, err := openDirectDirectory(root, r.ID)
-	if err != nil {
-		return nil, errExtensionUnavailable
-	}
-	defer pkg.Close()
-	return openDirectDirectory(pkg, "assets")
-}
-
-// Stat only declared role members. Catalogue and ordinary-page requests never
-// open feature/view code. A stat is a cheap invalidation, not a byte proof.
-func checkRoleFiles(root *os.Root, r *extensionReceipt) error {
-	for _, member := range [...]struct {
-		name string
-		file *extensionFile
-	}{{extensionFeaturesFile, r.Features}, {extensionViewsFile, r.Views}} {
-		if member.file == nil {
-			continue
-		}
-		info, err := root.Lstat(member.name)
-		if err != nil || !member.file.valid(extensionModuleLimit) || !info.Mode().IsRegular() ||
-			info.Size() != int64(member.file.Size) || info.ModTime().UnixNano() != member.file.Modified {
-			return errExtensionUnavailable
-		}
-	}
-	return nil
-}
-
-func (pm *pluginManager) readPinnedFile(r *extensionReceipt, relative string, member *extensionFile, limit int) ([]byte, error) {
-	return pm.readPinnedFileWith(r, relative, member, limit, readPinnedBytes)
-}
-
-type pinnedMemberReader func(*os.File, os.FileInfo, *extensionFile) ([]byte, error)
-
-func (pm *pluginManager) readPinnedFileWith(r *extensionReceipt, relative string, member *extensionFile, limit int, load pinnedMemberReader) ([]byte, error) {
-	root, err := pm.extensionAssetRoot(r)
+func readRegularFile(assets *os.Root, name string, limit int64) ([]byte, error) {
+	before, err := assets.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	if err = checkRoleFiles(root, r); err != nil {
-		return nil, err
-	}
-	if relative != extensionManifestFile {
-		// A stale renderer cannot request code against a replaced manifest
-		// between two catalogue reads, even if its requested JS is unchanged.
-		if _, err = readPinnedMember(root, extensionManifestFile, r.Manifest, extensionManifestLimit, readPinnedBytes); err != nil {
-			return nil, err
-		}
-	}
-	data, err := readPinnedMember(root, relative, member, limit, load)
-	if err != nil || !pm.extensionDirectoriesCurrent(r) {
+	if !before.Mode().IsRegular() || before.Size() < 1 {
 		return nil, errExtensionUnavailable
 	}
-	return data, nil
-}
-
-func readPinnedMember(assets *os.Root, relative string, member *extensionFile, limit int, load pinnedMemberReader) ([]byte, error) {
-	if !member.valid(limit) {
-		return nil, errExtensionUnavailable
+	if before.Size() > limit {
+		return nil, errExtensionTooLarge
 	}
-	root := assets
-	defer func() {
-		if root != assets {
-			root.Close()
-		}
-	}()
-	for {
-		dir, rest, nested := strings.Cut(relative, "/")
-		if !nested {
-			break
-		}
-		child, err := openDirectDirectory(root, dir)
-		if err != nil {
-			return nil, err
-		}
-		if root != assets {
-			root.Close()
-		}
-		root, relative = child, rest
-	}
-	before, err := root.Lstat(relative)
-	if err != nil || !before.Mode().IsRegular() || before.Size() != int64(member.Size) {
-		return nil, errExtensionUnavailable
-	}
-	// Do not block opening a FIFO swapped in after Lstat on Unix.
-	file, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	// Do not block opening a FIFO swapped in after the Lstat on Unix.
+	file, err := assets.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errExtensionUnavailable
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !os.SameFile(before, info) || info.Size() != before.Size() {
+	if info, statErr := file.Stat(); statErr != nil || !os.SameFile(before, info) {
 		return nil, errExtensionUnavailable
 	}
-	data, err := load(file, info, member)
-	if err != nil {
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	switch {
+	case err != nil || len(data) == 0:
 		return nil, errExtensionUnavailable
-	}
-	after, err := root.Lstat(relative)
-	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || before.ModTime() != after.ModTime() {
-		return nil, errExtensionUnavailable
-	}
-	return data, nil
-}
-
-func readPinnedBytes(file *os.File, info os.FileInfo, member *extensionFile) ([]byte, error) {
-	data, err := readExactFile(file, info.Size())
-	if err != nil {
-		return nil, errExtensionUnavailable
-	}
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != member.Digest {
-		return nil, errExtensionUnavailable
+	case int64(len(data)) > limit:
+		return nil, errExtensionTooLarge
 	}
 	return data, nil
 }

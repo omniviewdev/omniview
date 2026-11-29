@@ -1,5 +1,3 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { MenuHost } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
@@ -54,15 +52,15 @@ const edges: readonly ExtensionEdge[] = [
   { target: 'owner/panels', offer: 'notes' }, { target: 'owner/panels', offer: 'inspect', when: [{ field: 'tag', equals: 'enabled' }] },
   { target: 'owner/actions', offer: 'describe' }, { target: 'owner/actions', offer: 'show' }, { target: 'owner/facts', offer: 'usage' },
 ];
-const owner: ExtensionSource = { id: 'owner', pin: `sha256:${'1'.repeat(64)}`, generation: 'owner-life', features: [], views: [], ordinaryReady: true,
+const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
-const peer: ExtensionSource = { id: 'peer', pin: `sha256:${'2'.repeat(64)}`, generation: 'peer-life', features: ['describe', 'usage'], views: ['inspect', 'notes'], ordinaryReady: false,
+const peer: ExtensionSource = { id: 'peer', generation: 'peer-life', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: edges }) };
-// A source minus some of its offers (and their bindings): the way a contribution is withdrawn now.
+// A source minus some of its offers (and their bindings) under a new generation: the way a contribution is withdrawn.
 const without = (source: ExtensionSource, ids: readonly string[]): ExtensionSource => {
   const manifest = JSON.parse(source.manifest) as { offers: Array<{ id: string }>; bindings: Array<{ offer: string }> };
   const keep = (id: string) => !ids.includes(id);
-  return { ...source, pin: `sha256:${'e'.repeat(64)}`, generation: `${source.generation}-reduced`, views: source.views.filter(keep), features: source.features.filter(keep),
+  return { ...source, generation: `${source.generation}-reduced`,
     manifest: JSON.stringify({ ...manifest, offers: manifest.offers.filter(o => keep(o.id)), bindings: manifest.bindings.filter(b => keep(b.offer)) }) };
 };
 
@@ -104,7 +102,7 @@ async function mount(initial = view()) {
     tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] },
   usePage: () => ({ scope: [], source: useSyncExternalStore(subscribe, () => source) }) };
   const contribution = acme({ pages: { ...acme().pages, item: page } });
-  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, artifact: { pin: owner.pin, generation: owner.generation } }]);
+  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route, history: { entries: [route], index: 0 } }] } });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
@@ -134,7 +132,7 @@ async function mount(initial = view()) {
 }
 
 beforeAll(() => {
-  installDialog(); installPopover(); vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('TextEncoder', TextEncoder);
+  installDialog(); installPopover();
   vi.stubGlobal('fetch', network);
 });
 afterAll(() => {
@@ -147,7 +145,7 @@ function assetRead(text: string | Promise<string>, cancel: () => Promise<void> =
 beforeEach(() => {
   network.mockClear();
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
-  readAsset.mockReset().mockImplementation((_id, _pin, _generation, role) => assetRead(role === 'features' ? features : views));
+  readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
 });
 afterEach(() => {
   cleanup();
@@ -176,7 +174,7 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   act(() => {
     button.focus();
   });
-  const late: ExtensionSource = { id: 'zeta', pin: `sha256:${'d'.repeat(64)}`, generation: 'z', features: [], views: ['late'], ordinaryReady: false,
+  const late: ExtensionSource = { id: 'zeta', generation: 'z', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id: 'zeta', points: [], offers: [{ ...vp, id: 'late', label: 'Late panel', requests: [] }], bindings: [{ offer: 'late', target: 'owner/panels' }] }) };
   await act(async () => {
     await authority.replaceSources([late, peer, owner]);
@@ -290,14 +288,14 @@ it('puts only the first section after owner sections, runs info on choice, and r
 it('caps visible cards across points in owner order without displacing surviving cards or owner content', async () => {
   const { authority, set } = await mount();
   const target = 'owner/a-facts';
-  const others: ExtensionSource[] = ['z', 'y', 'x', 'w'].map((id, i) => ({
-    id, pin: `sha256:${String(3 + i).repeat(64)}`, generation: 'extra', views: [], features: ['fact'], ordinaryReady: false,
+  const others: ExtensionSource[] = ['z', 'y', 'x', 'w'].map(id => ({
+    id, generation: 'extra', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [{ ...sp, id: 'fact', label: 'Extra', requests: [] }], bindings: [{ offer: 'fact', target }] }),
   }));
   await act(async () => {
     await authority.replaceSources([...others, peer, owner]);
   });
-  readAsset.mockImplementation((id, _pin, _generation, role) => assetRead(id === 'peer' ? (role === 'features' ? features : views) :
+  readAsset.mockImplementation((id, _generation, role) => assetRead(id === 'peer' ? (role === 'features' ? features : views) :
     `System.register([],function(ex){return {execute:function(){ex('fact',function(){return ${id === 'w' ? '{label:\'Bad\',value:13}' : `{label:'Observed',value:'Answer ${id}'}`};});}};});`));
   const normal = view();
   const main = normal.tabs.main;
@@ -400,7 +398,7 @@ it('does not let unavailable openView destinations consume the visible menu quot
   const { authority } = await mount(view('first', scope, true));
   const closed = Array.from({ length: 12 }, (_, i) => ({ ...mp, id: `closed${i}`, label: `Unreachable ${i}`, requests: [],
     action: { kind: 'openView', point: 'owner/panels', offer: 'missing' } }));
-  const source: ExtensionSource = { id: 'aaa', pin: `sha256:${'9'.repeat(64)}`, generation: 'a', features: [], views: ['missing'], ordinaryReady: false,
+  const source: ExtensionSource = { id: 'aaa', generation: 'a', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [], offers: [...closed, { ...vp, id: 'missing', label: 'Hidden destination', requests: ['tag'] }],
       bindings: [...closed.map(o => ({ offer: o.id, target: 'owner/actions' })), { offer: 'missing', target: 'owner/panels', when: [{ field: 'tag', equals: 'other' }] }] }) };
   await act(async () => {
@@ -441,7 +439,7 @@ it('notifies an open menu of actual detail membership changes and retires the ol
 
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
   const { authority } = await mount();
-  const rival: ExtensionSource = { id: 'rival', pin: `sha256:${'a'.repeat(64)}`, generation: 'r', features: [], views: ['bad'], ordinaryReady: false,
+  const rival: ExtensionSource = { id: 'rival', generation: 'r', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id: 'rival', points: [], offers: [{ ...vp, id: 'bad', label: 'Peer panel', requests: [] }],
       bindings: [{ offer: 'bad', target: 'owner/panels' }] }) };
   await act(async () => {

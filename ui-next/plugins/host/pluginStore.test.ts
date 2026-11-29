@@ -28,16 +28,39 @@ function deps(importBundle: LoaderDeps['importBundle']): LoaderDeps & { cleared:
 const entry = (store: PluginStore, id: string): PluginEntry | undefined => store.getSnapshot().find((candidate) => candidate.id === id);
 
 describe('load', () => {
-  it('never uses admission of an old owner page for a new native generation, even with the same pin', async () => {
+  it('a new generation reloads the page', async () => {
+    const loader = deps(async () => good());
+    const importBundle = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    const one = { ...descriptor('acme'), generation: 'one' };
+
+    await store.load(one);
+    await store.load({ ...one });
+
+    expect(importBundle).toHaveBeenCalledOnce();
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'one' });
+
+    await store.load({ ...one, generation: 'two' });
+
+    expect(loader.cleared).toEqual(['acme']);
+    expect(importBundle).toHaveBeenCalledTimes(2);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
+  });
+
+  it('drops the answer of a load still in flight for a generation that a newer one replaced', async () => {
     const pending = Promise.withResolvers<unknown>();
-    const store = new PluginStore(deps(async (_, artifact) => artifact?.generation === 'before' ? pending.promise : good()));
-    const owner = { ...descriptor('acme'), artifact: { pin: 'same', generation: 'before' } };
-    const old = store.load(owner);
-    const replacement = { ...owner, artifact: { ...owner.artifact, generation: 'after' } };
-    await store.load(replacement);
-    pending.resolve({});
+    const answers = [pending.promise, Promise.resolve(good())];
+    const loader = deps(async () => answers.shift());
+    const store = new PluginStore(loader);
+    const one = { ...descriptor('acme'), generation: 'one' };
+
+    const old = store.load(one);
+    await store.load({ ...one, generation: 'two' });
+    pending.resolve({ plugin: {} });
     await old;
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', artifact: replacement.artifact });
+
+    expect(loader.cleared).toEqual(['acme']);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
   });
 
   it('shows the plugin as loading at once and ready with its contribution when the bundle admits', async () => {

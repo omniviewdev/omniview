@@ -31,26 +31,14 @@ func TestPluginAssetUpgradeDoesNotCacheStableChunkNames(t *testing.T) {
 	}
 }
 
-func TestPinnedPageDoesNotFallBackToOrdinaryChunks(t *testing.T) {
+func TestPluginAssetIsServedAsItsDeclaredType(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	require.NoError(t, root.MkdirAll("plugins/owner/assets", 0755))
-	require.NoError(t, root.WriteFile("plugins/owner/assets/chunk.js", []byte("mutable"), 0644))
+	require.NoError(t, root.WriteFile("plugins/owner/assets/chunk.js", []byte("<!doctype html><script>alert(1)</script>"), 0644))
 	handler := NewPluginAssetHandler(logging.NewNop(), root)
-	handler.readPinnedPage = func(id, pin, generation, name string) ([]byte, error) {
-		if id == "owner" && pin == "pin" && generation == "running" && name == "assets/chunk.js" {
-			return []byte("verified"), nil
-		}
-		return nil, http.ErrMissingFile
-	}
-	for generation, status := range map[string]int{"running": http.StatusOK, "retired": http.StatusNotFound} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_/plugins/owner/verified/pin/"+generation+"/assets/chunk.js", nil))
-		require.Equal(t, status, response.Code)
-		require.NotContains(t, response.Body.String(), "mutable")
-		if status == http.StatusOK {
-			require.Equal(t, "verified", response.Body.String())
-			require.Equal(t, "application/javascript", response.Header().Get("Content-Type"))
-			require.Equal(t, "nosniff", response.Header().Get("X-Content-Type-Options"))
-		}
-	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_/plugins/owner/assets/chunk.js", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "application/javascript", response.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", response.Header().Get("X-Content-Type-Options"))
 }

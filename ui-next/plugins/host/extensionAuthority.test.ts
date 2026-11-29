@@ -1,15 +1,6 @@
-import { createHash, webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
-
-// JSDOM does not implement Web Crypto digests. Exercise the real SHA-256 and UTF-8 implementations, not a canned pin.
-beforeAll(() => {
-  vi.stubGlobal('crypto', webcrypto);
-  vi.stubGlobal('TextEncoder', TextEncoder);
-});
-afterAll(() => vi.unstubAllGlobals());
 
 const point = 'owner/tabs';
 const offer = 'peer/detail';
@@ -21,14 +12,10 @@ const definition = {
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail', contract: locator } as const satisfies ExtensionPoint;
 const detail = { ...definition, id: 'detail', label: 'Shared label', requests: ['kind', 'tag', 'count'], requestRead: true } as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
-const digest = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-const pin = (id: string) => `sha256:${digest(id)}`;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[]): ExtensionSource {
   const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
-  return { id, pin: pin(id), generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0,
-    features: offers.filter(o => o.kind === 'section' || (o.kind === 'menu' && o.action.kind === 'info')).map(o => o.id).sort(),
-    views: offers.filter(o => o.kind === 'view').map(o => o.id).sort() };
+  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
 }
 
 const owner = source('owner', [tabs], [], []);
@@ -51,17 +38,15 @@ async function admitted(contributor: ExtensionSource = peer) {
   return { a, binding, holder, placement };
 }
 
-describe('static admission from the actual wire decoder and native pins', () => {
-  it('parks an absent owner; exposes exact reproducible contract/read digests without loading pages', async () => {
+describe('static admission from the actual wire decoder', () => {
+  it('parks an absent owner; exposes the declared read ID without loading pages', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([peer]);
     expect(a.point(point)).toEqual([]);
     await a.replaceSources([peer, owner]);
-    const read = ['owner/rows@1', [['rank', 'number'], ['title', 'string']]];
-    const canonical = ['detail-tab', 'owner/item@1', 'view', [['count', 'number'], ['kind', 'string'], ['tag', 'string']], ['tag'], null, read];
     const info = a.declaredPoint(point)!;
-    expect(info.contract).toBe(digest(JSON.stringify(canonical)));
-    expect(info.read).toBe(digest(JSON.stringify(read)));
+    expect(info.read).toBe('owner/rows@1');
+    expect(info.sourceGeneration).toBe('one');
     expect(Object.isFrozen(info.declaration.fields)).toBe(true);
     expect(a.point(point)[0].read).toBe(info.read);
     a.setOrdinaryReady('owner', false);
@@ -94,45 +79,44 @@ describe('static admission from the actual wire decoder and native pins', () => 
     expect(a.point(point).map(b => b.offer)).toEqual(['peer0/detail']);
   });
 
-  it('uses the SDK publication without accepting an inline shadow or a surplus named export', async () => {
+  it('uses the SDK publication without accepting an inline shadow', async () => {
     const p: ExtensionPoint = { id: 'facts', label: 'Facts', protocol: 'visuals/utilization@1', kind: 'section', placement: 'overview-section', contract: locator };
     const o: ExtensionOffer = { id: 'fact', label: 'Fact', protocol: p.protocol, kind: 'section', requests: ['used', 'capacity'] };
     const e = { offer: o.id, target: 'owner/facts' };
     const good = source('good', [], [o], [e]);
     const shadow = source('bad', [], [{ ...o, fields: { used: 'number' }, schema: { label: 'string', value: 'string' } }], [e]);
-    const extra = { ...source('extra', [], [o], [e]), features: ['extra', 'fact'] };
-    const missing = { ...source('missing', [], [o], [e]), features: [] };
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('owner', [p], [], []), good, shadow, extra, missing]);
+    await a.replaceSources([source('owner', [p], [], []), good, shadow]);
     const bindings = a.point(e.target);
     expect(bindings.map(b => b.offer)).toEqual(['good/fact']);
     const l = a.setPlacement({}, outlet({ point: e.target, placement: p.placement, context: { capacity: 3, used: 0 } }))!;
     expect(a.beginDemand(l, bindings[0])!.input).toEqual({ capacity: 3, used: 0 });
   });
 
-  it('withdraws only the bad replacement immediately; no duplicate JSON member or changed evidence under an old pin can publish', async () => {
+  it('withdraws only the bad replacement immediately; no duplicate JSON member or changed bytes under one generation can publish', async () => {
     const a = new ExtensionAuthority();
     const sibling = source('sibling', [], [detail], [edge]);
     await a.replaceSources([owner, peer, sibling]);
     const [old, survivor] = a.point(point);
     const l = a.setPlacement({}, outlet())!;
     const d = a.beginDemand(l, old)!;
-    const malformed = { ...peer, pin: pin('new'), manifest: peer.manifest.replace('"id":"peer"', '"id":"wrong","id":"peer"') };
+    const malformed = { ...peer, generation: 'two', manifest: peer.manifest.replace('"id":"peer"', '"id":"wrong","id":"peer"') };
     const switched = a.replaceSources([owner, malformed, sibling]);
     expect(d.signal.aborted).toBe(true);
     expect(a.point(point)).toEqual([survivor]);
     await switched;
     expect(a.point(point)[0]).toBe(survivor);
-    expect(a.point(point)).toHaveLength(1); // The decoder rejected the duplicate member: the new pin alone publishes nothing.
-    await a.replaceSources([owner, peer, sibling]);
+    expect(a.point(point)).toHaveLength(1); // The decoder rejected the duplicate member: the new generation alone publishes nothing.
+    const restored = { ...peer, generation: 'three' };
+    await a.replaceSources([owner, restored, sibling]);
     expect(a.point(point).map(b => b.offer)).toEqual([offer, 'sibling/detail']);
-    await a.replaceSources([owner, { ...peer, manifest: `${peer.manifest} ` }, sibling]);
+    await a.replaceSources([owner, { ...restored, manifest: `${restored.manifest} ` }, sibling]);
     expect(a.point(point).map(b => b.offer)).toEqual(['sibling/detail']);
-    await a.replaceSources([owner, peer, sibling]);
+    await a.replaceSources([owner, restored, sibling]);
     expect(a.point(point).map(b => b.offer)).toEqual(['sibling/detail']);
   });
 
-  it('cannot install a source after its pending digest was retired, replaced, or disposed', async () => {
+  it('cannot install a source after its pending preparation was retired, replaced, or disposed', async () => {
     const a = new ExtensionAuthority();
     const beforeStop = a.replaceSources([owner, peer]);
     a.retireSource('owner');
@@ -365,7 +349,7 @@ describe('placement and demand lifetimes', () => {
     expect(shown).not.toHaveBeenCalled();
   });
 
-  it('retires both incoming and outgoing work on either source lifetime, even when pins stay identical', async () => {
+  it('retires both incoming and outgoing work on either source lifetime, with the same bytes and the same effective fields', async () => {
     const { a, binding, placement } = await admitted();
     const d = a.beginDemand(placement, binding)!;
     const restart = a.replaceSources([owner, { ...peer, generation: 'two' }]);

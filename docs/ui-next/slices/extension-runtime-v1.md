@@ -168,21 +168,21 @@ deep link or cold restore opens that resource under normal owner selection, neve
 
 ### Admit declarations, not code
 
-1. At install/update, inventory completed, trusted, verified package bytes under the installed
-   plugin ID and artifact digest. `assets/extensions.v1.json` is generated metadata
-   (`schemaVersion: 1`); `assets/extensions.js` holds scalar functions; `assets/views.js` holds
-   named view Bodies. An asset exists only when the author contract requires it.
+1. Any installed, enabled, Running plugin that is not builtin is a source, whatever installed it: the
+   registry, a local archive or the development workspace. `assets/extensions.v1.json` is generated
+   metadata (`schemaVersion: 1`); `assets/extensions.js` holds scalar functions; `assets/views.js`
+   holds named view Bodies. An asset exists only when the author contract requires it.
    `assets/entry.js`/`contributionV1` remain the [ordinary page seam](n19-plugin-seam.md).
 2. Use the same bounded, closed decoder at build and host admission. Reject unknown members,
    duplicate JSON keys, duplicate local declarations/edges, bad lengths, malformed IDs, surplus
    exports and contradictory contracts. An offer for an absent external owner can be parked;
    absence is not an install or activation request. No discovery by evaluating modules,
    querying plugins, probing missing files or resolving npm packages at run time.
-3. Bind every asset to the **same verified installed artifact**. Reject traversal, overlays,
-   redirects or replacement bytes under an old digest. Bound sizes before parsing, buffering
-   and evaluation. Neither a version string, an event nor a cache-busting URL proves identity.
-   A bad replacement atomically withdraws that source's former extension declarations/work.
-   Keep unrelated sources and independently valid ordinary pages intact.
+3. Bound every read. The native side opens `plugins/<id>/assets` one directory at a time and
+   refuses a link at any step, reads one regular file of at most 256 KiB (the manifest) or 1 MiB
+   (a role module), never blocks on a pipe, and never evaluates, scans or fetches anything. A
+   manifest it cannot read is published with a sentence, not dropped. Keep unrelated sources and
+   ordinary pages intact.
 4. Resolve **explicit** `(qualified point, qualified offer)` edges. The installed point owner
    controls its local mounts. A binding must match the placement, kind, exact protocol major
    and full compiled definition, including optionality and any named read/row contract.
@@ -191,14 +191,20 @@ deep link or cold restore opens that resource under normal owner selection, neve
    belongs to its protocol owner. A disagreement between independently valid sources parks the
    edge, not the whole page. `[package, version, export]` identifies a developer import only.
 
-Check host switch, profile, trust, compatible capability and enabled/Running generation of both
-ends. An owner supplying an ordinary UI adapter must pass ordinary admission too. A peer with
-only scalar features or view Bodies needs no home, page hook, placeholder entry, sidebar or rail.
-No contributor can claim the `host` identity, install a dependency or recursively invoke a peer.
+Every load of a plugin gets a new **generation**, a random token the host issues natively. The
+renderer fences every placement, demand, module read and related read by it: a reload, an update,
+a reinstall or a rebuild retires everything bound to the old generation and swaps the new one in
+place, and a module read or an answer for a retired generation is dropped, never accepted. This is
+the whole fence: no consent, grant, pin, digest or signature stands between an installed plugin and
+its extension points (decision A28).
 
-**Production trust boundary.** Extension admission starts with a completed, verified registry archive. A development overlay, an unsigned local install, and an older installation without a verified inventory cannot establish an extension source. None acquires trust by declaring a digest. Ordinary pages keep their existing admission path.
-
-For an extension owner, ordinary page admission also names the active installation generation. Its entry and relative chunks resolve under the verified package, not the mutable plugin URL. A route-less contributor has no ordinary page to load. The catalogue can describe a point before its owner page is ready; that does not make the point eligible.
+Check the compatible capability and the enabled, Running generation of both ends. An owner
+supplying an ordinary UI adapter must pass ordinary admission too, and its page is loaded again
+when its generation changes: a page places only the points of the generation it was loaded for. A
+peer with only scalar features or view Bodies needs no home, page hook, placeholder entry, sidebar
+or rail, and a route-less contributor has no ordinary page to load. The catalogue can describe a
+point before its owner page is ready; that does not make the point eligible. No contributor can
+claim the `host` identity, install a dependency or recursively invoke a peer.
 
 ### Form one binding's projection
 

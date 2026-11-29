@@ -9,25 +9,39 @@ import type { EventSource } from './lifecycle';
 import { PluginStore } from './pluginStore';
 
 const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external', hasPage: false, metadata: { name: 'Owner' }, extension: {
-  pin: `sha256:${'1'.repeat(64)}`, generation: 'one', features: [], views: [], manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [{
+  generation: 'one', manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [{
     id: 'usage', kind: 'section', protocol: 'visuals/utilization@1', placement: 'overview-section', label: 'Usage', contract: { package: 'owner-points', version: '1.0.0', export: 'usage' },
   }] }),
 } };
 
 /** The owner with its page and a route-less peer that offers one gauge at the owner's `usage` point, at one native generation. */
 function pair(generation = 'one') {
-  const owner = { ...source, hasPage: true, extension: { ...source.extension, generation, pageDigest: source.extension.pin } };
-  const peer = { ...source, id: 'peer', extension: { ...source.extension, generation, pin: `sha256:${'2'.repeat(64)}`, features: ['gauge'],
+  const owner = { ...source, hasPage: true, extension: { ...source.extension, generation } };
+  const peer = { ...source, id: 'peer', extension: { ...source.extension, generation,
     manifest: JSON.stringify({ schemaVersion: 1, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'visuals/utilization@1', requests:['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
   return [owner, peer];
 }
 
 describe('window admission', () => {
-  beforeEach(() => {
-    vi.stubGlobal('crypto', webcrypto); 
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals(); 
+  it('publishes no source for a row whose extension failed to read or has no manifest, and keeps its page', async () => {
+    const authority = new ExtensionAuthority();
+    const replace = vi.spyOn(authority, 'replaceSources');
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      const broken = { ...owner, extension: { generation: 'one', error: 'manifest unreadable' } };
+      const bare = { ...peer, extension: { generation: 'one' } };
+      const rows = await bridge.inventory(async () => [broken, bare]);
+      expect(describePlugins(rows)).toEqual([{ id: 'owner', generation: 'one', name: 'Owner' }]);
+      expect(replace).toHaveBeenCalledWith([]);
+      expect(authority.declaredPoint('owner/usage')).toBeUndefined();
+    } finally {
+      stop();
+    }
   });
 
   it('makes a route-less peer eligible only after its owner page is ready, and never imports the peer', async () => {

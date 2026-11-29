@@ -16,33 +16,19 @@ import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
 
 /**
- * ExtensionSource carries static facts, not authority to load or run a module.
- * The host's canonical decoder admits Manifest and checks the exact role exports.
+ * ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
+ * issues on every load: a reload, an update or a rebuild gives the plugin a new one, and everything bound to the old
+ * one is dropped. It carries static facts, not authority to load or run a module.
  */
 export class ExtensionSource {
-    "pin": string;
-    "pageDigest"?: string;
     "generation": string;
-    "manifest": string;
-    "features": string[];
-    "views": string[];
+    "manifest"?: string;
+    "error"?: string;
 
     /** Creates a new ExtensionSource instance. */
     constructor($$source: Partial<ExtensionSource> = {}) {
-        if (!("pin" in $$source)) {
-            this["pin"] = "";
-        }
         if (!("generation" in $$source)) {
             this["generation"] = "";
-        }
-        if (!("manifest" in $$source)) {
-            this["manifest"] = "";
-        }
-        if (!("features" in $$source)) {
-            this["features"] = [];
-        }
-        if (!("views" in $$source)) {
-            this["views"] = [];
         }
 
         Object.assign(this, $$source);
@@ -52,15 +38,7 @@ export class ExtensionSource {
      * Creates a new ExtensionSource instance from a string or object.
      */
     static createFrom($$source: any = {}): ExtensionSource {
-        const $$createField4_0 = $$createType0;
-        const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("features" in $$parsedSource) {
-            $$parsedSource["features"] = $$createField4_0($$parsedSource["features"]);
-        }
-        if ("views" in $$parsedSource) {
-            $$parsedSource["views"] = $$createField5_0($$parsedSource["views"]);
-        }
         return new ExtensionSource($$parsedSource as Partial<ExtensionSource>);
     }
 }
@@ -96,7 +74,7 @@ export class Incompatibility {
      * Creates a new Incompatibility instance from a string or object.
      */
     static createFrom($$source: any = {}): Incompatibility {
-        const $$createField1_0 = $$createType1;
+        const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepted" in $$parsedSource) {
             $$parsedSource["accepted"] = $$createField1_0($$parsedSource["accepted"]);
@@ -122,12 +100,11 @@ export class PluginInfo {
     "releaseChannel": string;
 
     /**
-     * HasPage is known only for an inventoried archive. A route-less package
-     * does not require discovery or evaluation of an ordinary page entry.
+     * HasPage is known only for a package that ships an extension manifest. A route-less
+     * package does not require discovery or evaluation of an ordinary page entry.
      */
     "hasPage"?: boolean | null;
     "extension"?: ExtensionSource | null;
-    "extensionRefused"?: boolean;
 
     /**
      * Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
@@ -171,10 +148,10 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType2;
-        const $$createField6_0 = $$createType3;
-        const $$createField12_0 = $$createType5;
-        const $$createField14_0 = $$createType7;
+        const $$createField1_0 = $$createType1;
+        const $$createField6_0 = $$createType2;
+        const $$createField12_0 = $$createType4;
+        const $$createField13_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -186,7 +163,7 @@ export class PluginInfo {
             $$parsedSource["extension"] = $$createField12_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField14_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField13_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -238,7 +215,7 @@ export class PluginStateRecord {
      * Creates a new PluginStateRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginStateRecord {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField2_0($$parsedSource["metadata"]);
@@ -276,11 +253,10 @@ export class ProtocolRange {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = ProtocolRange.createFrom;
-const $$createType2 = config$0.PluginMeta.createFrom;
-const $$createType3 = $Create.Array($Create.Any);
-const $$createType4 = ExtensionSource.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Incompatibility.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
+const $$createType0 = ProtocolRange.createFrom;
+const $$createType1 = config$0.PluginMeta.createFrom;
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = ExtensionSource.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = Incompatibility.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);

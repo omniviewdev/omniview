@@ -204,6 +204,21 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	hidden = false
 	policy.all.Store(true)
 	require.Equal(t, &ExtensionReadPage{Rows: []map[string]any{}, Coverage: "complete"}, run(window, key, proof).Page)
+
+	t.Run("an answer whose generation retired while the owner was reading is never delivered", func(t *testing.T) {
+		var retired atomic.Bool
+		service.resolve = func(binding extensionread.Binding) (extensionread.Contract, bool) {
+			return extensionread.Contract{Operation: brokerOwnerID + "/links@1", Row: map[string]string{"label": "string"}, OwnerLife: context.Background(), ContributorLife: context.Background()}, !retired.Load() && binding == key
+		}
+		page := extensionread.Page{Sources: []string{brokerRootType, brokerRelatedType}, Coverage: "complete", Rows: []extensionread.Candidate{}}
+		provider.read = func(context.Context, extensionread.Request) (extensionread.Page, error) { return page, nil }
+		require.Equal(t, &ExtensionReadPage{Rows: []map[string]any{}, Coverage: "complete"}, run(window, key, proof).Page, "while its load is current the same read answers")
+		provider.read = func(context.Context, extensionread.Request) (extensionread.Page, error) {
+			retired.Store(true) // the plugin is reloaded, or updated, while its provider is still reading
+			return page, nil
+		}
+		require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(window, key, proof), "the complete page of a retired generation is dropped, not disclosed")
+	})
 }
 
 func TestRelatedReadDoesNotWidenRootIdentityScope(t *testing.T) {

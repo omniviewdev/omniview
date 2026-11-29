@@ -160,8 +160,8 @@ class DetailPoints {
     const { authority } = scope;
     const { surface, point, context } = slot.request;
     const info = authority.declaredPoint(point);
-    const eligible = info?.ownerPin === scope.artifact.pin && info.sourceGeneration === scope.artifact.generation &&
-      info.declaration.placement === surface && authority.point(point).length && scope.current();
+    const eligible = info?.sourceGeneration === scope.generation && info.declaration.placement === surface &&
+      authority.point(point).length && scope.current();
     const placement = authority.setPlacement(slot.holder, eligible ? {
       owner: scope.owner, point, context, placement: surface, ready: true, visible: true, connection: scope.connection,
       subject: scope.owner, visit: scope.visit, scopeKey: scope.extensionScopeKey,

@@ -92,9 +92,7 @@ type Manager interface {
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 	ListPlugins() []plugintypes.PluginInfo
-	ReadExtensionAsset(id, pin, generation, role string) (string, error)
-	// ReadPinnedPageFile serves only the native HTTP asset handler, never Wails.
-	ReadPinnedPageFile(id, pin, generation, assetPath string) ([]byte, error)
+	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
 	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
 	GetPluginMeta(id string) (config.PluginMeta, error)
@@ -876,33 +874,16 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 // ListPlugins returns all loaded plugins.
 func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	pm.recordsMu.RLock()
-	var installs []*extensionInstall
 	plugins := make([]plugintypes.PluginInfo, 0, len(pm.records))
+	installs := make([]*extensionInstall, 0, len(pm.records))
 	for _, record := range pm.records {
 		info, install := pm.extensionInfoLocked(record)
-		if install != nil {
-			if installs == nil {
-				installs = make([]*extensionInstall, len(pm.records))
-			}
-			installs[len(plugins)] = install
-		}
 		plugins = append(plugins, info)
+		installs = append(installs, install)
 	}
 	pm.recordsMu.RUnlock()
 	for i, install := range installs {
-		if install != nil {
-			pm.addExtensionManifest(&plugins[i], install)
-		}
-	}
-	if installs != nil {
-		// A prior row may have retired while a later row read its manifest.
-		pm.recordsMu.RLock()
-		for i, install := range installs {
-			if plugins[i].Extension != nil && !pm.extensionCurrentLocked(plugins[i].ID, install) {
-				plugins[i].Extension = nil
-			}
-		}
-		pm.recordsMu.RUnlock()
+		pm.addExtensionManifest(&plugins[i], install)
 	}
 	return plugins
 }

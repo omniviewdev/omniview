@@ -24,7 +24,7 @@ export type DetailOrigin = {
 };
 export type DetailScope = DetailOrigin & {
   readonly authority: ExtensionAuthority;
-  readonly artifact: NonNullable<PluginEntry['artifact']>;
+  readonly generation: string;
   readonly identity: DetailIdentity;
   readonly visit: Record<string, unknown>;
   readonly current: () => boolean;
@@ -77,14 +77,14 @@ export function detailResourceParams(identity: DetailIdentity, params: Readonly<
 const noop = () => undefined;
 const PENDING_CONNECTION = Symbol('pending owner connection lookup');
 
-/** A route is only a locator. Require the verified ordinary entry, current connected scope and the owner's ready incarnation. */
+/** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation. */
 export function useDetailScope({ entry, route, tabs, tabId, source, connections }: DetailHost) {
   const authority = useContext(ExtensionAuthorityContext);
-  const { artifact } = entry;
+  const { generation } = entry;
   const pages = entry.contribution.pages;
   const page = Object.hasOwn(pages, route.contribution) ? pages[route.contribution] : undefined;
   const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
-  const params = useMemo(() => authority && artifact && identity ? detailResourceParams(identity, route.params) : undefined, [authority, artifact, identity, route.params]);
+  const params = useMemo(() => authority && generation && identity ? detailResourceParams(identity, route.params) : undefined, [authority, generation, identity, route.params]);
   const key = params && source.state.kind === 'ready' && !source.refreshing
     ? ownData(source.view, 'extensionScopeKey') : undefined;
   const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
@@ -122,13 +122,13 @@ export function useDetailScope({ entry, route, tabs, tabId, source, connections 
   }, [visit, entry, route, connections]);
   const connected = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : () => noop, readScope);
   const scope = useMemo<DetailScope | undefined>(() => {
-    if (!authority || !artifact || !scopeKey || !params || !identity || visit === undefined || typeof connected !== 'string') {
+    if (!authority || !generation || !scopeKey || !params || !identity || visit === undefined || typeof connected !== 'string') {
       return undefined;
     }
 
     const location = tabs.getSnapshot().tabs[tabId]?.location;
     return {
-      authority, artifact, owner: entry.id, extensionScopeKey: scopeKey, connection: connected,
+      authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected,
       identity, route: { page: route.contribution, params }, visit: { tabId, location, visit },
       current: () => activeVisit() === visit && tabs.getSnapshot().tabs[tabId]?.location === location && readScope() === connected,
       watch: (notify: () => void) => {
@@ -139,6 +139,6 @@ export function useDetailScope({ entry, route, tabs, tabId, source, connections 
         };
       },
     };
-  }, [authority, artifact, scopeKey, params, identity, visit, connected, tabs, tabId, entry.id, route, connections, activeVisit, readScope, watchTab]);
+  }, [authority, generation, scopeKey, params, identity, visit, connected, tabs, tabId, entry.id, route, connections, activeVisit, readScope, watchTab]);
   return { scope, pending: connected === PENDING_CONNECTION };
 }

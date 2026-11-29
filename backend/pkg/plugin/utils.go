@@ -98,34 +98,34 @@ func sanitizeArchivePath(destination, target string) (string, error) {
 	return "", fmt.Errorf("%s: %s", "content filepath is tainted", target)
 }
 
-func unpackPluginArchive(source string, destination string, ui *archiveExtensionInventory) error {
-	// The archive inventory and extractor must observe the same stream.
+func unpackPluginArchive(source string, destination string, verifiedDigest string) error {
+	// The extractor and the digest check must observe the same stream.
 	file, err := os.Open(source)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 
-	if ui == nil || ui.digest == "" {
-		return unpackPluginStream(file, destination, ui)
+	if verifiedDigest == "" {
+		return unpackPluginStream(file, destination)
 	}
 	hash := sha256.New()
 	bounded := &io.LimitedReader{R: file, N: MaxPluginSize + 1}
 	compressed := io.TeeReader(bounded, hash)
-	if err = unpackPluginStream(compressed, destination, ui); err != nil {
+	if err = unpackPluginStream(compressed, destination); err != nil {
 		return err
 	}
 	// Include gzip buffering, tar padding and trailing compressed bytes.
 	if _, err = io.Copy(io.Discard, compressed); err != nil {
 		return err
 	}
-	if bounded.N == 0 || hex.EncodeToString(hash.Sum(nil)) != ui.digest {
+	if bounded.N == 0 || hex.EncodeToString(hash.Sum(nil)) != verifiedDigest {
 		return errors.New("extracted archive does not match the verified download")
 	}
 	return nil
 }
 
-func unpackPluginStream(compressed io.Reader, destination string, ui *archiveExtensionInventory) error {
+func unpackPluginStream(compressed io.Reader, destination string) error {
 	gzipReader, err := gzip.NewReader(compressed)
 	if err != nil {
 		return err
@@ -153,38 +153,22 @@ func unpackPluginStream(compressed io.Reader, destination string, ui *archiveExt
 			return err
 		}
 
-		if err = extractPluginEntry(destination, header, tarReader, ui); err != nil {
+		if err = extractPluginEntry(destination, header, tarReader); err != nil {
 			return err
 		}
 	}
 }
 
-func extractPluginEntry(destination string, header *tar.Header, contents io.Reader, ui *archiveExtensionInventory) error {
+func extractPluginEntry(destination string, header *tar.Header, contents io.Reader) error {
 	path, err := sanitizeArchivePath(destination, header.Name)
 	if err != nil {
 		return err
-	}
-	if ui != nil {
-		contents, err = ui.observe(header, contents)
-		if err != nil {
-			return err
-		}
 	}
 	switch header.Typeflag {
 	case tar.TypeDir:
 		return os.MkdirAll(path, 0755)
 	case tar.TypeReg:
-		if err = extractRegularFile(path, header, contents); err != nil {
-			return err
-		}
-		if ui != nil && ui.role != 0 {
-			info, statErr := os.Lstat(path)
-			if statErr != nil || !info.Mode().IsRegular() || info.Size() != header.Size {
-				ui.invalid = true
-			} else {
-				ui.modified[ui.role-1] = info.ModTime().UnixNano()
-			}
-		}
+		return extractRegularFile(path, header, contents)
 	}
 	return nil
 }

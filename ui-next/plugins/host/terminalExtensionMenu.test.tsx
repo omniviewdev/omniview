@@ -1,5 +1,3 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { MenuHost } from '@omniviewdev/kit';
 import { extensionRootOf, type HostRecord } from '@omniviewdev/runtime/ui/v1';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
@@ -37,11 +35,11 @@ const owner = 'unit-owner', connection = 'west', point = `${owner}/header`, peer
 const definition = { kind: 'menu', protocol: 'unit-owner/info@1', fields: { kind: 'string', mark: 'string' } } as const;
 const detailPoint = `${owner}/details`;
 const view = { kind: 'view', protocol: 'unit-owner/detail@1', fields: {} } as const;
-const ownerRow: ExtensionSource = { id: owner, generation: 'owner-life', pin: `sha256:${'a'.repeat(64)}`, features: [], views: [], ordinaryReady: true,
+const ownerRow: ExtensionSource = { id: owner, generation: 'owner-life', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: owner, offers: [], bindings: [], points: [{ ...definition, id: 'header', label: 'Header', placement: 'context-menu',
     contract: { package: '@unit/points', version: '1.0.0', export: 'header' } }, { ...view, id: 'details', label: 'Detail panels', placement: 'detail-tab',
     contract: { package: '@unit/points', version: '1.0.0', export: 'details' } }] }) };
-const peerRow: ExtensionSource = { id: peer, generation: 'peer-life', pin: `sha256:${'b'.repeat(64)}`, features: ['describe'], views: ['inspect'], ordinaryReady: false,
+const peerRow: ExtensionSource = { id: peer, generation: 'peer-life', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [], offers: [{ ...definition, id: 'describe', label: 'Describe item', action: { kind: 'info' }, requests: ['mark'] },
     { ...definition, id: 'show', label: 'Open inspection', action: { kind: 'openView', point: detailPoint, offer: 'inspect' }, requests: [] },
     { ...view, id: 'inspect', label: 'Inspection', requests: [] }],
@@ -74,7 +72,7 @@ function record(key: string): HostRecord {
 
 const detach: Array<() => void> = [];
 beforeAll(() => {
-  installPopover(); vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('TextEncoder', TextEncoder);
+  installPopover();
 });
 afterEach(() => {
   cleanup(); for (const fn of detach.splice(0)) {
@@ -111,7 +109,7 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
     return extensionRoot && { extensionScopeKey: fact.key, extensionRoot, outlet: { point: 'header', context: { kind: 'item', mark: fact.mark } } };
   }
 
-  const entry = { id: owner, name: 'Owner', phase: 'ready' as const, artifact: { pin: ownerRow.pin, generation: ownerRow.generation },
+  const entry = { id: owner, name: 'Owner', phase: 'ready' as const, generation: ownerRow.generation,
     contribution: acme({ pages: { item: page }, panel: { sessions: { terminal: { useMenuOutlet: useOutlet } } } }) };
   const plugins = pluginSource([entry]);
   const connections = source<ConnectionsState>({ loaded: true, failed: false, connections: [{ plugin: owner, key: connection, name: 'West', state: 'connected', reason: undefined }] });
@@ -314,7 +312,7 @@ it('refuses cloned records, cross-connection locators, arbitrary pages, mismatch
 
   w.activated.mockReturnValue(false); await expect(w.handle.open(original)).rejects.toThrow('unavailable'); w.activated.mockReturnValue(true);
   act(() => {
-    w.plugins.set([{ ...w.entry, artifact: { ...w.entry.artifact, generation: 'new-owner' } }]);
+    w.plugins.set([{ ...w.entry, generation: 'new-owner' }]);
   });
   await expect(w.handle.open(original)).rejects.toThrow('unavailable'); expect(w.transport.create).toHaveBeenCalledTimes(2);
   const data = JSON.parse(w.transport.create.mock.calls[1][1]); expect(Object.keys(data).sort()).toEqual(['id', 'params', 'root']);
@@ -330,7 +328,7 @@ it('loads only the named scalar feature after selection; real feature code recei
   open(w.tab(w.second)); const info = await row(); expect(readAsset).not.toHaveBeenCalled();
   fireEvent.click(info);
   expect(await screen.findByText('mark:managed:true:false')).toBeVisible();
-  expect(readAsset).toHaveBeenCalledExactlyOnceWith(peer, peerRow.pin, peerRow.generation, 'features');
+  expect(readAsset).toHaveBeenCalledExactlyOnceWith(peer, peerRow.generation, 'features');
   expect(w.transport.write).not.toHaveBeenCalled(); expect(w.transport.close).not.toHaveBeenCalled();
 });
 

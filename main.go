@@ -742,7 +742,6 @@ func main() {
 
 	// Set up plugin asset handler middleware
 	pluginAssetHandler := NewPluginAssetHandler(log, stateDir.RootDir())
-	pluginAssetHandler.readPinnedPage = pluginManager.ReadPinnedPageFile
 	pluginAssets = pluginAssetHandler.Middleware(defaultAssets)
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service

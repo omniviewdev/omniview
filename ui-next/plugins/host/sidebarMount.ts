@@ -73,8 +73,7 @@ const pointOf = (entry: Ready): string | undefined => entry.contribution.sidebar
 
 function declared(authority: ExtensionAuthority, entry: Ready, point: string) {
   const info = authority.declaredPoint(point);
-  return entry.artifact && info?.declaration.placement === 'sidebar' && info.declaration.kind === 'view' &&
-    info.ownerPin === entry.artifact.pin && info.sourceGeneration === entry.artifact.generation ? info : undefined;
+  return info?.declaration.placement === 'sidebar' && info.declaration.kind === 'view' && info.sourceGeneration === entry.generation ? info : undefined;
 }
 
 /** Discovery is metadata only. Reserve IDs even in a collapsed group or in an owner skeleton supplanted by dynamic rows. */

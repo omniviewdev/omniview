@@ -672,7 +672,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       source={source}
       memory={memory}
       guardedCommands={guardedCommands}
-      renderStrip={entry.artifact ? (strip) => <DetailOutlets strip={strip} entry={entry} source={source} route={route} tabs={tabs} tabId={tabId} connections={connections?.store} /> : undefined}
+      renderStrip={entry.generation === undefined ? undefined : (strip) => <DetailOutlets strip={strip} entry={entry} source={source} route={route} tabs={tabs} tabId={tabId} connections={connections?.store} />}
     />
   );
 }
