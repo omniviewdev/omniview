@@ -501,6 +501,7 @@ const EXTENSIONS_CONTROLS = {
   'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
   'update-swaps': /the update swapped the contributions in place/,
+  'reload-fence': /after the reload a tab mounted from the old generation is withdrawn/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -14791,13 +14792,21 @@ async function checkExtensions(browser, engine, binary, work) {
         undo: async () => set(was),
       };
     };
-    /** What the host says of a plugin: its record, or nothing for one that is not installed. `generation` is the one of its current load, which is all a source of extension points is to the window besides its manifest. */
+    /** What the host says of a plugin: its record, or nothing for one it does not have, which it says in its own words (a 422 that names the plugin as not found): any other answer fails the check. `generation` is the one of its current load, which is all a source of extension points is to the window besides its manifest. */
     const listed = async (id) => {
       const { status, text } = await tryBound(host.base, PLUGIN_SERVICE, 'GetPlugin', id);
-      return status === 200 ? JSON.parse(text) : undefined;
+      if (status === 200) return JSON.parse(text);
+      assert.ok(status === 422 && text.includes('not found'), `${engine}: the host answers a plugin it does not have with its own refusal, a 422 that says not found, and not ${String(status)}: ${text.slice(0, 200)}`);
+      return undefined;
     };
     const generationOf = async (id) => (await listed(id))?.extension?.generation;
-    const readable = async (generation) => (await tryBound(host.base, PLUGIN_SERVICE, 'ReadExtensionAsset', PEER, generation, 'views')).status === 200;
+    /** Whether the host reads the module of `generation`: it does (200) or refuses in its own words (a 422 that says the asset is unavailable); any other answer fails the check. */
+    const readable = async (generation) => {
+      const { status, text } = await tryBound(host.base, PLUGIN_SERVICE, 'ReadExtensionAsset', PEER, generation, 'views');
+      if (status === 200) return true;
+      assert.ok(status === 422 && text.includes('extension asset unavailable'), `${engine}: the host refuses a module it does not read in its own words, a 422 that says the asset is unavailable, and not ${String(status)}: ${text.slice(0, 200)}`);
+      return false;
+    };
     const issued = new Set();
     /** The generation of the plugin's current load, which no earlier load of the run had. */
     const issue = async (id, what) => {
@@ -14939,8 +14948,14 @@ async function checkExtensions(browser, engine, binary, work) {
     await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
     const third = await issue(PEER, 'the reload');
-    await reaches(shown('two'), "the window to withdraw the contributor's tab and draw its contributions again");
-    assert.deepEqual([await readable(second), await readable(third)], [false, true], `${engine}: after the reload the second generation's module is refused and the third's is read`);
+    await waitUntil('the reload to withdraw the tab that was mounted', async () => (await edgesBody().count()) === 0, 30_000);
+    await asserting(
+      'reload-fence',
+      async () => plant('main', '<section aria-label="Edges" data-decoy><p>Thing unavailable (two)</p></section>'),
+      unplant,
+      async () => assert.deepEqual([await edgesBody().count(), await readable(second), await readable(third)], [0, false, true], `${engine}: after the reload a tab mounted from the old generation is withdrawn, and the second generation's module is refused and the third's is read`),
+    );
+    await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
 
     // 4. THE UNINSTALL takes every contribution away, and the host reads no module of the last generation. The same archive installed again is drawn again, under a generation of its own.
@@ -14966,11 +14981,13 @@ async function checkExtensions(browser, engine, binary, work) {
     // 5. THE OWNER going takes the contributions with it, and its coming back brings them back with nothing asked of the contributor.
     await callBound(host.base, PLUGIN_SERVICE, 'SetPluginEnabled', OWNER, false);
     await reaches(OFF, "the window to say the owner is off and draw nothing of the contributor's");
+    const said = async () => (await page.getByRole('alert').allTextContents()).some((text) => text.includes('Seam Extension Owner') && text.includes('turned off'));
+    await waitUntil("the window to say that the owner is turned off in the place of its page", said, 30_000);
     await asserting(
       'owner-off',
       async () => plant('main', DECOY_TABS),
       unplant,
-      async () => assert.deepEqual([await drawn(), (await listed(PEER)).phase, await readable(fourth)], [OFF, 'Running', true], `${engine}: with the owner turned off the window draws none of the contributions while the contributor still runs and its module is still read`),
+      async () => assert.deepEqual([await drawn(), await said(), (await listed(PEER)).phase, await readable(fourth)], [OFF, true, 'Running', true], `${engine}: with the owner turned off the window draws none of the contributions, and says why in the place of the owner's page, while the contributor still runs and its module is still read`),
     );
     await callBound(host.base, PLUGIN_SERVICE, 'SetPluginEnabled', OWNER, true);
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', OWNER);

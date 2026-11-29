@@ -66,7 +66,7 @@ export const units = [
   { id: 'controls-plugins-page', runs: ['plugins-page'], seconds: 60 },
   { id: 'controls-connections-problems', runs: ['connections', 'problems-operations'], seconds: 80 },
   { id: 'controls-ports', runs: ['ports'], seconds: 90 },
-  // The controls of scenario x: one run of the whole table (14 controls). It took 12 s on the laptop with its process, so 25 s here.
+  // The controls of scenario x: one run of the whole table (15 controls). It took 12 s on the laptop with its process, so 25 s here.
   { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
   { id: 'controls-terminal-channel', runs: ['terminal-reconnect', 'terminal-isolation'], seconds: 76 },

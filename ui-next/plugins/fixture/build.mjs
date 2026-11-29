@@ -280,6 +280,7 @@ const EXTENSION_OWNER = { variant: 'extensionOwner', name: 'Seam Extension Owner
 function tarGz(files) {
   const blocks = [];
   for (const [name, text] of files) {
+    if (Buffer.byteLength(name) > 100) throw new Error(`"${name}" is longer than the 100 bytes that a ustar name holds`);
     const data = Buffer.from(text);
     const header = Buffer.alloc(512);
     header.write(name, 0, 100);

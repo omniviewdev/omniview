@@ -9,8 +9,9 @@
 
 - 2026-11-29 Packager: the inline pair of `extensions-v1.test.ts` moved to `packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts` (`packOwnerContract`, `ownerProject`, `peerProject`, `compile`, the descriptors and modules as exported strings); the test imports it. The pair gained a fifth owner point (`legacy`, whose definition has a `widened` variant) and two contributor offers (`broken`, `stale`); one test added for the variant.
 - 2026-11-29 Fixture: `ui-next/plugins/fixture/src/entry-extension-owner.tsx` (the owner's pages), `build.mjs` `writeExtensionPair` (the owner as an installed plugin, the contributor as three archives), `connections-process/main.go` takes its plugin ID from its install directory so the owner can have the connections fixture's process.
-- 2026-11-29 Seam: scenario x, phase `extensions` (`checkExtensions`), 14 controls (`EXTENSIONS_CONTROLS`), units `extensions` and `controls-extensions`; `seam-shards.mjs` and its test know the new table.
-- 2026-11-29 Real host: the phase passes in Chromium and WebKit (12 of 12 runs, 8.1 to 8.8 s), the 14 controls are each detected for their own words in both engines, and each passes undetected with its assertion removed (28 of 28). Against the host of `e83183caf` (before EX2) the phase fails. Numbers under Verification.
+- 2026-11-29 Seam: scenario x, phase `extensions` (`checkExtensions`), 15 controls (`EXTENSIONS_CONTROLS`), units `extensions` and `controls-extensions`; `seam-shards.mjs` and its test know the new table.
+- 2026-11-29 Real host: the phase passes in Chromium and WebKit (12 of 12 runs, 8.1 to 8.8 s), the 15 controls are each detected for their own words in both engines, and each passes undetected with its assertion removed (30 of 30). Against the host of `e83183caf` (before EX2) the phase fails. Numbers under Verification.
+- 2026-11-29 Review round (Main): the reload step asserts the withdrawal of the mounted tab before the redraw (`reload-fence`, the 15th control); `owner-off` asserts that the window says the owner is turned off in the place of its page, so a blank or crashed window fails it; `listed` and `readable` take only the host's own answer (200, or a 422 that says not found or that the asset is unavailable) and any other status fails the check; the connections process computes its plugin ID once in `main` and passes it down (no global, no panic on a call); the ustar writer throws on a name over 100 bytes.
 
 ## What was added
 
@@ -20,7 +21,7 @@
 | Packager test on the helper | `packages/omniviewdev-vite-plugin/scripts/extensions-v1.test.ts` (the ids, the `Thing` fact, 7 offers, 5 points; one test added) |
 | Owner page and its admission test | `ui-next/plugins/fixture/src/entry-extension-owner.tsx`, `extension-owner.test.ts` |
 | Builder | `ui-next/plugins/fixture/build.mjs`: `writeExtensionPair`, `tarGz`, `EXTENSION_OWNER_ID`, `EXTENSION_PEER_ID` |
-| Owner's process | `ui-next/plugins/fixture/connections-process/main.go`: `pluginID()` is the install directory's name |
+| Owner's process | `ui-next/plugins/fixture/connections-process/main.go`: `installedAs()` is the install directory's name, computed once in `main` and passed down (to the SDK and to `catalog`) |
 | Seam | `ui-next/plugins/e2e/seam.check.mjs` (scenario x), `scripts/ci/seam-units.mjs`, `scripts/ci/seam-shards.mjs`, `scripts/ci/seam-shards.test.mjs` |
 | Docs | `ui-next/plugins/README.md` (one row), this file, `status/EX.md` (one line) |
 
@@ -31,11 +32,11 @@ The pair: the owner `fixture-x-owner` places five points (the tabs of its detail
 | Step | Asserted |
 |---|---|
 | 0 | the owner's list has three things; its detail page of `alpha` draws none of the contributor's contributions (not installed); the host lists no contributor |
-| 1 Install of the first archive with `InstallPluginFromPath` (a local file: no registry, signature, grant or pin) | the host publishes the route-less contributor as a source of `generation` and `manifest` only; the window draws, live: its two tabs after the owner's, a card with its value, the owner's menu with its two items, a sidebar group; the stale offer draws no card, and does when built against the owner's own contract; the tab body draws the owner's fact; the throwing view says `View unavailable` with the owner's tabs intact; the information item says its text; the sidebar tool mounts in the window's one tab |
+| 1 Install of the first archive with `InstallPluginFromPath` (a local file: no registry, signature, grant or pin) | the host publishes the route-less contributor as a source of `generation` and `manifest` only; the window draws, live: its two tabs after the owner's, a card with its value, the owner's menu with its two items, a sidebar group; the stale offer draws no card, and does when built against the owner's own contract; the tab body draws the owner's fact; the throwing view says `View unavailable` with the owner's tabs intact; the information item (`Describe`) is chosen and says its text (`Open`, the other item, is listed and **not clicked**); the sidebar tool mounts in the window's one tab |
 | 2 Update (the second archive) with the sidebar tool mounted | the mount is withdrawn (`View unavailable`) and runs no new code until Retry; the card says the new build with no word of the old one; the host refuses the old generation's module and reads the new one's; Back returns to the owner's page in the same tab |
-| 3 Reload with the Edges tab on screen | the tab is withdrawn, the contributions return under a third generation, the second generation's module is refused |
+| 3 Reload with the Edges tab on screen | the mounted tab is withdrawn (its body is gone, waited for before the redraw), the contributions return under a third generation, the second generation's module is refused and the third's is read |
 | 4 Uninstall, then the same archive again | every contribution is gone, the host lists no contributor and reads no module of its last generation; the reinstall is drawn under a generation no load had; the host wrote no `ui-extensions` directory and no `.ui-archive-*` receipt |
-| 5 Owner turned off, then on, reloaded, its connection started | the window draws none of the contributions while the contributor still runs and its module is still read; they return with nothing asked of the contributor, which keeps its generation, and the owner has a new one |
+| 5 Owner turned off, then on, reloaded, its connection started | the window says the owner is turned off in the place of its page and draws none of the contributions while the contributor still runs and its module is still read; they return with nothing asked of the contributor, which keeps its generation, and the owner has a new one |
 
 ## Controls (rule 28)
 
@@ -48,7 +49,8 @@ Each is a perturbation just before the assertion it is named for, undone just af
 | `stale-contract` | **a fact of the host**: the contributor built against the owner's own contract is installed in the place of the first | the stale offer draws no card |
 | `edges`, `broken`, `menu-info`, `sidebar-mounts` | the element hidden (`aria-hidden`) | the tab body, the contained failure, the menu and its text, the mount in the one tab |
 | `update-withdraws`, `update-swaps` | a decoy heading with the new build, a decoy with the old build's value | the mounted view is withdrawn by the update; the card swapped in place |
-| `update-fence` | the check's record of the old generation forged to the new one | the old generation's module is refused and the new one's is read |
+| `update-fence` | **the check's own variable is forged**: the record of the old generation is set to the new one | the old generation's module is refused and the new one's is read. This proves that the comparison is sensitive to an unfenced answer, not that the host fences: the host's fence is what the real reads before it assert (a 422 for the old generation, a 200 for the new) |
+| `reload-fence` | a decoy `Edges` region | after the reload the mounted tab is withdrawn, the old generation's module is refused and the new one's is read |
 | `uninstall-withdraws`, `owner-off` | a decoy tab strip | nothing is drawn after the uninstall, with the owner off |
 | `no-grant-files` | a `ui-extensions` directory created in the state root | the host wrote no grant, policy or receipt file |
 | `owner-back` | the Edges tab hidden | the contributions return with the owner, the contributor keeps its generation |
@@ -67,8 +69,8 @@ Each is a perturbation just before the assertion it is named for, undone just af
 
 Load average 11 to 24 (`uptime` before each run, other agents share the machine; rule 27).
 
-- **The phase, WebKit and Chromium:** 12 of 12 runs passed (6 each), 8.1 to 8.8 s of phase (the host's start and the build of the pair are in it); once more at the end of the work, both engines, exit 0. Both engines also pass with the three waits added after those runs (the gamma row, the menu's items, the route-less record).
-- **The controls:** `SEAM_CONTROL=extensions`, both engines: 14 of 14 `detected` for their own words (12 s with the host's start). Each control with its assertion removed (`SEAM_CONTROL=<name> SEAM_REMOVE=<name>`, one run each, both engines): 28 of 28 `NOT DETECTED ... with its assertion removed, as it must be`, exit 0, run again after the last change.
+- **The phase, WebKit and Chromium:** 12 of 12 runs passed (6 each), 8.1 to 8.8 s of phase (the host's start and the build of the pair are in it); again after the review round, both engines, exit 0.
+- **The controls:** `SEAM_CONTROL=extensions`, both engines: 15 of 15 `detected` for their own words (12 s with the host's start). Each control with its assertion removed (`SEAM_CONTROL=<name> SEAM_REMOVE=<name>`, one run each, both engines): 30 of 30 `NOT DETECTED ... with its assertion removed, as it must be`, exit 0, run again after the review round.
 - **Before EX2:** a detached worktree at `e83183caf`, its own `OMNIVIEW_UI=next task build:server`, its binary in `bin/`: the phase fails in both engines at `its load gives fixture-x-owner a generation`, and the same archive installed with `InstallPluginFromPath` answers 200 and leaves the contributor `extensionRefused: true` with no `extension` (the owner has none either); on this branch both have `{ generation, manifest }`.
 - **The packager's test** (`pnpm --filter @omniviewdev/vite-plugin run test`): 10 of 10 (9 adapted, 1 new, 8 s). With `widened` made to add no field the new test fails and no other does; the owner's admission test (`extension-owner.test.ts`) fails with a `home` that is no page and passes again.
 - **Go:** `go build` and `go vet` of `./ui-next/plugins/fixture/...`, `GOOS=windows go vet` of `connections-process`, `go test -race` of it (no test file): clean. Changed-lines lint (golangci-lint v2.15.0, the recipe of `status/N24-L2.md`, the committed branch against `origin/main`, a 1,386-line patch): `0 issues.`

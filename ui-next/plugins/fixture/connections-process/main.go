@@ -31,14 +31,14 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// pluginID is the plugin this process belongs to: the name of the directory it is installed in (`<id>/bin/plugin`), which the SDK holds to the id in the plugin.yaml next to the binary and refuses to start without.
-func pluginID() string {
+// installedAs is the id of the plugin this process belongs to: the name of the directory it is installed in (`<id>/bin/plugin`), which the SDK holds to the id in the plugin.yaml next to the binary and refuses to start without.
+func installedAs() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
-		panic(err)
+		return "", err
 	}
 
-	return filepath.Base(filepath.Dir(filepath.Dir(executable)))
+	return filepath.Base(filepath.Dir(filepath.Dir(executable))), nil
 }
 
 const (
@@ -90,8 +90,15 @@ func itemsOf(connection string) []string {
 type client struct{ connection string }
 
 func main() {
+	id, err := installedAs()
+	if err != nil {
+		panic(err)
+	}
+
 	controller, err := resource.NewController(resource.Config[client]{
-		Catalog:       catalog,
+		Catalog: func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+			return catalog(ctx, id, request)
+		},
 		Registrations: []resource.Registration[client]{{Type: resourceType, Enumerate: enumerate, Get: get}},
 		Lifecycle: &resource.Lifecycle[client]{
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
@@ -112,7 +119,7 @@ func main() {
 	}
 	defer controller.Close()
 
-	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID()})
+	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: id})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
 	// Reports the activity the check scripts in the file `activity-script`, once the host has bound the reporter.
 	defer activityscript.Start(plugin.Activities())()
@@ -171,14 +178,14 @@ func representation() resource.Representation {
 	return resource.Representation{ID: "native", Revision: "1"}
 }
 
-func catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+func catalog(ctx context.Context, provider string, request resource.CatalogRequest) (resource.Catalog, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.Catalog{}, err
 	}
 	if itemsOf(request.Route.Connection) == nil {
 		return resource.Catalog{}, resource.NewError("NOT_FOUND", "unknown connection")
 	}
-	return resource.Catalog{Provider: pluginID(), Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
+	return resource.Catalog{Provider: provider, Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
 		Type: resourceType, DisplayName: "Items",
 		Representations: []resource.Representation{representation()}, DefaultRepresentation: "native",
 		Capabilities: []resource.Capability{{Operation: resource.OperationEnumerate}, {Operation: resource.OperationGet}},
