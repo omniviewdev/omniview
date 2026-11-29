@@ -7,7 +7,8 @@ import MarkdownPreview from '@uiw/react-markdown-preview';
 import { useParams, useNavigate } from 'react-router';
 import { LuDownload, LuEllipsis, LuExternalLink } from 'react-icons/lu';
 import { usePluginManager, usePlugin } from '@/hooks/plugin/usePluginManager';
-import { Browser } from '@omniviewdev/runtime/runtime';
+import { useNotifications } from '@omniviewdev/runtime';
+import { openRepository } from './openRepository';
 import PluginUpdateButton from './PluginUpdateButton';
 import UninstallPluginModal from './UninstallPluginModal';
 import PluginChangelog from './sections/PluginChangelog';
@@ -33,6 +34,7 @@ const PluginDetails: FC = () => {
   const { id = '' } = useParams<{ id: string }>();
   const { activeTheme } = useTheme();
   const navigate = useNavigate();
+  const { notify } = useNotifications();
   const { plugins, available } = usePluginManager();
   const { plugins: frontendPlugins } = usePluginService();
   const [activeTab, setActiveTab] = useState('overview');
@@ -154,7 +156,7 @@ const PluginDetails: FC = () => {
                 type='button'
                 className={styles.RepoLink}
                 onClick={() => {
-                  void Browser.OpenURL(displayRepository);
+                  openRepository(displayRepository, notify);
                 }}
               >
                 <LuExternalLink size={12} />

@@ -6,6 +6,7 @@ import type {
   AppErrorShellSource,
 } from './types';
 import { ErrorTypes } from './types';
+import { openExternalURLOrReport } from '../openExternal';
 import { navigateActivePage } from '../context/windows/activePageNavigator';
 import type { DiagnosticAction, NotificationOptions } from '../activity/types';
 
@@ -236,7 +237,9 @@ export function actionToNotification(action: AppErrorAction): DiagnosticAction |
       return {
         label: action.label,
         onClick: () => {
-          window.open(target.href, '_blank', 'noopener,noreferrer');
+          void openExternalURLOrReport(target.href, (error) => {
+            console.warn('The host could not open the address of an error action', error);
+          });
         },
       };
     }

@@ -1,3 +1,6 @@
+const opener = vi.hoisted(() => ({ open: vi.fn<(address: string) => Promise<{ opened: boolean; reason?: string }>>() }));
+vi.mock('../bindings/github.com/omniviewdev/omniview/appservice', () => ({ OpenExternalURL: opener.open }));
+
 import {
   parseAppError,
   isCancelledError,
@@ -108,21 +111,21 @@ describe('isCancelledError', () => {
 });
 
 describe('actionToNotification', () => {
-  it('open-url action calls window.open', () => {
+  it('open-url action opens the address through the host, never window.open', () => {
     const action: AppErrorAction = {
       type: 'open-url',
       label: 'Docs',
       target: 'https://example.com',
     };
-    const originalOpen = window.open;
-    const mockOpen = vi.fn();
-    window.open = mockOpen;
+    const mockOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
+    opener.open.mockClear();
+    opener.open.mockResolvedValue({ opened: true });
 
     const result = actionToNotification(action);
     result!.onClick();
-    expect(mockOpen).toHaveBeenCalledWith('https://example.com/', '_blank', 'noopener,noreferrer');
-
-    window.open = originalOpen;
+    expect(opener.open).toHaveBeenCalledWith('https://example.com/');
+    expect(mockOpen).not.toHaveBeenCalled();
+    mockOpen.mockRestore();
   });
 
   it('copy action writes to clipboard', () => {
