@@ -47,7 +47,20 @@ The probe's own fixture (`terminal-fixture.tsx`) wraps the engine's `paste` for 
 
 ## Commands and results
 
-RESULTS_PLACEHOLDER
+On the final tree (commits `834c8b5ed` red tests, `fc6b9208a` implementation, then this file's commit):
+
+| Check | Result |
+|---|---|
+| tsc app, test, kit | exit 0, 0, 0 (after `task packages`; the shim and `dist/.gitkeep` restored, never committed) |
+| `pnpm lint` | exit 0 (0 errors, 8 warnings that were there before) |
+| `vitest run ui-next/shell/panel ui-next/plugins/host/PluginHost.terminal.test.tsx` | 95 files, 3970 tests: 3969 passed; `LogStreams.fuzz` timed out at 5 s under load 12 to 33 and passes alone |
+| probe `copy` (WebKit and Chromium, 1440x900 and 1280x800) | PASS, 44 assertions |
+| probes that share files: `find-a`, `find-b`, `find-c`, `find-d`, `where`, `apply` | PASS (16, 16, 12, 12, 36, 40) |
+| `terminal-copy-controls.sh` WHOLE | exit 0, every control seen: 5 probe controls in both engines and 18 source controls. Its first whole run found six weak controls (planted nodes that leaked into later checks; a threshold test that did not need the release's button; a test that did not look at the window listener), all fixed and rerun whole |
+| `pnpm run build`, `node --test scripts/ui-flavour.test.mjs` | exit 0, 7 of 7 |
+| `task local:seam -- terminal-core,terminal-find` (`SEAM_SHELL=/bin/bash`) | exit 0 on the second run; the first (load average 33) timed out in Chromium waiting for the prompt after `top`, which this change does not touch |
+| `node scripts/ci/probe-shards.mjs check` | ok (110 units, 60 control units, 500 controls) |
+
 
 ## Not verified
 
