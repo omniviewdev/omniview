@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '../../../core/chords';
-import { followsWith, followWords, hostOf, isOwnServer, isWebAddress, linkLabel, MAX_ADDRESS } from './links';
+import { fileManagerName, followsWith, followWords, hostOf, revealWords, isOwnServer, isWebAddress, linkLabel, MAX_ADDRESS } from './links';
 
 // The rules of a link in the terminal's output, as pure functions: what a hover says, which click follows it, and which addresses are followed at all. The hook gives them a tooltip and the registry; the rules are here.
 
@@ -141,5 +141,26 @@ describe('what an address is shown as', () => {
   it('keeps an address as it is when it does not parse: nothing is invented', () => {
     expect(hostOf('http://[::1')).toBe('http://[::1');
     expect(linkLabel('http://[::1')).toBe('http://[::1');
+  });
+});
+
+// THE WORDS OF A FILE LINK (#696 step 5): the click reveals the file in the platform's file manager and copies the path, and the tooltip and the menu say both, naming the manager the person knows.
+describe('the words of a file link', () => {
+  it.each([
+    ['MacIntel', 'Finder'],
+    ['MacPPC', 'Finder'],
+    ['Win32', 'Explorer'],
+    ['Windows', 'Explorer'],
+    ['Linux x86_64', 'file manager'],
+    ['FreeBSD amd64', 'file manager'],
+    ['', 'file manager'],
+  ])('names the file manager of %j as %s', (platform, name) => {
+    expect(fileManagerName(platform)).toBe(name);
+  });
+
+  it('says what the click does and which click: the reveal first, then the copy', () => {
+    expect(revealWords('mac', 'Finder')).toBe('Reveal in Finder and copy path (cmd + click)');
+    expect(revealWords('other', 'Explorer')).toBe('Reveal in Explorer and copy path (ctrl + click)');
+    expect(revealWords('other', 'file manager')).toBe('Reveal in file manager and copy path (ctrl + click)');
   });
 });

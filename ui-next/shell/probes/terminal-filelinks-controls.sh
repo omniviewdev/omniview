@@ -49,6 +49,10 @@ probe files-no-cap files.counts
 probe files-foreign-link files.foreign
 probe files-wrong-directory files.directory
 probe files-no-modifier files.modifier
+probe files-reveal-dropped files.click
+probe files-reveal-current-directory files.click
+probe files-reveal-current-directory-keys files.keys
+probe files-refused-leaks files.refused
 probe files-clipboard-dropped files.click
 probe files-tooltip-position-lost files.link
 probe files-tooltip-axe axe.files
@@ -98,6 +102,12 @@ control() {
 vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
 links=$terminal/links
+control "terminal calls the reveal binding itself instead of openFile" $terminal/TerminalBody.tsx "s/        void sessions.openFile({ path: file.path, line: file.line, col: file.col }, { session: session.id, rowDirectory: file.rowDirectory ?? '' });/        void feed.revealFile?.(file.rowDirectory ?? '', file.path);/" vt $terminal/menu/hookup.test.tsx
+control "terminal asks the reveal with the empty directory instead of the row's" $terminal/TerminalBody.tsx "s/rowDirectory: file.rowDirectory ?? ''/rowDirectory: ''/" vt $terminal/menu/hookup.test.tsx
+control "default copies nothing" $terminal/openFile.ts "s/return await deps.copy(copiedText(file));/return true;/" vt $terminal/openFile.test.ts
+control "default drops the reveal call" $terminal/openFile.ts "s/return await feed.revealFile(origin.rowDirectory, file.path);/return { revealed: true };/" vt $terminal/openFile.test.ts
+control "default says nothing of a refusal" $terminal/openFile.ts "s/deps.notices?.notify(notice);/void notice;/" vt $terminal/openFile.test.ts
+control "window ignores the host's registered openFile" $terminal/terminals.ts "s/const openFile = options.openFile ?? createOpenFile/const openFile = createOpenFile/" vt $terminal/terminalsOpenFile.test.ts
 control "page makes a link for a file that is not there" $links/useTerminalLinks.tsx "s/(answer.kind === 'file' || answer.kind === 'dir') \&\& answer.path !== undefined \&\& answer.path !== ''/true/" vt $links/useTerminalLinks.test.tsx
 control "page names a directory of its own" $links/useTerminalLinks.tsx "s/const directory = place.kind === 'known' ? place.path : '';/const directory = '\/guess';/" vt $links/useTerminalLinks.test.tsx
 control "page asks while a program holds the foreground" $links/useTerminalLinks.tsx "s/(await feed.busy()).state !== 'idle'/false/" vt $links/useTerminalLinks.test.tsx

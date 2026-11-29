@@ -57,7 +57,7 @@ export type TerminalMenuLinks = {
   readonly open: (uri: string) => void;
   readonly follows: (uri: string) => boolean;
   /** The file links in view (#696 step 4): what the page has resolved, asked afresh for the next opening, and the action of a chosen one. Absent: the menu lists none. */
-  readonly files?: { readonly inView: () => readonly ResolvedFile[]; readonly warm: () => Promise<void>; readonly copy: (text: string) => void } | undefined;
+  readonly files?: { readonly inView: () => readonly ResolvedFile[]; readonly warm: () => Promise<void>; readonly open: (file: ResolvedFile) => void; readonly fileManager: string } | undefined;
 };
 
 const quiet = (): (() => void) => () => undefined;
@@ -157,8 +157,8 @@ export function useTerminalMenu({ sessionId, screen, status, openFind, copy, her
             ...(links.files === undefined
               ? {}
               : {
-                copyPath: (text: string) => {
-                  latest.current.links?.files?.copy(text);
+                openFile: (file: ResolvedFile) => {
+                  latest.current.links?.files?.open(file);
                 },
               }),
           }),
@@ -192,7 +192,7 @@ export function useTerminalMenu({ sessionId, screen, status, openFind, copy, her
             },
           }),
       },
-      { selected: screen.getSnapshot().selected, input, here: here?.available, commands: screen.commands?.state(), links: links === undefined ? undefined : (screen.viewLinks?.() ?? []).filter(links.follows), files: openedFiles(links) },
+      { selected: screen.getSnapshot().selected, input, here: here?.available, commands: screen.commands?.state(), links: links === undefined ? undefined : (screen.viewLinks?.() ?? []).filter(links.follows), files: openedFiles(links), fileManager: links?.files?.fileManager },
     );
     return sessionId === undefined ? items : extendMenu?.(sessionId, 'terminal-body', items) ?? items;
   }, `${selected ? 'selected' : 'nothing selected'}, ${commandState}, ${input ? 'input' : 'no input'}, ${here === undefined ? 'no new terminal' : here.available ? 'new terminal here' : 'no directory'}`);

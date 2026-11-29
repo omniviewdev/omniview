@@ -2,6 +2,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import type { ResolvedFile } from '../engine';
 import type { TerminalFeedSnapshot } from '../feed';
 import type { ScreenSnapshot } from '../screen';
 import { NO_INPUT } from './terminalMenu';
@@ -693,11 +694,11 @@ describe('Open link with file links', () => {
   const FILE = { path: '/work/src/a.go', kind: 'file', line: 12, col: 3 } as const;
   const mountFiles = (files: ReadonlyArray<typeof FILE>) => {
     const rig = mount();
-    const copy = vi.fn<(text: string) => void>();
+    const open = vi.fn<(file: ResolvedFile) => void>();
     const warm = vi.fn(async () => Promise.resolve());
     const inView = vi.fn(() => files);
-    rig.rerender({ links: { open: vi.fn(), follows: () => true, files: { inView, warm, copy } } });
-    return { ...rig, copy, warm, inView };
+    rig.rerender({ links: { open: vi.fn(), follows: () => true, files: { inView, warm, open, fileManager: 'Finder' } } });
+    return { ...rig, open, warm, inView };
   };
 
   it('reads what is in view when the menu opens, and asks the lines again for the next time: once for each opening', () => {
@@ -708,13 +709,13 @@ describe('Open link with file links', () => {
     expect(warm).toHaveBeenCalledTimes(1);
   });
 
-  it('opens a submenu with the keyboard whose item copies the path: Copy path /work/src/a.go:12:3, chosen once', () => {
-    const { host, copy } = mountFiles([FILE]);
+  it('opens a submenu with the keyboard whose item reveals the file and copies its path, chosen once', () => {
+    const { host, open } = mountFiles([FILE]);
     rightClick(host());
     fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
-    expect(names()).toContain('Copy path /work/src/a.go:12:3');
-    fireEvent.click(item('Copy path /work/src/a.go:12:3'));
-    expect(copy).toHaveBeenCalledExactlyOnceWith('/work/src/a.go:12:3');
+    expect(names()).toContain('Reveal in Finder and copy path /work/src/a.go:12:3');
+    fireEvent.click(item('Reveal in Finder and copy path /work/src/a.go:12:3'));
+    expect(open).toHaveBeenCalledExactlyOnceWith(FILE);
     expect(menu()).toBeNull();
   });
 

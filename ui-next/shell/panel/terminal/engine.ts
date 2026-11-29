@@ -120,6 +120,8 @@ export type ResolvedFile = {
   readonly kind: 'file' | 'dir';
   readonly line?: number | undefined;
   readonly col?: number | undefined;
+  /** The directory the host was asked with (`''`: where the shell is now), kept so that an action on the link can say it to the host again. */
+  readonly rowDirectory?: string | undefined;
 };
 
 /** A file link the pointer is on: what the host resolved, and where its first cell is in the pixels of the viewport, for a tooltip. */

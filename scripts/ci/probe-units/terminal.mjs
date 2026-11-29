@@ -541,7 +541,7 @@ export const units = [
     name: 'Probe that the file links probe sees a link for a missing file, a page that asks for every line or with no cap, a link while a program holds the foreground, the wrong directory, a modifier that is always held, a copy that goes nowhere and a violation',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['files-missing-link', 'files-all-lines', 'files-no-cap', 'files-foreign-link', 'files-wrong-directory', 'files-no-modifier', 'files-clipboard-dropped', 'files-tooltip-position-lost', 'files-tooltip-axe'],
+    controls: ['files-missing-link', 'files-all-lines', 'files-no-cap', 'files-foreign-link', 'files-wrong-directory', 'files-no-modifier', 'files-reveal-dropped', 'files-reveal-current-directory', 'files-reveal-current-directory-keys', 'files-refused-leaks', 'files-clipboard-dropped', 'files-tooltip-position-lost', 'files-tooltip-axe'],
     plants: 'page',
     seconds: 300,
   },

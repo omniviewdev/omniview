@@ -8,11 +8,12 @@ import { usePaneRoom, usePaneSeat } from '../panes/room';
 import { useMaybeRenaming } from '../renaming';
 import { toggleChordText } from '../words';
 import { readAppearance, SWATCH_ROLES } from './appearance';
-import type { EngineLoader } from './engine';
+import type { EngineLoader, ResolvedFile } from './engine';
 import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot } from './feed';
 import { accessibleViewWords, createReaderSession, useAccessibleView } from './accessible';
 import { createFindSession, useTerminalFind } from './find';
 import { useCommandGutter } from './gutter/useCommandGutter';
+import { fileManagerName } from './links/links';
 import { integrationWords } from './integration';
 import type { BellMarks } from './bells';
 import type { PasteGuard } from './pasteGuard';
@@ -473,8 +474,18 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       },
       available: feed.directory !== undefined,
     };
-  // The file links (#696 step 4): the session's feed resolves a candidate on the host's disk (a terminal of a plugin has no such feed: no file links) and, until an editor opens files, a click copies the path.
-  const fileLinks = useMemo(() => ({ feed, copyPath: copyToClipboard }), [feed]);
+  // The file links (#696 steps 4 and 5): the session's feed resolves a candidate on the host's disk (a terminal of a plugin has no such feed: no file links), and following one is the host's `openFile` (the window's default reveals the file in the
+  // file manager and copies the path; an editor registers its own). The terminal never calls the reveal binding itself.
+  const fileLinks = useMemo(
+    () => ({
+      feed,
+      fileManager: fileManagerName(navigator.platform),
+      openFile: (file: ResolvedFile) => {
+        void sessions.openFile({ path: file.path, line: file.line, col: file.col }, { session: session.id, rowDirectory: file.rowDirectory ?? '' });
+      },
+    }),
+    [feed, sessions, session.id],
+  );
   const links = useTerminalLinks({ screen, sessions, platform, files: fileLinks });
   // "Open link": the keyboard's way to the links in view (web addresses where the window can open one, files where the feed can resolve them: a link that does nothing is not drawn).
   const viewFiles = links.files;
@@ -490,19 +501,10 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       ...(viewFiles === undefined
         ? {}
         : {
-          files: {
-            ...viewFiles,
-            copy: (text: string) => {
-              void copyToClipboard(text).then((done) => {
-                if (!done) {
-                  console.warn('[terminal] the path could not be copied: the clipboard is not available');
-                }
-              });
-            },
-          },
+          files: { ...viewFiles, open: fileLinks.openFile, fileManager: fileLinks.fileManager },
         }),
     };
-  }, [sessions, viewFiles]);
+  }, [sessions, viewFiles, fileLinks]);
   const menu = useTerminalMenu({ sessionId: session.id, screen, status, openFind: find.open, copy, here, links: menuLinks });
   // The marks of the shell's integration: the tooltip of a command's mark, and what a jump or a selection did said in the live region.
   const gutter = useCommandGutter({ screen, say });

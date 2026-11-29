@@ -1,6 +1,6 @@
 import type { Engine, EngineAppearance, EngineBehaviour, GpuPolicy, PasteGuard, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
 import type { ChannelEvents, ChannelLink, TerminalChannels } from './channel';
-import type { PlacedMark, TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalLink, TerminalFeedSnapshot, TerminalOutput, TerminalReplay, TerminalRestart, TerminalShellAttempt } from './feed';
+import type { PlacedMark, TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalLink, TerminalReveal, TerminalFeedSnapshot, TerminalOutput, TerminalReplay, TerminalRestart, TerminalShellAttempt } from './feed';
 
 // A feed for the tests of the Terminal tool: it has the contract of a real one (a reader that reads what is held, a wake-up once between two reads, a status that is the same object until it changes) and the
 // counters a test asks for: how many listeners it has, how many times it was closed and read, what was typed, which sizes were asked for. Invented bytes; nothing here is a backend.
@@ -47,6 +47,8 @@ export type FakeTerminalFeedOptions = {
   readonly directory?: (() => Promise<TerminalDirectory>) | undefined;
   /** What the feed answers when it is asked what a candidate link names; default: the feed has no disk to look at (it has no such member). */
   readonly resolveLink?: ((rowDirectory: string, text: string) => Promise<TerminalLink>) | undefined;
+  /** What the feed answers when it is asked to show a file in the file manager; default: the feed has no such member. */
+  readonly revealFile?: ((rowDirectory: string, path: string) => Promise<TerminalReveal>) | undefined;
   /** What the feed says it was asked to start with (`launch`); default: the feed says nothing. */
   readonly launch?: { readonly command?: readonly string[]; readonly env?: Readonly<Record<string, string>> } | undefined;
   /** The producer's own id for the terminal (`TerminalFeedHandle.id`); default: the feed says none. */
@@ -198,6 +200,7 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
     ...(options.busy === undefined ? {} : { busy: options.busy }),
     ...(options.directory === undefined ? {} : { directory: options.directory }),
     ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink }),
+    ...(options.revealFile === undefined ? {} : { revealFile: options.revealFile }),
     ...(options.id === undefined ? {} : { id: options.id }),
     ...(options.launch === undefined ? {} : { launch: () => options.launch }),
     ...(options.restart === undefined ? {} : { restart: typeof options.restart === 'function' ? options.restart : () => options.restart as TerminalRestart }),
@@ -1008,6 +1011,7 @@ export type ChannelCall =
   | { readonly kind: 'busy'; readonly id: string }
   | { readonly kind: 'cwd'; readonly id: string }
   | { readonly kind: 'resolve'; readonly id: string; readonly rowDirectory: string; readonly text: string }
+  | { readonly kind: 'reveal'; readonly id: string; readonly rowDirectory: string; readonly path: string }
   | { readonly kind: 'listed'; readonly id: string }
   | { readonly kind: 'list' };
 
@@ -1021,6 +1025,8 @@ export type FakeChannelsOptions = {
   readonly cwd?: ((id: string) => unknown) | undefined;
   /** What `resolveLink` answers (`ChannelTerminalResolveLink`: `{ kind, path, line, col }` or `{ kind: 'unknown', reason }`). Default: `{ kind: 'unknown', reason: 'not-found' }`. */
   readonly resolveLink?: ((id: string, rowDirectory: string, text: string) => unknown) | undefined;
+  /** What `revealFile` answers (`ChannelTerminalRevealFile`: `{ revealed }` or `{ revealed: false, reason }`). Default: `{ revealed: true }`. A function may throw. */
+  readonly revealFile?: ((id: string, rowDirectory: string, path: string) => unknown) | undefined;
   readonly list?: (() => unknown) | undefined;
   readonly listed?: ((id: string) => unknown) | undefined;
 };
@@ -1272,6 +1278,10 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
     cwd: async (id) => {
       calls.push({ kind: 'cwd', id });
       return options.cwd === undefined ? { path: '/home/u' } : options.cwd(id);
+    },
+    revealFile: async (id, rowDirectory, path) => {
+      calls.push({ kind: 'reveal', id, rowDirectory, path });
+      return options.revealFile === undefined ? { revealed: true } : options.revealFile(id, rowDirectory, path);
     },
     resolveLink: async (id, rowDirectory, text) => {
       calls.push({ kind: 'resolve', id, rowDirectory, text });

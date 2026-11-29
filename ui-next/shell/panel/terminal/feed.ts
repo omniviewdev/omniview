@@ -65,6 +65,15 @@ export type TerminalLink = {
 };
 
 /**
+ * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`, docs/ui-next/status/T7-reveal.md): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
+ * `unvouched`, `invalid`, `failed`, `unsupported`). The words are the page's, in `openFile.ts`; nothing the page sent comes back.
+ */
+export type TerminalReveal = {
+  readonly revealed: boolean;
+  readonly reason?: string | undefined;
+};
+
+/**
  * What a new terminal that stands in for an ended one is made from (`restart`): the producer's own facts, never the page's guess. `id` is the id the ended terminal had: the new one has another, and the host never meets this one again.
  * `command` is the shell that ran (the path the host resolved) and the arguments it was asked for, `cwd` the directory the host says it started in, and `env` what it was asked to add to its environment: each absent when it is not known.
  */
@@ -303,6 +312,11 @@ export type TerminalFeedHandle = {
    * the shell is now. Never throws: a question that could not be answered is `unknown`. A producer that has no disk to look at (a terminal of a plugin runs somewhere else) leaves it out, and the terminal has no file links.
    */
   readonly resolveLink?: ((rowDirectory: string, text: string) => Promise<TerminalLink>) | undefined;
+  /**
+   * Shows a file the host resolved in the OS file manager (`ChannelTerminalRevealFile`): `path` is the real path a resolution gave and `rowDirectory` the directory it was asked with. It never opens or runs the file. Never throws: a
+   * refusal or a question that could not be answered is `revealed: false` with a reason. A producer with no disk of this machine leaves it out.
+   */
+  readonly revealFile?: ((rowDirectory: string, path: string) => Promise<TerminalReveal>) | undefined;
   /**
    * What a restart of this terminal is made from, once the producer knows that the process is over for good (it ended by itself, was closed, was killed by a signal, its pty failed, or the host does not have it any more) and
    * `undefined` until then: a terminal that runs, one that never started, one whose connection was lost (it may still run), one another tab holds and one whose input could not be delivered are not over, and offer nothing. Pure: it

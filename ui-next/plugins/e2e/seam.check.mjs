@@ -11756,6 +11756,127 @@ async function checkTerminalFindMenu(page, base, engine) {
   await page.unroute('**/wails/runtime');
   note('links', `hovering ${address} said "${tipWords}", a plain click made no call, ${mac ? 'Command' : 'Control'} and a click made ${JSON.stringify(opened.slice(0, 1).map((call) => [call.shape, call.object, call.method, call.url]))} (intercepted, answered 200), the javascript: and file: lines showed no tooltip and made no call; for a hyperlink the program wrote (OSC 8) the same: ${JSON.stringify(oscCalls)}, none for its javascript: and file: ones, and the browser's window.open and questions were never used`);
 
+  // (3b) File links (#696 steps 4 to 6), over the real host, the real shell and a real disk. A directory is made (`src/a.go`, a file of another directory, a link out to /etc/hostname), the shell goes into it with `cd`, and `printf` prints
+  // the paths. With the platform's modifier held a path the host resolves is a link whose tooltip says the REAL path (the host's answer, with every link followed) and the position, and a path that is not there, a link out of the directory
+  // and an absolute path outside the roots are none, each of them asked of the host first (the check counts the resolver's calls from the page's own requests: a link that was never asked about proves nothing). A click with the modifier
+  // reveals the file (the host of a server answers `server-mode`: nothing to start on this machine) and copies the path, and says so in a notice with no path in it. A path resolves against the directory of the command that printed it:
+  // after another `cd` the same name is that directory's. (The megabyte of `a:1` is the probe's: terminal-filelinks files-big.)
+  const manager = mac ? 'Finder' : 'file manager';
+  const fileWords = `Reveal in ${manager} and copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
+  const resolveId = methodIdOf(EXEC_SERVICE, 'ChannelTerminalResolveLink');
+  const revealId = methodIdOf(EXEC_SERVICE, 'ChannelTerminalRevealFile');
+  const fileCalls = { resolves: [], reveals: [], answers: [] };
+  /** The arguments of a call of the host's that carries a capability first, WITHOUT it: the directory and the text or path (the check never prints a capability). */
+  const argsOf = (body) => {
+    try {
+      const args = JSON.parse(body)?.args?.args;
+      return Array.isArray(args) ? { directory: String(args[1]), text: String(args[2]) } : { directory: '', text: '' };
+    } catch {
+      return { directory: '', text: '' };
+    }
+  };
+  const onFileCall = (request) => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/wails/runtime')) return;
+    const body = request.postData() ?? '';
+    if (body.includes(`"methodID":${String(resolveId)},`)) {
+      fileCalls.resolves.push(body);
+      void request.response().then(async (response) => { const asked = argsOf(body);
+        fileCalls.answers.push(`${JSON.stringify([asked.directory, asked.text])} => ${(await response?.text())?.slice(0, 200)}`); }, () => undefined);
+    }
+    else if (body.includes(`"methodID":${String(revealId)},`)) fileCalls.reveals.push(body);
+  };
+  page.on('request', onFileCall);
+  await toTerminal();
+  await typeLine(page, 'D=$(mktemp -d) && mkdir -p "$D/src" "$D/other" && printf "package a\\n" > "$D/src/a.go" && printf "package b\\n" > "$D/other/long_name_b.go" && ln -s /etc/hostname "$D/link.txt" && cd "$D" && echo "FILELINKS_DIR_$(pwd -P)_END"');
+  const made = await shellSays(base, id, /FILELINKS_DIR_(\/\S+?)_END/, 'the directory of the file links to be made and entered');
+  const real = made?.[1] ?? '';
+  assert.ok(real.startsWith('/'), `${engine}: the check's directory for the file links is a real path (${JSON.stringify(real)})`);
+  // The screen is cleared by a command of its own and the paths are printed by the next one, so that the rows of the output are below the line that printed them (the directory of a row is the command's whose line is at or above it).
+  await typeLine(page, 'printf \'\\033[2J\\033[H\'');
+  await typeLine(page, 'printf \'%s\\n%s\\n%s\\n%s\\n\' \'src/a.go:12:3\' \'src/none.go:1\' \'link.txt:1\' \'/etc/hostname:1\'; echo FILELINKS_PRINTED_43');
+  await shellSays(base, id, /\nFILELINKS_PRINTED_43\n/, 'the paths to be printed');
+  const fileTip = page.getByText(fileWords, { exact: true });
+  const resolved = (text) => fileCalls.resolves.some((body) => body.includes(text));
+  await page.keyboard.down(modifier);
+  // The pointer comes to the row from away from it and the tooltip is waited for; if the emulator has not drawn the new rows when the pointer arrives it says nothing for the cell, so the pointer goes away and comes again (at most five times, each waiting for the tooltip).
+  const hoverFor = async (row, tip) => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await page.mouse.move(1, 1);
+      await hoverRow(row);
+      if (await tip.waitFor({ state: 'visible', timeout: 6_000 }).then(() => true, () => false)) return true;
+    }
+
+    return false;
+  };
+  // The pointer is put on the path once and the tooltip is waited for: the host's answer comes after the pointer, and a pointer put on the same cell again is a pointer that has left it and come back (the question is asked again).
+  const fileHover = await hoverFor(1, fileTip);
+  const fileSeen = fileHover ? '' : ` (the host was asked ${String(fileCalls.resolves.length)} times: ${JSON.stringify(fileCalls.resolves.length === 0 ? null : argsOf(fileCalls.resolves.at(-1)))}; the answers: ${JSON.stringify(fileCalls.answers.slice(-3))}; the tooltips on screen: ${JSON.stringify(await page.locator('[role="tooltip"]').allTextContents())}; the shell wrote ${JSON.stringify((await plainTranscriptOf(base, id)).slice(-300))})`;
+  assert.ok(fileHover, `${engine}: with ${modifier} held, hovering a path in a directory the shell is in says "${fileWords}"${fileSeen}`);
+  assert.ok(await page.getByText(`${real}/src/a.go`, { exact: true }).isVisible(), `${engine}: the tooltip of a file link says the real path the host resolved (${real}/src/a.go), first and whole`);
+  assert.ok(await page.getByText('line 12, column 3', { exact: true }).isVisible(), `${engine}: the tooltip of a file link says the line and the column the text gave`);
+  assert.ok(resolved('src/a.go:12:3'), `${engine}: the path was asked of the host (ChannelTerminalResolveLink), and not guessed by the page`);
+  for (const [row, text, what] of [[2, 'src/none.go:1', 'a path that is not there'], [3, 'link.txt:1', 'a link out of the directory (to /etc/hostname)'], [4, '/etc/hostname:1', 'an absolute path outside the folders the terminal can show']]) {
+    await hoverRow(row);
+    const asked = await holdsWithin(() => resolved(text), 20_000);
+    assert.ok(asked, `${engine}: ${what} was asked of the host`);
+    await settle(20);
+    assert.equal(await fileTip.isVisible(), false, `${engine}: ${what} is no link: the pointer on it shows no tooltip`);
+  }
+
+  // The shell moves on before the click: its directory now (`other`) is not the one the paths were printed in, so a reveal that names the shell's present directory, or none, and not the row's, is seen in the call's own arguments.
+  await page.keyboard.up(modifier);
+  await toTerminal();
+  await typeLine(page, 'cd other && echo FILELINKS_CD_$((6*8))');
+  await shellSays(base, id, /\nFILELINKS_CD_48\n/, 'the shell to move into the other directory');
+  await page.keyboard.down(modifier);
+  const hoveredAgain = await hoverFor(1, fileTip);
+  assert.ok(hoveredAgain, `${engine}: after the shell moved to another directory the row's path is still a link (asked with the directory of the row)`);
+  // A click: the plain click copies and reveals nothing; the platform's click makes one reveal call of the host's, carrying the real path, and copies the path with its position.
+  await hoverRow(1);
+  await fileTip.waitFor({ state: 'visible', timeout: 10_000 });
+  await page.keyboard.up(modifier);
+  const copiedBefore = (await page.evaluate(() => window.__copied)).length;
+  await page.mouse.down();
+  await page.mouse.up();
+  await settle();
+  assert.equal(fileCalls.reveals.length, 0, `${engine}: a plain click on a file link asks the host to reveal nothing`);
+  assert.equal((await page.evaluate(() => window.__copied)).length, copiedBefore, `${engine}: a plain click on a file link copies nothing`);
+  await clickWithModifier();
+  await holdsWithin(() => fileCalls.reveals.length > 0, 10_000);
+  await settle();
+  assert.equal(fileCalls.reveals.length, 1, `${engine}: ${mac ? 'Command' : 'Control'} and a click on a file link makes one call that reveals the file (${String(fileCalls.reveals.length)} calls)`);
+  assert.deepEqual(argsOf(fileCalls.reveals[0]), { directory: real, text: `${real}/src/a.go` }, `${engine}: the reveal call carries the real path and, apart, the directory of the row`);
+  const copiedFile = (await page.evaluate(() => window.__copied)).slice(copiedBefore);
+  assert.deepEqual(copiedFile, [`${real}/src/a.go:12:3`], `${engine}: the click copies the path with its line and column, once, whether or not the file manager could show it`);
+  const refusedSaid = await holdsWithin(async () => (await page.getByText('Revealing files is not available in the browser.', { exact: true }).isVisible()) && (await page.getByText('Copied path', { exact: true }).first().isVisible()), 15_000);
+  assert.ok(refusedSaid, `${engine}: the host of a server cannot show a file on its desktop (server-mode), and a notice says "Copied path" and that revealing files is not available in the browser`);
+  const noticeBody = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((element) => element.children.length === 0 && /not available in the browser/.test(element.textContent ?? '')).map((element) => element.parentElement?.textContent ?? '').join(' | '));
+  assert.ok(!noticeBody.includes(real) && !noticeBody.includes('src/a.go'), `${engine}: the notice that says the reveal was refused holds no path (${JSON.stringify(noticeBody.slice(0, 120))})`);
+
+  // The directory of the row: in `other` (the shell went there before the click), `long_name_b.go` is that directory's and `src/a.go` is not there.
+  await toTerminal();
+  await typeLine(page, 'printf \'\\033[2J\\033[H\'');
+  await typeLine(page, 'printf \'%s\\n%s\\n\' \'long_name_b.go:3\' \'src/a.go:12:3\'; echo FILELINKS_OTHER_44');
+  await shellSays(base, id, /\nFILELINKS_OTHER_44\n/, 'the paths of the other directory to be printed');
+  await page.keyboard.down(modifier);
+  // The pointer has not moved since the screen was cleared: put it away, so that it comes to the cell again and the emulator asks about what is there now.
+  const otherHover = await hoverFor(1, page.getByText(`${real}/other/long_name_b.go`, { exact: true }));
+  if (!otherHover) await page.screenshot({ path: `/tmp/t696-other-${engine}.png` });
+  const otherSeen = otherHover ? '' : ` (asked ${String(fileCalls.resolves.length)}: ${JSON.stringify(fileCalls.answers.slice(-4))}; tooltips ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[role="tooltip"]')].map((one) => one.outerHTML.slice(0, 300))))}; the shell wrote ${JSON.stringify((await plainTranscriptOf(base, id)).slice(-260))})`;
+  assert.ok(otherHover, `${engine}: after cd other, a name printed there resolves against that directory (${real}/other/long_name_b.go)${otherSeen}`);
+  const askedBefore = fileCalls.resolves.length;
+  await hoverRow(2);
+  await holdsWithin(() => fileCalls.resolves.length > askedBefore, 20_000);
+  await settle(20);
+  assert.equal(await fileTip.isVisible(), false, `${engine}: after cd other, src/a.go is not that directory's: no link`);
+
+  await page.keyboard.up(modifier);
+  page.off('request', onFileCall);
+  // What the section made is put away: the directory, the screen and the scrollback The one line it leaves is the one the find of the ended terminal looks for below (its command line does not hold it whole).
+  await typeLine(page, 'cd; rm -rf "$D"; printf \'\\033[3J\\033[2J\\033[H\'; echo FILELINKS_DONE_$((6*7+5))');
+  await shellSays(base, id, /\nFILELINKS_DONE_47\n/, 'the file links section to be put away');
+  note('file links', `with ${modifier} held a path in ${real} said "${fileWords}" and the real path, a missing path, a link out and an absolute path outside were asked and were no link, a click made ${String(fileCalls.reveals.length)} reveal call and copied ${JSON.stringify(copiedFile)}, a notice said the reveal is not available in the browser, after cd other long_name_b.go resolved there`);
+
   // (4) A terminal whose shell has ended takes no input: Paste says so, and the find still has its output to search.
   await toTerminal();
   await typeLine(page, 'exit');
@@ -11769,7 +11890,7 @@ async function checkTerminalFindMenu(page, base, engine) {
   const foundWhenEnded = await holdsWithin(async () => (await barShown()) && (await hasFocus()), 10_000);
   assert.ok(foundWhenEnded, `${engine}: Find in the menu of a terminal whose shell has ended opens the find bar with the keyboard in its field`);
   await setOptions({});
-  await field.fill('LINKS_PRINTED_42');
+  await field.fill('FILELINKS_DONE_47');
   const endedSaid = await countSaying(/^\d+ of \d+$/);
   assert.equal(endedSaid, '1 of 1', `${engine}: the find of a terminal whose shell has ended finds the one line of its output the shell printed (it says ${JSON.stringify(endedSaid)})`);
   await field.press('Escape');

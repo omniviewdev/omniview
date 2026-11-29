@@ -4,7 +4,7 @@ import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHover, Resolve
 import type { TerminalFeedHandle } from '../feed';
 import type { TerminalScreen } from '../screen';
 import type { TerminalSessions } from '../TerminalSessions';
-import { copiedText, copyWords, followsWith, followWords, hostOf, positionWords } from './links';
+import { followsWith, followWords, hostOf, positionWords, revealWords } from './links';
 import styles from './LinkTip.module.css';
 
 // The links in a terminal's output (T3a): a web address the emulator finds is a link the pointer can hover and click, and the host decides what a click does. VS Code and JetBrains ask for Command (Control elsewhere) with
@@ -29,8 +29,10 @@ export type TerminalLinksOptions = {
 
 export type TerminalFileLinks = {
   readonly feed: Pick<TerminalFeedHandle, 'resolveLink' | 'busy'>;
-  /** Puts text on the clipboard: true when it did. */
-  readonly copyPath: (text: string) => Promise<boolean>;
+  /** What following a file link does: the host's `openFile` (reveal in the file manager and copy the path, by default). */
+  readonly openFile: (file: ResolvedFile) => void;
+  /** The name of the platform's file manager, for the words of the tooltip and the menu. */
+  readonly fileManager: string;
 };
 
 export type TerminalLinks = {
@@ -250,7 +252,7 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
         try {
           const answer = await ask(directory, text);
           if ((answer.kind === 'file' || answer.kind === 'dir') && answer.path !== undefined && answer.path !== '') {
-            return { path: answer.path, kind: answer.kind, ...(answer.line === undefined ? {} : { line: answer.line }), ...(answer.col === undefined ? {} : { col: answer.col }) };
+            return { path: answer.path, kind: answer.kind, ...(answer.line === undefined ? {} : { line: answer.line }), ...(answer.col === undefined ? {} : { col: answer.col }), rowDirectory: directory };
           }
         } catch {
           // A question that failed is a question not answered: no link.
@@ -278,16 +280,8 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
           return;
         }
 
-        // Until an editor registers `openFile` (#696 step 5) the action of a file link is Copy path: the path, with its line and column.
-        const refused = () => {
-          console.warn('[terminal] the path could not be copied: the clipboard is not available');
-        };
-
-        void current.copyPath(copiedText(link)).then((done) => {
-          if (!done) {
-            refused();
-          }
-        }, refused);
+        // What following a file link does is the host's `openFile`: the default reveals the file in the file manager and copies the path, and an editor registered later opens it.
+        current.openFile(link);
       },
     };
     screen.setFileLinks(handler);
@@ -321,7 +315,7 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
 
   let element: ReactNode = null;
   if (hovered?.file !== undefined) {
-    element = <LinkTip x={hovered.x} y={hovered.y} words={copyWords(platform)} primary={hovered.file.path} secondary={positionWords(hovered.file)} />;
+    element = <LinkTip x={hovered.x} y={hovered.y} words={revealWords(platform, files?.fileManager ?? 'file manager')} primary={hovered.file.path} secondary={positionWords(hovered.file)} />;
   } else if (hovered !== undefined) {
     element = <LinkTip x={hovered.x} y={hovered.y} words={followWords(platform)} primary={hostOf(hovered.uri)} secondary={hovered.uri} />;
   }

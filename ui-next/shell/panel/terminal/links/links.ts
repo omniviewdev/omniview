@@ -21,8 +21,17 @@ export function copiedText(link: { readonly path: string; readonly line?: number
 }
 
 /** What a hover on a file link says: the click copies the path until an editor opens files (#696 step 5), and the words name that click as `followWords` names the web link's. */
-export function copyWords(platform: Platform): string {
-  return `Copy path (${platform === 'mac' ? 'cmd' : 'ctrl'} + click)`;
+export function fileManagerName(platform: string): string {
+  if (/^Mac/i.test(platform)) {
+    return 'Finder';
+  }
+
+  return /^Win/i.test(platform) ? 'Explorer' : 'file manager';
+}
+
+/** What a hover on a file link says: the click reveals the file in the file manager and copies the path (the owner's decision while no editor exists), and the words name that click as `followWords` names the web link's. */
+export function revealWords(platform: Platform, manager: string): string {
+  return `Reveal in ${manager} and copy path (${platform === 'mac' ? 'cmd' : 'ctrl'} + click)`;
 }
 
 /** Where in a file a link goes, as a hover says it: `line 12, column 3`, `line 12`, or nothing when the text gave no line. */

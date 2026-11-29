@@ -1,5 +1,5 @@
 import { CHANNEL_VERSION, MAX_INPUT_BYTES, MAX_KEPT_INPUT_BYTES, MAX_MARKS, type ChannelLaunch, type ChannelLink, type TerminalChannels } from './channel';
-import type { TerminalBusy, TerminalClosedBy, TerminalDirectory, TerminalExit, TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot, TerminalFeedStage, TerminalFinished, TerminalIntegration, TerminalLink, TerminalIntegrationState, PlacedMark, TerminalMark, TerminalModes, TerminalOutput, TerminalReplay, TerminalRestart } from './feed';
+import type { TerminalBusy, TerminalClosedBy, TerminalDirectory, TerminalExit, TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot, TerminalFeedStage, TerminalFinished, TerminalIntegration, TerminalLink, TerminalReveal, TerminalIntegrationState, PlacedMark, TerminalMark, TerminalModes, TerminalOutput, TerminalReplay, TerminalRestart } from './feed';
 import { marksOf } from './marks';
 import { titleOf } from './title';
 import { createHeldOutput } from './heldOutput';
@@ -247,6 +247,23 @@ function linkOf(answer: unknown): TerminalLink {
   }
 
   return { kind: 'unknown', reason: 'unreadable' };
+}
+
+/** The host's answer to "show this file in the file manager" (`terminal.RevealResult`): shown, or the typed reason it was not; anything else is unreadable, and nothing is made up. */
+function revealOf(answer: unknown): TerminalReveal {
+  if (typeof answer === 'object' && answer !== null) {
+    const revealed: unknown = Reflect.get(answer, 'revealed');
+    if (revealed === true) {
+      return { revealed: true };
+    }
+
+    const reason: unknown = Reflect.get(answer, 'reason');
+    if (revealed === false && typeof reason === 'string' && reason !== '') {
+      return { revealed: false, reason };
+    }
+  }
+
+  return { revealed: false, reason: 'unreadable' };
 }
 
 /**
@@ -1739,6 +1756,20 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       } catch (error) {
         // A terminal the host says is gone ended since the page last heard; a question that failed is a question not answered.
         return channels.isGone(error) ? start : { state: 'unknown', reason: 'unanswered' };
+      }
+    },
+
+    revealFile: async (rowDirectory, path): Promise<TerminalReveal> => {
+      // Only a shell that runs and that this page holds has a disk to show a file of: an ended, lost or leaving terminal is asked nothing.
+      if (closed() || left || status.state !== 'running') {
+        return { revealed: false, reason: 'ended' };
+      }
+
+      try {
+        return revealOf(await channels.revealFile(id, rowDirectory, path));
+      } catch (error) {
+        // A terminal the host says is gone ended since the page last heard; a question that failed is a question not answered. Nothing of the error (it may hold the path) is kept.
+        return { revealed: false, reason: channels.isGone(error) ? 'terminal-gone' : 'unanswered' };
       }
     },
 
