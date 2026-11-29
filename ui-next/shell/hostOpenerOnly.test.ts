@@ -7,15 +7,23 @@ import { describe, expect, it } from 'vitest';
 // The page opens an address outside the app through the host's opener (`AppService.OpenExternalURL`, which checks the scheme, the user information, the host's own servers and the
 // length), never through the runtime's own `Browser.OpenURL`, whose validator lets `vscode:`, `ms-msdt:` and `smb:` through and knows nothing of the host's servers.
 
+/** Only a source that holds one of these words can hold a finding, so the syntax tree is built for a handful of files, not the whole repo (the full parse took 3.8 s). */
+const MENTIONS = /OpenURL|window\s*\.\s*open\b/;
+
 /**
  * The places in a source that name Wails' browser opener: any identifier `OpenURL` or `BrowserOpenURL` (a call, a rename on import `Browser as B`, a destructure `const { OpenURL } = Browser`,
  * a call split across lines) and any `['OpenURL']` string key. Read from the syntax tree, so a comment or a longer word (`OpenURLs`, `openExternalURL`) is not one.
  */
 export function directOpenerCalls(source: string, fileName = 'source.tsx'): string[] {
+  if (!MENTIONS.test(source)) {
+    return [];
+  }
+
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
-    const named = (ts.isIdentifier(node) && (node.text === 'OpenURL' || node.text === 'BrowserOpenURL')) || (ts.isStringLiteralLike(node) && node.text === 'OpenURL');
+    const named = (ts.isIdentifier(node) && (node.text === 'OpenURL' || node.text === 'BrowserOpenURL')) || (ts.isStringLiteralLike(node) && node.text === 'OpenURL')
+      || (ts.isPropertyAccessExpression(node) && node.name.text === 'open' && ts.isIdentifier(node.expression) && node.expression.text === 'window');
     if (named) {
       found.push(`${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}: ${node.parent.getText(file).replace(/\s+/g, ' ').slice(0, 120)}`);
     }
@@ -51,7 +59,7 @@ function sourcesUnder(directory: string): string[] {
       return SKIPPED_DIRECTORIES.has(name) ? [] : sourcesUnder(path);
     }
 
-    return /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\.(ts|tsx)$/.test(name) && !name.endsWith('.d.ts') ? [path] : [];
+    return /\.(ts|tsx|js|jsx|mjs)$/.test(name) && !/\.(test|spec)\.(ts|tsx|js|jsx|mjs)$/.test(name) && !name.endsWith('.d.ts') ? [path] : [];
   });
 }
 
@@ -69,6 +77,8 @@ describe('the page opens addresses through the host\'s opener', () => {
     expect(directOpenerCalls('// Browser.OpenURL(url) is what it was')).toHaveLength(0);
     expect(directOpenerCalls('/* Browser.OpenURL(url)\n */ await openExternalURL(url);')).toHaveLength(0);
     expect(directOpenerCalls('await openExternalURL(url); const OpenURLs = 1;')).toHaveLength(0);
+    expect(directOpenerCalls('window.open(url, \'_blank\');')).toHaveLength(1);
+    expect(directOpenerCalls('// window.open(url)')).toHaveLength(0);
   });
 
   it('finds the three shapes a line pattern missed: a renamed import, a destructure, a call split across lines', () => {
