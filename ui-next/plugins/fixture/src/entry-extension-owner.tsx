@@ -1,18 +1,19 @@
 import { Link, Text, type DataTableColumn } from '@omniviewdev/kit';
-import { useMemo } from 'react';
-import type { ContextV1, ContributionV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '../../contract/v1';
+import { useMemo, useSyncExternalStore } from 'react';
+import type { ContextV1, ContributionV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';
 
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
 // that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. Its process is the connections fixture's (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
-type Thing = { readonly name: string; readonly manager: string; readonly used: number };
+type Thing = { readonly name: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
 
+// `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one.
 const THINGS: readonly Thing[] = [
-  { name: 'alpha', manager: 'tools', used: 3 },
-  { name: 'beta', manager: 'other', used: 5 },
-  { name: 'gamma', manager: 'tools', used: 7 },
+  { name: 'alpha', manager: 'tools', used: 3, tags: ['on'] },
+  { name: 'beta', manager: 'other', used: 5, tags: [] },
+  { name: 'gamma', manager: 'tools', used: 7, tags: ['off'] },
 ];
 
 const PLUGIN_NAME = 'Seam Extension Owner';
@@ -50,8 +51,8 @@ const thingsPage = {
 } satisfies ListPageV1<Thing>;
 
 /** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, and `used` over a capacity for the utilization section. */
-function viewOf({ name, manager, used }: Thing): DetailView {
-  const facts = { kind: 'Thing', manager };
+function viewOf({ name, manager, used, tags }: Thing): DetailView {
+  const facts = { kind: 'Thing', manager, tags };
   return {
     extensionScopeKey: name,
     tabOutlet: { point: 'tabs', context: facts },
@@ -116,6 +117,18 @@ const overviewPage = {
   usePage: useOverview,
 } satisfies OverviewPageV1;
 
+/**
+ * The sidebar point's facts: `loaded` once the window has the connection's row, then the connection's labels as the host lists them (`key=value`), read as any hook of a plugin reads its connections. An entry that tests `loaded` is listed in every connection whose facts arrived, so a check can tell a connection
+ * with no label from facts that never came; `Gated tools` tests `tier=one`, which the first connection has and the second does not. Until the window has listed the connections the facts are not known yet, which the hook says by answering nothing.
+ */
+function useCapabilities({ route, connections }: SidebarContextV1): Readonly<Record<string, readonly string[]>> | undefined {
+  const { loaded, connections: rows } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
+  return useMemo(() => {
+    const row = rows.find((candidate) => candidate.key === route.connection);
+    return loaded && row !== undefined ? { capabilities: ['loaded', ...Object.entries(row.labels).map(([key, value]) => `${key}=${value}`)] } : undefined;
+  }, [loaded, rows, route.connection]);
+}
+
 export const contributionV1 = {
   plugin: { name: PLUGIN_NAME, accent: 'teal' },
   rail: { icon: 'layers', label: PLUGIN_NAME, order: 50 },
@@ -124,6 +137,7 @@ export const contributionV1 = {
     title: 'Owner',
     outlet: 'sidebar',
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
+    useOutletContext: useCapabilities,
   },
   pages: { things: thingsPage, thing: thingPage, overview: overviewPage },
   home: 'things',

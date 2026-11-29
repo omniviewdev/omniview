@@ -2,10 +2,11 @@ import { MenuHost } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useContext } from 'react';
+import { use, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATE_VERSION, type ExtensionViewRoute, type PersistedTab, type Route, type TabRoute, type TabsStore } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
+import { loadExtensionBody } from './extensionRoleLoader';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
@@ -19,7 +20,6 @@ import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
-import { sidebarGroup } from './sidebarMount';
 import type { WindowService } from './windows';
 
 // Only the native role read is replaced. Admission, System.register linking, host page rendering and tab history are real.
@@ -31,6 +31,11 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
 const moduleText = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
   ex('manager',function Manager(props){return jsx('p',{children:'Manager Body '+JSON.stringify(props)});});
   ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+}};});`;
+// The module of the contributor with a conditional entry: exactly the names its manifest declares.
+const capableModule = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('manager',function Manager(props){return jsx('p',{children:'Manager Body '+JSON.stringify(props)});});
+  ex('capable',function Capable(props){return jsx('p',{children:'Capable Body '+JSON.stringify(props)});});
 }};});`;
 const owner = 'inventory';
 const peer = 'peer-tools';
@@ -50,6 +55,12 @@ function peerWith(roles: readonly Offer[]): ExtensionSource {
 }
 
 const peerSource = peerWith(offers);
+// A sidebar point that publishes a list of the connection's capabilities: the one entry that tests it is listed only where the owner's list includes its value.
+const capable = { protocol: 'inventory/capable-view@1', kind: 'view', fields: { capabilities: 'list' }, optional: ['capabilities'] };
+const capableOwner: ExtensionSource = { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [{ ...pointRow, ...capable }], offers: [], bindings: [] }) };
+const capablePeer: ExtensionSource = { ...peerSource, manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [],
+  offers: [{ ...capable, id: 'manager', label: 'Tool Manager', requests: [] }, { ...capable, id: 'capable', label: 'Capable tool', requests: ['capabilities'] }],
+  bindings: [{ offer: 'manager', target }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
 const view = (id = 'manager', connection: string | null = 'west'): ExtensionViewRoute => ({ kind: 'extension-view', plugin: owner, point, offer: `${peer}/${id}`, ...(connection === null ? {} : { connection }) });
 const list: Route = { plugin: owner, contribution: 'deployments', params: { connection: 'west' } };
 const detail: Route = { plugin: owner, contribution: 'deployment', params: { connection: 'west', name: 'gateway-sample' } };
@@ -84,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab' };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -99,6 +110,9 @@ async function workspace(options: Options = {}) {
       { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [{ ...pointRow, placement: options.menu }, menuPoint], offers: [], bindings: [] }) },
       { ...contributor, manifest: JSON.stringify(manifest) },
     ]);
+  } else if (options.capable) {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(capableModule), { cancel: async () => undefined }));
+    await authority.replaceSources([capableOwner, options.contributor ?? capablePeer]);
   } else {
     await authority.replaceSources(options.peerPending ? [ownerSource] : [ownerSource, contributor]);
   }
@@ -410,16 +424,6 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
   });
 
-  it('shows at most sixteen leaves, and at most eight from each contributor', async () => {
-    const roles = Array.from({ length: 9 }, (_, i) => `r${String(i)}`);
-    const contributors = ['aa', 'bb', 'cc'].map((id): ExtensionSource => ({ id, generation: 'generation', ordinaryReady: false,
-      manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: roles.map(role => ({ ...protocol, id: role, label: role, requests: [] })), bindings: roles.map(role => ({ offer: role, target })) }) }));
-    const authority = new ExtensionAuthority();
-    await authority.replaceSources([ownerSource, ...contributors]);
-    const group = sidebarGroup(authority, { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready', contribution }, undefined);
-    expect(group?.leaves.map(leaf => leaf.binding.offer)).toEqual(['aa', 'bb'].flatMap(id => roles.slice(0, 8).map(role => `${id}/${role}`)));
-  });
-
   it('switches the owner connection by replacing this entry or showing its matching sibling', async () => {
     const { tabs, expand } = await workspace();
     const sheet = document.createElement('style');
@@ -500,6 +504,239 @@ describe('the owner-hosted sidebar location', () => {
     await workspace({ routeLess: true, owner: mixed, documents: [saved('T', [{ plugin: owner, contribution: 'picker', params: {} }])] });
     expect(screen.getByText('Choose cluster standalone')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
+    expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('a conditional leaf of the sidebar point', () => {
+  const eastList: Route = { ...list, params: { connection: 'east' } };
+  const eastDetail: Route = { ...detail, params: { connection: 'east', name: 'gateway-sample' } };
+  const withFacts = (useOutletContext: NonNullable<ContributionV1['sidebar']['useOutletContext']> | undefined): ContributionV1 => ({ ...contribution, sidebar: { ...contribution.sidebar, useOutletContext } });
+  const inWest = ({ route }: SidebarContextV1) => ({ capabilities: route.connection === 'west' ? ['logs', 'audit'] : ['logs'] });
+  const group = async () => screen.findByRole('treeitem', { name: 'Extensions' });
+  // What the owner knows of the connection, in a store the test changes and a hook reads as a plugin's own reads one: a new object on every render, which an owner is not asked to avoid and which alone must withdraw nothing. `undefined` is not known yet.
+  const store: { capabilities: string[] | undefined; listeners: Set<() => void> } = { capabilities: ['audit'], listeners: new Set() };
+  const subscribe = (notify: () => void) => {
+    store.listeners.add(notify);
+    return () => store.listeners.delete(notify);
+  };
+
+  const change = (next: string[] | undefined) => {
+    store.capabilities = next;
+    act(() => {
+      for (const listener of store.listeners) {
+        listener();
+      }
+    });
+  };
+
+  function useStored() {
+    const capabilities = useSyncExternalStore(subscribe, () => store.capabilities);
+    return capabilities === undefined ? undefined : { capabilities };
+  }
+
+  // The owner's tree, which it can answer again: the label is all that changes.
+  const tree = { label: 'Workloads', listeners: new Set<() => void>() };
+  const subscribeTree = (notify: () => void) => {
+    tree.listeners.add(notify);
+    return () => tree.listeners.delete(notify);
+  };
+
+  function useTree() {
+    const label = useSyncExternalStore(subscribeTree, () => tree.label);
+    return useMemo(() => [{ ...nodes[0], label }], [label]);
+  }
+
+  beforeEach(() => {
+    store.capabilities = ['audit'];
+    store.listeners.clear();
+    tree.label = 'Workloads';
+    tree.listeners.clear();
+  });
+
+  it('is listed only where the owner’s list includes its value, its Body is told the list, and a navigation does not draw the group away', async () => {
+    const useOutletContext = vi.fn(inWest);
+    const { page } = await workspace({ capable: true, owner: withFacts(useOutletContext), documents: [saved('T', [list, detail])] });
+    const extensions = await group();
+    fireEvent.click(extensions);
+    const leaf = item('Capable tool');
+    expect(item('Tool Manager')).toBeVisible();
+    fireEvent.click(leaf);
+    expect(await screen.findByText('Capable Body {"input":{"capabilities":["logs","audit"]}}')).toBeVisible();
+    // The visit that began released the rail's lease and took another: the group and its entries are the nodes that were drawn, not drawn again.
+    expect(item('Extensions')).toBe(extensions);
+    expect(item('Capable tool')).toBe(leaf);
+    // The hook is told what the sidebar's own hook is: the page the tab came from, in the connection.
+    expect(useOutletContext.mock.calls.map(([context]) => [context.plugin, context.route.page, context.route.connection])).toContainEqual([owner, 'deployment', 'west']);
+    page.unmount();
+    await workspace({ capable: true, owner: withFacts(vi.fn(inWest)), documents: [saved('T', [eastList, eastDetail])] });
+    fireEvent.click(await group());
+    expect(item('Tool Manager')).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+  });
+
+  it('keeps its view while the list is not known or still matches, withdraws it when the list stops matching, and tests a restored locator again', async () => {
+    const { page } = await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, detail])] });
+    fireEvent.click(await group());
+    fireEvent.click(item('Capable tool'));
+    await screen.findByText(/Capable Body/);
+    change(undefined); // Not known yet is not false: what is known stays.
+    expect(screen.getByText(/Capable Body/)).toBeVisible();
+    expect(item('Capable tool')).toBeVisible();
+    change(['audit', 'logs']); // A list that still includes the value: the view is told it, in place.
+    expect(await screen.findByText('Capable Body {"input":{"capabilities":["audit","logs"]}}')).toBeVisible();
+    change(['logs']);
+    expect(screen.queryByText(/Capable Body/)).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+    expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    page.unmount();
+    // A saved locator is not trusted: while the list does not include its value the ordinary unavailable page stands and no code is read.
+    readRole.mockClear();
+    await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, view('capable')])] });
+    expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(readRole).not.toHaveBeenCalled();
+    change(['audit']);
+    expect(await screen.findByText(/Capable Body/)).toBeVisible();
+  });
+
+  it('says a restored view is loading, not unavailable, until the owner’s hook first answers', async () => {
+    store.capabilities = undefined;
+    await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, view('capable')])] });
+    expect(screen.queryByText('View unavailable', { selector: 'strong' })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(readRole).not.toHaveBeenCalled();
+    change(['audit']);
+    expect(await screen.findByText(/Capable Body/)).toBeVisible();
+  });
+
+  it.each([
+    ['gives no facts', undefined], ['answers nothing', () => undefined], ['throws', () => {
+      throw new Error('no facts');
+    }],
+  ])('lists the leaf with no condition and not the one with a condition when the owner %s', async (_name, useOutletContext) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await workspace({ capable: true, owner: withFacts(useOutletContext), documents: [saved('T', [list, detail])] });
+      fireEvent.click(await group());
+      expect(item('Tool Manager')).toBeVisible();
+      expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('contains a hook that suspends: the window stays usable, and the entry is listed once the hook answers', async () => {
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+
+    const useSuspended = () => {
+      use(gate);
+      return { capabilities: ['audit'] };
+    };
+
+    await workspace({ capable: true, owner: withFacts(useSuspended), documents: [saved('T', [list, detail])] });
+    fireEvent.click(await group());
+    expect(item('Tool Manager')).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+    fireEvent.click(item('Tool Manager'));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => {
+      release();
+    });
+
+    expect(await screen.findByRole('treeitem', { name: 'Capable tool' })).toBeVisible();
+  });
+
+  it('contains a hook that throws, drops what it said, and asks it again at the next visit', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      let failing = false;
+      const useFlaky = () => {
+        const facts = useStored();
+        if (failing) {
+          throw new Error('no facts');
+        }
+
+        return facts;
+      };
+
+      await workspace({ capable: true, owner: withFacts(useFlaky), documents: [saved('T', [list, detail])] });
+      fireEvent.click(await group());
+      expect(item('Capable tool')).toBeVisible();
+      failing = true;
+      change(['audit']);
+      expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+      expect(item('Tool Manager')).toBeVisible();
+      failing = false;
+      fireEvent.click(item('Tool Manager'));
+      expect(await screen.findByRole('treeitem', { name: 'Capable tool' })).toBeVisible();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('starts the hook of a reloaded owner afresh, whatever the hooks it calls', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const useMore = () => {
+        const facts = useStored();
+        useState(0);
+        return facts;
+      };
+
+      const { authority, entry, setOwner } = await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, detail])] });
+      fireEvent.click(await group());
+      expect(item('Capable tool')).toBeVisible();
+      await act(async () => authority.replaceSources([{ ...capableOwner, generation: 'reloaded' }, capablePeer]));
+      setOwner({ ...entry, generation: 'reloaded', contribution: withFacts(useMore) });
+      expect(await screen.findByRole('treeitem', { name: 'Capable tool' })).toBeVisible();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('names the entry of a restored tab even when it is declared after the sixteenth', async () => {
+    const ids = Array.from({ length: 17 }, (_, i) => `row${String(i).padStart(2, '0')}`);
+    const many: ExtensionSource = { ...capablePeer, manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [],
+      offers: ids.map(id => ({ ...capable, id, label: `Item ${id.slice(3)}`, requests: ['capabilities'] })),
+      bindings: ids.map((id, i) => ({ offer: id, target, when: [{ field: 'capabilities', includes: i === 16 ? 'audit' : 'never' }] })) }) };
+    const { tabs } = await workspace({ capable: true, contributor: many, owner: withFacts(useStored), documents: [saved('T', [list, view('row16')])] });
+    await waitFor(() => {
+      expect(tabs.getSnapshot().tabs.T.face.title).toBe('Item 16');
+    });
+  });
+
+  it('ends the mount of a view whose entry the owner stopped listing by changing its facts in place', async () => {
+    const live = { capabilities: ['audit'] };
+    const { authority } = await workspace({ capable: true, documents: [saved('T', [list, detail])],
+      owner: { ...contribution, sidebar: { ...contribution.sidebar, useNodes: useTree, useOutletContext: () => live } } });
+    const ended = vi.spyOn(authority, 'endPlacement');
+    fireEvent.click(await group());
+    fireEvent.click(item('Capable tool'));
+    await screen.findByText(/Capable Body/);
+    ended.mockClear();
+    // The owner changes the object it handed over and says nothing; then its tree is answered again.
+    live.capabilities = ['logs'];
+    tree.label = 'Workloads, again';
+    act(() => {
+      for (const listener of tree.listeners) {
+        listener();
+      }
+    });
+
+    expect(ended).toHaveBeenCalled();
+    expect(screen.queryByText(/Capable Body/)).toBeNull();
+  });
+
+  it('never loads a Body for a sidebar entry that asks for a read, whichever way its binding says so', async () => {
+    type Loader = Parameters<typeof loadExtensionBody>;
+    const asks = (declaration: Record<string, unknown>, read?: string) => ({ placement: 'sidebar', declaration: { kind: 'view', id: 'capable', ...declaration }, read, fields: [], offer: `${peer}/capable`, point: target,
+      ownerGeneration: 'owner-generation', contributorGeneration: 'peer-generation', viewExports: Object.freeze(['capable']), featureExports: Object.freeze([]) });
+    const authority = { current: () => true, point: () => [] } as unknown as Loader[0];
+    for (const binding of [asks({ requestRead: true }), asks({}, 'inventory/rows@1')]) {
+      const demand = { binding, signal: new AbortController().signal } as unknown as Loader[1];
+      await expect(loadExtensionBody(authority, demand, 'sidebar')).rejects.toThrow();
+    }
+
     expect(readRole).not.toHaveBeenCalled();
   });
 });

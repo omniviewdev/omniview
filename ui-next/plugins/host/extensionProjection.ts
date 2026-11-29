@@ -1,8 +1,12 @@
+import { MAX_LIST_ITEM, MAX_LIST_ITEMS } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionEdge, ExtensionFields } from './extensionContract';
 import { weigh } from './portSize';
 
 type Scalar = string | number;
-export type ExtensionInput = Readonly<Record<string, Scalar>>;
+/** A fact is a string, a finite number, or a frozen list of strings. Nothing is coerced into one of them. */
+type Fact = Scalar | readonly string[];
+export type ExtensionInput = Readonly<Record<string, Fact>>;
+type Comparison = NonNullable<ExtensionEdge['when']>[number];
 export type ProjectionRule = {
   readonly fields: ExtensionFields;
   readonly optional: readonly string[];
@@ -13,8 +17,37 @@ export type ProjectionRule = {
 const MISSING = Symbol('missing');
 const INVALID = Symbol('invalid');
 
+/** A list fact is an own array of at most MAX_LIST_ITEMS strings of at most MAX_LIST_ITEM units, copied into a frozen array. Every read is of an own enumerable data property and the lease is checked after each, as for a scalar. */
+function copyList(value: unknown, current: () => boolean): readonly string[] | typeof INVALID {
+  if (!Array.isArray(value)) {
+    return INVALID;
+  }
+
+  const length: unknown = Object.getOwnPropertyDescriptor(value, 'length')?.value;
+  if (!current() || typeof length !== 'number' || !Number.isInteger(length) || length > MAX_LIST_ITEMS) {
+    return INVALID;
+  }
+
+  const items: string[] = [];
+  for (let i = 0; i < length; i++) {
+    const item = Object.getOwnPropertyDescriptor(value, String(i));
+    if (!current() || !item?.enumerable || !Object.hasOwn(item, 'value')) {
+      return INVALID;
+    }
+
+    const text: unknown = item.value;
+    if (typeof text !== 'string' || text.length > MAX_LIST_ITEM) {
+      return INVALID;
+    }
+
+    items.push(text);
+  }
+
+  return Object.freeze(items);
+}
+
 /** A descriptor trap can synchronously revoke this binding or switch the subject. Never invoke a getter or inspect a thrown value. */
-function own(context: unknown, field: string, tag: 'string' | 'number', current: () => boolean): Scalar | typeof MISSING | typeof INVALID {
+function own(context: unknown, field: string, tag: ExtensionFields[string], current: () => boolean): Fact | typeof MISSING | typeof INVALID {
   if (!current()) {
     return INVALID;
   }
@@ -33,6 +66,10 @@ function own(context: unknown, field: string, tag: 'string' | 'number', current:
   }
 
   const value: unknown = descriptor.value;
+  if (tag === 'list') {
+    return copyList(value, current);
+  }
+
   if (tag === 'string') {
     return typeof value === 'string' && value.length <= 4096 ? value : INVALID;
   }
@@ -40,21 +77,31 @@ function own(context: unknown, field: string, tag: 'string' | 'number', current:
   return typeof value === 'number' && Number.isFinite(value) ? value : INVALID;
 }
 
-function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Scalar>): boolean {
+/** `equals` is an exact scalar, `includes` is a member of a list: each is the test of the one type of field it is declared for, and a test of the other kind never matches. */
+function passes(test: Comparison, value: Fact | typeof MISSING | typeof INVALID): value is Fact {
+  return 'includes' in test ? Array.isArray(value) && value.includes(test.includes) : value === test.equals;
+}
+
+function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Fact>): boolean {
   if (rule.when) {
     // Establish the whole effective set before the first descriptor: even testing one fact can disclose a value through membership.
     if (!rule.when.every(test => rule.effective.includes(test.field))) {
       return false;
     }
 
-    for (const { field, equals } of rule.when) {
-      const value = own(context, field, rule.fields[field], current);
-      if (value !== equals) {
+    for (const test of rule.when) {
+      const tag = rule.fields[test.field];
+      if ('includes' in test !== (tag === 'list')) {
+        return false;
+      }
+
+      const value = own(context, test.field, tag, current);
+      if (!passes(test, value)) {
         return false;
       }
 
       if (tested) {
-        tested[field] = value;
+        tested[test.field] = value;
       }
     }
   }
@@ -82,7 +129,7 @@ export function projectExtension(rule: ProjectionRule, context: unknown, current
       return undefined;
     }
 
-    const input: Record<string, Scalar> = Object.create(null);
+    const input: Record<string, Fact> = Object.create(null);
     // The menu's independent destination can disappear or reenter the owner lease. Screen it before reading other facts.
     if (!comparisons(rule, context, current, input) || (afterMatch && (!afterMatch() || !current()))) {
       return undefined;
@@ -123,7 +170,16 @@ export function projectExtension(rule: ProjectionRule, context: unknown, current
   }
 }
 
+function sameFact(left: Fact, right: Fact): boolean {
+  if (typeof left === 'object' || typeof right === 'object') {
+    return typeof left === 'object' && typeof right === 'object' && left.length === right.length && left.every((item, i) => item === right[i]);
+  }
+
+  return Object.is(left, right);
+}
+
+/** Lists compare element by element: a fresh copy of an equal list is the same fact. */
 export function sameInput(left: ExtensionInput, right: ExtensionInput): boolean {
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(key => Object.is(left[key], right[key]));
+  return keys.length === Object.keys(right).length && keys.every(key => sameFact(left[key], right[key]));
 }

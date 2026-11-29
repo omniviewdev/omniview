@@ -694,7 +694,7 @@ export class ExtensionAuthority {
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
-        if (peer.edge.protocol.key !== protocol.key || (edge.when !== undefined && info.declaration.placement === 'sidebar')) {
+        if (peer.edge.protocol.key !== protocol.key) {
           continue;
         }
 

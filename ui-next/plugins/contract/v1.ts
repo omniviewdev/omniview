@@ -174,6 +174,10 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // keeps state across a change of its parameters). (3) Rule (3) cannot be kept by the letter for new members, as for `keywords`: admission never refused a member it does not know, so a host that predates them admits a bundle that has them and draws it without them: `setParams` is absent from
 // the Body's context, which a plugin that calls it tests for, as it tests for `connections`; a group that says `expanded` starts closed; the sidebar has the one heading, and a page that changes its parameters is drawn again from scratch. The host that ships `pluginScope` refuses a malformed one by name.
 //
+// The sidebar's outlet context (EX6) is minor, on the terms of the sidebar's open groups: `SidebarV1.useOutletContext` is a NEW optional hook, and what it answers are the facts of the sidebar's extension point (`outlet`): strings, numbers and lists of strings. (1) Nothing that exists is removed,
+// renamed or given another meaning: a sidebar without it is called as it was, and an extension point that declares no fact is told none. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter for a new member, as for
+// `keywords`: admission never refused a member it does not know, so a host that predates it admits a bundle that has the hook and never calls it, and a contributor's entry that tests one of the facts is not listed there, never listed wrong. The host that ships it refuses a hook that is not a function by name.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -485,6 +489,14 @@ export type SidebarV1 = {
   readonly outlet?: string | undefined;
   readonly nodes: readonly SidebarNodeV1[];
   readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
+  /**
+   * The facts of the sidebar's extension point (`outlet`) for the connection the sidebar is for: what a contributor's entry may test (`{ field: 'capabilities', includes: 'logs' }`) and be told, by the names the point declares. A string, a finite number, or a list of at most 64 strings of
+   * at most 256 characters; a fact that is anything else is no fact, and a field the point does not declare reaches nobody. It is called with the context `useNodes` is, in a component of its own inside the sidebar's boundary, where it may read a hook of the plugin's own.
+   * What it answers is one of three things, and the host never takes one for another. An object is KNOWN: every condition is tested against it, and a field it lacks never matches. `undefined` is NOT KNOWN YET (the data has not arrived, or is being read again): the host keeps what it last knew, so a
+   * view that is open stays open and an entry that was listed stays listed, lists no entry with a condition before the first object, and says a restored view is loading, not unavailable, until it comes. A hook that throws or suspends, and a sidebar with no hook, give NO FACTS: every
+   * condition fails and an entry with none is listed all the same. Unknown is never taken as true. The facts are read when a condition is tested, not when they are answered: a new object with the same facts withdraws nothing, and answering the same object while they do not change spares the host testing every condition again.
+   */
+  readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
 
 /**
@@ -613,7 +625,7 @@ export type TerminalMenuOutletV1 = {
   readonly extensionScopeKey: string;
   /** Opaque witness for the current row used to derive these facts. Host-only; never part of the contributor's input. */
   readonly extensionRoot: ExtensionRootV1;
-  readonly outlet: { readonly point: string; readonly context: Readonly<Record<string, string | number>> };
+  readonly outlet: { readonly point: string; readonly context: Readonly<Record<string, string | number | readonly string[]>> };
 };
 
 type TerminalSessionsV1 = PanelSessionsV1 & {

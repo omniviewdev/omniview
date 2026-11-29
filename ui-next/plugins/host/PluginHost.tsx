@@ -1,5 +1,5 @@
 import { ErrorBody, LinkProvider } from '@omniviewdev/kit';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { DetailPage, ListPage, type PageMemory } from '../../page';
 import {
   createLogStreams,
@@ -56,7 +56,7 @@ import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget } from '../contract/sidebarTargets';
-import type { ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
+import type { ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -861,7 +861,11 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const nodes = route.connection === undefined ? host.pluginScopeNodes : host.nodes;
   const published = useSyncExternalStore(nodes.subscribe, () => nodes.get(route.plugin));
   const owner = inventory === 'ready' && entry?.phase === 'ready' && entry.contribution.sidebar.outlet === route.point ? entry : undefined;
-  const { placement, group } = useSidebarMount(authority, owner, route, known, published, visit);
+  // The owner's facts are asked with the page this tab came from, as its sidebar is (`sidebarPageRoute`): the same context, so the same facts, as the rail's.
+  const pageRoute = owner ? sidebarPageRoute(owner, route, tabs.getSnapshot().tabs[tabId]?.history) : undefined;
+  const panelConnection = usePanelConnection(host.connections, pageRoute);
+  const { placement, group, scope, pending, provide, clear } = useSidebarMount(authority, owner, route, known, published, visit);
+  const useFacts = owner?.contribution.sidebar.useOutletContext;
   const binding = group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.binding;
   useLayoutEffect(() => {
     if (!authority || !placement || !owner || !binding) {
@@ -895,7 +899,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     };
 
     const checkNodes = () => {
-      if (viewLeaf(authority, owner, route, nodes.get(owner.id))?.binding !== binding) {
+      if (viewLeaf(authority, owner, route, nodes.get(owner.id), authority.eligible(placement))?.binding !== binding) {
         withdraw();
       }
     };
@@ -908,11 +912,20 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       live = false; stopTab(); stopScope?.(); stopNodes();
     };
   }, [authority, placement, owner, binding, tabs, tabId, focus, location, host, route, nodes]);
+  // A restored view whose entry has a condition is neither listed nor refused until the owner's hook has first answered: that is loading, not unavailable.
+  const loading = pending && !binding;
+  const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
   return <>
+    {owner && scope !== undefined && pageRoute && useFacts ? (
+      <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
+        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} connections={host.connectionsHosts(owner.id)} provide={provide} clear={clear} />
+    ) : null}
     <div hidden={entry?.phase !== 'ready'}>
-      <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {
-        tabs.back(tabId, { origin: visit });
-      } : undefined} />
+      {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
+        <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {
+          tabs.back(tabId, { origin: visit });
+        } : undefined} />
+      )}
     </div>
     {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
   </>;
@@ -1012,11 +1025,10 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
   return null;
 }
 
-type NodesProps = {
+/** What the plugin's sidebar hooks are called with, and the one place they are called: `NodesSource` for the tree and `OutletContextSource` for the facts of its extension point. */
+type SidebarHookProps = {
   readonly plugin: string;
   readonly route: Route;
-  readonly useNodes: (context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined;
-  readonly nodes: Published<readonly SidebarNodeV1[] | null>;
   /** The groups of each plugin's sidebar that are open on screen: the plugin's own are what its hook is told. */
   readonly open: Published<readonly string[]>;
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
@@ -1025,28 +1037,83 @@ type NodesProps = {
   readonly connections: ConnectionsHostV1;
 };
 
+type NodesProps = SidebarHookProps & {
+  readonly useNodes: (context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined;
+  readonly nodes: Published<readonly SidebarNodeV1[] | null>;
+};
+
+type FactsProps = SidebarHookProps & {
+  readonly useOutletContext: NonNullable<SidebarV1['useOutletContext']>;
+  readonly provide: SidebarMount['provide'];
+};
+
 /** The groups open on screen while the tree has told the host none, and before it has: no group is open, and the entries of no group are on screen. One list, so that nothing that reads it sees a change. */
 const NONE_OPEN: readonly string[] = [];
 
 /**
- * Runs the sidebar's data hook for the plugin on the rail, and publishes what it answers: nothing until it answers, and the skeleton stands (a page read in no connection has none). It draws nothing. The hook is told the context every hook of the plugin
- * gets and, as well, which groups of its tree are open on screen (the entries of a group that is closed are not on screen, and the hook has no reason to ask for what they count) and the plugin's connections (KL5). Its route is the route of the page it is called for, with that route's own
- * parameters as text (KL7: they were none, so a navigator could not tell which of the places of a page was on screen, nor carry what the page keeps in its route to the place an entry opens). The context is the same object for as long as the plugin, the page, the connection, the parameters (by their
- * text), the connections handle and the open groups are the same, and the open groups are the same list until the set of them changes, so a hook may use either as a dependency.
+ * The context the plugin's sidebar hooks are told: the context every hook of the plugin gets and, as well, which groups of its tree are open on screen (the entries of a group that is closed are not on screen, and the hook has no reason to ask for what they count) and the plugin's connections (KL5).
+ * Its route is the route of the page it is called for, with that route's own parameters as text (KL7: they were none, so a navigator could not tell which of the places of a page was on screen, nor carry what the page keeps in its route to the place an entry opens). The context is the same
+ * object for as long as the plugin, the page, the connection, the parameters (by their text), the connections handle and the open groups are the same, and the open groups are the same list until the set of them changes, so a hook may use either as a dependency.
  */
-function NodesSource({ plugin, route, useNodes, nodes, open, panelHost, connections }: NodesProps) {
+function useSidebarContext(plugin: string, route: Route, open: Published<readonly string[]>, panelHost: PanelHostV1, connections: ConnectionsHostV1): SidebarContextV1 {
   const page = route.contribution;
   const connection = connectionOf(route);
   // The route a hook is called for is the tab's, or the one the plugin was last shown at, or its first page made anew on every render: the parameters are the same object while their text is, so none of them runs the hook again.
   const paramsText = JSON.stringify(textParamsOf(route));
   const params = useMemo(() => (paramsText === '{}' ? NO_PARAMS : (JSON.parse(paramsText) as Readonly<Record<string, string>>)), [paramsText]);
   const expanded = useSyncExternalStore(open.subscribe, () => open.get(plugin) ?? NONE_OPEN);
-  const answer = useNodes(useMemo<SidebarContextV1>(() => ({ plugin, route: { page, connection, params }, panel: panelHost, open: expanded, connections }), [plugin, page, connection, params, panelHost, expanded, connections]));
+  return useMemo<SidebarContextV1>(() => ({ plugin, route: { page, connection, params }, panel: panelHost, open: expanded, connections }), [plugin, page, connection, params, panelHost, expanded, connections]);
+}
+
+/**
+ * Runs the sidebar's data hook for the plugin on the rail, and publishes what it answers: nothing until it answers, and the skeleton stands (a page read in no connection has none). It draws nothing.
+ */
+function NodesSource({ plugin, route, useNodes, nodes, open, panelHost, connections }: NodesProps) {
+  const answer = useNodes(useSidebarContext(plugin, route, open, panelHost, connections));
   useLayoutEffect(() => {
     nodes.publish(plugin, answer ?? null);
   }, [nodes, plugin, answer]);
 
   return null;
+}
+
+/**
+ * Runs the sidebar's `useOutletContext` for one mount of the owner's extension point and hands what it answers to the mount: the facts that the conditions of the contributors' entries are tested against. It draws nothing. Both mounts of the point have one, the rail's and the tab's, each with its
+ * own lease. The hook is told what the plugin's `useNodes` is told, and runs in a component of its own inside the plugin's boundary, so that the hooks it calls are the plugin's and not the window's. It is called on every render and what it answers is told apart by identity, never read here.
+ */
+function OutletContextSource({ plugin, route, useOutletContext, open, panelHost, connections, provide }: FactsProps) {
+  const facts = useOutletContext(useSidebarContext(plugin, route, open, panelHost, connections));
+  useLayoutEffect(() => {
+    provide(facts);
+  }, [provide, facts]);
+
+  return null;
+}
+
+/** What the mount's facts are when the plugin's hook fails: none, so no condition holds and an entry with none is listed all the same. It draws nothing. */
+function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
+  useLayoutEffect(() => {
+    clear();
+  }, [clear]);
+
+  return null;
+}
+
+/**
+ * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
+ * number of hooks, and a hook that threw is asked again at the next visit (`visit`, compared by identity).
+ */
+function SidebarFacts({ generation, visit, clear, ...source }: FactsProps & {
+  readonly generation: string | undefined; readonly visit: unknown; readonly clear: SidebarMount['clear'];
+}) {
+  const lost = <NoFacts clear={clear} />;
+  return (
+    <ContributionBoundary key={`${source.plugin}:${generation ?? ''}`} name={`${source.plugin} sidebar facts`} resetKey={visit} fallback={() => lost}>
+      <Suspense fallback={lost}>
+        <OutletContextSource {...source} />
+      </Suspense>
+    </ContributionBoundary>
+  );
 }
 
 /** What the sidebar shows when its data hook fails: the skeleton, not the nodes an earlier answer published. It draws nothing. */
@@ -1124,14 +1191,15 @@ function useSidebarMenuNavigation(
         return undefined;
       }
 
-      const binding = menuDestination(menu, authority.eligible(sidebarPlacement), 'sidebar');
+      const eligible = authority.eligible(sidebarPlacement);
+      const binding = menuDestination(menu, eligible, 'sidebar');
       const leaf = group?.leaves.find(candidate => candidate.binding === binding);
       if (!binding || !leaf) {
         return undefined;
       }
 
       const target = leafRoute(shown, leaf, mountedScopeKey);
-      return viewLeaf(authority, shown, target, sidebarNodes.get(shown.id))?.binding === binding ? { binding, target } : undefined;
+      return viewLeaf(authority, shown, target, sidebarNodes.get(shown.id), eligible)?.binding === binding ? { binding, target } : undefined;
     }
 
     return {
@@ -1374,11 +1442,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       }
 
       const target = leafRoute(shown, extension, scope);
-      openView(target, dispositionOf(event, { platform, plain: 'here' }), 'sidebar', () =>
-        plugins.getSnapshot().find(entry => entry.id === railPlugin) === shown &&
-        sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) === scope &&
-        authority.eligible(placement).includes(extension.binding) &&
-        viewLeaf(authority, shown, target, sidebarNodes.get(shown.id))?.binding === extension.binding, origin);
+      openView(target, dispositionOf(event, { platform, plain: 'here' }), 'sidebar', () => {
+        if (plugins.getSnapshot().find(entry => entry.id === railPlugin) !== shown || sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !== scope) {
+          return false;
+        }
+
+        const eligible = authority.eligible(placement);
+        return eligible.includes(extension.binding) && viewLeaf(authority, shown, target, sidebarNodes.get(shown.id), eligible)?.binding === extension.binding;
+      }, origin);
       return;
     }
 
@@ -1601,6 +1672,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <ContributionBoundary key={shown.id} name={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} />
         </ContributionBoundary>
+      ) : null}
+      {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
+        <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
+          panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} provide={mount.provide} clear={mount.clear} />
       ) : null}
       <Shell
         registration={registrationOf({ entries, coming, waiting, held, route, lane, frame, rail, failed, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}

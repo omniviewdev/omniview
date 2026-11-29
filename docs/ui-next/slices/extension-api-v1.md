@@ -116,7 +116,8 @@ The owner's [ordinary detail contract](../../../ui-next/page/detailDefinition.ts
 | `DetailTabContent.outlets?:` list of `outlet(point, context)` | Only the `kind: 'overview'` arm, on a detail page and on an overview page. Place facts in that Overview. |
 | `DetailView.extensionScopeKey?: string` | Owner-only object-incarnation key for object-scoped mounts. Nonempty, ≤256 UTF-16 units; stable for that incarnation, new on replacement. Not a route, permission, telemetry field or peer prop. |
 | `DetailView.extensionRoot?: ExtensionRootV1` | Optional opaque native-root proof for a related read. Without it the Body may mount but receives no related data. |
-| `contributionV1.sidebar.outlet?: string` | Local ID of one `view`/`sidebar` point on the ordinary owner's sidebar, not the plugin landing's connection picker. Must have empty `fields` and no `read`. |
+| `contributionV1.sidebar.outlet?: string` | Local ID of one `view`/`sidebar` point on the ordinary owner's sidebar, not the plugin landing's connection picker. It may declare `fields` (facts), never a `read`. |
+| `contributionV1.sidebar.useOutletContext?(context)` | The facts of that point, as a hook: what the owner publishes about the connection the sidebar is for, by the names its `fields` declare. It is told what `useNodes` is, runs in a component of its own in the plugin's boundary, and answers an object of strings, finite numbers and lists of at most 64 strings of at most 256 characters, or `undefined`. **Three states, never confused.** An object is *known*: every condition is tested against it. `undefined` is *not known yet* (the data has not arrived, or is being read again): the host keeps what it last knew, so an open view and a listed entry stay, lists no entry with a condition before the first object, and shows a restored view as loading, not unavailable, until it comes. A hook that throws or suspends, and no hook, are *no facts*: every condition fails and an entry with none is listed all the same. Unknown is never true. Type the answer with `SidebarFacts<typeof point>`; a new object with the same facts withdraws nothing, and answering the same object while they do not change spares the host testing every condition again. |
 | `contributionV1.panel.sessions.terminal.useMenuOutlet?(origin)` | For a resource-bound terminal, return `{extensionScopeKey, extensionRoot, outlet: menuOutlet(point, context)}` or `undefined`. The root must identify the same current record used to derive the menu facts. |
 
 **Deployment.** After the authorized response matches the active page, connection and object, add these members to the owner's ready `DetailView`. `kind` comes from the verified resource; `managedBy` is one documented, optional fact, not the labels map.
@@ -373,11 +374,11 @@ Owner context is exact; an offer's granted input is partial. For `workload` abov
 | `ViewProps<typeof admin>` | `input` with no keys. No `related`, route, shell context or credentials. |
 | `ViewProps<typeof topology>` | `input` with no keys **and** `related` with typed `direction, relation, kind, namespace, name, evidence` strings in the ready state. |
 
-The following is type notation for the declarations. Each schema value is the **literal tag** `'string'` or `'number'`, never a sample value. The compiler rejects a widened string index signature in an actual declaration.
+The following is type notation for the declarations. Each schema value is the **literal tag** `'string'`, `'number'` or `'list'`, never a sample value. A `list` is a list of strings; it is a fact only, never a column of a read row or part of a section's result schema. The compiler rejects a widened string index signature in an actual declaration.
 
 ```ts
-type Fields = Readonly<Record<string, 'string' | 'number'>>;
-type Scalar<T> = T extends 'string' ? string : T extends 'number' ? number : never;
+type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
+type Scalar<T> = T extends 'string' ? string : T extends 'number' ? number : T extends 'list' ? readonly string[] : never;
 type Key<F extends Fields> = Extract<keyof F, string>;
 type Values<F extends Fields> = { readonly [K in keyof F]: Scalar<F[K]> };
 type Only<A, K extends PropertyKey> = A & Record<Exclude<keyof A, K>, never>;
@@ -388,20 +389,20 @@ type Input<F extends Fields, Requested extends keyof F> =
   Partial<Pick<Values<F>, Requested>>;
 ```
 
-`PointContext<T>` uses `Context` with the point's `fields` and its `optional` tuple's element type (`never` by default). `OfferInput<O>` uses `Input` with **only** the literal `O['requests'][number]`. Strings and finite numbers only: no resources, nested objects, arrays, functions, `null`, credentials, URLs to execute or JSON tunneled inside strings. Snapshot granted own data properties; do not enumerate or invoke ungranted values. A missing *optional* field stays absent. A missing required effective field, accessor or present wrong type is invalid, not absence.
+`PointContext<T>` uses `Context` with the point's `fields` and its `optional` tuple's element type (`never` by default); `SidebarFacts<T>` is the same for a sidebar point, which no outlet builder places. `OfferInput<O>` uses `Input` with **only** the literal `O['requests'][number]`. Strings, finite numbers and **lists of at most 64 strings of at most 256 UTF-16 units**: no resources, nested objects, arrays of anything else, functions, `null`, credentials, URLs to execute or JSON tunneled inside strings. Snapshot granted own data properties, and an array element by element as an own enumerable data property, copied into a frozen array; do not enumerate or invoke ungranted values. A missing *optional* field stays absent. A missing required effective field, accessor, hole or present wrong type is invalid, not absence, and a list is never coerced from a string.
 
 ```ts
 type Match<F extends Fields, K extends Key<F>> = {
-  [N in K]: { readonly field: N; readonly equals: Scalar<F[N]> }
+  [N in K]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
 }[K];
 type OneToFour<T> =
   | readonly [T] | readonly [T, T]
   | readonly [T, T, T] | readonly [T, T, T, T];
 ```
 
-* `targets` is a nonempty readonly tuple. An entry is a plain point reference, or exactly `{point, when}` on `menu`/`detail-tab` targets. `when` is `OneToFour<Match<F, R>>`, where `R` is the **requested key union of this offer**. No condition on a section or sidebar.
-* A condition is AND; each field appears once. Before examining any value, require **all** condition fields in the owner-declared ∩ requested set for this binding. Compare finite numbers or ≤256-unit strings with exact scalar equality; missing never matches. No coercion, truthiness, regex, label selectors, user predicates, disjunction or callbacks. `0` and `''` can be real values.
-* A condition affects only this binding. A missing comparison value, or a nonmatch, yields no conditional row or code. Recheck on activation. An unconditional context-free view needs no field.
+* `targets` is a nonempty readonly tuple. An entry is a plain point reference, or exactly `{point, when}`, on **every** kind of offer and placement: a section, a detail tab, a menu and a sidebar view. `when` is `OneToFour<Match<F, R>>`, where `R` is the **requested key union of this offer**.
+* A condition is AND; each field appears once. Before examining any value, require **all** condition fields in the owner-declared ∩ requested set for this binding. A string or number field is tested with `equals`: exact scalar equality of a finite number or a ≤256-unit string. A **list field is tested with `includes`**: one string of at most 256 UTF-16 units, which the list must hold as a member, exactly (no prefix, case folding or coercion); `equals` on a list and `includes` on a scalar are refused. A missing, malformed or oversize list never matches. No regex, label selectors, user predicates, disjunction or callbacks. `0`, `''` and `[]` can be real values.
+* A condition affects only this binding, and on a nonmatch no other field is read. A missing comparison value, or a nonmatch, yields no conditional row or code. Recheck on activation; a live view whose list is replaced by an equal one is kept, by a different one ended. An unconditional context-free view needs no field.
 * `defineProtocol`/`defineRead` preserve `const` map keys; `optional` contains distinct keys of `fields` only. Use `const` inference on `definePoint` and offers. Freeze inference from context/options/targets with `NoInfer<P>`; a typo cannot widen `P` or `requests`. Outlet declarations infer the actual argument `C extends PointContext<NoInfer<T>>` and require `Only<C, keyof PointContext<NoInfer<T>>>` — extra fields **on a variable** must fail a strict type check.
 * Use the same exact-key discipline on builders, target wrappers, match entries and action unions. A private `section` schema is exactly the two fact tags. Only a `view` reference can be an `openView` destination. The binder additionally proves that the named local offer targets that exact owner point. Lexical bounds, duplicate names, resolved scope, cross-module references and exact emitted exports need packager/admission checks beyond structural TypeScript.
 
@@ -500,9 +501,9 @@ Every object is closed; reject unknown keys, duplicate JSON members and sparse/n
 |---|---|---|
 | `section` | `overview-section` | `warmOnPage?: segment` |
 | `menu` | `context-menu` | None beyond its private definition |
-| `view` | `detail-tab` or `sidebar` | None beyond its private definition; sidebar requires an empty, read-free protocol |
+| `view` | `detail-tab` or `sidebar` | None beyond its private definition; a sidebar may declare `fields` but no `read` |
 
-**Private definitions** are copied in full onto **both** point and offer records: `fields` is required; `section` also requires `schema: {label:'string', value:'string'}`. `menu`/`view` may carry `optional: segment[]` (omit if no optional keys). Only `view` may include `read: {id: versioned, row: Fields}`. No `schema` on `menu` or `view`. On the published utilization protocol **forbid** the inline definition; the host supplies it. At binding time compare protocol ID, kind, maps, optional key set and read identity/shape, independent of record or key order.
+**Private definitions** are copied in full onto **both** point and offer records: `fields` is required, each tag `string`, `number` or `list`; `section` also requires `schema: {label:'string', value:'string'}`. `menu`/`view` may carry `optional: segment[]` (omit if no optional keys). Only `view` may include `read: {id: versioned, row: Row}`, a row of `string` and `number` tags only. No `schema` on `menu` or `view`. On the published utilization protocol **forbid** the inline definition; the host supplies it. At binding time compare protocol ID, kind, maps, optional key set and read identity/shape, independent of record or key order.
 
 **Offers** have `id, label, kind, protocol, requests` plus the private definition where applicable. `id` is local to the contributor, never an asset path.
 
@@ -512,7 +513,7 @@ Every object is closed; reject unknown keys, duplicate JSON members and sparse/n
 | `menu` | `action: {kind:'info'}` or `action: {kind:'openView', point: qualified, offer: segment}` | `info`: `extensions.js[offer.id]`; `openView`: no contributed handler. `offer` under `action` names the local destination **view offer**, not this menu offer. |
 | `view` | `requestRead?: true` only if `read` declared | `views.js[offer.id]` as a component |
 
-**Bindings** have `offer: segment` (declared in the same manifest) and `target: qualified` (installed owner/local point). Only conditional targets add `when: [{field, equals}, …]`, as specified above. Expand one binding per descriptor target. No duplicate pair, even if conditions differ; no zero-target offer. Resolve a same-source typo at build time; an external owner need not be installed. An `openView` must name an existing local `view` offer with an explicit binding to `action.point` under every invoking target's owner. Independently check actual admitted destination, grant and current owner projection on use.
+**Bindings** have `offer: segment` (declared in the same manifest) and `target: qualified` (installed owner/local point). Only conditional targets add `when: [{field, equals}, …]` or `[{field, includes}, …]`, as specified above, with exactly one operator in each test, the one its field's type has. Expand one binding per descriptor target. No duplicate pair, even if conditions differ; no zero-target offer. Resolve a same-source typo at build time; an external owner need not be installed. An `openView` must name an existing local `view` offer with an explicit binding to `action.point` under every invoking target's owner. Independently check actual admitted destination and current owner projection on use.
 
 `contract.package` is a lowercase ASCII npm registry name, optionally `@scope/name`, ≤214 characters. `version` is one exact SemVer 2.0.0 version ≤128 ASCII characters, including any valid prerelease/build suffix. `export` is a non-default named ASCII JS binding identifier ≤128 characters. No URL, version specifier in a name, range, path, alias, tag or automatically installed dependency. Inspectors display this as a **development** locator; it is never a runtime import or authority.
 
@@ -635,16 +636,16 @@ Reading the pair: `views.js` must export exactly `admin`, `rollout`, `topology`;
 
 ## Build, admission and delivery gates
 
-**Bounds.** Per installed source: ≤1,024 each of points, offers and bindings; ≤64 keys in a field/schema/request/optional set; 1–64 keys per read row schema. Nonblank labels ≤256 UTF-16 units. Effective scalar input and validated scalar feature result each ≤16 KiB compact UTF-8, strings ≤4,096 UTF-16 units, returned fact label ≤256. The same per-string bound applies to read rows. Reject over-bound data; never truncate into a different fact, condition or claimed-complete read. The [runtime reference](extension-runtime-v1.md) owns fan-out, demand and UI limits.
+**Bounds.** Per installed source: ≤1,024 each of points, offers and bindings; ≤64 keys in a field/schema/request/optional set; 1–64 keys per read row schema. Nonblank labels ≤256 UTF-16 units. Effective input and validated scalar feature result each ≤16 KiB compact UTF-8, strings ≤4,096 UTF-16 units, returned fact label ≤256. A list fact is ≤64 strings of ≤256 UTF-16 units, and counts against the 16 KiB; so is the `includes` string of a condition ≤256. The same per-string bound applies to read rows. Reject over-bound data; never truncate into a different fact, condition or claimed-complete read. The [runtime reference](extension-runtime-v1.md) owns fan-out, demand and UI limits.
 
 **Compiler boundary.** Require `strict`, `strictNullChecks`, `strictFunctionTypes`, `noImplicitAny`, `exactOptionalPropertyTypes` and no unchecked emit. Collect literal builder data, const tuples/maps, type-preserving composition, `as const`, `satisfies` and literal named exports from packed declarations. Reject widened/open schemas, optional *descriptor* members whose presence is uncertain, unions of possible descriptors, getters, dynamic initializers or assertions fabricating static data. Optional *input fields* are expressed by the literal `optional` tuple, not an uncertain descriptor. Generated bytes must pass the same closed decoder used at install.
 
 | Negative case | Required refusal |
 |---|---|
 | Wrong owner, invalid local ID, unknown publication, same private protocol/read major with two definitions in one source, unreadable/forged public export | Fail packaging or refuse that installed source. Report the field and expected shape, not live values. A separately valid incompatible peer parks only its binding. |
-| `menuOutlet(deploymentTabs, …)`, sidebar with fields/read, section read or `warmOnPage` on a view | Wrong kind/placement, even if objects look alike. A spread or `: PointRef` must not conceal a widened contract. |
+| `menuOutlet(deploymentTabs, …)`, a sidebar with a read, section read or `warmOnPage` on a view | Wrong kind/placement, even if objects look alike. A spread or `: PointRef` must not conceal a widened contract. |
 | Missing required owner key, wrong value, extra key from an existing variable, `optional` contains an undeclared name | Fail author validation. A condition cannot request a labels map or force a missing fact to become `''`. |
-| Wrong target protocol, empty/repeated target, unrequested match, duplicate/fifth match, regex, condition on sidebar | Reject before installation. Never drop the condition and admit a broader row. |
+| Wrong target protocol, empty/repeated target, unrequested match, duplicate/fifth match, regex, `equals` on a list, `includes` on a string or number, both operators, an `includes` string over 256 units, a list in a read row | Reject before installation, at build time with the decoder's sentence naming the offer and the field (`Extension manifest condition on "tags" of offer "gated": expected includes, not equals, for a list field`) and again at admission. Never drop the condition and admit a broader row. |
 | `openView` names a page, URL, other contributor, other point owner, absent local `view` offer or undeclared destination edge | Reject. A stale/denied destination discovered at activation does nothing, never opens an ordinary page. |
 | Body requires `ContextV1`, `input.kind: string`, credentials or a read the offer didn't request; feature returns JSX or requires all requests | Reject against **every permitted input subset**. A handler/Body cannot narrow host props by annotating its own parameters. Runtime still validates callability and all data boundaries. |
 | Missing extra asset, stale/extra runtime export, type-only export, unexpected import, oversized bytes or malformed output | Refuse before delivery/activation as applicable. Types alone cannot prove runtime exports or a resolved result has no extra keys. No fallback to a more privileged page module. |

@@ -510,6 +510,10 @@ const EXTENSIONS_CONTROLS = {
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
   'owner-back': /with the owner back the contributions are drawn again/,
+  'gated-tab': /the first thing's page has the contributor's gated tab/,
+  'north-leaves': /in north the sidebar lists the contributor's entries/,
+  'beta-no-gated': /the second thing's page has the contributor's tabs and not the gated one/,
+  'south-leaves': /in south the sidebar lists the contributor's entry that tests that the facts arrived/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -14770,7 +14774,7 @@ async function checkExtensions(browser, engine, binary, work) {
       sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
     });
     const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], sidebar: ['Browse'] };
-    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges'], headings: ['Facts', 'Used'], used: [`3 (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used'], used: [`3 (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
     const OFF = { tabs: [], headings: [], used: [], sidebar: [] };
     /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
     const OWN_MENU = ['Copy name', 'Edit labels'];
@@ -14893,6 +14897,48 @@ async function checkExtensions(browser, engine, binary, work) {
       },
       async () => drawnAs('one', "the contributor installed from a local archive is drawn at the owner's points"),
     );
+
+    // 1b. THE CONDITIONS (EX6): a list the owner publishes gates an offer. The first thing's list includes `on`, so its page has the contributor's `Gated` tab and the body is told the list; the second thing's list is empty, so its page has no such tab. The sidebar's facts are `loaded` (once the
+    // window has the connection's row: the owner's hook answers nothing before) and the connection's labels as `key=value`: north has `tier=one`, so its sidebar lists `Gated tools` beside `Loaded tools`, which tests `loaded`, and `Tools`, which tests nothing. South is checked at the end.
+    const toolsGroup = sidebar.getByRole('treeitem', { name: 'Sidebar tools' });
+    const openTools = async () => {
+      await toolsGroup.waitFor({ timeout: 30_000 });
+      if ((await toolsGroup.getAttribute('aria-expanded')) !== 'true') await toolsGroup.click(); // The tree remembers what the person opened, and the window comes back to it.
+    };
+
+    const entries = async () => sidebar.getByRole('treeitem', { level: 2 }).allTextContents();
+    await strip.getByRole('tab', { name: 'Gated' }).click();
+    await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').filter({ hasText: 'Tagged on' }).waitFor({ timeout: 30_000 });
+    const gatedBody = hiding(page.locator('section[aria-label="Gated"]'));
+    await asserting(
+      'gated-tab',
+      gatedBody.perturb,
+      gatedBody.undo,
+      async () => assert.deepEqual(await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').allTextContents(), ['Tagged on'], `${engine}: the first thing's page has the contributor's gated tab, and its body is told the thing's list`),
+    );
+    await openTools();
+    const NORTH = ['Things', 'Gated tools', 'Loaded tools', 'Tools'];
+    await waitUntil("north's sidebar to list the contributor's entries that test the connection's list beside the one that tests nothing", async () => JSON.stringify(await entries()) === JSON.stringify(NORTH), 30_000);
+    const gatedTools = hiding(page.locator('[role="treeitem"]', { hasText: 'Gated tools' })); // By its markup: a locator by role stops finding an element that the perturbation took out of the accessibility tree.
+    await asserting(
+      'north-leaves',
+      gatedTools.perturb,
+      gatedTools.undo,
+      async () => assert.deepEqual(await entries(), NORTH, `${engine}: in north the sidebar lists the contributor's entries that test the connection's list, beside the one that tests nothing`),
+    );
+    await sidebar.getByRole('treeitem', { name: 'Things' }).click();
+    await page.getByRole('link', { name: 'beta', exact: true }).click();
+    const WITHOUT_GATED = shown('one').tabs.slice(0, -1);
+    await waitUntil("the second thing's page to draw the contributor's tabs without the one its empty list does not include", async () => JSON.stringify(await strip.getByRole('tab').allTextContents()) === JSON.stringify(WITHOUT_GATED), 30_000);
+    await asserting(
+      'beta-no-gated',
+      async () => plant('main', DECOY_TABS.replace('Edges', 'Gated')),
+      unplant,
+      async () => assert.deepEqual(await strip.getByRole('tab').allTextContents(), WITHOUT_GATED, `${engine}: the second thing's page has the contributor's tabs and not the gated one, which its empty list does not include`),
+    );
+    await sidebar.getByRole('treeitem', { name: 'Things' }).click();
+    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await reaches(shown('one'), "the window to draw the first thing's page with the contributor's gated tab again");
 
     // The tab of the contributor draws its body with what the owner gave it: the kind of its thing, and no related read (nothing of the owner's native root was given to it).
     await strip.getByRole('tab', { name: 'Edges' }).click();
@@ -15081,6 +15127,19 @@ async function checkExtensions(browser, engine, binary, work) {
     await open(page, host.base, `#/${OWNER}/overview?connection=${NORTH_KEY}`);
     await moreActions().waitFor({ timeout: 30_000 });
     await asserting('menu-alone', decoyItem.perturb, decoyItem.undo, async () => assert.deepEqual(await headerMenu(), ALONE_MENU, `${engine}: the page of a connection, whose owner gives its header menu no item of its own, draws the ⋯ for the contributor's items alone`));
+
+    // 6. THE OTHER CONNECTION: south has no label, so its facts are `loaded` alone. Its sidebar lists `Loaded tools`, which tests that the facts arrived (the entry that would be missing if they had not), and `Tools`, and not `Gated tools`, which tests a label it does not have.
+    assert.equal((await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, SOUTH_KEY)).status, 'CONNECTED', `${engine}: the owner's second connection started`);
+    await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
+    await openTools();
+    const SOUTH = ['Things', 'Loaded tools', 'Tools'];
+    await waitUntil("south's sidebar to list the entry that tests that the facts arrived", async () => JSON.stringify(await entries()) === JSON.stringify(SOUTH), 30_000);
+    await asserting(
+      'south-leaves',
+      async () => plant('nav[aria-label="Seam Extension Owner navigation"], [role="navigation"][aria-label="Seam Extension Owner navigation"]', '<div role="treeitem" aria-level="2" data-decoy>Gated tools</div>'),
+      unplant,
+      async () => assert.deepEqual(await entries(), SOUTH, `${engine}: in south the sidebar lists the contributor's entry that tests that the facts arrived and the one that tests nothing, and not the one that tests the connection's list`),
+    );
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
     verdict(engine);

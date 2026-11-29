@@ -304,11 +304,11 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   return named;
 }
 
-/** A sidebar and a ready object outlet can share code; they never share scope or props. */
+/** A sidebar and a ready object outlet can share code; they never share scope or props. A sidebar may be told facts, never a read. */
 export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
   const { binding } = demand;
   if (binding.placement !== surface || binding.declaration.kind !== 'view' ||
-      (surface === 'sidebar' && (binding.fields.length > 0 || binding.declaration.requestRead === true || binding.read !== undefined))) {
+      (surface === 'sidebar' && (binding.declaration.requestRead === true || binding.read !== undefined))) {
     throw unavailable();
   }
 

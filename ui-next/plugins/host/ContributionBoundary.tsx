@@ -5,8 +5,8 @@ type BoundaryProps = {
   readonly name: string;
   /** What to draw instead of the children once one of them threw, and how to try them again. */
   readonly fallback: (retry: () => void, error: Error) => ReactNode;
-  /** The boundary tries its children again when this changes: the route moved to another page. */
-  readonly resetKey?: string | undefined;
+  /** The boundary tries its children again when this changes, by identity: the route moved to another page, or a new visit began. */
+  readonly resetKey?: unknown;
   readonly children: ReactNode;
 };
 

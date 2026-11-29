@@ -146,10 +146,6 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
         fail('target.protocol must match the complete offer protocol');
       }
 
-      if (wrapper && p.wire.placement !== 'detail-tab' && p.wire.placement !== 'context-menu') {
-        fail('target.when requires a menu or detail-tab point');
-      }
-
       bindings.push({ offer: id, target: p.ref, ...(wrapper ? { when: target.when } : {}) });
     }
 

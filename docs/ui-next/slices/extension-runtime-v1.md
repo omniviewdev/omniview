@@ -66,8 +66,8 @@ an arbitrary parameters bag or a second plugin router.
   none can be verified, there is no mount. Never guess the first cluster, use the last
   contributor connection, or carry across another tab's params. Omit `connection` only for
   an owner workspace that is genuinely unscoped.
-- **Disclosure:** in v1 the sidebar point has empty input, no condition and no related read.
-  The Body receives `input: {}`, not the location above,
+- **Disclosure:** a sidebar point may publish facts (strings, numbers and lists of strings) through the owner's `sidebar.useOutletContext`, which the host runs for each mount of the point, the rail's and the tab's, each with its own lease. An offer is listed when its condition holds against them, and receives
+  only the fields it requests that the point declares, as `input`; with none declared the Body receives `input: {}`, not the location above,
   Kubernetes credentials, a cluster client or `ContextV1`. Showing an admin view does not
   authorize administering a cluster. A standalone peer page, if present, stays independent.
 
@@ -213,18 +213,20 @@ claim the `host` identity, install a dependency or recursively invoke a peer.
 
 - **Fields:** intersect *owner-declared ∩ offer-requested*. A key outside that set is
   absent, not `undefined`, null or a made-up value. Never inspect or measure a descriptor
-  outside it. Read only own enumerable data properties of finite numbers/bounded strings.
+  outside it. Read only own enumerable data properties of finite numbers, bounded strings and bounded lists of strings.
   Copy into a frozen null-prototype snapshot. Reject effective getters, inherited values,
   nested records, credentials and excess bytes. An absent declared optional field stays absent;
   a missing required effective field or malformed present value cannot be disclosed.
-- **Match:** for a conditional menu/view binding, `when` is a conjunction of 1–4 distinct
-  `{field, equals}` tests. First establish **all** tested fields are in that set: declared by
+- **Match:** for a conditional binding of any kind, `when` is a conjunction of 1–4 distinct
+  tests: `{field, equals}` on a string or number field and `{field, includes}` on a list field.
+  First establish **all** tested fields are in that set: declared by
   the point and requested by the offer.
-  Then compare present scalar values with exact type/value equality. No string coercion,
-  truthiness, callbacks, selector language or inspecting the remaining projection on nonmatch.
+  Then compare present values with exact type/value equality, or find the string among the members of the list.
+  No string coercion, truthiness, callbacks, selector language or inspecting the remaining projection on nonmatch.
+  A list is an own array of at most 64 strings of at most 256 UTF-16 units, copied into a frozen array; one that is a string, a number, a
+  sparse array or holds anything else, or is too long, is not a fact and never matches.
   A missing or non-effective test field means **no entry**, not a disabled hint. The entry itself can
-  disclose an attribute. Recheck on selection. Sections and empty-context sidebars do not query
-  attributes to decide eligibility.
+  disclose an attribute. Recheck on selection. A sidebar with no declared field does not query attributes to decide eligibility.
 
 For example, a Pod-type predicate and an optional `managedBy` test both have to pass. One
 missing label suppresses that offer; it cannot hide an unconditional sibling.
@@ -480,7 +482,7 @@ declarations, execute over-budget work or displace an owner action.
 | Boundary | Limit |
 |---|---|
 | Package | Metadata ≤256 KiB; feature and view JS ≤1 MiB **each**. At most 1,024 per source per declaration list. |
-| Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
+| Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. A list fact ≤64 strings of ≤256 units. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
 | Visible fan-out | Each contributor's first 32 bindings per point in ASCII order of the qualified offer ID are considered, **before** predicates; of those whose conditions hold (and that a menu's destination screen allows) a placement shows at most 3 of one contributor (a sidebar group 8), so one plugin cannot hide another's offers. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. An offer that no placement can show (beyond its contributor's first 32, or with no condition past its contributor's limit) is `over` in the catalogue. |
 | Scheduling | Two automatic section calls and one foreground selection lane per window. Reserve before I/O. Queue only current visible cards; a slow section cannot occupy the foreground lane. Mark slow at 1 s; cancel asynchronous demands at 5 s. Suppress new calls to a timed-out generation until it settles or is explicitly reloaded. |
 

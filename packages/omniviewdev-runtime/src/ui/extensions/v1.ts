@@ -1,11 +1,13 @@
 /** Pure authoring data. These builders do not register, discover or authorize anything. */
-type Fields = Readonly<Record<string, 'number' | 'string'>>;
+type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
+// A read row holds scalars only; a fact may also be a list of strings.
+type RowFields = Readonly<Record<string, 'number' | 'string'>>;
 type Key<F extends Fields> = Extract<keyof F, string>;
-type Scalar<Tag> = Tag extends 'number' ? number : Tag extends 'string' ? string : never;
+type Scalar<Tag> = Tag extends 'number' ? number : Tag extends 'string' ? string : Tag extends 'list' ? readonly string[] : never;
 type Values<F extends Fields> = { readonly [K in keyof F]: Scalar<F[K]> };
 type FactSchema = { readonly label: 'string'; readonly value: 'string' };
 type Versioned = `${string}/${string}@${number}`;
-type ReadRef = { readonly id: string; readonly row: Fields };
+type ReadRef = { readonly id: string; readonly row: RowFields };
 
 type Definition =
   | { readonly kind: 'section'; readonly fields: Fields; readonly schema: FactSchema }
@@ -52,7 +54,7 @@ type Distinct<Tuple extends readonly string[], Seen extends string = never> = nu
     : unknown;
 
 /** Declare a fixed read with a closed, nonempty scalar row. */
-export function defineRead<const Id extends Versioned, const D extends { readonly row: Fields }>(
+export function defineRead<const Id extends Versioned, const D extends { readonly row: RowFields }>(
   id: Id, definition: D & Declaration<NoInfer<D>, 'row'> & { readonly row: Row<NoInfer<D['row']>> },
 ): { readonly id: Id; readonly row: D['row'] } {
   return { id, row: definition.row };
@@ -72,8 +74,9 @@ export function defineProtocol<const Id extends Versioned, const D extends Defin
   return { ...definition, id, published: false };
 }
 
+// A sidebar may publish facts, never a read.
 type SidebarCheck<P extends Protocol, Placement extends string> = 'sidebar' extends Placement
-  ? keyof P['fields'] extends never ? 'read' extends keyof P ? never : unknown : never
+  ? 'read' extends keyof P ? never : unknown
   : unknown;
 
 export function definePoint<
@@ -87,8 +90,10 @@ export function definePoint<
 
 type OptionalKeys<P extends Protocol> = P extends { readonly optional: readonly (infer K)[] } ? Extract<K, keyof P['fields']> : never;
 type Context<P extends Protocol> = Omit<Values<P['fields']>, OptionalKeys<P>> & Partial<Pick<Values<P['fields']>, OptionalKeys<P>>>;
-/** The owner's complete scalar projection; only the declared optional keys can be omitted. */
+/** The owner's complete projection of strings, numbers and string lists; only the declared optional keys can be omitted. */
 export type PointContext<T extends PointRef> = Context<T['protocol']>;
+/** What the owner's sidebar hook (`useOutletContext`) answers: the facts of a sidebar point, which no outlet builder places. */
+export type SidebarFacts<T extends PointRef & { readonly placement: 'sidebar' }> = Context<T['protocol']>;
 
 type ConcretePoint<T extends PointRef> = {
   readonly owner: Literal<T['owner']>;
@@ -111,13 +116,12 @@ export const menuOutlet: OutletBuilder<PointRef<ProtocolOf<'menu'>>> = place;
 type NonEmpty<T> = readonly [T, ...T[]];
 type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readonly [T, T, T, T];
 type Match<F extends Fields, Requested extends Key<F>> = {
-  [N in Requested]: { readonly field: N; readonly equals: Scalar<F[N]> }
+  [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
 }[Requested];
-type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P>
-  | (P['kind'] extends 'view' | 'menu' ? {
-    readonly point: PointRef<P> & { readonly placement: 'detail-tab' | 'context-menu' };
-    readonly when: OneToFour<Match<P['fields'], K>>;
-  } : never);
+type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
+  readonly point: PointRef<P>;
+  readonly when: OneToFour<Match<P['fields'], K>>;
+};
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string };
 type Options<P extends Protocol> = {
   readonly label: string;
@@ -129,7 +133,8 @@ type Options<P extends Protocol> = {
 
 type CheckedPoint<T extends PointRef> = ConcretePoint<T> & SidebarCheck<T['protocol'], T['placement']>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
-type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Declaration<W[I], 'field' | 'equals'> };
+type Condition<C> = C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
+type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = { [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : never };
 type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
 type CheckedTarget<P extends Protocol, T> = T extends { readonly point: infer Ref extends PointRef; readonly when: infer W extends readonly unknown[] }

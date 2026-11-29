@@ -2,7 +2,7 @@ import { decodeExtensionManifest, type ExtensionEdge, type ExtensionManifest, ty
 import { utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 
 export type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
-export type ExtensionFields = Readonly<Record<string, 'string' | 'number'>>;
+export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 /** One load of one installed plugin. Only the native inventory adapter constructs these rows; a generation string alone is not evidence of a load. */
 export type ExtensionSource = {

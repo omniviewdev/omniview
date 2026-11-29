@@ -249,7 +249,7 @@ export class ExtensionView extends Component<Props, State> {
     // The external-store fence can remove the focused child before the parent's own fallback commit.
     this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
     const prior = this.live?.demand;
-    this.updatedView = prior?.binding.placement === 'detail-tab' && prior.signal.reason === EXTENSION_INPUT_CHANGED ? prior : undefined;
+    this.updatedView = prior?.signal.reason === EXTENSION_INPUT_CHANGED ? prior : undefined;
     this.retire();
     this.attempted = this.updatedView === undefined;
     this.setState({ mount: null });

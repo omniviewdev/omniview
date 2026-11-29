@@ -2,7 +2,7 @@
 import {
   defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer,
   menuOutlet, outlet, tabOutlet, utilizationV1,
-  type OfferInput, type OfferResult, type PointContext, type PointRef, type ViewProps,
+  type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
@@ -22,8 +22,20 @@ const neighbors = definePoint('owner', 'neighbors', defineProtocol('owner/neighb
 const section = definePoint('owner', 'usage', utilizationV1, { placement: 'overview-section', label: 'Usage', warmOnPage: 'overview' });
 const privateFact = defineProtocol('owner/fact@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' } });
 const privateSection = definePoint('owner', 'fact', privateFact, { placement: 'overview-section', label: 'Fact' });
+// Facts that are lists of strings, on every kind of point: a tab, a menu, a section and a sidebar, which may publish facts but never a read.
+const labelled = definePoint('owner', 'labelled', defineProtocol('owner/labelled@1', { kind: 'view', fields: { kind: 'string', tags: 'list' }, optional: ['tags'] }), {
+  placement: 'detail-tab', label: 'Labelled',
+});
+const capable = definePoint('owner', 'capable', defineProtocol('owner/capable@1', { kind: 'view', fields: { capabilities: 'list' } }), {
+  placement: 'sidebar', label: 'Capable tools',
+});
+const tagged = defineProtocol('owner/tagged@1', { kind: 'section', fields: { tags: 'list' }, schema: { label: 'string', value: 'string' } });
+const taggedSection = definePoint('owner', 'tagged', tagged, { placement: 'overview-section', label: 'Tagged' });
+const tagActions = definePoint('owner', 'tag-actions', defineProtocol('owner/tag-actions@1', { kind: 'menu', fields: { tags: 'list' } }), {
+  placement: 'context-menu', label: 'Tag actions',
+});
 
-definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, privateSection] });
+definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, privateSection, labelled, capable, taggedSection, tagActions] });
 const tool = defineViewOffer(sidebar.protocol, { label: 'Open tool', requests: [], targets: [sidebar] });
 const inspected = defineViewOffer(tabs.protocol, {
   label: 'Inspect', requests: ['count'], targets: [{ point: tabs, when: [{ field: 'count', equals: 0 }] }],
@@ -38,6 +50,16 @@ const open = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'open
 const usage = defineOffer(section.protocol, { label: 'Usage', requests: ['used', 'capacity'], targets: [section] });
 const fact = defineOffer(privateFact, { label: 'Fact', requests: ['name'], targets: [privateSection] });
 const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, usage, fact } });
+// A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
+const onTag = { field: 'tags', includes: 'on' } as const;
+const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
+const gatedTool = defineViewOffer(capable.protocol, {
+  label: 'Gated tool', requests: ['capabilities'], targets: [{ point: capable, when: [{ field: 'capabilities', includes: 'logs' }] }],
+});
+const gatedCard = defineOffer(tagged, { label: 'Gated card', requests: ['tags'], targets: [{ point: taggedSection, when: [onTag] }] });
+const gatedAction = defineMenuOffer(tagActions.protocol, { label: 'Gated action', requests: ['tags'], action: { kind: 'info' }, targets: [{ point: tagActions, when: [onTag] }] });
+const idle = defineOffer(section.protocol, { label: 'Idle', requests: ['used'], targets: [{ point: section, when: [{ field: 'used', equals: 0 }] }] });
+const gated = definePlugin({ id: 'gated', offers: { gatedTab, gatedTool, gatedCard, gatedAction, idle } });
 
 // Identity, projections and result props must survive all the way through the default descriptor.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -58,6 +80,10 @@ export type ContractChecks = [
   Assert<Same<keyof ViewProps<Peer['withoutRead']>, 'input'>>,
   Assert<Same<keyof ViewProps<Peer['related']>, 'input' | 'related'>>,
   Assert<Same<Extract<ViewProps<Peer['related']>['related'], { state: 'ready' }>['rows'][number], { readonly name: string; readonly weight: number }>>,
+  Assert<Same<Shape<PointContext<typeof labelled>>, { readonly kind: string; readonly tags?: readonly string[] }>>,
+  Assert<Same<Shape<SidebarFacts<typeof capable>>, { readonly capabilities: readonly string[] }>>,
+  Assert<Same<OfferInput<typeof gated.offers.gatedTab>, { readonly tags?: readonly string[] }>>,
+  Assert<Same<ViewProps<typeof gated.offers.gatedTool>['input'], { readonly capabilities?: readonly string[] }>>,
 ];
 
 export const factFeature = (input: OfferInput<Peer['usage']>): OfferResult<Peer['usage']> => ({ label: 'Used', value: String(input.used ?? 'Unavailable') });
@@ -73,6 +99,10 @@ menuOutlet(menu, ownerValues);
 tabOutlet(tabs, { kind: 'Job' });
 outlet(section, { used: 0, capacity: 12 });
 tabOutlet(neighbors, {});
+tabOutlet(labelled, { kind: 'Job', tags: ['on'] });
+tabOutlet(labelled, { kind: 'Job' });
+menuOutlet(tagActions, { tags: [] });
+outlet(taggedSection, { tags: ['on', 'off'] });
 // @ts-expect-error A menu cannot fill a tab strip.
 tabOutlet(menu, ownerValues);
 // @ts-expect-error A sidebar takes no live outlet or context.
@@ -115,8 +145,9 @@ defineProtocol('owner/option@1', { kind: 'view', fields: { kind: 'string' }, opt
 defineProtocol('owner/repeated@1', { kind: 'menu', fields: { name: 'string' }, optional: ['name', 'name'] });
 // @ts-expect-error Menus have one placement.
 definePoint('owner', 'wrong-place', menu.protocol, { placement: 'detail-tab', label: 'Tabs' });
-// @ts-expect-error Sidebar views must be fieldless.
-definePoint('owner', 'wrong-sidebar', tabs.protocol, { placement: 'sidebar', label: 'Tools' });
+definePoint('owner', 'fact-sidebar', tabs.protocol, { placement: 'sidebar', label: 'Tools' });
+// @ts-expect-error A read row holds scalars; a list is a fact only.
+defineRead('owner/list-row@1', { row: { tags: 'list' } });
 // @ts-expect-error Sidebar views cannot have related reads.
 definePoint('owner', 'read-sidebar', neighbors.protocol, { placement: 'sidebar', label: 'Tools' });
 const extraPointOpts = { placement: 'detail-tab', label: 'Tabs', warmOnPage: 'overview' } as const;
@@ -140,10 +171,10 @@ defineViewOffer(tabs.protocol, extraOffer);
 const byCount = { point: tabs, when: [{ field: 'count', equals: 0 }] } as const;
 // @ts-expect-error A predicate cannot widen requests from kind to count.
 defineViewOffer(tabs.protocol, { ...viewOpts, targets: [byCount] });
-// @ts-expect-error Section targets have no condition.
-defineOffer(section.protocol, { label: 'Usage', requests: ['used'], targets: [{ point: section, when: [{ field: 'used', equals: 0 }] }] });
-// @ts-expect-error Sidebar targets cannot be conditional.
-defineViewOffer(sidebar.protocol, { label: 'Tool', requests: [], targets: [{ point: sidebar, when: [] }] });
+// @ts-expect-error A list is tested with includes, never with equals.
+defineViewOffer(labelled.protocol, { label: 'Equal', requests: ['tags'], targets: [{ point: labelled, when: [{ field: 'tags', equals: 'on' }] }] });
+// @ts-expect-error A string is tested with equals, never with includes.
+defineViewOffer(labelled.protocol, { label: 'Include', requests: ['kind'], targets: [{ point: labelled, when: [{ field: 'kind', includes: 'Job' }] }] });
 // @ts-expect-error Match values must have the compared field's type.
 defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, targets: [{ point: menu, when: [{ field: 'count', equals: '' }] }] });
 const extraMatch = { field: 'kind', equals: 'Job', flags: 'i' } as const;

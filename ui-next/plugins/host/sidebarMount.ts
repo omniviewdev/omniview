@@ -4,19 +4,24 @@ import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, SidebarNodeV1 } from '../contract/v1';
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
-import { SOURCE_LIMIT, type ExtensionAuthority, type ExtensionBinding, type ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
 type Nodes = readonly SidebarNodeV1[] | null | undefined;
 const EMPTY: readonly ExtensionBinding[] = Object.freeze([]);
-const EMPTY_INPUT = Object.freeze({});
-type SidebarSnapshot = { readonly bindings: readonly ExtensionBinding[]; readonly placement?: ExtensionPlacement | undefined };
-const UNMOUNTED: SidebarSnapshot = { bindings: EMPTY };
+/** What an owner has said of its point when it has said nothing: no fact, so no condition holds. */
+const NO_FACTS = Object.freeze({});
+type SidebarSnapshot = {
+  readonly bindings: readonly ExtensionBinding[];
+  readonly placement?: ExtensionPlacement | undefined;
+  /** The owner's hook for the point's facts has not answered yet: whether an entry with a condition is available is not known, which is not the same as it not being so. */
+  readonly pending: boolean;
+};
+const UNMOUNTED: SidebarSnapshot = { bindings: EMPTY, pending: false };
 const idle = () => undefined;
-const INACTIVE_SIDEBAR = { snapshot: () => UNMOUNTED, subscribe: () => idle, attach: idle };
+const INACTIVE_SIDEBAR = { snapshot: () => UNMOUNTED, subscribe: () => idle, attach: idle, provide: idle, clear: idle };
 export const VIEW_NODE_PREFIX = '~view/';
-const LIMIT = 16;
 
 /** An all-plugin-scope workspace names no connection. A mixed owner's unscoped landing is a picker, not its ordinary tree. */
 const unscoped = (owner: ContributionV1): boolean =>
@@ -67,6 +72,12 @@ export type SidebarMount = {
   readonly group: SidebarGroup | undefined;
   readonly scope: string | null | undefined;
   readonly placement: ExtensionPlacement | undefined;
+  /** The owner has a hook for the facts of its point that has not answered yet: an entry with a condition is neither listed nor refused until it does. */
+  readonly pending: boolean;
+  /** What the owner's `useOutletContext` told the mount. An object is the facts its conditions are tested against; `undefined` is not known yet and changes nothing, so nothing already known is lost. */
+  readonly provide: (facts: unknown) => void;
+  /** The hook failed (it threw, or suspended): there are no facts, and every condition fails. */
+  readonly clear: () => void;
 };
 
 const pointOf = (entry: Ready): string | undefined => entry.contribution.sidebar.outlet === undefined ? undefined : `${entry.id}/${entry.contribution.sidebar.outlet}`;
@@ -76,20 +87,18 @@ function declared(authority: ExtensionAuthority, entry: Ready, point: string) {
   return info?.declaration.placement === 'sidebar' && info.declaration.kind === 'view' && info.sourceGeneration === entry.generation ? info : undefined;
 }
 
-/** Discovery is metadata only. Reserve IDs even in a collapsed group or in an owner skeleton supplanted by dynamic rows. */
-export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready, dynamic: Nodes): SidebarGroup | undefined {
+/**
+ * The group of the rows given, in their order: for a placement, those `eligible` allows it (the limits of a contributor and of the surface are the authority's, and there is no second count here); without one, those the point declares. Discovery is metadata only.
+ * Reserve IDs even in a collapsed group or in an owner skeleton supplanted by dynamic rows.
+ */
+export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready, dynamic: Nodes, bindings: readonly ExtensionBinding[]): SidebarGroup | undefined {
   const point = pointOf(entry);
-  if (!authority || !point) {
+  if (!authority || !point || !bindings.length) {
     return undefined;
   }
 
   const info = declared(authority, entry, point);
   if (!info) {
-    return undefined;
-  }
-
-  const bindings = authority.point(point);
-  if (!bindings.length) {
     return undefined;
   }
 
@@ -113,15 +122,7 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     return undefined;
   }
 
-  // Gate 2 admitted an empty context and no condition, so what a contributor shows is known without a placement: its first `SOURCE_LIMIT.sidebar` rows, the limit `eligible` applies. The first 16 of those are the live sidebar fan-out, before ID collisions.
-  const taken = new Map<string, number>();
-  const within = bindings.filter(({ offer }) => {
-    const plugin = offer.slice(0, offer.indexOf('/'));
-    const count = (taken.get(plugin) ?? 0) + 1;
-    taken.set(plugin, count);
-    return count <= SOURCE_LIMIT.sidebar;
-  });
-  const rows = within.slice(0, LIMIT).filter(row => !reserved.has(`${groupId}/${row.offer}`));
+  const rows = bindings.filter(row => !reserved.has(`${groupId}/${row.offer}`));
   if (!rows.length) {
     return undefined;
   }
@@ -148,12 +149,16 @@ export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null)
     ...(scope === null ? {} : { connection: scope }) };
 }
 
-export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, dynamic: Nodes): SidebarLeaf | undefined {
+export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, dynamic: Nodes, bindings?: readonly ExtensionBinding[]): SidebarLeaf | undefined {
   if (entry?.phase !== 'ready' || entry.id !== route.plugin || entry.contribution.sidebar.outlet !== route.point) {
     return undefined;
   }
 
-  return sidebarGroup(authority, entry, dynamic)?.leaves.find(leaf => leaf.binding.offer === route.offer);
+  // Given the bindings eligible at a placement, the leaf is one of those the sidebar draws. Without them (a tab's face, a switch of connection) there is no placement to test a condition with: the leaf is any the point declares, so an entry declared past the
+  // limits is not called unavailable in its own tab while it is listed.
+  const point = pointOf(entry);
+  const group = sidebarGroup(authority, entry, dynamic, bindings ?? (authority && point ? authority.point(point) : EMPTY));
+  return group?.leaves.find(leaf => leaf.binding.offer === route.offer);
 }
 
 export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes): Description {
@@ -165,16 +170,27 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
     scope: route.connection === undefined ? undefined : { id: route.connection, label: connectionName ?? '' }, facets: connectionName ? [connectionName] : [] };
 }
 
-/** Track metadata and the lease in the same snapshot. Release it synchronously when this visit leaves layout. */
-function observeSidebar(authority: ExtensionAuthority | null, owner: Ready | undefined, scope: string | null | undefined, visit: Record<string, unknown>) {
+/**
+ * Track the eligible bindings and the lease in the same snapshot, for one owner in one scope. The lease is released synchronously when its visit leaves layout; the bindings stay for the next visit, which gets a fresh lease before a press or Body
+ * can use it, so a navigation does not draw the group away and back. A mount that is not attached lists nothing: a condition cannot be tested without the lease that holds the owner's facts.
+ *
+ * What the owner's hook has said is one of three things, and none is taken for another. An object is KNOWN: every condition is tested against it. `undefined`, or nothing yet, is NOT KNOWN YET: what was known stays (a transient `undefined` withdraws no view and
+ * lists no entry again), no entry with a condition is listed before the first answer, and the mount is `pending` until it comes. A hook that failed (`clear`), and a sidebar with no hook, are NO FACTS: every condition fails and the entries with none are
+ * listed all the same. Unknown is never true.
+ */
+function observeSidebar(authority: ExtensionAuthority | null, owner: Ready | undefined, scope: string | null | undefined) {
   const point = owner && pointOf(owner);
   if (!authority || !owner || !point || scope === undefined) {
     return INACTIVE_SIDEBAR;
   }
 
   const holder = {};
-  let value: SidebarSnapshot = { bindings: authority.point(point) };
+  let facts: unknown = NO_FACTS;
+  // A sidebar with no hook has nothing to wait for.
+  let answered = owner.contribution.sidebar.useOutletContext === undefined;
+  let value: SidebarSnapshot = { bindings: EMPTY, pending: !answered };
   let listener: (() => void) | undefined;
+  let again: (() => void) | undefined;
   return {
     snapshot: () => value,
     subscribe(notify: () => void) {
@@ -183,48 +199,71 @@ function observeSidebar(authority: ExtensionAuthority | null, owner: Ready | und
         listener = undefined;
       };
     },
-    attach() {
-      const outlet = {
-        owner: owner.id, point, placement: 'sidebar' as const, visible: true, ready: true,
-        subject: owner.id, ...(scope === null ? {} : { connection: scope }), context: EMPTY_INPUT, visit,
-      };
+    /** The owner's answer is read by the authority alone, one declared field at a time; it is never enumerated here, so an answer is told apart from the last one by identity. */
+    provide(next: unknown) {
+      if (next === undefined || (answered && Object.is(next, facts))) {
+        return;
+      }
+
+      answered = true;
+      facts = next;
+      again?.();
+    },
+    clear() {
+      if (answered && facts === NO_FACTS) {
+        return;
+      }
+
+      answered = true;
+      facts = NO_FACTS;
+      again?.();
+    },
+    attach(visit: Record<string, unknown>) {
       let attached = true;
+      let latest = 0;
       const refresh = () => {
         if (!attached) {
           return;
         }
 
-        const bindings = authority.point(point);
-        const available = bindings.length > 0 && declared(authority, owner, point) !== undefined;
-        const placement = authority.setPlacement(holder, available ? outlet : undefined);
-        if (attached && authority.point(point) === bindings && (bindings !== value.bindings || placement !== value.placement)) {
-          value = { bindings, placement };
+        const turn = ++latest;
+        const available = authority.point(point).length > 0 && declared(authority, owner, point) !== undefined;
+        const placement = authority.setPlacement(holder, available ? {
+          owner: owner.id, point, placement: 'sidebar' as const, visible: true, ready: true,
+          subject: owner.id, ...(scope === null ? {} : { connection: scope }), context: facts, visit,
+        } : undefined);
+        const bindings = placement ? authority.eligible(placement) : EMPTY;
+        const pending = !answered;
+        // A descriptor trap in the owner's facts can reenter an observer: only the last turn publishes.
+        if (attached && turn === latest && (placement !== value.placement || pending !== value.pending || bindings.length !== value.bindings.length || bindings.some((binding, i) => binding !== value.bindings[i]))) {
+          value = { bindings, placement, pending };
           listener?.();
         }
       };
 
+      again = refresh;
       const stop = authority.subscribePoint(point, refresh);
       refresh();
       return () => {
         attached = false;
+        again = undefined;
         stop();
         authority.setPlacement(holder, undefined);
-        value = UNMOUNTED;
       };
     },
   };
 }
 
-/** Subscribe only to the displayed outlet's point. A new visit or scope gets a fresh lease before a press or Body can use it. */
+/** Subscribe only to the displayed outlet's point. A new visit gets a fresh lease before a press or Body can use it; a new owner or scope, a new observation. */
 export function useSidebarMount(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: TabRoute | undefined, known: ConnectionsState | undefined, dynamic: Nodes, visit: Record<string, unknown>): SidebarMount {
   const owner = entry?.phase === 'ready' && entry.contribution.sidebar.outlet !== undefined ? entry : undefined;
   const scope = owner && route ? sidebarScope(owner, route, known) : undefined;
-  const observation = useMemo(() => observeSidebar(authority, owner, scope, visit), [authority, owner, scope, visit]);
-  useLayoutEffect(() => observation.attach(), [observation]);
-  const { bindings, placement } = useSyncExternalStore(observation.subscribe, observation.snapshot);
-  const group = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic) : undefined, [authority, owner, bindings, dynamic]);
+  const observation = useMemo(() => observeSidebar(authority, owner, scope), [authority, owner, scope]);
+  useLayoutEffect(() => observation.attach(visit), [observation, visit]);
+  const { bindings, placement, pending } = useSyncExternalStore(observation.subscribe, observation.snapshot);
+  const group = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic, bindings) : undefined, [authority, owner, bindings, dynamic]);
   // Metadata may survive a visit change; dispatch still needs the lease for this exact visit.
-  return { group, scope, placement };
+  return { group, scope, placement, pending, provide: observation.provide, clear: observation.clear };
 }
 
 /** The strip shows faces for background tabs, but subscribes only to the points it actually names. Never create a background placement. */
