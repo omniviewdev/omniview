@@ -152,6 +152,11 @@ export type Terminals = {
   readonly canSplit: (session: SessionId) => boolean;
   /** The window's one screen reader choice: every terminal follows it (a terminal that is made later is made in it), and the session saves it. Off until the person turns it on. */
   readonly screenReader: ScreenReaderChoice;
+  /**
+   * Opens the accessible scrollback view of the terminal on screen (the palette's command, #698 item 18): the panel shows the Terminal tool, and the active session's body opens the view and takes the keyboard. False when the tool has
+   * no terminal to read.
+   */
+  readonly openAccessibleView: () => boolean;
   /** The marks of the session tabs: a bell rang in a terminal that is not shown (`bells.ts`). The panel's host reads them (`PanelBindings.marks`). */
   readonly marks: BellMarks;
   readonly empty: PanelEmpty;
@@ -348,6 +353,15 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
 
   return {
     screenReader,
+    openAccessibleView: () => {
+      const active = store.selectors.activeSession(store.getSnapshot(), TERMINAL_TOOL_ID);
+      if (active === null || !sessions.requestReading(active)) {
+        return false;
+      }
+
+      store.show({ tool: TERMINAL_TOOL_ID });
+      return true;
+    },
     marks,
     sessions,
     store: guard.guard(store),

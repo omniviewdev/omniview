@@ -12,6 +12,7 @@
 //   CPU_SLOWDOWN=<n>          Chromium, section `hidden` only, for a PROOF and never for CI (no unit sets it): the page's main thread runs n times slower (`Emulation.setCPUThrottlingRate`), so that a laptop reads what a shared runner reads and a
 //                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden` (docs/ui-next/status/PT2/red-terminal.txt). The section's notes say when it is on.
 //
+// #698 item 18 (terminal-accessible.mjs, which has its own header): PART=accessible runs the section accessible-view (a keyboard opens a read only text of the buffer, its text with wrapped rows joined, axe, Escape returns the keyboard), through terminal-accessible-probe.mjs; its controls are accessible-editable, accessible-escape-swallowed, accessible-rows-not-joined and accessible-unlabelled.
 // T3a (terminal-find.mjs, which has its own header): PART=find-a|find-b|find-c|find-d run the sections of find in the scrollback (find-open, find-count, find-keys, find-lazy, find-replay, find-idle, find-cap, find-axe), the context
 // menu (menu-open, menu-mouse, menu-axe) and the links in the output (links-tooltip, links-activate, links-axe); find-idle needs the development build, and every section waits for a state and never for a time.
 // Sections and their assertions (the name starts each line of a failure). PART=view: geometry, words, title, ended, start, keys, close, resize, size, bundle, paint, axe, screenreader, screenreader-cost. PART=data: hidden, idle, commits, flood, latency, memory, order. PART=reattach-a to f (the terminal channel's capability and stream, terminal-reattach.mjs and terminal-reattach-followups.mjs, which have their own headers: a terminal survives a reload of the page, against the probe's own host, terminal-host.mjs): reattach-slot, reattach-restore, reattach-exact; reattach-muted, reattach-modes, reattach-size; reattach-detached, reattach-lease, reattach-restart, reattach-tombstone, reattach-leave, reattach-axe; restore-open; reattach-takeback, reattach-takeback-guard, reattach-takeback-offline; reattach-reconnect, reattach-reconnect-gap, reattach-gone, reattach-reconnect-keys, reattach-reconnect-acks.
@@ -62,6 +63,7 @@ import { ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
 import { serve } from '../../../packages/kit/probes/serve.mjs';
 import { AXE } from './harness.mjs';
 import { createFindSections, FIND_CONTROLS, FIND_PARTS } from './terminal-find.mjs';
+import { ACCESSIBLE_CONTROLS, ACCESSIBLE_PARTS, createAccessibleSections } from './terminal-accessible.mjs';
 import { COPY_CONTROLS, COPY_PARTS, createCopySections } from './terminal-copy.mjs';
 import { createGutterSections, GUTTER_CONTROLS, GUTTER_PARTS } from './terminal-gutter.mjs';
 import { createRendererSections, RENDERER_CONTROLS, RENDERER_PARTS } from './terminal-renderer.mjs';
@@ -213,6 +215,7 @@ const CONTROLS = {
   ...PANES_CONTROLS,
   ...APPLY_CONTROLS,
   ...COPY_CONTROLS,
+  ...ACCESSIBLE_CONTROLS,
 };
 if (CONTROL !== '' && CONTROL !== 'all' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be all or one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1824,7 +1827,7 @@ async function screenreaderCost(ctx) {
   await page.context().close();
 }
 
-const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order, ...createReattachSections({ check, note, report, runAxe }), ...createFindSections({ check, note, report, runAxe }), ...createGutterSections({ check, note, report, runAxe }), ...createWhereSections({ check, note, report, runAxe }), ...createUrlsSections({ check, note, runAxe }), ...createFilelinksSections({ check, note, runAxe }), ...createSettingsSections({ check, note, report }), ...createPanesSections({ check, note, report, runAxe }), ...createApplySections({ check, note, report }), ...createCopySections({ check, note, report, runAxe }), ...createRendererSections({ check, note, report }) };
+const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order, ...createReattachSections({ check, note, report, runAxe }), ...createFindSections({ check, note, report, runAxe }), ...createGutterSections({ check, note, report, runAxe }), ...createWhereSections({ check, note, report, runAxe }), ...createUrlsSections({ check, note, runAxe }), ...createFilelinksSections({ check, note, runAxe }), ...createSettingsSections({ check, note, report }), ...createPanesSections({ check, note, report, runAxe }), ...createApplySections({ check, note, report }), ...createCopySections({ check, note, report, runAxe }), ...createAccessibleSections({ check, note, report, runAxe }), ...createRendererSections({ check, note, report }) };
 /** The two parts the probe is run in, by the units of CI: the sections of the page (what a person sees and does) and those of the data path (what flows, and what it costs). Every section is in one and only one. */
 const PARTS = {
   view: ['geometry', 'words', 'title', 'ended', 'start', 'keys', 'close', 'resize', 'size', 'bundle', 'paint', 'axe', 'screenreader', 'screenreader-cost'],
@@ -1840,6 +1843,7 @@ const PARTS = {
   ...PANES_PARTS,
   ...APPLY_PARTS,
   ...COPY_PARTS,
+  ...ACCESSIBLE_PARTS,
 };
 {
   const named = Object.values(PARTS).flat();

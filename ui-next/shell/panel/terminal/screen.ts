@@ -1,4 +1,5 @@
 import type { Platform } from '../../core/chords';
+import { scrollbackText } from './accessible/scrollbackText';
 import { CURSOR_INIT, FULL_RESET, modesPrologue, type Engine, type EngineAppearance, type EngineLoader, type EngineOptions, type Finder, type FileCandidates, type FileLinkHandler, type LinkHandler } from './engine';
 import type { PlacedMark, TerminalFeedHandle, TerminalFeedSnapshot, TerminalReplay, TerminalSize } from './feed';
 import { keyOf, sequenceOf } from './keys';
@@ -118,6 +119,8 @@ export type ScreenDeps = {
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
   /** The find chord was pressed in the terminal (Command F, or Control F and Control Shift F elsewhere): the screen stops the key and says so. Without it the key is the terminal's, or the window's, as it was. */
   readonly onFind?: (() => void) | undefined;
+  /** The accessible scrollback chord was pressed in the terminal (Alt F2): the screen stops the key and says so. Without it the key is what it was: the shell's. */
+  readonly onAccessibleView?: (() => void) | undefined;
   /**
    * A key that steps a find was pressed in the terminal (F3 and Shift F3, and Command G and Command Shift G on a Mac): says whether the find bar took it. When it did the screen stops the key; when it did not, or there is no
    * handler, the key is the terminal's (F3 goes to the shell) or the window's (Command G), as it was.
@@ -196,6 +199,11 @@ export type TerminalScreen = {
   readonly viewLinks: () => readonly string[];
   /** Selects the whole buffer, the screen and the scrollback (nothing before the emulator is made): the key does it too. */
   readonly selectAll: () => void;
+  /**
+   * Everything the emulator holds as plain text, for the accessible view (`accessible/scrollbackText.ts`), once what it was already given is parsed (an empty write is the barrier: its callback runs after the writes before it), so that
+   * the text is the screen as it is and not as it was a frame ago. `undefined` before the emulator is made and after the screen is gone. One read of the buffer for each call.
+   */
+  readonly scrollback: () => Promise<string | undefined>;
   /**
    * The session was given another feed in place of the ended one that this screen shows (a restart): the screen goes on with it, with the emulator it has, so that the transcript stays above the new process, after a separator. The ended feed is let
    * go of, and the new one is told the size of the screen at once. Nothing before the emulator is made, and nothing once the screen is disposed.
@@ -876,6 +884,17 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
         }
 
         return false;
+      case 'accessibleView':
+        if (deps.onAccessibleView === undefined) {
+          return true;
+        }
+
+        event.preventDefault();
+        if (event.type === 'keydown') {
+          deps.onAccessibleView();
+        }
+
+        return false;
       case 'findNext':
       case 'findPrevious':
         // The bar takes the step or it does not: when it does not, F3 reaches the shell and Command G is the window's, as they were.
@@ -1351,6 +1370,18 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
     selectAll: () => {
       engine?.selectAll();
+    },
+
+    scrollback: async () => {
+      const emulator = engine;
+      if (emulator === undefined) {
+        return undefined;
+      }
+
+      await new Promise<void>((parsed) => {
+        emulator.write('', parsed);
+      });
+      return disposed ? undefined : scrollbackText(emulator);
     },
 
     flush: () => {

@@ -9,6 +9,7 @@ import type { TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalTarge
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
 import { DEFAULT_PREFERENCES, DEFAULT_PREFERENCES_SOURCE, type TerminalPreferences } from './preferences';
 import { shellsOf, type ShellChoice, type ShellList } from './profiles';
+import { ACCESSIBLE_VIEW_LABEL } from './accessible/words';
 import { createScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
 import { stateWords } from './state';
@@ -174,6 +175,37 @@ describe('the screen reader choice of the window', () => {
       terminals.screenReader.toggle();
     });
     expect(loader.engines.map((engine) => engine.screenReaderModes)).toEqual([[false], [false]]);
+    act(() => {
+      stop();
+    });
+  });
+});
+
+describe('the accessible scrollback view of the window (#698 item 18)', () => {
+  it('opens the view of the terminal on screen: the panel shows the Terminal tool and the active session is asked, and nothing is asked when no terminal is open', async () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    const store = createPanelStore();
+    store.registerTool(TERMINAL_TOOL);
+    const loader = fakeEngineLoader();
+    const terminals = createTerminals(store, { load: loader.load, preferences: DEFAULT_PREFERENCES_SOURCE });
+    const stop = terminals.sessions.attach();
+    expect(terminals.openAccessibleView()).toBe(false);
+    const opened = terminals.sessions.open({ plugin: HOST, id: 'one', title: 'one', open: () => fakeTerminalFeed() }, { focus: false });
+    const session = store.getSnapshot().sessions[opened?.id ?? ''];
+    render(terminals.bodyOf(session, true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    loader.engines[0]?.write('printed\r\n');
+    expect(screen.queryByRole('textbox', { name: ACCESSIBLE_VIEW_LABEL })).toBeNull();
+    act(() => {
+      expect(terminals.openAccessibleView()).toBe(true);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole('textbox', { name: ACCESSIBLE_VIEW_LABEL })).toHaveValue('printed');
+    expect(store.selectors.isShown(store.getSnapshot(), session.id)).toBe(true);
     act(() => {
       stop();
     });

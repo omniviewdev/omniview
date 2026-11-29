@@ -10,6 +10,7 @@ import { toggleChordText } from '../words';
 import { readAppearance, SWATCH_ROLES } from './appearance';
 import type { EngineLoader } from './engine';
 import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot } from './feed';
+import { accessibleViewWords, createReaderSession, useAccessibleView } from './accessible';
 import { createFindSession, useTerminalFind } from './find';
 import { useCommandGutter } from './gutter/useCommandGutter';
 import { integrationWords } from './integration';
@@ -258,6 +259,8 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
   const input = `Terminal input, ${seat === null || seat.count < 2 ? '' : `pane ${String(seat.index + 1)} of ${String(seat.count)}, `}${label}`;
   // The find bar's session is made before the screen: the screen's keys (the find chord, F3, Escape) open the bar, step the find and close the bar through it, and `useTerminalFind` below draws the bar once the screen is there.
   const [finding] = useState(createFindSession);
+  // The screen's chord for the accessible scrollback view opens it through this, which the view's hook below fills once the screen is there.
+  const [readerSession] = useState(createReaderSession);
   const [screen] = useState(() => {
     const made = createScreen({
       feed,
@@ -283,6 +286,9 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       onFind: finding.open,
       onFindStep: finding.step,
       onFindClose: finding.closeIfOpen,
+      onAccessibleView: () => {
+        readerSession.open();
+      },
       // Enter in the screen of a session that is over asks to restart it (the lane's Restart is the same press): what the ended feed still holds is drawn first, because the registry lets that feed go with the swap.
       onRestart: () => {
         if (!sessions.canRestart(session.id)) {
@@ -305,6 +311,8 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
   }, [screen, feed]);
   const view = useSyncExternalStore(screen.subscribe, screen.getSnapshot);
   const find = useTerminalFind({ screen, visible, ready: view.ready, session: finding });
+  const reader = useAccessibleView({ screen, visible, session: readerSession });
+  const openReaderNow = reader.open;
   // The lane reads the feed's status only while the body is on screen: this listener is the lane's, and it is released while the body is hidden. The screen keeps its own (it goes on reading and acknowledging while hidden), besides the registry's.
   const status = useSyncExternalStore(visible ? feed.subscribe : nothing, feed.getSnapshot);
   // The description says whether the output is read aloud: the same rule as the lane, so a hidden body holds no listener on the window's choice, and reads it again when it is shown.
@@ -401,6 +409,13 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       screen.focus();
     }
   }, [screen, sessions, session.id, jump, visible, view.ready]);
+  // A request for the accessible scrollback view (the palette's command): once this body is on screen and its screen is there, the view opens and takes the keyboard. A request for a body that is not shown waits for it.
+  const readingAsked = useSyncExternalStore(sessions.subscribeReadings, () => sessions.pendingReading(session.id));
+  useEffect(() => {
+    if (readingAsked && visible && view.ready && sessions.takeReading(session.id)) {
+      openReaderNow();
+    }
+  }, [sessions, session.id, readingAsked, visible, view.ready, openReaderNow]);
   // The lane offers the way back for a terminal that this page lost and that nobody holds now.
   const takeable = canTakeBack(sessions, session.id, status);
   // The lane offers Restart for a terminal that is over for good, and Enter in the screen is its key. What the ended feed still holds is drawn first: the registry lets that feed go with the swap, and what was not drawn would be lost.
@@ -494,7 +509,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
 
   const lane = view.error === undefined ? laneOf(status) : { words: 'The terminal view could not be loaded.', note: `${view.error}.` };
   const tier = integrationWords(status);
-  const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' ? `, or ${toggleChordText(platform)} to hide the panel` : ''}. ${screenReaderWords(reading, platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;
+  const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' ? `, or ${toggleChordText(platform)} to hide the panel` : ''}. ${screenReaderWords(reading, platform)} ${accessibleViewWords(platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;
 
   return (
     // The keyboard comes in: the file links of the lines in view are asked about now, so that the first Open link of a person who never touches the pointer already lists them (the host answers from its cache of 10 s).
@@ -531,6 +546,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       <div className={styles.main}>
         <div ref={host} className={styles.screen} data-shell-part="terminalScreen" tabIndex={-1} {...menu.host} />
         {find.element}
+        {reader.element}
         {links.element}
         {gutter.element}
         <div className={styles.lane} role="status" data-shell-part="terminalLane">

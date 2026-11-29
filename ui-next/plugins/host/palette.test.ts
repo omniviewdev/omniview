@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPanelStore, createTabsStore, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
+import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, widgetPage } from '../testing';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
@@ -155,6 +155,8 @@ type Setup = {
   readonly panelHosts?: (plugin: string) => PanelHostV1;
   /** The Terminal tool's screen reader switch: what the command toggles and where it says the result. */
   readonly terminalScreenReader?: HostPaletteDeps['terminalScreenReader'];
+  /** What the Terminal's accessible scrollback command runs. Present, the palette offers it. */
+  readonly terminalAccessibleView?: HostPaletteDeps['terminalAccessibleView'];
   /** Opens Settings: the window's own, or the sheet. Present, the palette offers the Settings command. */
   readonly openSettings?: () => void;
   /** Starts a session in the Terminal tool. Present, the palette offers the New terminal command. */
@@ -204,7 +206,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal });
   return {
     palette,
     store: palette.store,
@@ -1372,6 +1374,31 @@ describe('the commands', () => {
       state: 'available',
       command: 'host.terminal.toggleScreenReader',
     });
+  });
+
+  it('lists the Terminal\'s accessible scrollback command only when the window has the Terminal tool, and running it opens the view one task after the palette is gone', () => {
+    vi.useFakeTimers();
+    const without = build({ platform: 'other' });
+    without.store.open({ kind: 'commands' });
+    expect(titlesOf(without, 'commands')).not.toContain(ACCESSIBLE_VIEW_COMMAND);
+
+    const open = vi.fn(() => true);
+    const w = build({ platform: 'other', terminalAccessibleView: open });
+    w.store.open({ kind: 'commands' });
+    const row = rowTitled(w, ACCESSIBLE_VIEW_COMMAND);
+    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      shortcut: 'Alt+F2',
+      kind: 'command',
+      state: 'available',
+      command: 'host.terminal.accessibleView',
+    });
+    expect(w.palette.run({ id: 'host.terminal.accessibleView' })).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('offers New terminal when the window has the Terminal tool: in the tool\'s own words and glyph, in the Panel context, and with no chord, which only the app\'s menu binds', () => {

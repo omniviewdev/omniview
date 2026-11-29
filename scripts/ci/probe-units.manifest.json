@@ -444,6 +444,10 @@
       "slot-undeclared"
     ]
   },
+  "ui-next/shell/probes/terminal-accessible-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/terminal-apply-probe.mjs": {
     "probe": true,
     "controls": []
@@ -674,7 +678,11 @@
       "renderer-off-context",
       "renderer-kill-not-live",
       "renderer-context-per-show",
-      "renderer-not-sticky"
+      "renderer-not-sticky",
+      "accessible-editable",
+      "accessible-escape-swallowed",
+      "accessible-rows-not-joined",
+      "accessible-unlabelled"
     ]
   },
   "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {

@@ -1,4 +1,6 @@
 import {
+  ACCESSIBLE_VIEW_COMMAND,
+  accessibleViewChordText,
   createAnnouncer,
   createPaletteStore,
   NEW_TERMINAL,
@@ -84,6 +86,8 @@ export type HostPaletteDeps = {
    * Absent: the window has no Terminal tool, and the command is not offered.
    */
   readonly terminalScreenReader?: { readonly toggle: () => boolean; readonly say: (text: string) => void } | undefined;
+  /** Opens the accessible scrollback view of the terminal on screen (`Terminals.openAccessibleView`; says whether there was one). Absent: the window has no Terminal tool, and the command is not offered. */
+  readonly terminalAccessibleView?: (() => boolean) | undefined;
   /** Starts a session in the Terminal tool, as its `+` does. Absent: the window has no Terminal tool, and the command is not offered. */
   readonly newTerminal?: (() => void) | undefined;
   /**
@@ -415,7 +419,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader, newTerminal, terminalPanes }: HostPaletteDeps): HostCommand[] {
+function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes }: HostPaletteDeps): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -508,6 +512,21 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
         setTimeout(() => {
           terminalScreenReader.say(screenReaderSaid(on));
         }, 0);
+        return true;
+      },
+    });
+  }
+
+  if (terminalAccessibleView !== undefined) {
+    commands.push({
+      id: 'host.terminal.accessibleView',
+      title: ACCESSIBLE_VIEW_COMMAND,
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      shortcut: accessibleViewChordText(platform),
+      // The palette gives the keyboard back to where it was when it closes, so the view that takes the keyboard opens one task later, when the palette is gone (as Settings and the pane commands do).
+      run: () => {
+        setTimeout(terminalAccessibleView, 0);
         return true;
       },
     });
