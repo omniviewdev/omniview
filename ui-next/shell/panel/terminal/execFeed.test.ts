@@ -418,6 +418,134 @@ describe('acknowledging what the reader parsed', () => {
   });
 });
 
+// WHAT A PAGE THAT STOPS ACKNOWLEDGING HOLDS (#698 item 22, docs/ui-next/status/T8-held.md). `held` has no cap of its own: what bounds it is the host's window. The host here is the real one's rule, written out: the shell writes into a ring whatever the page does
+// (the stall release lets it go past a page that makes no progress: `ring` overwrites the oldest bytes), and the sender hands the stream only what the credit allows, from the first acknowledgement on: `window` less what it begun and the page has not
+// acknowledged, cut to a frame (`creditLeft`, backend/pkg/terminal/channel_serve.go); what the ring overwrote before the cursor is a gap, not output (`nextStep`). The real host is held to the same rule by TestAPageThatStopsAcknowledgingIsNeverSentPast
+// TheWindowAcrossStallReleases (backend/pkg/terminal/channel_held_test.go): this test holds the feed to what the host's rule allows, and the host's test holds the host to the rule.
+describe('a reader that stops acknowledging (a hidden tab whose emulator does not drain, a parse slower than the shell writes)', () => {
+  const WINDOW = 1_048_576;
+  const FRAME = 65_536;
+  const RING = 2 * 1_048_576;
+  const CYCLES = 16;
+  const RELEASES_PER_CYCLE = 3;
+
+  type HostRule = { readonly flowControl: boolean };
+
+  /** The host's side of one stream: `shell` is what the shell writes (a stall release is the shell writing on while the page acknowledges nothing), `pump` is the sender handing the stream what the rule allows. */
+  function host(stream: FakeStream, rule: HostRule) {
+    let end = 0;
+    let cursor = 0;
+    let begun = 0;
+    let credited = 0;
+    let seen = 0;
+    let ackSeen = false;
+    let overwritten = 0;
+    let gaps = 0;
+    let worstInFlight = 0;
+    const pump = (): void => {
+      for (let guard = 0; guard < 100_000; guard += 1) {
+        const acks = stream.acks();
+        for (; seen < acks.length; seen += 1) {
+          ackSeen = true;
+          credited = Math.min(credited + (acks[seen] ?? 0), begun);
+        }
+
+        const start = Math.max(0, end - RING);
+        if (cursor < start) {
+          overwritten += start - cursor;
+          gaps += 1;
+          stream.gap(cursor, start);
+          cursor = start;
+          continue;
+        }
+
+        if (cursor >= end) {
+          return;
+        }
+
+        let limit = FRAME;
+        if (rule.flowControl && ackSeen) {
+          const room = WINDOW - Math.min(begun - credited, WINDOW);
+          if (room === 0) {
+            return;
+          }
+
+          limit = Math.min(room, FRAME);
+        }
+
+        const count = Math.min(limit, end - cursor);
+        begun += count;
+        stream.output(cursor, new Uint8Array(count));
+        cursor += count;
+        worstInFlight = Math.max(worstInFlight, begun - credited);
+      }
+    };
+
+    return {
+      shell: (count: number) => {
+        end += count;
+        pump();
+      },
+      pump,
+      stats: () => ({ end, overwritten, gaps, worstInFlight, begun, credited }),
+    };
+  }
+
+  /** Runs the cycles: the shell writes 3 MiB three times with nobody reading (three stall releases), then the reader takes what the feed holds, which is measured, and parses a share of it (`share` of what it has taken and not acknowledged, by the cycles' pattern: nothing, a quarter, a half, all). */
+  async function run(rule: HostRule) {
+    const r = await running();
+    const stream = r.stream();
+    const model = host(stream, rule);
+    const shares = [0, 0.25, 0.5, 1];
+    let maxHeld = 0;
+    let maxChunks = 0;
+    let taken = 0;
+    let unparsed = 0;
+    for (let cycle = 0; cycle < CYCLES; cycle += 1) {
+      for (let release = 0; release < RELEASES_PER_CYCLE; release += 1) {
+        model.shell(3 * 1_048_576);
+      }
+
+      // A gap makes a replay of nothing (a reset), which the reader takes before it reads again.
+      r.feed.takeReplay?.();
+      const output = r.feed.read();
+      maxHeld = Math.max(maxHeld, output.bytes);
+      maxChunks = Math.max(maxChunks, output.chunks.length);
+      taken += output.bytes;
+      const share = shares[cycle % shares.length] ?? 0;
+      // The reader has taken `unparsed` bytes it has not acknowledged: it parses a share of them.
+      unparsed += output.bytes;
+      const parsed = Math.floor(unparsed * share);
+      unparsed -= parsed;
+      if (parsed > 0) {
+        r.feed.ack(parsed);
+      }
+
+      model.pump();
+    }
+
+    return { r, model, maxHeld, maxChunks, taken };
+  }
+
+  it('holds no more than the window and a frame, in bytes and in chunks, across the stall releases of a host that follows its rule: the shell wrote 144 MiB past a ring of 2 MiB', async () => {
+    const { model, maxHeld, maxChunks, taken } = await run({ flowControl: true });
+    const stats = model.stats();
+    expect(stats.end, 'the shell was let go and wrote far past the ring').toBe(CYCLES * RELEASES_PER_CYCLE * 3 * 1_048_576);
+    expect(stats.gaps, 'and the ring overwrote, so that the page was sent gaps').toBeGreaterThan(CYCLES);
+    expect(stats.worstInFlight, 'the host never had more than the window in flight').toBeLessThanOrEqual(WINDOW);
+    expect(taken, 'the reader was given output: the bound does not come from a feed that starved').toBeGreaterThan(WINDOW);
+    expect(maxHeld, 'what the feed held, in bytes, never passed the window').toBeLessThanOrEqual(WINDOW);
+    // A chunk is a frame, and the host cuts a frame to the credit that is left: the window is at most window / frame whole frames, and each acknowledgement of the reader's share can add one short one.
+    expect(maxChunks, 'and in chunks').toBeLessThanOrEqual(WINDOW / FRAME + CYCLES * RELEASES_PER_CYCLE);
+  });
+
+  // The control: a host with NO flow control (what the item feared) is sent through the same measurement, and the feed's backlog passes the window. The measurement can see a backlog that grows, so that the test above is a proof and not a blind spot.
+  it('control: against a host that sends past its window, the same measurement sees the backlog pass it', async () => {
+    const { maxHeld } = await run({ flowControl: false });
+    expect(maxHeld).toBeGreaterThan(WINDOW);
+  });
+});
+
 describe('what the user types', () => {
   it('goes out at once as input frames once the stream is ready, in the order it was typed', async () => {
     const r = await running();
