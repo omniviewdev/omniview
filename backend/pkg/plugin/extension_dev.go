@@ -38,9 +38,13 @@ const (
 	devExtensionBodyLimit = 4 << 20
 	// devPageVersionLimit bounds the opaque token that says which page build the dev server serves.
 	devPageVersionLimit = 128
+	// devExtensionHeaderLimit bounds the headers of an answer.
+	devExtensionHeaderLimit = 16 << 10
 )
 
 // devExtensionFiles are the files of an extension package and the limit of each: the answer of a dev server holds no others.
+//
+//nolint:gochecknoglobals // A constant table.
 var devExtensionFiles = [...]struct {
 	name  string
 	limit int
@@ -137,12 +141,14 @@ func dialDevServer(ctx context.Context, network, address string) (net.Conn, erro
 }
 
 // Every request carries its own deadline (its context), which bounds the wait for headers and for the body alike.
+//
+//nolint:gochecknoglobals // One client, with the dial guard and the redirect refusal below, for every link.
 var devExtensionClient = &http.Client{
 	Transport: &http.Transport{
 		Proxy:                  nil,
 		DialContext:            dialDevServer,
 		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: 16 << 10,
+		MaxResponseHeaderBytes: devExtensionHeaderLimit,
 	},
 	// A redirect is an answer, not an instruction: it is refused as any status but 200.
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -154,11 +160,13 @@ func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, erro
 	if lease.port < 1 || lease.port > 65535 {
 		return nil, errors.New("no dev server port")
 	}
+	//nolint:gosec // G704: the URL is 127.0.0.1 and a port the host leased (devLease.url), and the client dials nothing else (dialDevServer).
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lease.url(), nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
+	//nolint:gosec // G704: see above.
 	response, err := devExtensionClient.Do(request)
 	if err != nil {
 		return nil, err
@@ -183,16 +191,16 @@ func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, erro
 // devExtensionLease answers the dev server the host leased to plugin id for source, once its Vite server is ready.
 func (pm *pluginManager) devExtensionLease(id, source string) (devLease, bool) {
 	if pm.devServerMgr == nil {
-		return devLease{}, false
+		return devLease{port: 0}, false
 	}
 	state := pm.devServerMgr.GetDevServerState(id)
 	if state.PluginID != id || state.Mode != devserver.DevServerModeManaged || state.ViteStatus != devserver.DevProcessStatusReady ||
 		state.VitePort < 1 || state.VitePort > 65535 {
-		return devLease{}, false
+		return devLease{port: 0}, false
 	}
 	canonical, err := devcontract.CanonicalPath(source)
 	if err != nil || state.DevPath != canonical {
-		return devLease{}, false
+		return devLease{port: 0}, false
 	}
 	return devLease{port: state.VitePort}, true
 }

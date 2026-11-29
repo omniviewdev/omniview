@@ -38,6 +38,7 @@ type viteStub struct {
 	cancelled chan struct{} // one value for each held request that its client gave up
 	hold      atomic.Bool
 	release   chan struct{}
+	number    int // the port it listens on
 }
 
 func newViteStub(t *testing.T) *viteStub {
@@ -70,12 +71,21 @@ func newViteStub(t *testing.T) *viteStub {
 	}))
 	// Cleanups run last in, first out: a held request is released before the server waits for it.
 	t.Cleanup(stub.server.Close)
+	stub.number = portOf(t, stub.server.Listener)
 	t.Cleanup(func() { close(stub.release) })
 	return stub
 }
 
 func (s *viteStub) port() int {
-	return s.server.Listener.Addr().(*net.TCPAddr).Port
+	return s.number
+}
+
+// portOf is the port a test server listens on.
+func portOf(t *testing.T, listener net.Listener) int {
+	t.Helper()
+	address, ok := listener.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	return address.Port
 }
 
 // awaitServed returns once one more request has been answered.
@@ -218,8 +228,8 @@ func newDevLinkManager(t *testing.T, stub *viteStub) *devLink {
 	pm.devTicker = link.clock.ticker
 	pm.devFirstWait = time.Second
 	pm.emitter = extensionEventFunc(func(event string, args ...any) {
-		if event == EventInventoryChanged {
-			link.events <- args[0].(InventoryChangedPayload).PluginID
+		if payload, ok := args[0].(InventoryChangedPayload); event == EventInventoryChanged && ok {
+			link.events <- payload.PluginID
 		}
 	})
 	pm.devServerMgr = &transactionDevServers{vitePort: stub.port()}
@@ -348,14 +358,14 @@ func TestAReadThatSpansAnEditReturnsNothing(t *testing.T) {
 	next, err := decodeDevExtension([]byte(`{"page":true,"pageVersion":"page-1","assets":{"extensions.js":"changed"}}`))
 	require.NoError(t, err)
 
-	data, err := link.pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, link.pm.readInstallAsset)
+	data, err := link.pm.readCurrentAsset("flux", generation, extensionViewsFile, link.pm.readInstallAsset)
 	require.NoError(t, err, "without an edit the same read answers")
 	require.Equal(t, devAssets("v1")[extensionViewsFile], string(data))
 	spanning := func(s *extensionInstall, name string, limit int64) ([]byte, error) {
 		link.pm.refreshDevExtension(s, next) // the source is edited while its module is being read
 		return link.pm.readInstallAsset(s, name, limit)
 	}
-	data, err = link.pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, spanning)
+	data, err = link.pm.readCurrentAsset("flux", generation, extensionViewsFile, spanning)
 	require.ErrorIs(t, err, errExtensionUnavailable)
 	require.Nil(t, data, "bytes read across the edit do not escape")
 }
@@ -373,27 +383,7 @@ func TestReadsDuringEditsNeverMixGenerations(t *testing.T) {
 		readers.Add(1)
 		go func() {
 			defer readers.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-				row := listedPlugin(t, link.pm, "flux")
-				if row.Extension == nil {
-					continue
-				}
-				module, err := link.pm.ReadExtensionAsset("flux", row.Extension.Generation, "views")
-				if err != nil {
-					continue
-				}
-				answered.Add(1)
-				marker := row.Extension.Manifest[strings.Index(row.Extension.Manifest, `"marker":"`)+len(`"marker":"`):]
-				marker = marker[:strings.Index(marker, `"`)]
-				if !strings.HasSuffix(module, "/* "+marker+" */") {
-					violations.Add(1)
-				}
-			}
+			link.readUntil(t, stop, &answered, &violations)
 		}()
 	}
 	const edits = 200
@@ -416,6 +406,32 @@ func TestReadsDuringEditsNeverMixGenerations(t *testing.T) {
 	}
 }
 
+// readUntil lists and reads the linked plugin until stop is closed: whatever answers must be the module of the generation it was asked for, which the manifest of that
+// generation names.
+func (l *devLink) readUntil(t *testing.T, stop <-chan struct{}, answered, violations *atomic.Int64) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		row := listedPlugin(t, l.pm, l.id)
+		if row.Extension == nil {
+			continue
+		}
+		module, err := l.pm.ReadExtensionAsset(l.id, row.Extension.Generation, "views")
+		if err != nil {
+			continue
+		}
+		answered.Add(1)
+		_, after, _ := strings.Cut(row.Extension.Manifest, `"marker":"`)
+		marker, _, _ := strings.Cut(after, `"`)
+		if !strings.HasSuffix(module, "/* "+marker+" */") {
+			violations.Add(1)
+		}
+	}
+}
+
 func marshalAssets(t *testing.T, assets map[string]string) string {
 	t.Helper()
 	body, err := json.Marshal(assets)
@@ -435,7 +451,7 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 		}))
 		t.Cleanup(leased.Close)
 
-		_, err := fetchDevExtension(ctx, devLease{port: leased.Listener.Addr().(*net.TCPAddr).Port})
+		_, err := fetchDevExtension(ctx, devLease{port: portOf(t, leased.Listener)})
 		require.Error(t, err)
 		require.Zero(t, elsewhere.requests.Load(), "the other server was never asked")
 		_, err = fetchDevExtension(ctx, devLease{port: elsewhere.port()})

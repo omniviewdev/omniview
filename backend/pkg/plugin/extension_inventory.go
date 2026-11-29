@@ -260,23 +260,23 @@ func (pm *pluginManager) ReadExtensionAsset(id, generation, role string) (string
 	default:
 		return "", errExtensionUnavailable
 	}
-	data, err := pm.readCurrentAsset(id, generation, name, extensionModuleLimit, pm.readInstallAsset)
+	data, err := pm.readCurrentAsset(id, generation, name, pm.readInstallAsset)
 	if err != nil {
 		return "", errExtensionUnavailable
 	}
 	return string(data), nil
 }
 
-// readCurrentAsset reads one member of the load that issued generation. A read that spans a reload, an update, a refresh
+// readCurrentAsset reads one module of the load that issued generation. A read that spans a reload, an update, a refresh
 // of a development link or a retirement gets nothing: the bytes may belong to the load that replaced it.
 func (pm *pluginManager) readCurrentAsset(
-	id, generation, name string, limit int64, read func(s *extensionInstall, name string, limit int64) ([]byte, error),
+	id, generation, name string, read func(s *extensionInstall, name string, limit int64) ([]byte, error),
 ) ([]byte, error) {
 	s := pm.currentInstall(id, generation)
 	if s == nil {
 		return nil, errExtensionUnavailable
 	}
-	data, err := read(s, name, limit)
+	data, err := read(s, name, extensionModuleLimit)
 	if err != nil || !pm.extensionCurrent(id, s) {
 		return nil, errExtensionUnavailable
 	}
