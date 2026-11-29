@@ -88,6 +88,22 @@ func startClose(t *testing.T, m *Manager, clock *fakeClock, id string) <-chan er
 	return closed
 }
 
+// awaitLadder lets the time of a session's close ladder pass until the ladder is over. A ladder whose shell is gone but whose terminal
+// still has a process (a child the shell had just forked, orphaned by the shell's death, that has not yet had its hangup) is not over
+// until its kill, and the manager's clock is the test's: waiting for the ladder alone would wait for a time that never comes.
+func awaitLadder(t *testing.T, clock *fakeClock, s *session) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		select {
+		case <-s.ladderDone:
+			return true
+		default:
+			clock.Advance(HangupGrace)
+			return false
+		}
+	}, 30*time.Second, 5*time.Millisecond, "the close ladder never finished, though its time passed")
+}
+
 // shq quotes a path for the shell the host typed into: one word, whatever the path holds.
 func shq(path string) string { return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" }
 
@@ -213,11 +229,7 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 	warmSession := m.session(t, warm.ID)
 	require.NoError(t, m.CloseSession(warm.ID))
 	// CloseSession can return while the ladder's observer is still running: the baseline is taken once it has finished.
-	select {
-	case <-warmSession.ladderDone:
-	case <-time.After(30 * time.Second):
-		require.FailNow(t, "the close ladder of the warm-up terminal never finished")
-	}
+	awaitLadder(t, clock, warmSession)
 	startPtys, startGoroutines := ptyDescriptors(t), settle()
 	// The count #698 asks for is 1,000; a short run (`go test -short`) does 50.
 	cycles := 1000
@@ -684,4 +696,28 @@ func (c *fakeClock) dueIn() []time.Duration {
 	}
 	slices.Sort(due)
 	return due
+}
+
+// The ladder of a terminal that has a process outliving its shell is over at its kill, which the manager's clock times: the helper that
+// waits for a ladder lets that time pass (the warm-up of the thousand-cycle test failed one run in a few hundred, when the shell's own
+// child was still running at the instant its shell was reaped, and waited for a kill that the fake clock never reached).
+func TestAwaitingALadderLetsItsKillComeWhenAProcessOutlivesItsShell(t *testing.T) {
+	m, clock := ladderManager(t)
+	dir := t.TempDir()
+	jobFile, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
+	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	require.NoError(t, err)
+	send(t, m, info.ID, `setsid -w sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60031' sh `+shq(jobFile)+` </dev/null >/dev/null 2>&1 &`)
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
+	waitLines(t, ready, "READY")
+	job := pidIn(t, jobFile)
+	s := m.session(t, info.ID)
+	require.NoError(t, m.CloseSession(info.ID))
+	select {
+	case <-s.ladderDone:
+		require.FailNow(t, "the ladder was over before its time: the process that ignores hangup and terminate is still there")
+	default:
+	}
+	awaitLadder(t, clock, s)
+	requireGone(t, job, "the process that outlived its shell")
 }
