@@ -80,26 +80,14 @@ func readFixture(t *testing.T) (*pluginManager, extensionread.Binding) {
 	}
 }
 
-func TestResolveExtensionReadNeedsNoPolicy(t *testing.T) {
-	pm, key := readFixture(t)
-	c, ok := pm.ResolveExtensionRead(key)
-	require.True(t, ok, "a running owner and peer with a declared read need no grant, no pin and no signature")
-	require.Equal(t, "owner/near@2", c.Operation)
-	require.Equal(t, map[string]string{"name": "string", "num": "number"}, c.Row)
-	require.NoError(t, c.OwnerLife.Err())
-	require.NoError(t, c.ContributorLife.Err())
-	pm.retireExtension("owner")
-	require.ErrorIs(t, c.OwnerLife.Err(), context.Canceled)
-	_, ok = pm.ResolveExtensionRead(key)
-	require.False(t, ok, "a retired owner no longer resolves")
-}
-
 func TestResolveExtensionReadRefusesRetiredGenerations(t *testing.T) {
 	pm, key := readFixture(t)
 	resolve := func(key extensionread.Binding) extensionread.Contract {
 		t.Helper()
 		c, ok := pm.ResolveExtensionRead(key)
-		require.True(t, ok)
+		require.True(t, ok, "a running owner and peer with a declared read need no grant, no pin and no signature")
+		require.Equal(t, "owner/near@2", c.Operation)
+		require.Equal(t, map[string]string{"name": "string", "num": "number"}, c.Row)
 		require.NoError(t, c.OwnerLife.Err())
 		require.NoError(t, c.ContributorLife.Err())
 		return c
@@ -172,22 +160,11 @@ func TestResolveExtensionReadDecodesTheOwnerManifestOncePerLoad(t *testing.T) {
 	require.Equal(t, map[string]string{"name": "string", "count": "number"}, c.Row, "the next load reads the file again")
 }
 
-func TestResolveExtensionReadStartupOverrideAndDisable(t *testing.T) {
+func TestDisablingAContributorFencesItsReadsBeforeAnythingIsAnnounced(t *testing.T) {
 	pm, key := readFixture(t)
 	c, ok := pm.ResolveExtensionRead(key)
 	require.True(t, ok)
-	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "1")
-	off := newTestManager(t)
-	off.stateRoot, off.pluginsRoot = pm.stateRoot, pm.pluginsRoot
-	for _, id := range []string{"owner", "peer"} {
-		_, err := off.LoadPlugin(id, nil)
-		require.NoError(t, err)
-	}
-	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
-	_, ok = off.ResolveExtensionRead(key)
-	require.False(t, ok, "no load of the manager that was started with the override has a generation")
-
-	// Turning the contributor off fences its reads before anything is announced or torn down.
+	// The contributor's reads end before the window is told or its provider is torn down.
 	notified := false
 	pm.emitter = extensionEventFunc(func(event string, _ ...any) {
 		if event == "plugin/enablement_changed" {

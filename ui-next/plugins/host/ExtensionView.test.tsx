@@ -296,7 +296,7 @@ describe('selected owner sidebar Body', () => {
     });
     expect(demand.signal.aborted).toBe(true);
     await act(async () => {
-      late.resolve('System.register([],function(ex){return {execute:function(){__executed();ex({panel:function(){return null;},sibling:function(){return null;}});}};});');
+      late.resolve('__executed("top");System.register([],function(ex){__executed("declare");return {execute:function(){__executed("execute");ex({panel:function(){return null;},sibling:function(){return null;}});}};});');
     });
     expect(executed).not.toHaveBeenCalled();
     expect(native.linkReact).not.toHaveBeenCalled();

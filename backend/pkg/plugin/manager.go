@@ -433,6 +433,8 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 
 // registerStateObserver records successful activation and follows subsequent
 // lifecycle transitions for diagnostics and frontend events. Call once per runtime.
+// The state machine runs its observers while it holds its own lock: nothing called from here may read a plugin's
+// phase (Phase, GetPlugin, ListPlugins), because that waits for the lock the observer is running under.
 func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.PluginStateMachine) {
 	pm.recordPluginActivation(pluginID)
 	sm.AddObserver(func(pluginID string, t lifecycle.Transition) {
@@ -871,7 +873,8 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	return info, nil
 }
 
-// ListPlugins returns all loaded plugins.
+// ListPlugins returns all loaded plugins. It reads each plugin's phase from its state machine, so it must not be called
+// from a state machine observer (see registerStateObserver).
 func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	pm.recordsMu.RLock()
 	plugins := make([]plugintypes.PluginInfo, 0, len(pm.records))

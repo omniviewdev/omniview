@@ -164,7 +164,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           return false;
         }
 
-        // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the pinned target.
+        // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
         if (binding === chosen && handed) {
           return handed === target;
         }

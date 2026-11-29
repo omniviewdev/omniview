@@ -213,6 +213,11 @@ describe('related data on a selected view only', () => {
       call.resolve(ready([{ direction: 'old', value: 1 }]));
     });
     expect(h.result.current.related).toEqual({ state: 'unavailable' });
+    // A render that only now meets the demand of the retired generation has no subscription to withdraw it: the snapshot itself refuses.
+    const late = renderHook(() => useExtensionRelated(authority, demand, w.handle));
+    expect(late.result.current.related).toEqual({ state: 'unavailable' });
+    await settle();
+    expect(native.call).toHaveBeenCalledTimes(1);
   });
 
   it('rejects surplus, accessor, wrong-type, over-count, over-text and over-byte rows rather than painting a smaller complete page', async () => {

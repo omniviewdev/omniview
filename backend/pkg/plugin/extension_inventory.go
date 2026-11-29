@@ -67,15 +67,18 @@ func extensionOwnerID(id string) bool {
 }
 
 // publishesExtensions reports whether a plugin can have extension points and offers: a user-installed plugin with a UI
-// whose ID can name a source. Where the plugin came from does not matter.
-func publishesExtensions(id, origin string, meta config.PluginMeta) bool {
-	return origin != builtinPluginOrigin && meta.HasUICapabilities() && extensionOwnerID(id)
+// whose ID can name a source, loaded from the files of its installation. Which installer put them there does not matter:
+// the registry, a local archive and the development workspace's archive runtime all leave the same files. A development
+// link does not qualify: it serves its interface from its dev server and keeps only plugin.yaml and bin under
+// plugins/<id>, so whatever sits in plugins/<id>/assets is the build of an install that came before it.
+func publishesExtensions(id, origin string, devSource bool, meta config.PluginMeta) bool {
+	return !devSource && origin != builtinPluginOrigin && meta.HasUICapabilities() && extensionOwnerID(id)
 }
 
 // setExtensionLocked issues the generation of this load of rec, a random token nobody can reuse, and fences the
 // previous load of the plugin. A plugin that publishes no extensions, or any plugin under the startup override, gets none.
 func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord) {
-	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
+	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.DevMode || rec.DevPath != "", rec.Metadata) {
 		pm.replaceExtensionLocked(rec.ID, nil)
 		return
 	}
@@ -165,7 +168,7 @@ func (pm *pluginManager) extensionInfoLocked(r *plugintypes.PluginRecord) (plugi
 // (a route-less contributor does not) and, for the current load s, its source. A package without a manifest has
 // neither, and behaves as it did before extension points. The bytes are read after the lock is released.
 func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *extensionInstall) {
-	if info.HasPage != nil || !publishesExtensions(info.ID, info.Origin, info.Metadata) {
+	if info.HasPage != nil || !publishesExtensions(info.ID, info.Origin, info.DevMode || info.DevPath != "", info.Metadata) {
 		return
 	}
 	assets, err := pm.assetsRoot(info.ID)
@@ -264,6 +267,13 @@ func openDirectDirectory(root *os.Root, name string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openDescribedDirectory(root, name, before)
+}
+
+// openDescribedDirectory opens name only if it is still the directory that before, an Lstat of it, described. os.Root
+// follows a link that stays inside its root, and the name can become one between the Lstat and the open: the directory
+// that was opened is compared with the one that was looked at.
+func openDescribedDirectory(root *os.Root, name string, before fs.FileInfo) (*os.Root, error) {
 	if !before.IsDir() {
 		return nil, errExtensionUnavailable
 	}
@@ -284,6 +294,12 @@ func readRegularFile(assets *os.Root, name string, limit int64) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
+	return readDescribedFile(assets, name, before, limit)
+}
+
+// readDescribedFile reads name only if it is still the regular file that before, an Lstat of it, described: between the
+// Lstat and the open the name can become a link or another file.
+func readDescribedFile(assets *os.Root, name string, before fs.FileInfo, limit int64) ([]byte, error) {
 	if !before.Mode().IsRegular() || before.Size() < 1 {
 		return nil, errExtensionUnavailable
 	}

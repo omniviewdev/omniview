@@ -23,7 +23,7 @@ function pair(generation = 'one') {
 }
 
 describe('window admission', () => {
-  it('publishes no source for a row whose extension failed to read or has no manifest, and keeps its page', async () => {
+  it('publishes no source for a row whose extension failed to read, has no manifest or says both, and keeps its page', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
@@ -35,7 +35,8 @@ describe('window admission', () => {
       const [owner, peer] = pair();
       const broken = { ...owner, extension: { generation: 'one', error: 'manifest unreadable' } };
       const bare = { ...peer, extension: { generation: 'one' } };
-      const rows = await bridge.inventory(async () => [broken, bare]);
+      const both = { ...peer, id: 'both', extension: { ...peer.extension, error: 'manifest unreadable' } };
+      const rows = await bridge.inventory(async () => [broken, bare, both]);
       expect(describePlugins(rows)).toEqual([{ id: 'owner', generation: 'one', name: 'Owner' }]);
       expect(replace).toHaveBeenCalledWith([]);
       expect(authority.declaredPoint('owner/usage')).toBeUndefined();

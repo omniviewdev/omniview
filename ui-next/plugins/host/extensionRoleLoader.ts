@@ -51,7 +51,7 @@ function registration(source: string, role: Role): Registration {
     },
   };
   // Capture the registration lexically instead of installing a global or supplying SystemJS's execution context.
-  // This verified contributor still runs as trusted code in the host realm, not in a sandbox.
+  // This contributor still runs as trusted code in the host realm, not in a sandbox.
   new Function('System', `"use strict";\n${source}`)(system);
   if (!captured) {
     throw unavailable();
@@ -147,8 +147,8 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
 
 type Current = () => boolean;
 type Flight = { readonly users: Set<Current>; readonly stop: AbortController; readonly result: Promise<Exports> };
-// Different windows and re-admissions (even the same digest after a disconnect) never share this weak key.
-// Cache only code, not a render, selection, invocation or result. The native source owns the lifetime of the key.
+// Different windows and re-admissions (even of the same bytes after a disconnect) never share this weak key.
+// Cache only code, not a render, selection, invocation or result. The prepared source owns the lifetime of the key.
 const bySource = new WeakMap<readonly string[], Exports | Flight>();
 
 function start(binding: ExtensionBinding, role: Role, names: readonly string[]): Flight {
@@ -198,7 +198,7 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
   return flight;
 }
 
-/** The native export list is unique per source lifetime AND role; names, versions and digest strings alone are not keys. */
+/** The export list of a prepared source is unique per source lifetime AND role; names and versions alone are not keys. */
 async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role: Role, signal: AbortSignal): Promise<Callable> {
   const { binding } = demand;
   const current = () => !document.hidden && !signal.aborted && !demand.signal.aborted && authority.current(demand);
@@ -257,7 +257,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   return named;
 }
 
-/** A verified sidebar and a ready object outlet can share code; they never share scope or props. */
+/** A sidebar and a ready object outlet can share code; they never share scope or props. */
 export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
   const { binding } = demand;
   if (binding.placement !== surface || binding.declaration.kind !== 'view' ||

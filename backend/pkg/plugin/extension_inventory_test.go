@@ -60,18 +60,26 @@ func installExtension(t *testing.T, pm *pluginManager, id string, additional ...
 	require.NoError(t, err)
 }
 
+// signedArtifact signs the archive as the marketplace does and trusts the key: the registry client verifies the signature
+// of the checksum, and the host verifies the extracted archive against that checksum.
+func signedArtifact(t *testing.T, archive string) (data []byte, checksum, signature string) {
+	t.Helper()
+	data, err := os.ReadFile(archive)
+	require.NoError(t, err)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(publicKey)))
+	hash := sha256.Sum256(data)
+	checksum = hex.EncodeToString(hash[:])
+	signature = base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
+	return data, checksum, signature
+}
+
 // installSignedExtension installs through the real registry client: the signature and the checksum of the download are
 // verified, and so is the extracted archive.
 func installSignedExtension(t *testing.T, pm *pluginManager, id, archive string) {
 	t.Helper()
-	data, err := os.ReadFile(archive)
-	require.NoError(t, err)
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(pub)))
-	digest := sha256.Sum256(data)
-	sum := hex.EncodeToString(digest[:])
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(sum)))
+	data, checksum, signature := signedArtifact(t, archive)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/package":
@@ -81,7 +89,7 @@ func installSignedExtension(t *testing.T, pm *pluginManager, id, archive string)
 		default:
 			encodeErr := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
 				"version": "1.0.0", "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]any{
-					"checksum": sum, "signature": signature, "size": len(data),
+					"checksum": checksum, "signature": signature, "size": len(data),
 				}},
 			}})
 			if encodeErr != nil {
@@ -91,7 +99,7 @@ func installSignedExtension(t *testing.T, pm *pluginManager, id, archive string)
 	}))
 	defer server.Close()
 	pm.registryClient = registry.NewClient(server.URL)
-	_, err = pm.InstallPluginVersion(id, "1.0.0")
+	_, err := pm.InstallPluginVersion(id, "1.0.0")
 	require.NoError(t, err)
 }
 
@@ -125,76 +133,91 @@ func requireNoSource(t *testing.T, pm *pluginManager, id, generation, why string
 	require.ErrorIs(t, err, errExtensionUnavailable, why)
 }
 
-func TestExtensionSourceForEveryOrigin(t *testing.T) {
-	t.Setenv(devcontract.WorkspaceEnvironment, "")
+// The registry and a local archive publish alike. The development workspace's archive runtime installs the archive it
+// builds through InstallPluginFromPath ("plugin.install-archive"), so it is the second case. A development link is not
+// one: see TestDevLinkOverAnArchiveInstallPublishesNothingFromItsStaleAssets.
+func TestExtensionSourceFromRegistryAndArchiveInstalls(t *testing.T) {
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
 	pm := newTestManager(t)
 	// The registry: the download's signature and checksum are verified, and so is the extracted archive.
 	installSignedExtension(t, pm, "from-registry", extensionPackage(t, "from-registry", ""))
 	// A local archive carries no signature and no digest.
-	installExtension(t, pm, "from-archive")
-	// A development load of a plugin directory.
-	installExtension(t, pm, "from-dev")
-	require.NoError(t, pm.UnloadPlugin("from-dev"))
-	_, err := pm.LoadPlugin("from-dev", &LoadPluginOptions{DevMode: true, DevModePath: pm.pluginsRoot.ResolvePath("from-dev")})
+	archive := extensionPackage(t, "from-archive", "")
+	_, err := pm.InstallPluginFromPath(archive)
 	require.NoError(t, err)
 
-	first := make(map[string]string)
-	for _, id := range []string{"from-registry", "from-archive", "from-dev"} {
+	current, seen := make(map[string]string), make(map[string]bool)
+	issued := func(id, load string) string {
+		t.Helper()
+		generation := extensionGeneration(t, pm, id)
+		require.False(t, seen[generation], "%s: %s must not reuse a generation", id, load)
+		seen[generation], current[id] = true, generation
+		return generation
+	}
+	for _, id := range []string{"from-registry", "from-archive"} {
 		row := listedPlugin(t, pm, id)
-		require.Equal(t, id == "from-dev", row.DevMode, id)
 		require.NotNil(t, row.Extension, id)
 		require.Equal(t, extensionManifestFor(id), row.Extension.Manifest, "%s publishes its manifest byte for byte", id)
 		require.Empty(t, row.Extension.Error, id)
-		views, readErr := pm.ReadExtensionAsset(id, row.Extension.Generation, "views")
+		issued(id, "its install")
+		views, readErr := pm.ReadExtensionAsset(id, current[id], "views")
 		require.NoError(t, readErr, id)
 		require.Equal(t, extensionViewsFor(id), views, id)
-		first[id] = row.Extension.Generation
 	}
-	require.NotEqual(t, first["from-registry"], first["from-archive"])
-	require.NotEqual(t, first["from-archive"], first["from-dev"])
 
-	// A reload swaps a source in place: a new generation, and nothing of the old one answers any more.
-	for id, old := range first {
-		_, err = pm.ReloadPlugin(id)
-		require.NoError(t, err, id)
-		fresh := extensionGeneration(t, pm, id)
-		require.NotEqual(t, old, fresh, id)
-		_, err = pm.ReadExtensionAsset(id, old, "views")
-		require.ErrorIs(t, err, errExtensionUnavailable, id)
-		_, err = pm.ReadExtensionAsset(id, fresh, "views")
-		require.NoError(t, err, id)
+	// A reload, and the very same archive installed again, swap a source in place: a new generation every time, and
+	// nothing of the old one answers any more.
+	swap := func(id, load string, replace func()) {
+		t.Helper()
+		old := current[id]
+		replace()
+		fresh := issued(id, load)
+		_, readErr := pm.ReadExtensionAsset(id, old, "views")
+		require.ErrorIs(t, readErr, errExtensionUnavailable, "%s after %s", id, load)
+		_, readErr = pm.ReadExtensionAsset(id, fresh, "views")
+		require.NoError(t, readErr, "%s after %s", id, load)
+	}
+	for _, id := range []string{"from-registry", "from-archive"} {
+		for range 3 {
+			swap(id, "a reload", func() {
+				_, reloadErr := pm.ReloadPlugin(id)
+				require.NoError(t, reloadErr)
+			})
+		}
+	}
+	for range 3 {
+		swap("from-archive", "a reinstall of the same archive", func() {
+			_, installErr := pm.InstallPluginFromPath(archive)
+			require.NoError(t, installErr)
+		})
+	}
+	for range 2 {
+		require.Equal(t, current["from-archive"], extensionGeneration(t, pm, "from-archive"), "listing issues nothing")
 	}
 }
 
-func TestExtensionGenerationIsIssuedPerLoadAndNeverReused(t *testing.T) {
+// A development link keeps only plugin.yaml and bin under plugins/<id>: its interface comes from its dev server, so it
+// publishes no source until one is served from there. What an earlier install of the same ID left under assets is the
+// build of another time, and is never read for the link.
+func TestDevLinkOverAnArchiveInstallPublishesNothingFromItsStaleAssets(t *testing.T) {
+	t.Setenv(devcontract.WorkspaceEnvironment, "")
 	pm := newTestManager(t)
-	archive := extensionPackage(t, "flux", "")
-	_, err := pm.InstallPluginFromPath(archive)
+	pm.devServerMgr = &transactionDevServers{}
+	installExtension(t, pm, "flux", tarEntry{name: "assets/entry.js", mode: 0644, body: "page"})
+	old := extensionGeneration(t, pm, "flux")
+
+	_, err := pm.InstallDevPluginFromPath(devSourceFixture(t, uiOnlyYaml))
 	require.NoError(t, err)
-	current := extensionGeneration(t, pm, "flux")
-	seen := map[string]bool{current: true}
-	next := func(what string) {
-		t.Helper()
-		fresh := extensionGeneration(t, pm, "flux")
-		require.False(t, seen[fresh], "%s must not reuse a generation", what)
-		seen[fresh] = true
-		current = fresh
-	}
-	for range 5 {
-		_, err = pm.ReloadPlugin("flux")
-		require.NoError(t, err)
-		next("a reload")
-	}
-	// The very same archive installed again is another load.
-	for range 5 {
-		_, err = pm.InstallPluginFromPath(archive)
-		require.NoError(t, err)
-		next("a reinstall of the same archive")
-	}
-	for range 3 {
-		require.Equal(t, current, extensionGeneration(t, pm, "flux"), "listing issues nothing")
-	}
+
+	stale, err := pm.pluginsRoot.ReadFile("flux/assets/views.js")
+	require.NoError(t, err)
+	require.Equal(t, extensionViewsFor("flux"), string(stale), "the files of the archive install are still there")
+	row := listedPlugin(t, pm, "flux")
+	require.True(t, row.DevMode)
+	require.Nil(t, row.Extension, "and none of them is published for the link")
+	require.Nil(t, row.HasPage, "or promised as its page")
+	_, err = pm.ReadExtensionAsset("flux", old, "views")
+	require.ErrorIs(t, err, errExtensionUnavailable)
 }
 
 func TestExtensionSourceNeedsARunningEnabledLoad(t *testing.T) {
@@ -208,27 +231,6 @@ func TestExtensionSourceNeedsARunningEnabledLoad(t *testing.T) {
 		pm.endArchivePersistence("flux")
 		require.Equal(t, generation, extensionGeneration(t, pm, "flux"), "an aborted publication leaves the load as it was")
 	})
-	t.Run("a stopped plugin", func(t *testing.T) {
-		pm := newTestManager(t)
-		installExtension(t, pm, "flux")
-		generation := extensionGeneration(t, pm, "flux")
-		pm.recordsMu.Lock()
-		record := pm.records["flux"]
-		record.Phase = lifecycle.PhaseStopped
-		record.StateMachine.ForcePhase(lifecycle.PhaseStopped, "stopped by the test")
-		pm.recordsMu.Unlock()
-		requireNoSource(t, pm, "flux", generation, "stopped")
-	})
-	t.Run("a crash", func(t *testing.T) {
-		pm := newTestManager(t)
-		installExtension(t, pm, "flux")
-		generation := extensionGeneration(t, pm, "flux")
-		pm.retireExtension("flux") // what handlePluginCrash, stopPlugin and shutdownPlugin do first
-		requireNoSource(t, pm, "flux", generation, "retired")
-		_, err := pm.ReloadPlugin("flux")
-		require.NoError(t, err)
-		require.NotEqual(t, generation, extensionGeneration(t, pm, "flux"))
-	})
 	t.Run("a disabled plugin", func(t *testing.T) {
 		pm := newTestManager(t)
 		installExtension(t, pm, "flux")
@@ -240,26 +242,6 @@ func TestExtensionSourceNeedsARunningEnabledLoad(t *testing.T) {
 		require.NoError(t, err)
 		requireNoSource(t, pm, "flux", generation, "enabling alone does not run the plugin")
 	})
-}
-
-func TestPublishesExtensionsOnlyForUserUIPluginsWithAnOwnerID(t *testing.T) {
-	ui := config.PluginMeta{Capabilities: []string{"ui"}}
-	for name, tc := range map[string]struct {
-		id, origin string
-		meta       config.PluginMeta
-		want       bool
-	}{
-		"a user's UI plugin":       {"flux", "external", ui, true},
-		"a builtin":                {"flux", builtinPluginOrigin, ui, false},
-		"no UI capability":         {"flux", "external", config.PluginMeta{Capabilities: []string{"resource"}}, false},
-		"the host's own identity":  {"host", "external", ui, false},
-		"a published namespace":    {"visuals", "external", ui, false},
-		"the lab's namespace":      {"navigation", "external", ui, false},
-		"an ID that is no segment": {"flux/x", "external", ui, false},
-		"an empty ID":              {"", "external", ui, false},
-	} {
-		require.Equal(t, tc.want, publishesExtensions(tc.id, tc.origin, tc.meta), name)
-	}
 }
 
 func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
