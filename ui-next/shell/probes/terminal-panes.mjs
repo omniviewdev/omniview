@@ -65,10 +65,10 @@ const HELPERS = () => {
   };
   /** The tool's active pane: the one its tab strip chose. */
   panes.activePane = () => document.querySelector('[data-shell-part="panelBody"][data-pane]:has(:focus)')?.getAttribute('data-pane') ?? null;
-  /** The width of one column as the emulator measured it (its measuring element holds a run of characters), or 0 where there is none. */
-  panes.cell = () => {
-    const element = document.querySelector('.xterm-char-measure-element');
-    return element === null || (element.textContent ?? '').length === 0 ? 0 : element.getBoundingClientRect().width / element.textContent.length;
+  /** The width of one column as the emulator measured it: its screen element is `cols` cells wide (6.1 has no measuring element of characters; 6.0.0 had one), or 0 where there is none. */
+  panes.cell = (cols) => {
+    const element = document.querySelector('.xterm-screen');
+    return element === null || !(cols > 0) ? 0 : element.getBoundingClientRect().width / cols;
   };
   /** The deck's children that are a body or a sash, in the DOCUMENT's order (what Tab walks), each with where it is on the screen. */
   panes.walk = () =>
@@ -328,8 +328,8 @@ export function createPanesSections({ check, note, report, runAxe }) {
       // The width of one column, from the one terminal there is, once the host has been told its size.
       await until(async () => host.log.created.length === 1 && colsOf(host, 0) !== null && (await bodies(page)).length === 1 && (await bodies(page))[0].screen !== null);
       const [only] = await bodies(page);
-      const measured = await page.evaluate(() => window.__panes.cell());
-      const cell = measured > 0 ? measured : only.screen.width / colsOf(host, 0);
+      const cell = await page.evaluate((columns) => window.__panes.cell(columns), colsOf(host, 0));
+      if (!(cell > 0)) throw new Error('the emulator has no screen element to measure a column by');
       // What a screen's width holds besides its columns (the inset and the scrollbar's room), which is the same for every pane: a pane of width w has floor((w - offset) / cell) columns.
       return { page, host, context, close, cell, offset: only.screen.width - colsOf(host, 0) * cell };
     } catch (error) {
