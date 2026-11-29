@@ -105,7 +105,8 @@ func startSignalHost(t *testing.T, dir string) (*exec.Cmd, *bytes.Buffer, <-chan
 	require.NoError(t, scanner.Err())
 	done := make(chan error, 1)
 	go func() {
-		for scanner.Scan() { //nolint:revive // drains the pipe so the host never blocks on it
+		// Drain the pipe so the host never blocks on it.
+		for scanner.Scan() {
 		}
 		done <- cmd.Wait()
 	}()

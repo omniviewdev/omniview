@@ -209,7 +209,6 @@ The full entries, word for word, with where each stands and who owns it, are in 
 | B-79, B-87, B-114 | A server-mode page whose events socket reconnects is a new window: window-bound state is lost or refused. Not the terminal's, but it forbids any ownership by window identity. | #693 (for terminals) |
 | B-106 | `idle` means "the shell holds the foreground": a suspended vim, a stopped job and a builtin loop read `idle` and a close kills them without a question. | #698, #694 |
 | B-107, B-108 | A call with a client id and no events socket is served as the main window; window retirement ends shells one window at a time (12.3 s for 6). | #698 |
-| B-90 | The host swallows SIGQUIT (`backend/pkg/terminal/manager.go:981`). | #698 |
 | B-88 | Plugin exec sessions (a pod shell) are owned by no window and are not ended when it retires. | #700 |
 | B-97 | About 40 sites on the exec, logs, metric and networker lanes carry a plugin's raw error text. | #700 |
 | (no B-number) | The CodeRabbit findings of #658 that were valid and not fixed (`startDirectory`, `Delivered`, `CloseSession` timeout, the input queue's gap timer); xterm.js 6.0.0's paste, IME and WebGL gaps; W3, W6 and W8 of the reload; tests decided by time. | #698 |
