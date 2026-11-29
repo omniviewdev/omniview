@@ -276,9 +276,9 @@ func (e End) clone() End {
 type State string
 
 const (
-	// StateIdle: the shell itself holds the foreground. Background jobs do not count.
+	// StateIdle: the shell itself holds the foreground and nothing is left running or stopped under it.
 	StateIdle State = "idle"
-	// StateBusy: a process other than the shell holds the foreground.
+	// StateBusy: the terminal holds something a close would end: Cause says what.
 	StateBusy State = "busy"
 	// StateUnknown: the host cannot tell; Reason says why. A caller that has to decide asks.
 	StateUnknown State = "unknown"
@@ -300,22 +300,45 @@ const (
 	ReasonEnded UnknownReason = "ended"
 )
 
+// BusyCause says why a terminal is busy, or that it is not: the producer states the fact and the page words it.
+type BusyCause string
+
+const (
+	// CauseIdle: the shell holds the foreground, no command the shell said it started is running, and no live process descends from
+	// the shell in a group of its own.
+	CauseIdle BusyCause = "idle"
+	// CauseForeground: a program other than the shell holds the foreground (the shell replaced by `exec` is such a program).
+	CauseForeground BusyCause = "foreground"
+	// CauseCommand: the shell said a command is running and holds the foreground itself (a builtin loop).
+	CauseCommand BusyCause = "command"
+	// CauseChildren: the shell holds the foreground and has live descendants in groups of their own: jobs, stopped or in the
+	// background. Jobs counts them.
+	CauseChildren BusyCause = "children"
+)
+
 // Foreground is the fact "what holds the terminal now". It is a snapshot: it can change the moment
 // it is read.
 type Foreground struct {
 	State State `json:"state"`
-	// Name is the busy process's name, when the platform gives it (see foreground_*.go). Empty: the
-	// platform did not say, which does not make the state less true.
+	// Cause is why the state is idle or busy; empty when it is unknown.
+	Cause BusyCause `json:"cause,omitempty"`
+	// Name is the busy process's name, when the platform gives it (see foreground_*.go); for CauseChildren, the name of the job when
+	// there is one. Empty: the platform did not say, which does not make the state less true.
 	Name string `json:"name,omitempty"`
-	// PGID is the foreground process group, when busy.
+	// PGID is the foreground process group, when busy for CauseForeground.
 	PGID int `json:"pgid,omitempty"`
+	// Jobs is the number of live process groups below the shell that are not its own (CauseChildren): a job is a pipeline, a
+	// background command or a stopped program, with every process it started. A zombie is not alive.
+	Jobs int `json:"jobs,omitempty"`
+	// Stopped is how many of those jobs are stopped.
+	Stopped int `json:"stopped,omitempty"`
 	// Reason is set when State is unknown.
 	Reason UnknownReason `json:"reason,omitempty"`
 }
 
 // UnknownForeground is the answer of a host that cannot tell.
 func UnknownForeground(reason UnknownReason) Foreground {
-	return Foreground{State: StateUnknown, Name: "", PGID: 0, Reason: reason}
+	return Foreground{State: StateUnknown, Cause: "", Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: reason}
 }
 
 // Directory is the fact "where is the shell now": its current working directory, read from the system

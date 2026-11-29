@@ -1,0 +1,285 @@
+//go:build linux
+
+package terminal
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// THE BUSY FACT AND THE CHILDREN OF THE SHELL (#698 item 5, B-106). The host says why a terminal is busy: a program holds the foreground, the shell
+// said a command runs, or the shell has live children in groups of their own (a job that is stopped or runs in the background). A close then asks, as
+// in VS Code. Real processes: the shell is dash on a pty with job control, the jobs are `sleep`, vim and this test binary.
+
+// busyManager is a manager on a HOME with no startup files, and a shell that starts on it.
+func busyManager(t *testing.T) (*Manager, Session) {
+	t.Helper()
+	quietHome(t)
+	m := newChunkManager(t, newChunkSink())
+	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	require.NoError(t, err)
+	return m, info
+}
+
+// busyWhen waits until the busy fact satisfies ok and returns it: the fork, the stop and the reap are not instants.
+func busyWhen(t *testing.T, m *Manager, id string, ok func(Foreground) bool, why string) Foreground {
+	t.Helper()
+	var last Foreground
+	var lastErr error
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		last, lastErr = m.Busy(id)
+		if lastErr == nil && ok(last) {
+			return last
+		}
+		if time.Now().After(deadline) {
+			require.FailNowf(t, "the busy fact never held", "%s; the last answer was %+v (error: %v)", why, last, lastErr)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func idleNow(f Foreground) bool { return f.State == StateIdle }
+
+// holdingChildren is the answer for a shell that holds the foreground and has jobs below it.
+func holdingChildren(jobs, stopped int) func(Foreground) bool {
+	return func(f Foreground) bool {
+		return f.State == StateBusy && f.Cause == CauseChildren && f.Jobs == jobs && f.Stopped == stopped
+	}
+}
+
+// A background job is a live child of the shell: the close asks. `kill %1` ends it and the count goes back to nothing, so the close asks nothing.
+func TestABackgroundJobIsALiveChildThatMakesTheTerminalBusyUntilItEnds(t *testing.T) {
+	m, info := busyManager(t)
+	pidFile := filepath.Join(t.TempDir(), "job")
+	send(t, m, info.ID, "echo ready-$((1000+6))")
+	busyWhen(t, m, info.ID, idleNow, "a shell at its prompt")
+
+	send(t, m, info.ID, "sleep 61001 & echo $! > "+pidFile)
+	job := pidIn(t, pidFile)
+	got := busyWhen(t, m, info.ID, holdingChildren(1, 0), "a background job is a child that a close would end")
+	assert.Equal(t, "sleep", got.Name, "the one job is named")
+	assert.Zero(t, got.PGID, "no foreground group holds the terminal: the shell does")
+	assert.Empty(t, got.Reason)
+
+	send(t, m, info.ID, "kill %1")
+	requireGone(t, job, "the job that was killed")
+	got = busyWhen(t, m, info.ID, idleNow, "with the job gone the terminal has nothing to lose")
+	assert.Equal(t, CauseIdle, got.Cause)
+	assert.Zero(t, got.Jobs)
+	assert.Zero(t, got.Stopped)
+}
+
+// A program stopped with Ctrl+Z is a live child too, and the fact says it is stopped.
+func TestAStoppedProgramIsALiveChildCountedAsStopped(t *testing.T) {
+	m, info := busyManager(t)
+	pidFile := filepath.Join(t.TempDir(), "job")
+	send(t, m, info.ID, "sh -c 'echo $$ > "+pidFile+"; exec sleep 61002'")
+	job := pidIn(t, pidFile)
+	busyWhen(t, m, info.ID, func(f Foreground) bool {
+		return f.State == StateBusy && f.Cause == CauseForeground && f.Name == "sleep"
+	}, "the program holds the foreground first")
+	require.NoError(t, m.Write(info.ID, 0, []byte{0x1a})) // Ctrl+Z
+
+	got := busyWhen(t, m, info.ID, holdingChildren(1, 1), "a stopped program is a child that a close would end")
+	assert.Equal(t, "sleep", got.Name)
+
+	send(t, m, info.ID, "kill -KILL %1")
+	requireGone(t, job, "the stopped program that was killed")
+	busyWhen(t, m, info.ID, idleNow, "with the stopped program gone the terminal has nothing to lose")
+}
+
+// A vim that was sent `:stop` is the case of the issue: the shell prints its prompt and holds the foreground, and vim is still there.
+func TestAVimThatWasStoppedIsAStoppedChildNamedVim(t *testing.T) {
+	if _, err := exec.LookPath("vim"); err != nil {
+		t.Skip("vim is not on this machine: the :stop case is not run here (a stopped sleep covers the same state)")
+	}
+	m, info := busyManager(t)
+	send(t, m, info.ID, "TERM=xterm vim -u NONE -N -n")
+	busyWhen(t, m, info.ID, func(f Foreground) bool { return f.State == StateBusy && f.Name == "vim" }, "vim holds the foreground")
+	require.NoError(t, m.Write(info.ID, 0, []byte(":stop\r")))
+
+	got := busyWhen(t, m, info.ID, holdingChildren(1, 1), "a vim that was stopped is a child that a close would end")
+	assert.Equal(t, "vim", got.Name)
+
+	send(t, m, info.ID, "kill -KILL %1")
+	busyWhen(t, m, info.ID, idleNow, "with vim gone the terminal has nothing to lose")
+}
+
+// Two jobs are two; a pipeline is one job however many processes it has; one of the two stopped is told apart.
+func TestJobsAreCountedByGroupAndStoppedOnesAreTold(t *testing.T) {
+	m, info := busyManager(t)
+	dir := t.TempDir()
+	send(t, m, info.ID, "sleep 61003 & echo $! > "+filepath.Join(dir, "a"))
+	send(t, m, info.ID, "sleep 61004 | sleep 61005 &")
+	pidIn(t, filepath.Join(dir, "a"))
+	got := busyWhen(t, m, info.ID, holdingChildren(2, 0), "a background command and a background pipeline are two jobs")
+	assert.Empty(t, got.Name, "two jobs have no one name")
+
+	send(t, m, info.ID, "kill -STOP %1")
+	got = busyWhen(t, m, info.ID, holdingChildren(2, 1), "one of the two is stopped")
+	assert.Empty(t, got.Name)
+
+	send(t, m, info.ID, "kill -KILL %1 %2")
+	busyWhen(t, m, info.ID, idleNow, "both are gone")
+}
+
+// A builtin loop is the shell itself: no child of it, so nothing to count (a shell without integration cannot say a command runs; the marks of
+// the integration say it, and the tests of the marks assert `command`). It is not a job.
+func TestABuiltinLoopIsTheShellItselfAndHasNoChildren(t *testing.T) {
+	m, info := busyManager(t)
+	send(t, m, info.ID, "while :; do :; done")
+	// The loop starts after the line is read: nothing in the table can say it, so what is asserted is the absence of children over a while.
+	for range 20 {
+		got, err := m.Busy(info.ID)
+		require.NoError(t, err)
+		assert.Zero(t, got.Jobs, "a builtin loop forks nothing")
+		assert.NotEqual(t, CauseChildren, got.Cause)
+		time.Sleep(10 * time.Millisecond)
+	}
+	require.NoError(t, m.Write(info.ID, 0, []byte{3})) // Ctrl+C
+	busyWhen(t, m, info.ID, idleNow, "the shell has the terminal back")
+}
+
+// `exec sleep` replaces the shell: the shell's pid is sleep and its group is the foreground, which the group comparison cannot tell from a shell at its prompt.
+// The producer knows which program it started: another program in the shell's place is a program that holds the terminal.
+func TestAShellReplacedByExecIsAProgramThatHoldsTheForeground(t *testing.T) {
+	m, info := busyManager(t)
+	send(t, m, info.ID, "exec sleep 61006")
+	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.State == StateBusy }, "the program that took the shell's place holds the terminal")
+	assert.Equal(t, CauseForeground, got.Cause)
+	assert.Equal(t, "sleep", got.Name)
+	assert.Zero(t, got.Jobs)
+}
+
+// A job that has ended and is not reaped is not alive: a process of its own group that is a zombie is no job. The job here is this test binary,
+// which starts a child in a group of its own and never waits for it.
+func TestAZombieInAGroupOfItsOwnIsNotAJob(t *testing.T) {
+	m, info := busyManager(t)
+	dir := t.TempDir()
+	zombieFile := filepath.Join(dir, "zombie")
+	self, err := os.Executable()
+	require.NoError(t, err)
+	send(t, m, info.ID, "OMNIVIEW_BUSY_HELPER="+zombieFile+" "+self+" -test.run='^TestBusyHelperProcess$' &")
+	zombie := pidIn(t, zombieFile)
+	require.Eventually(t, func() bool { return zombieState(zombie) }, 20*time.Second, 5*time.Millisecond, "the helper's child is a zombie")
+	got := busyWhen(t, m, info.ID, holdingChildren(1, 0), "the helper is the one job; its zombie is no second")
+	assert.Equal(t, 1, got.Jobs)
+	send(t, m, info.ID, "kill %1")
+	busyWhen(t, m, info.ID, idleNow, "the helper ended, and what it left is a zombie")
+}
+
+// zombieState says that the process is a zombie.
+func zombieState(pid int) bool {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	row, ok := parseStat(pid, raw)
+	return ok && row.state == 'Z'
+}
+
+// TestBusyHelperProcess is a program the tests above start: it starts a child in a group of its own, which ends at once and is never waited for
+// (a zombie), writes the child's pid to the file the test names, and waits.
+func TestBusyHelperProcess(t *testing.T) {
+	file := os.Getenv("OMNIVIEW_BUSY_HELPER")
+	if file == "" {
+		t.Skip("a helper of the tests, not a test")
+	}
+	child := exec.Command("true")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Minute)
+}
+
+// The rows of a table, by hand: the shell, its jobs and what is not a job. The fact is a function of the rows and of nothing else.
+func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
+	row := func(pid, ppid, pgid int, state byte) procInfo {
+		return procInfo{pid: pid, ppid: ppid, pgid: pgid, session: 100, start: 9, tty: 0, state: state}
+	}
+	t.Run("a subshell in the shell's own group is not a job", func(t *testing.T) {
+		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 100, 'S')})
+		assert.Zero(t, jobs)
+		assert.Zero(t, stopped)
+	})
+	t.Run("a job and the processes it started are one job", func(t *testing.T) {
+		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'S'), row(102, 101, 101, 'S'), row(103, 102, 101, 'S')})
+		assert.Equal(t, 1, jobs)
+		assert.Zero(t, stopped)
+	})
+	t.Run("a group is stopped when every process of it is", func(t *testing.T) {
+		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'T'), row(102, 101, 101, 'T'), row(103, 100, 103, 'T'), row(104, 100, 103, 'S')})
+		assert.Equal(t, 2, jobs)
+		assert.Equal(t, 1, stopped)
+	})
+	t.Run("a process that is not a descendant of the shell is not below it", func(t *testing.T) {
+		jobs, _ := jobsBelow(shell, []procInfo{shell, row(200, 1, 200, 'S')})
+		assert.Zero(t, jobs)
+	})
+	t.Run("a zombie is not alive", func(t *testing.T) {
+		jobs, _ := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'Z')})
+		assert.Zero(t, jobs)
+	})
+}
+
+// The end state: a hundred terminals with a job, a stopped job and a close leave no process, no pty and no goroutine more than the first left.
+func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testing.T) {
+	quietHome(t)
+	m := newChunkManager(t, newChunkSink())
+	shell := sh(t)
+	settleGoroutines := func() int {
+		runtime.GC()
+		return runtime.NumGoroutine()
+	}
+	cycle := func(dir string) (shellPid, job int) {
+		info, err := m.Start(Options{Command: []string{shell}}, nil)
+		require.NoError(t, err)
+		pidFile := filepath.Join(dir, "job"+strconv.Itoa(info.PID))
+		send(t, m, info.ID, "sleep 61007 & echo $! > "+pidFile)
+		job = pidIn(t, pidFile)
+		busyWhen(t, m, info.ID, holdingChildren(1, 0), "the job")
+		send(t, m, info.ID, "kill -STOP %1")
+		busyWhen(t, m, info.ID, holdingChildren(1, 1), "the job, stopped")
+		require.NoError(t, m.CloseSession(info.ID))
+		return info.PID, job
+	}
+	warmShell, warmJob := cycle(t.TempDir())
+	requireGone(t, warmShell, "the warm-up shell")
+	requireGone(t, warmJob, "the warm-up job")
+	startPtys, startGoroutines := ptyDescriptors(t), settleGoroutines()
+	cycles := 100
+	if testing.Short() {
+		cycles = 20
+	}
+	dir := t.TempDir()
+	var pids []int
+	for range cycles {
+		shellPid, job := cycle(dir)
+		pids = append(pids, shellPid, job)
+	}
+	for _, pid := range pids {
+		requireGone(t, pid, "a process of a terminal that was closed")
+	}
+	assert.Empty(t, m.running(), "no session is left")
+	assert.Equal(t, startPtys, ptyDescriptors(t), "no pty descriptor is left")
+	deadline := time.Now().Add(20 * time.Second)
+	for settleGoroutines() > startGoroutines && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	assert.LessOrEqual(t, settleGoroutines(), startGoroutines, "the goroutines are not back at the baseline")
+}
