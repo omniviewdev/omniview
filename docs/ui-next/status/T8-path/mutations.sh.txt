@@ -3,13 +3,14 @@
 # built with `go test -overlay`; the worktree is never edited. A control passes when the named tests turn red.
 export GOWORK=off GOTOOLCHAIN=local
 WT=${WT:-$HOME/omniview/wt/t698-path}
-M=/tmp/t8path-mut
-rm -rf "$M" && mkdir -p "$M"
+M=$(mktemp -d /tmp/t8path-mut.XXXXXX) || exit 2
+trap 'rm -rf "$M"' EXIT
 cd "$WT/backend/pkg/terminal" || exit 2
 
-# name | file (under backend/pkg/terminal) | sed expression | test regexp
+# name | file (under backend/pkg/terminal) | sed expression | test regexp | want: the message of the assertion the control is named for.
+# A control is RED only when a test failed AND its output holds the want text: a fatal setup error of the same test is no detection.
 run() {
-  name="$1"; file="$2"; expr="$3"; test="$4"
+  name="$1"; file="$2"; expr="$3"; test="$4"; want="$5"
   cp "$WT/backend/pkg/terminal/$file" "$M/$name"
   sed -i -e "$expr" "$M/$name"
   if cmp -s "$WT/backend/pkg/terminal/$file" "$M/$name"; then echo "CONTROL $name: FAULT NOT APPLIED"; return; fi
@@ -19,35 +20,38 @@ run() {
   failed=$(echo "$out" | grep -E "^--- FAIL" | sed 's/ (.*//' | tr '\n' ' ')
   if [ $code -eq 0 ]; then echo "CONTROL $name: UNDETECTED (tests passed) <- $test"
   elif [ -z "$failed" ]; then echo "CONTROL $name: NOT A DETECTION (no test failed: the build or the setup did)"
+  elif ! grep -qF -- "$want" <<<"$out"; then echo "CONTROL $name: WRONG ASSERTION (failed $failed, but not on: $want)"
   else echo "CONTROL $name: RED  $failed"; fi
 }
 
 # The re-apply never assigns the PATH.
 run bash-no-reapply integration_scripts/bash/bashrc 's/^  PATH=\${__omniview_front#:}.*$/  :/' \
-  '^TestBashPutsTheLaunch|^TestBashAUsersOwnPathStillWins'
+  '^TestBashPutsTheLaunch|^TestBashAUsersOwnPathStillWins' 'in front of the system'"'"'s'
 run zsh-no-reapply integration_scripts/zsh/zprofile 's/^    PATH=\${__omniview_front#:}.*$/    :/' \
-  '^TestZshPutsTheLaunch|^TestZshAUsersOwnPathStillWins'
+  '^TestZshPutsTheLaunch|^TestZshAUsersOwnPathStillWins' 'zsh: the user'"'"'s entries are in front'
 # The re-apply runs after the user's files instead of before: the user's own PATH no longer wins.
 run bash-reapply-last integration_scripts/bash/bashrc 's#^unset __omniview_file\$#unset __omniview_file; PATH=/u/one:/u/two:$PATH#' \
-  '^TestBashAUsersOwnPathStillWins'
+  '^TestBashAUsersOwnPathStillWins' 'its own order stands'
 # Every launch entry is put back, even one the profile dropped.
 run bash-put-back-dropped integration_scripts/bash/bashrc 's/^    \*":\$__omniview_entry:"\*)$/    *)/' \
-  '^TestBashAnEntryTheProfileDropped'
+  '^TestBashAnEntryTheProfileDropped' 'only what the profile moved is put back'
 # The variable is left in the shell.
-run bash-var-left integration_scripts/bash/bashrc 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestTheUserPathVariableIsNotLeftInTheShell'
+run bash-var-left integration_scripts/bash/bashrc 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestTheUserPathVariableIsNotLeftInTheShell' 'the variable is not left (bash)'
 # zsh leaves the variable in the shell.
-run zsh-var-left integration_scripts/zsh/zshenv 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestZshTheUserPathVariableIsNotLeftInTheShell'
+run zsh-var-left integration_scripts/zsh/zshenv 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestZshTheUserPathVariableIsNotLeftInTheShell' 'the variable is not left (zsh)'
 # bash removes only the first occurrence of an entry: a repeat after path_helper stays behind.
-run bash-no-dedupe integration_scripts/bash/bashrc 's/^      while case/      if case/; s/^      done$/      fi/' '^TestBashARepeatedEntryAfterThePathHelper'
+run bash-no-dedupe integration_scripts/bash/bashrc 's/^      while case \(.*\); do$/      if case \1; then/; s/^      done$/      fi/' '^TestBashARepeatedEntryAfterThePathHelper' 'once:'
 # zsh takes the order from the launch PATH, not from the PATH after the user'"'"'s .zshenv.
-run zsh-launch-order integration_scripts/zsh/zshenv 's/^  __omniview_user_path=\$__omniview_rest$/  :/' '^TestZshTheOrderTheUsersZshenvGaveIsKept'
+run zsh-launch-order integration_scripts/zsh/zshenv 's/^  __omniview_user_path=\$__omniview_rest$/  :/' '^TestZshTheOrderTheUsersZshenvGaveIsKept' 'zsh: the .zshenv order is kept'
 # The entries are every one the launch PATH has that is not the system'"'"'s, behind the system'"'"'s or not.
-run all-user-entries path_order.go 's/^\t\tif slices.Contains(system, entry) {$/\t\tif false \&\& slices.Contains(system, entry) {/' '^TestUserPathEntriesAre|^TestBashAnEntryTheUserPlacedBehind'
+run all-user-entries path_order.go 's/^\t\tif slices.Contains(system, entry) {$/\t\tif false \&\& slices.Contains(system, entry) {/' '^TestUserPathEntriesAre|^TestBashAnEntryTheUserPlacedBehind' 'stays behind'
 # /etc/paths.d is ignored: its entries count as the user's.
-run no-paths-d path_order.go 's#"etc", "paths.d", "\*"#"etc", "paths.d", "no-such"#' '^TestUserPathEntriesAre'
+run no-paths-d path_order.go 's#"etc", "paths.d", "\*"#"etc", "paths.d", "no-such"#' '^TestUserPathEntriesAre' 'paths.d counts'
 # A relative entry is handed back.
-run relative-back path_order.go 's#!strings.HasPrefix(entry, "/") || ##' '^TestUserPathEntriesAre'
+run relative-back path_order.go 's#!strings.HasPrefix(entry, "/") || ##' '^TestUserPathEntriesAre' 'never .'
 # With no system entry in the launch PATH, everything is handed back.
-run no-system-all path_order.go 's#^\treturn ""$#\treturn strings.Join(user, ":")#' '^TestUserPathEntriesAre'
+run no-system-all path_order.go 's#^\treturn ""$#\treturn strings.Join(user, ":")#' '^TestUserPathEntriesAre' 'no system entry'
 # zsh de-duplicates once only.
-run zsh-no-dedupe integration_scripts/zsh/zprofile 's/^        while case/        if case/; s/^        done$/        fi/' '^TestZshARepeatedEntryAfterThePathHelper'
+run zsh-no-dedupe integration_scripts/zsh/zprofile 's/^        while case \(.*\); do$/        if case \1; then/; s/^        done$/        fi/' '^TestZshARepeatedEntryAfterThePathHelper' 'once:'
+# zsh re-applies even when the user's .zshenv turned the global files (path_helper) off.
+run zsh-ignores-globalrcs integration_scripts/zsh/zprofile 's/^  \[\[ -o globalrcs \]\] || __omniview_user_path=$/  :/' '^TestZshAUsersZshenvThatSkipsTheGlobalFiles' 'no path_helper ran'

@@ -94,8 +94,8 @@ func TestBashAnEntryTheProfileDroppedIsNotPutBack(t *testing.T) {
 	launch := "/u/one:/u/two:" + realPath
 	f := bashFixture(t, "echo \"$PATH\" > $HOME/path.seen\n", "PATH="+launch)
 	got := startedPath(t, f)
-	assert.True(t, strings.HasPrefix(got, "/u/two:"), got)
-	assert.NotContains(t, got, "/u/one", "only what the profile moved is put back")
+	assert.True(t, strings.HasPrefix(got, "/u/two:"), "only what the profile moved is put back: %s", got)
+	assert.NotContains(t, got, "/u/one", "only what the profile moved is put back: %s", got)
 }
 
 func TestTheUserPathVariableIsNotLeftInTheShell(t *testing.T) {
@@ -104,7 +104,7 @@ func TestTheUserPathVariableIsNotLeftInTheShell(t *testing.T) {
 	f := bashFixture(t, "", "PATH="+launch)
 	info := f.started()
 	f.run(info.ID, "echo \"${OMNIVIEW_USER_PATH-unset}\" > $HOME/var.seen")
-	assert.Equal(t, "unset\n", f.fileOf("var.seen"))
+	assert.Equal(t, "unset\n", f.fileOf("var.seen"), "the variable is not left (bash)")
 }
 
 func TestZshPutsTheLaunchPathsUserEntriesBackInFrontAfterPathHelper(t *testing.T) {
@@ -115,7 +115,7 @@ func TestZshPutsTheLaunchPathsUserEntriesBackInFrontAfterPathHelper(t *testing.T
 	// runs before the shim's .zprofile, as /etc/zprofile does.
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("eval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
-	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/one:/u/two:"))
+	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/one:/u/two:"), "zsh: the user's entries are in front")
 }
 
 func TestZshAUsersOwnPathStillWinsOverWhatTheIntegrationPutBack(t *testing.T) {
@@ -124,7 +124,7 @@ func TestZshAUsersOwnPathStillWinsOverWhatTheIntegrationPutBack(t *testing.T) {
 	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH="+launch)
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("eval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("PATH=/rc/first:$PATH\necho \"$PATH\" > $HOME/path.seen\n"), 0o600))
-	assert.True(t, strings.HasPrefix(startedPath(t, f), "/rc/first:/u/one:/u/two:"))
+	assert.True(t, strings.HasPrefix(startedPath(t, f), "/rc/first:/u/one:/u/two:"), "zsh: the user's file ran after: its own order stands")
 }
 
 func TestBashAnEntryTheUserPlacedBehindTheSystemsStaysBehindAndDotNeverShadowsIt(t *testing.T) {
@@ -155,7 +155,7 @@ func TestZshTheUserPathVariableIsNotLeftInTheShell(t *testing.T) {
 	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:"+realPath)
 	info := f.started()
 	f.run(info.ID, "echo \"${OMNIVIEW_USER_PATH-unset}\" > $HOME/var.seen")
-	assert.Equal(t, "unset\n", f.fileOf("var.seen"))
+	assert.Equal(t, "unset\n", f.fileOf("var.seen"), "the variable is not left (zsh)")
 }
 
 func TestZshTheOrderTheUsersZshenvGaveIsKept(t *testing.T) {
@@ -163,7 +163,7 @@ func TestZshTheOrderTheUsersZshenvGaveIsKept(t *testing.T) {
 	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:/u/two:"+realPath)
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("path=(/u/two $path)\neval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
-	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/two:/u/one:"))
+	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/two:/u/one:"), "zsh: the .zshenv order is kept")
 }
 
 func TestZshARepeatedEntryAfterThePathHelperIsInFrontOnce(t *testing.T) {
@@ -176,4 +176,14 @@ func TestZshARepeatedEntryAfterThePathHelperIsInFrontOnce(t *testing.T) {
 	assert.True(t, strings.HasPrefix(got, "/u/one:/u/two:"), got)
 	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/one:"), "once: %s", got)
 	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/two:"), "once: %s", got)
+}
+
+// A .zshenv that turns the global startup files off (unsetopt GLOBAL_RCS) keeps /etc/zprofile, and with it path_helper,
+// from running: nothing was moved, and the PATH the user's .zshenv chose is not changed.
+func TestZshAUsersZshenvThatSkipsTheGlobalFilesKeepsItsPath(t *testing.T) {
+	realPath := fakeSystem(t)
+	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:/u/two:"+realPath)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("unsetopt GLOBAL_RCS\nPATH=/chosen:$PATH\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
+	assert.True(t, strings.HasPrefix(startedPath(t, f), "/chosen:/u/one:/u/two:"), "zsh: the path the .zshenv chose stands, no path_helper ran")
 }

@@ -63,3 +63,7 @@ Nothing for the SDK or plugins. Host side: `T1-go.md` 2.8.1 should say the shell
 ## 2.2 Second round of ReviewPath (MERGE with two notes), fixed
 
 (1) With no system entry in the launch PATH nothing is handed back, and `.`, an empty entry and a relative entry are never handed back (`userPathEntries` keeps absolute entries only); (2) tests: `/etc/paths.d` counts as the system's (`/u/one:/sys/extra:/u/two` gives `/u/one`), a zsh twin of the repeated-entry test; controls `no-paths-d`, `relative-back`, `no-system-all`, `zsh-no-dedupe`: red. 13 of 13 controls red.
+
+## 2.3 CodeRabbit on #836
+
+Valid and fixed: zsh re-applies only when the global files ran (`[[ -o globalrcs ]]`; a `.zshenv` with `unsetopt GLOBAL_RCS` keeps its PATH; red-first test and control `zsh-ignores-globalrcs`); the controls script uses `mktemp -d` and cleans up; each control is RED only when its named assertion's message is in the output (the dedupe controls had hidden a syntax error in the mutation, found by this: now fixed). Not done: showing each fault passes with its assertion removed. 14 controls, all RED.
