@@ -467,7 +467,7 @@ that cannot establish trusted code and an authorized subject/scope must leave th
 Keep owner content and ready siblings live. A fault in the owner's projection/adapter belongs
 to the point; a missing export, throw or invalid result belongs to the offer; a failed
 authorized read belongs to its read stage. Say it in a host-authored sentence that names the offer and the point (`<plugin>/<offer>` at `<owner>/<point>`); of a thrown Error the sentence carries
-its own `message` only, as one line of at most 200 characters, read as a data property (never a getter, `cause` or stack), and any other thrown value is called a non-Error value. Fence obsolete errors just like successes.
+its own `message` only, as one line of at most 200 characters, read as a data property (never a getter, `cause` or stack), and any other thrown value is called a non-Error value. Every word of a plugin that a sentence repeats (a name, a label, that message) goes through the host's text gate (escapes, bidirectional overrides, zero-width and private-use characters gone). Fence obsolete errors just like successes.
 An explicit Retry/selection can retry under new authority. No page-wide Suspense, automatic
 selection, retry loop or replay of a menu press. Dropping references does not unload JS from
 the realm or revoke facts it already saw.
@@ -481,7 +481,7 @@ declarations, execute over-budget work or displace an owner action.
 |---|---|
 | Package | Metadata ≤256 KiB; feature and view JS ≤1 MiB **each**. At most 1,024 per source per declaration list. |
 | Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
-| Visible fan-out | Each contributor's first 32 bindings per point in ASCII order of the qualified offer ID are considered, **before** predicates; of those whose conditions hold (and that a menu's destination screen allows) a placement shows at most 3 of one contributor, so one plugin cannot hide another's offers. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. An offer a limit leaves out is `over` in the catalogue. |
+| Visible fan-out | Each contributor's first 32 bindings per point in ASCII order of the qualified offer ID are considered, **before** predicates; of those whose conditions hold (and that a menu's destination screen allows) a placement shows at most 3 of one contributor (a sidebar group 8), so one plugin cannot hide another's offers. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. An offer that no placement can show (beyond its contributor's first 32, or with no condition past its contributor's limit) is `over` in the catalogue. |
 | Scheduling | Two automatic section calls and one foreground selection lane per window. Reserve before I/O. Queue only current visible cards; a slow section cannot occupy the foreground lane. Mark slow at 1 s; cancel asynchronous demands at 5 s. Suppress new calls to a timed-out generation until it settles or is explicitly reloaded. |
 
 Index bindings per point and edges per source. Materialize stable ordered snapshots on demand;
