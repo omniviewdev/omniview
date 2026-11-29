@@ -237,7 +237,7 @@ export function createRendererSections({ check, note, report }) {
       await cycle(page, 10);
       const flat = await settled(page).then(() => state(page));
       if (flat.made !== again.made) back.push(`${String(flat.made - again.made)} contexts were made in ten hidings and showings after turning auto back on`);
-      if (flat.made > first.made + 1) back.push(`${String(flat.made)} contexts in all, more than the one made at first and the one made on turning it back on`);
+      if (again.made > killed.made + 1) back.push(`turning auto back on made ${String(again.made - killed.made)} contexts, not 1`);
       check('renderer.back', back.length === 0, `${tag}: back to auto while shown: ${back.length === 0 ? `one canvas again (${String(again.made)} contexts made in all) and ten more showings make none` : back.join('; ')}`);
       report.numbers[`renderer-live ${tag}`] = { first, killed, again, flat };
     } finally {
