@@ -851,7 +851,7 @@ const FACTS_KNOWN = [
   'a closed panel draws no splitter (the mock keeps one, with aria-valuenow 0)',
   'the panel header is not a group of its own: it would repeat the name of the region it sits in',
   'the `+` is not in a group and there is no `▾` beside it (the targets menu is not built)',
-  'the trailing actions are a group "Panel actions" (the kit\'s roving group), not a toolbar, and have only Hide (maximize and options are not built), so Hide is the stop',
+  'the trailing actions are a group "Panel actions" (the kit\'s roving group), not a toolbar, and have Maximize and Hide (options are not built), so Maximize is the stop and Hide is one arrow on',
   'a session tab is named by the words it draws (its title, an ordinal, and its scope only when it tells twins apart) and by its state when it is not running ("stream-beta, ended"); the mock adds the target\'s detail and says "running" too',
   'the panel is labelled by the session on screen, by the tool when it has none; the mock labels it by the tool',
   'the close control of a session is hidden from the accessibility tree, as the document tab\'s is: the keyboard closes a session with Delete (the mock names it "Terminate session: ...")',
@@ -879,8 +879,8 @@ async function facts(browser, engine, viewport, origin) {
   same('tool tablist', mock.toolTablist, got.toolTablist);
   same('session tablist', mock.sessionTablist.sessions, got.sessionTablist);
   same('`+`', { 'aria-label': mock.addGroup.buttons[0]['aria-label'], tabindex: mock.addGroup.buttons[0].tabindex }, got.add?.[0]);
-  same('Hide', { 'aria-label': mock.actions.buttons[1]['aria-label'] }, got.actions?.[0]);
-  if (got.actions?.length !== 1) fail(`facts ${where}`, `${String(got.actions?.length)} trailing actions, wanted Hide alone`);
+  same('Hide', { 'aria-label': mock.actions.buttons[1]['aria-label'] }, got.actions?.at(-1));
+  if (got.actions?.length !== 2) fail(`facts ${where}`, `${String(got.actions?.length)} trailing actions, wanted Maximize and Hide`);
   if (got.toolTabs.length !== mock.toolTabs.length) fail(`facts ${where}`, `${got.toolTabs.length} tool tabs, the mock has ${mock.toolTabs.length}`);
   mock.toolTabs.forEach((tab, index) => {
     same(`tool tab ${index + 1}`, { role: tab.role, 'aria-selected': tab['aria-selected'], tabindex: tab.tabindex, text: tab.text }, got.toolTabs[index]);
@@ -997,7 +997,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Enter');
   s = await state();
   check('Enter selects the session', s.sessions.join() === 'zsh,bash,fish*', s);
-  // 5. The rest of the panel's stops, in order: `+`, Hide, the body's own control, then out to the status bar.
+  // 5. The rest of the panel's stops, in order: `+`, the actions group (one stop, on Maximize since #799; Hide is one arrow on), the body's own control, then out to the status bar.
   const order = [];
   for (let i = 0; i < 4; i += 1) {
     await page.keyboard.press(TAB_KEY);
@@ -1005,11 +1005,14 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
     order.push(at.fixture ?? at.label);
   }
 
-  check('Tab goes on to `+`, Hide, the body\'s control, and out of the panel to the status bar\'s toggle', order.join() === 'New terminal,Hide panel,body-stop,Panel', order);
+  check('Tab goes on to `+`, the actions group (on Maximize), the body\'s control, and out of the panel to the status bar\'s toggle', order.join() === 'New terminal,Maximize panel,body-stop,Panel', order);
   await page.keyboard.press(SHIFT_TAB_KEY);
   await page.keyboard.press(SHIFT_TAB_KEY);
   at = await focus();
-  check('Shift+Tab goes back to Hide', at.label === 'Hide panel', at);
+  check('Shift+Tab goes back to the actions group, on Maximize', at.label === 'Maximize panel', at);
+  await page.keyboard.press('ArrowRight');
+  at = await focus();
+  check('ArrowRight moves to Hide', at.label === 'Hide panel', at);
   // 6. Hide: Enter on it hides the panel and puts the focus on the page, never on the document.
   await page.keyboard.press('Enter');
   await sleep(300);

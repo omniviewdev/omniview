@@ -18,6 +18,8 @@ export function usePaneDeck(deck: RefObject<HTMLElement | null>, tool: ToolId | 
   const grouped = tool !== null && count > 1;
   // What the observer's callback reads is kept here, so that the observer is made once for a deck and not again for each change of the layout.
   const latest = useRef({ tool, count, axis, grouped });
+  // The length last given to `setLength`: the observer fires for a change of height as well, which is not the axis of a row of panes, and a state set to what it holds still draws the tree once.
+  const seen = useRef(Number.POSITIVE_INFINITY);
   useEffect(() => {
     latest.current = { tool, count, axis, grouped };
   });
@@ -30,7 +32,12 @@ export function usePaneDeck(deck: RefObject<HTMLElement | null>, tool: ToolId | 
 
     const observe = (): void => {
       const { tool: id, count: panes, axis: along, grouped: several } = latest.current;
-      setLength(along === 'row' ? element.clientWidth : element.clientHeight);
+      const now = along === 'row' ? element.clientWidth : element.clientHeight;
+      if (now !== seen.current) {
+        seen.current = now;
+        setLength(now);
+      }
+
       const extent = extentOf(element, along, panes);
       if (several && id !== null && extent > 0) {
         store.fitPanes(id, extent);
