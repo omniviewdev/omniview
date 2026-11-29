@@ -137,6 +137,45 @@ func TestGetConnection_NotFound(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestGetConnectionDuringStatusUpsert(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	conn := types.Connection{ID: "c", Name: "connection", Data: map[string]any{"name": "connection"}}
+	provider := connectionOverlayTestProvider(conn)
+	stopped := types.Connection{ID: conn.ID, Name: "stopped", Data: map[string]any{"name": "stopped"}}
+	reads := make(chan struct{})
+	provider.StopConnectionFunc = func(context.Context, string) (types.Connection, error) {
+		reads <- struct{}{}
+		return stopped, nil
+	}
+	registerMockPlugin(ctrl, "p", provider)
+	listed, loadErr := ctrl.LoadConnections(testInvocationContext(), "p")
+	require.NoError(t, loadErr)
+	require.Len(t, listed, 1)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer close(reads)
+		for range 100 {
+			if _, err := ctrl.StopConnection(testInvocationContext(), "p", conn.ID); !assert.NoError(t, err) {
+				return
+			}
+		}
+	})
+	for range reads {
+		got, err := ctrl.GetConnection(testInvocationContext(), "p", conn.ID)
+		if assert.NoError(t, err) {
+			assert.Equal(t, conn.ID, got.ID)
+			assert.Equal(t, got.Name, got.Data["name"])
+		}
+		metadata, err := ctrl.GetConnectionMetadata(testInvocationContext(), "p", conn.ID)
+		if assert.NoError(t, err) {
+			assert.Equal(t, conn.ID, metadata.ConnectionID)
+		}
+		assert.Equal(t, conn.ID, listed[0].ID)
+	}
+	wg.Wait()
+}
+
 // ============================================================================
 // RemoveConnection
 // ============================================================================
@@ -144,10 +183,11 @@ func TestGetConnection_NotFound(t *testing.T) {
 func TestRemoveConnection_Success(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, "p", connectionOverlayTestProvider(types.Connection{ID: "c1", Name: "one"}, types.Connection{ID: "c2", Name: "two"}))
-	_, err := ctrl.LoadConnections(testInvocationContext(), "p")
+	listed, err := ctrl.LoadConnections(testInvocationContext(), "p")
 	require.NoError(t, err)
 
 	require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), "p", "c1"))
+	assert.Contains(t, connectionIDs(listed), "c1", "removal must not alter the previously returned inventory")
 
 	result, err := ctrl.ListConnections(testInvocationContext(), "p")
 	require.NoError(t, err)

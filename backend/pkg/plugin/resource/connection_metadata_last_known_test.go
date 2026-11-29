@@ -845,9 +845,8 @@ func TestConnectionMetadataLastKnownWithTheSDKAcrossHostRestarts(t *testing.T) {
 	require.True(t, secondAt.Equal(kept["kubernetes.server_version"].observedAt))
 }
 
-// LoadConnections hands the last-known copy the list the controller published as its own, and a start or a stop of a connection
-// writes that list in place: the IDs are read under connsMu, which the race detector holds this test to.
-func TestConnectionMetadataLastKnownReadsTheListedConnectionsUnderTheirLock(t *testing.T) {
+// Reading IDs from a published load must be safe while starts and stops publish newer snapshots.
+func TestConnectionMetadataLastKnownReadsConcurrentInventorySnapshots(t *testing.T) {
 	const connections, rounds = 4, 30
 	listed := make([]types.Connection, connections)
 	for i := range listed {

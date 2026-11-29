@@ -2,6 +2,7 @@ package resource
 
 import (
 	"encoding/gob"
+	"slices"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
@@ -14,14 +15,14 @@ const storeName = "connections"
 // upsertEffectiveConnectionStatus accepts only configuration returned by an
 // acknowledged source lifecycle operation, never persisted cache entries.
 // Full inventory snapshots must replace the inventory instead.
+// Readers can retain a published slice after unlocking; never overwrite its backing array.
 func upsertEffectiveConnectionStatus(existing []types.Connection, current types.Connection) []types.Connection {
 	for i := range existing {
 		if existing[i].ID == current.ID {
-			existing[i] = current
-			return existing
+			return slices.Concat(existing[:i], []types.Connection{current}, existing[i+1:])
 		}
 	}
-	return append(existing, current)
+	return slices.Concat(existing, []types.Connection{current})
 }
 
 // saveToLocalStore writes the legacy mixed cache for migration fixtures.
