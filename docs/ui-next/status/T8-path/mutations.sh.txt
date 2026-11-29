@@ -43,3 +43,11 @@ run bash-no-dedupe integration_scripts/bash/bashrc 's/^      while case/      if
 run zsh-launch-order integration_scripts/zsh/zshenv 's/^  __omniview_user_path=\$__omniview_rest$/  :/' '^TestZshTheOrderTheUsersZshenvGaveIsKept'
 # The entries are every one the launch PATH has that is not the system'"'"'s, behind the system'"'"'s or not.
 run all-user-entries path_order.go 's/^\t\tif slices.Contains(system, entry) {$/\t\tif false \&\& slices.Contains(system, entry) {/' '^TestUserPathEntriesAre|^TestBashAnEntryTheUserPlacedBehind'
+# /etc/paths.d is ignored: its entries count as the user's.
+run no-paths-d path_order.go 's#"etc", "paths.d", "\*"#"etc", "paths.d", "no-such"#' '^TestUserPathEntriesAre'
+# A relative entry is handed back.
+run relative-back path_order.go 's#!strings.HasPrefix(entry, "/") || ##' '^TestUserPathEntriesAre'
+# With no system entry in the launch PATH, everything is handed back.
+run no-system-all path_order.go 's#^\treturn ""$#\treturn strings.Join(user, ":")#' '^TestUserPathEntriesAre'
+# zsh de-duplicates once only.
+run zsh-no-dedupe integration_scripts/zsh/zprofile 's/^        while case/        if case/; s/^        done$/        fi/' '^TestZshARepeatedEntryAfterThePathHelper'

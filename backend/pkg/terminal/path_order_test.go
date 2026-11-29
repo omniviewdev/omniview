@@ -54,7 +54,11 @@ echo "PATH=\"${out#:}\"; export PATH;"
 func TestUserPathEntriesAreTheLaunchPathsThatAreNotTheSystems(t *testing.T) {
 	fakeSystem(t)
 	assert.Equal(t, "/u/one:/u/two", userPathEntries("/u/one::/u/two:/u/one:/sys/bin:/u/fallback:."), "the entries before the first system one, in launch order, once")
-	assert.Empty(t, userPathEntries("/sys/bin:/u/appended:."), "an entry the user placed behind the system's stays behind")
+	assert.Equal(t, "/u/one", userPathEntries("/u/one:/sys/extra:/u/two"), "/etc/paths.d counts as the system's")
+	assert.Empty(t, userPathEntries("/u/one:/opt/x/bin:."), "no system entry in the launch PATH: nothing is handed back")
+	assert.Empty(t, userPathEntries("bin:/u/one"), "no system entry: nothing, a relative entry included")
+	assert.Equal(t, "/u/one", userPathEntries(".::bin:./rel:/u/one:/sys/bin"), "never ., an empty or a relative entry, even in front of a system one")
+	assert.Equal(t, "/u/one", userPathEntries("/u/one:/sys/bin:/u/appended:."), "an entry the user placed behind the system's stays behind")
 	assert.Empty(t, userPathEntries("/sys/bin:/sys/extra"))
 	assert.Empty(t, userPathEntries("/u/bad\nline"), "an entry with a line break cannot be carried")
 	systemRoot = t.TempDir()
@@ -160,4 +164,16 @@ func TestZshTheOrderTheUsersZshenvGaveIsKept(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("path=(/u/two $path)\neval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
 	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/two:/u/one:"))
+}
+
+func TestZshARepeatedEntryAfterThePathHelperIsInFrontOnce(t *testing.T) {
+	realPath := fakeSystem(t)
+	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:/u/two:"+realPath)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"),
+		[]byte("eval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\nPATH=$PATH:/u/one:/u/two:/u/one\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
+	got := startedPath(t, f)
+	assert.True(t, strings.HasPrefix(got, "/u/one:/u/two:"), got)
+	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/one:"), "once: %s", got)
+	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/two:"), "once: %s", got)
 }

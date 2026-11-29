@@ -59,3 +59,7 @@ FIX FIRST. Held: injection attempts, growth, the Finder start, the Linux no-op, 
 ## 5. Backend catalog
 
 Nothing for the SDK or plugins. Host side: `T1-go.md` 2.8.1 should say the shell integration re-applies the launch PATH's user entries (this file).
+
+## 2.2 Second round of ReviewPath (MERGE with two notes), fixed
+
+(1) With no system entry in the launch PATH nothing is handed back, and `.`, an empty entry and a relative entry are never handed back (`userPathEntries` keeps absolute entries only); (2) tests: `/etc/paths.d` counts as the system's (`/u/one:/sys/extra:/u/two` gives `/u/one`), a zsh twin of the repeated-entry test; controls `no-paths-d`, `relative-back`, `no-system-all`, `zsh-no-dedupe`: red. 13 of 13 controls red.

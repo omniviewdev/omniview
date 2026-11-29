@@ -32,11 +32,13 @@ func systemPathsFile() string { return filepath.Join(systemRoot, "etc", "paths")
 // systemProfile is the /etc/profile that the bash integration runs in place of bash's login.
 func systemProfile() string { return filepath.Join(systemRoot, "etc", "profile") }
 
-// userPathEntries is the launch PATH's entries that stand in front of its first system entry (a line of /etc/paths or
-// of a file of /etc/paths.d), in launch order, once each, as one colon-separated value: the ones path_helper moves
-// behind the system's. What the user placed behind a system entry (a fallback, a ".") stays where path_helper and the
-// profile put it. It is empty when the system has no /etc/paths, when nothing stands in front, and for an entry the
-// integration channel cannot carry (it holds a line break).
+// userPathEntries is the launch PATH's absolute entries that stand in front of its first system entry (a line of
+// /etc/paths or of a file of /etc/paths.d), in launch order, once each, as one colon-separated value: the ones
+// path_helper moves behind the system's. What the user placed behind a system entry (a fallback) stays where
+// path_helper and the profile put it. Never handed back: ".", an empty entry or any relative entry (they would shadow
+// the system's programs; a user who wants one in front sets it in their rc), and an entry the integration channel
+// cannot carry (a line break). It is empty when the system has no /etc/paths and when the launch PATH holds no
+// system entry at all (then nothing says where the user's end and the system's begin).
 func userPathEntries(launchPath string) string {
 	system, ok := systemPathEntries()
 	if !ok {
@@ -45,14 +47,14 @@ func userPathEntries(launchPath string) string {
 	var user []string
 	for entry := range strings.SplitSeq(launchPath, ":") {
 		if slices.Contains(system, entry) {
-			break
+			return strings.Join(user, ":")
 		}
-		if entry == "" || strings.ContainsAny(entry, "\n\r") || slices.Contains(user, entry) {
+		if !strings.HasPrefix(entry, "/") || strings.ContainsAny(entry, "\n\r") || slices.Contains(user, entry) {
 			continue
 		}
 		user = append(user, entry)
 	}
-	return strings.Join(user, ":")
+	return ""
 }
 
 // systemPathEntries is what path_helper puts first: /etc/paths, then the files of /etc/paths.d in name order, a
