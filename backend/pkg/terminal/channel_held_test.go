@@ -20,7 +20,7 @@ import (
 // ChannelInflightBytes, whatever the number of stall releases, and the page's backlog (held output) is bounded by the same window.
 
 // A page that acknowledged once (of nothing, as the feed does when its stream is ready) and then takes frames and acknowledges only a
-// little, round after round, through several stall releases while the shell writes more than twenty rings: at every round the page was
+// little, round after round, through several stall releases while the shell writes several rings: at every round the page was
 // handed exactly the window plus what it acknowledged, and never a byte more, so that what it holds unparsed is never more than the
 // window.
 func TestAPageThatStopsAcknowledgingIsNeverSentPastTheWindowAcrossStallReleases(t *testing.T) {
@@ -74,7 +74,7 @@ func TestAPageThatStopsAcknowledgingIsNeverSentPastTheWindowAcrossStallReleases(
 			assert.Equal(t, window+acked, delivered(), "round %d: and it was handed all of that", round)
 		})
 		if ack > 0 {
-			page.ack(uint32(ack)) //nolint:gosec // The test's own small numbers.
+			page.ack(uint32(ack))
 			acked += ack
 		}
 	}

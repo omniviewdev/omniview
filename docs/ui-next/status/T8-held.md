@@ -11,8 +11,8 @@ The triage of 2026-11-28 (`channel.go:92`, `channel.go:132`, `execFeed.ts:554`, 
 
 - The stall release (`channel_pace.go` `mustWait`, `waitChannelRoom`) decides only whether the PUMP waits before the next read of the shell. A released pump reads on, and the ring (`ChannelRingBytes`) overwrites its oldest bytes and counts them.
 - What reaches the stream is decided by the sender, not the pump: `nextStep` (`channel_serve.go`) cuts every output frame to `creditLeft` once the stream has seen an acknowledgement (`ackSeen`): the window less what was begun and not acknowledged. With no credit it sends nothing (`stepWaitAck`). What the ring overwrote before the cursor goes as a `gap` frame, which is not output: the feed drops what it held, credits it (`onGap`), and takes a replay of nothing.
-- The first acknowledgement, of nothing, is sent by the feed before anything else when the stream is ready (`execFeed.ts` `link?.ack(0)`), so a feed is windowed from its first frame, but for the frames the host hands over between `ready` and the arrival of that frame (one round trip of the transport, bounded by the ring, never by the page).
-- A replay is credited as it arrives and is not held (`gathering`), and the host's ring bounds it.
+- The first acknowledgement, of nothing, is sent by the feed before anything else when the stream is ready (`execFeed.ts` `link?.ack(0)`), so a feed is windowed from the host's receipt of that frame on; before it, the sender has no credit limit (see "Not closed here").
+- A replay is credited as it arrives and is not held (`gathering`), and it is bounded by what the host replays (at most the ring it retains), not held.
 
 ## Evidence
 
@@ -29,7 +29,7 @@ A cap would have to drop output (a "skipped" marker), ask for a replay, or close
 
 ## Not closed here (stated, not fixed)
 
-- Between `ready` and the arrival of the first acknowledgement a feed is not windowed by credit: the host sends what the transport takes. That is a round trip, bounded by what the shell writes in it, and by the ring (the sender only reads the ring). Not measured on a real WebSocket.
+- Between `ready` and the host's receipt of the first acknowledgement the sender has no credit limit (`nextStep` limits by `creditLeft` only once `ackSeen`): it sends what the transport takes. The ring bounds the unsent output the host RETAINS, not the total sent in that span, which is bounded by nothing but the shell's write rate and the round trip. The page's `held` could in principle exceed the window then. Not measured on a real WebSocket, and not bounded by this change.
 - A feed that never acknowledges at all (not this feed) is sent without a window; the stall frees only the shell.
 - macOS and Windows: the Go test ran on Linux only.
 
