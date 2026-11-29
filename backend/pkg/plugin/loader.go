@@ -227,7 +227,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		record.StateMachine.ForcePhase(record.Phase, "plugin disabled")
 		pm.recordsMu.Lock()
 		pm.records[id] = record
-		pm.setExtensionLocked(record)
+		pm.setExtensionLocked(record, nil)
 		pm.recordsMu.Unlock()
 		return record.ToInfo(), nil
 	}
@@ -257,9 +257,11 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 
 	record.Phase = lifecycle.PhaseRunning
 	record.Backend = backend
+	// What the dev server of a development link compiled is fetched here, and no lock is held across the fetch.
+	linked := pm.devExtensionFor(record)
 	pm.recordsMu.Lock()
 	pm.records[id] = record
-	pm.setExtensionLocked(record)
+	pm.setExtensionLocked(record, linked)
 	pm.recordsMu.Unlock()
 	if ctrl, ok := pm.connlessControllers[sdktypes.CapabilityTools].(interface{ Refresh() }); ok {
 		ctrl.Refresh()

@@ -385,13 +385,13 @@ func TestExtensionAssetReadIsBoundedAndContained(t *testing.T) {
 	})
 	t.Run("a read that spans a reload", func(t *testing.T) {
 		pm, generation := fresh(t)
-		data, err := pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, pm.readAsset)
+		data, err := pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, pm.readInstallAsset)
 		require.NoError(t, err, "without a reload the same read answers")
 		require.Equal(t, extensionViewsFor("flux"), string(data))
-		spanning := func(id, name string, limit int64) ([]byte, error) {
-			_, reloadErr := pm.ReloadPlugin(id) // the plugin is replaced while its module is being read
+		spanning := func(s *extensionInstall, name string, limit int64) ([]byte, error) {
+			_, reloadErr := pm.ReloadPlugin(s.id) // the plugin is replaced while its module is being read
 			require.NoError(t, reloadErr)
-			return pm.readAsset(id, name, limit)
+			return pm.readInstallAsset(s, name, limit)
 		}
 		data, err = pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, spanning)
 		require.ErrorIs(t, err, errExtensionUnavailable)

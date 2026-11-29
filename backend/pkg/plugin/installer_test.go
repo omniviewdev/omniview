@@ -30,6 +30,8 @@ type transactionDevServers struct {
 	startErr   error
 	buildError string
 	logs       []devserver.LogEntry
+	// vitePort, when set, is the loopback port of a Vite server that is ready as soon as the server is started.
+	vitePort int
 }
 
 func (d *transactionDevServers) GetDevServerLogs(string, int) []devserver.LogEntry {
@@ -44,6 +46,13 @@ func (d *transactionDevServers) IsManaged(id string) bool {
 	return d.state.PluginID == id && d.state.Mode == devserver.DevServerModeManaged
 }
 
+func (d *transactionDevServers) GetDevServerState(id string) devserver.DevServerState {
+	if d.state.PluginID != id {
+		return devserver.DevServerState{PluginID: id, Mode: devserver.DevServerModeIdle}
+	}
+	return d.state
+}
+
 func (d *transactionDevServers) StartDevServerForPath(id, path string) (devserver.DevServerState, error) {
 	// Mirror the real manager's existing-ID fast path. A rebind that forgets
 	// to stop the old server must not pass by updating only PluginRecord.
@@ -56,6 +65,9 @@ func (d *transactionDevServers) StartDevServerForPath(id, path string) (devserve
 	d.state = devserver.DevServerState{
 		PluginID: id, Mode: devserver.DevServerModeManaged, DevPath: path,
 		GoStatus: devserver.DevProcessStatusReady, ViteStatus: devserver.DevProcessStatusRunning,
+	}
+	if d.vitePort != 0 {
+		d.state.ViteStatus, d.state.VitePort = devserver.DevProcessStatusReady, d.vitePort
 	}
 	if d.buildError != "" {
 		d.state.GoStatus = devserver.DevProcessStatusError
