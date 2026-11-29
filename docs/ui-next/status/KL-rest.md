@@ -1,6 +1,6 @@
 # KL-rest · Where can a plugin extend the UI?
 
-**Gates 1–3 implemented on the production branch; not released.** Building an extension is not permission to use it. The host admits verified installed artifacts, then checks explicit profile consent per binding.
+**Implemented on main by #805 (ed2f5b68c); not released. A28 removes consent, pins and the signed-registry requirement; the fix track is `status/EX.md`.** Until EX1 and EX2 land, main still checks explicit profile consent per binding and admits only verified installed artifacts.
 
 **Verification:** 172 runtime tests and nine packager conformance tests passed. A separate offline consumer built an owner and a route-less contributor using packed SDK, Vite plugin and owner contract packages. The unchanged Kubernetes UI type-checked against the packed runtime.
 
@@ -10,7 +10,7 @@
 
 The real-host check exposed a startup race: the first plugin list could start before the event socket connected. The host now cancels that pending query before requesting a subscribed inventory. No demo plugin, profile grant or CI job ships with this gate.
 
-**Next gate:** contextual placements and their data boundaries. The remaining native interaction results below describe the experiment, not production coverage.
+**Next:** the EX track (`status/EX.md`). The remaining native interaction results below describe the experiment, not production coverage.
 
 ## The four clicks to review
 
