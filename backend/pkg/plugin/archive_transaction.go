@@ -88,13 +88,6 @@ func (pm *pluginManager) beginArchivePersistence(id string) error {
 		pm.pendingArchiveState = make(map[string]*plugintypes.PluginStateRecord)
 	}
 	pm.pendingArchiveState[id] = previous
-	if active := pm.extensionInstalls[id]; active != nil && active.reads != nil {
-		// No call may bridge the pending-publication gap. If preparation
-		// aborts without replacing this runtime, only fresh reads can use it.
-		next := *active
-		next.reads = newExtensionReadCache()
-		pm.replaceExtensionLocked(id, &next)
-	}
 	return nil
 }
 
@@ -141,7 +134,7 @@ func (pm *pluginManager) restoreArchivePersistence(id string) error {
 //
 //nolint:nonamedreturns // Deferred telemetry records the publication state and error.
 func (pm *pluginManager) commitArchiveInventory(
-	ctx context.Context, recovery *archiveRecovery, ui *extensionReceipt,
+	ctx context.Context, recovery *archiveRecovery,
 ) (stateWritten bool, err error) {
 	ctx, span := installSpanChild(ctx, "plugin.archive.commit", recovery.ID)
 	defer func() {
@@ -162,7 +155,6 @@ func (pm *pluginManager) commitArchiveInventory(
 	err = pm.markArchiveCommitted(recovery)
 	if err == nil {
 		installSpanPhase(ctx, "marker_committed")
-		err = pm.publishExtensionReceipt(recovery, ui)
 	}
 	pm.recordsMu.Lock()
 	delete(pm.pendingArchiveState, recovery.ID)
@@ -314,10 +306,9 @@ func (pm *pluginManager) restoreArchiveRuntime(
 				return errors.New("original backend exited while its controllers were being restored")
 			}
 			pm.registerStateObserver(recovery.ID, resumed.StateMachine)
-			ui := pm.readExtensionReceipt(resumed)
 			pm.recordsMu.Lock()
 			pm.records[recovery.ID] = resumed
-			pm.setExtensionLocked(resumed, ui)
+			pm.setExtensionLocked(resumed)
 			pm.recordsMu.Unlock()
 			return nil
 		}
@@ -539,12 +530,9 @@ func (pm *pluginManager) rollbackArchive(
 		return fail("dispose_stage", err)
 	}
 	pm.endArchivePersistence(recovery.ID)
-	pm.recordsMu.RLock()
-	restoredExtension := pm.extensionCurrentLocked(recovery.ID, pm.extensionInstalls[recovery.ID])
-	pm.recordsMu.RUnlock()
-	if restoredExtension {
-		// The original installation is current again under its restored
-		// lifetime. This is not a success event for the rejected update.
+	// A restored plugin that publishes a source runs again under a new generation: the windows that hold the old one
+	// must list again. This is not a success event for the rejected update, so a plugin with no source announces nothing.
+	if restored, lookupErr := pm.GetPlugin(recovery.ID); lookupErr == nil && restored.Extension != nil {
 		pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: recovery.ID})
 	}
 	return cause
@@ -582,9 +570,7 @@ func (pm *pluginManager) installArchiveCandidate(
 		return false, err
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
-	var ui archiveExtensionInventory
-	ui.id, ui.digest = metadata.ID, verifiedDigest
-	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), &ui)
+	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verifiedDigest)
 	installSpanEnd(extractSpan, err)
 	if err != nil {
 		pm.installLogger().Warnw(extractCtx, "plugin archive extraction failed", "pluginID", metadata.ID,
@@ -613,14 +599,6 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
-	if !actualMetadata.HasUICapabilities() {
-		ui.invalid = true // mutable metadata cannot add this capability on a later load
-	} else if ui.digest != "" && !ui.invalid && ui.seen[0] {
-		// Capture the original asset tree before publishing or starting the
-		// candidate. Replacing this directory must not preserve the source.
-		assets, identityErr := pm.pluginsRoot.DirectoryIdentity(filepath.Join(candidate, "assets"))
-		ui.assets, ui.invalid = assets, identityErr != nil
-	}
 	if version != "" {
 		// Registry verification already authenticated the downloaded archive.
 		// Change only the private extracted metadata, never the signed archive.
@@ -717,7 +695,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	pm.recordsMu.Unlock()
 	installSpanPhase(ctx, "candidate_loaded")
-	stateWritten, commitErr := pm.commitArchiveInventory(ctx, recovery, ui.receipt(recovery.CandidateIdentity))
+	stateWritten, commitErr := pm.commitArchiveInventory(ctx, recovery)
 	if recovery.committed {
 		pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: metadata.ID})
 		pm.emitter.Emit(EventInstallFinished, metadata)

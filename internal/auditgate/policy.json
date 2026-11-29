@@ -39,7 +39,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReleaseState", "decision": "allow", "reason": "reads plugin channel selection and marketplace channels"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReviews", "decision": "allow", "reason": "marketplace read; the host makes an outbound registry HTTP GET and writes nothing (Q11)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginVersions", "decision": "allow", "reason": "marketplace read; the host makes an outbound registry HTTP GET and writes nothing (Q11)"},
-    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.ReadExtensionAsset", "decision": "deny", "reason": "reads executable bytes from a verified local plugin installation"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.ReadExtensionAsset", "decision": "deny", "reason": "reads a plugin's extension module for the window's own lazy load"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.InstallDevPluginFromPath", "decision": "deny", "reason": "installs a plugin binary from a host path that the host then executes"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.InstallFromPathPrompt", "decision": "deny", "reason": "native dialog followed by installing a plugin from a host path"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.InstallInDevMode", "decision": "deny", "reason": "native dialog followed by installing a plugin from a host path"},

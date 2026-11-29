@@ -1,9 +1,7 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
 import type * as Wire from '@omniviewdev/runtime/internal/extensions-v1';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { useExtensionRelated } from './extensionRelated';
 
@@ -16,13 +14,13 @@ vi.mock('@omniviewdev/runtime/internal/extensions-v1', async original => ({
 }));
 
 const protocol = { kind: 'view', protocol: 'owner/detail@1', fields: {}, read: { id: 'owner/edges@1', row: { direction: 'string', value: 'number' } } };
-const owner: ExtensionSource = { id: 'owner', pin: `sha256:${'1'.repeat(64)}`, generation: 'owner-one', views: [], features: [], ordinaryReady: true,
+const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [{ ...protocol, id: 'tabs', label: 'Details', placement: 'detail-tab',
     contract: { package: '@test/points', version: '1.0.0', export: 'tabs' } }] }) };
 const manifestOf = (requestRead: boolean) => JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
   offers: [{ ...protocol, id: 'edges', label: 'Edges', requests: [], ...(requestRead ? { requestRead: true } : {}) }],
   bindings: [{ offer: 'edges', target: 'owner/tabs' }] });
-const peer: ExtensionSource = { id: 'peer', pin: `sha256:${'2'.repeat(64)}`, generation: 'peer-one', views: ['edges'], features: [], ordinaryReady: false,
+const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
   manifest: manifestOf(true) };
 const point = 'owner/tabs', offer = 'peer/edges';
 
@@ -72,13 +70,9 @@ async function settle() {
   });
 }
 
-beforeAll(() => {
-  vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('TextEncoder', TextEncoder);
-});
 afterEach(() => {
   cleanup(); vi.useRealTimers(); vi.clearAllMocks();
 });
-afterAll(() => vi.unstubAllGlobals());
 
 describe('related data on a selected view only', () => {
   it('does not call native for an offer that did not request the read, missing proof, clone, wrong connection or same-name replacement UID', async () => {
@@ -111,8 +105,9 @@ describe('related data on a selected view only', () => {
     await settle();
     expect(native.call).toHaveBeenCalledTimes(1);
     expect(native.call.mock.calls[0][0]).toMatch(/\.ExtensionReadService\.ReadRelatedV1$/);
-    expect(JSON.parse(native.call.mock.calls[0][1] as string)).toEqual({ root: w.proof, binding: { point, offer, ownerPin: owner.pin, ownerGeneration: owner.generation,
-      contributorPin: peer.pin, contributorGeneration: peer.generation, read: declaration.read } });
+    expect(JSON.parse(native.call.mock.calls[0][1] as string)).toEqual({ root: w.proof, binding: { point, offer, ownerGeneration: owner.generation,
+      contributorGeneration: peer.generation, read: 'owner/edges@1' } });
+    expect(declaration.read).toBe('owner/edges@1');
     const rows = [{ direction: 'in', value: 1 }, { direction: 'out', value: 2 }];
     await act(async () => {
       p.resolve(ready(rows, 'partial', true));
@@ -198,6 +193,31 @@ describe('related data on a selected view only', () => {
       call.resolve(ready([{ direction: 'old', value: 1 }]));
     });
     expect(h.result.current.related).toEqual({ state: 'unavailable' });
+  });
+
+  it('drops the answer of a retired generation', async () => {
+    const w = witnesses()(), call = pending();
+    native.call.mockReturnValue(call.call);
+    const { authority, visit } = await selected(true);
+    const demand = visit();
+    const h = renderHook(() => useExtensionRelated(authority, demand, w.handle));
+    await settle();
+    expect(native.call).toHaveBeenCalledTimes(1);
+    expect(h.result.current.related).toEqual({ state: 'loading' });
+    await act(async () => {
+      await authority.replaceSources([{ ...owner, generation: 'two' }, peer]);
+    });
+    expect(h.result.current.related).toEqual({ state: 'unavailable' });
+    expect(call.cancel).toHaveBeenCalled();
+    await act(async () => {
+      call.resolve(ready([{ direction: 'old', value: 1 }]));
+    });
+    expect(h.result.current.related).toEqual({ state: 'unavailable' });
+    // A render that only now meets the demand of the retired generation has no subscription to withdraw it: the snapshot itself refuses.
+    const late = renderHook(() => useExtensionRelated(authority, demand, w.handle));
+    expect(late.result.current.related).toEqual({ state: 'unavailable' });
+    await settle();
+    expect(native.call).toHaveBeenCalledTimes(1);
   });
 
   it('rejects surplus, accessor, wrong-type, over-count, over-text and over-byte rows rather than painting a smaller complete page', async () => {

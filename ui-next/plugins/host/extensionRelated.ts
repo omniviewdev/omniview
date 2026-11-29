@@ -154,8 +154,7 @@ class SelectedRead {
         return;
       }
 
-      const binding = { point: b.point, offer: b.offer, ownerPin: b.ownerPin, ownerGeneration: b.ownerGeneration,
-        contributorPin: b.contributorPin, contributorGeneration: b.contributorGeneration, read: original.read };
+      const binding = { point: b.point, offer: b.offer, ownerGeneration: b.ownerGeneration, contributorGeneration: b.contributorGeneration, read: original.read };
       const generation = { owner: original.proof.owner, generation: b.ownerGeneration };
       let expired = false;
       try {

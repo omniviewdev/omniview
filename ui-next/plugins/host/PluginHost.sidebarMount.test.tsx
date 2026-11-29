@@ -1,5 +1,3 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { MenuHost } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -43,10 +41,10 @@ const menuPoint = { id: 'actions', label: 'Resource actions', protocol: 'invento
 const pointRow = { ...protocol, id: point, placement: 'sidebar', label: 'Extensions', contract: { package: '@unit/points', version: '1.0.0', export: 'sidebarPages' } };
 type Offer = { readonly id: string; readonly label: string };
 const offers: readonly Offer[] = [{ id: 'manager', label: 'Tool Manager' }, { id: 'audit', label: 'Audit' }];
-const ownerSource: ExtensionSource = { id: owner, pin: `sha256:${'a'.repeat(64)}`, generation: 'owner-generation', features: [], views: [], ordinaryReady: true,
+const ownerSource: ExtensionSource = { id: owner, generation: 'owner-generation', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [pointRow], offers: [], bindings: [] }) };
 function peerWith(roles: readonly Offer[]): ExtensionSource {
-  return { id: peer, pin: `sha256:${'b'.repeat(64)}`, generation: 'peer-generation', features: [], views: roles.map(o => o.id).sort(), ordinaryReady: false,
+  return { id: peer, generation: 'peer-generation', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [], offers: roles.map(o => ({ ...protocol, ...o, requests: [] })), bindings: roles.map(o => ({ offer: o.id, target })) }) };
 }
 
@@ -75,10 +73,10 @@ const shells: readonly never[] = [];
 const noShells = { getSnapshot: () => shells, subscribe: () => () => undefined };
 
 beforeAll(() => {
-  installDialog(); installPopover(); vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('TextEncoder', TextEncoder);
+  installDialog(); installPopover();
 });
 afterAll(() => {
-  teardown(); vi.unstubAllGlobals();
+  teardown();
 });
 beforeEach(() => {
   readRole.mockReset().mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
@@ -104,7 +102,7 @@ async function workspace(options: Options = {}) {
     await authority.replaceSources(options.peerPending ? [ownerSource] : [ownerSource, contributor]);
   }
 
-  const entry: PluginEntry = { id: owner, name: 'Inventory', artifact: { pin: ownerSource.pin, generation: ownerSource.generation }, phase: 'ready', contribution: options.owner ?? contribution };
+  const entry: PluginEntry = { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready', contribution: options.owner ?? contribution };
   const peers = options.routeLess ? [] : [peerEntry];
   const plugins = pluginSource([entry, ...peers]);
   const setOwner = (next: PluginEntry | undefined) => {
@@ -229,7 +227,7 @@ describe('the owner-hosted sidebar location', () => {
     fireEvent.click(leaf);
     const firstBody = await screen.findByText(managerBody);
     expect(firstBody).toBeVisible();
-    expect(readRole).toHaveBeenCalledWith(peer, peerSource.pin, peerSource.generation, 'views');
+    expect(readRole).toHaveBeenCalledWith(peer, peerSource.generation, 'views');
     expect(tree).toBe(screen.getByRole('tree', { name: 'Inventory navigation' }));
     expect(useNodes.mock.lastCall![0]).toBe(ownerContext);
     expect(rail).toHaveAttribute('aria-current', 'true');
@@ -356,7 +354,7 @@ describe('the owner-hosted sidebar location', () => {
   it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a returning source needs a fresh press', async () => {
     const { tabs, expand, authority } = await workspace();
     const extra = peerWith([{ id: 'extra', label: 'Extra' }]);
-    const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', pin: `sha256:${'c'.repeat(64)}`, manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
+    const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
     await act(async () => authority.replaceSources([ownerSource, peerSource, extraPeer]));
     const demand = vi.spyOn(authority, 'beginDemand');
     fireEvent.click(await expand());

@@ -33,8 +33,7 @@ export function menuDestination(menu: ExtensionBinding, candidates: readonly Ext
   }
 
   return candidates.find(candidate => candidate.point === point && candidate.offer === `${contributor}${offer}` &&
-    candidate.placement === placement && candidate.ownerPin === menu.ownerPin && candidate.ownerGeneration === menu.ownerGeneration &&
-    candidate.contributorPin === menu.contributorPin && candidate.contributorGeneration === menu.contributorGeneration);
+    candidate.placement === placement && candidate.ownerGeneration === menu.ownerGeneration && candidate.contributorGeneration === menu.contributorGeneration);
 }
 
 /** Only declared resource identity enters ordinary tab history. Terminal/container attributes stay with the terminal owner. */

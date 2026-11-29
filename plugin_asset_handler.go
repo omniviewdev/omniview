@@ -17,9 +17,8 @@ import (
 // It is used as middleware in the Wails v3 AssetOptions to handle
 // requests for plugin-specific static files (JS, CSS, images, fonts).
 type PluginAssetHandler struct {
-	logger         logging.Logger
-	stateRoot      *appstate.ScopedRoot
-	readPinnedPage func(id, pin, generation, assetPath string) ([]byte, error)
+	logger    logging.Logger
+	stateRoot *appstate.ScopedRoot
 }
 
 // NewPluginAssetHandler creates a new PluginAssetHandler.
@@ -44,7 +43,7 @@ func forceMimeType(path string) string {
 	switch {
 	case strings.HasSuffix(path, ".js.map"):
 		return "application/javascript"
-	case strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".mjs"):
+	case strings.HasSuffix(path, ".js"):
 		return "application/javascript"
 	case strings.HasSuffix(path, ".css"):
 		return "text/css"
@@ -90,27 +89,6 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 		return
 	}
 	requestedFilename = strings.TrimPrefix(requestedFilename, "/_/")
-
-	// An immutable module URL also scopes its relative chunks. Never fall back to
-	// the mutable page tree when a pin, generation, or indexed file is refused.
-	pluginPath, plugin := strings.CutPrefix(requestedFilename, "plugins/")
-	id, rest, _ := strings.Cut(pluginPath, "/")
-	if pinned, ok := strings.CutPrefix(rest, "verified/"); plugin && ok {
-		pin, generationPath, _ := strings.Cut(pinned, "/")
-		generation, asset, hasAsset := strings.Cut(generationPath, "/")
-		if !hasAsset || h.readPinnedPage == nil || path.Clean(requestedFilename) != requestedFilename ||
-			!strings.HasPrefix(asset, "assets/") || !strings.HasSuffix(asset, ".mjs") && !isAllowed("/plugins/"+id+"/"+asset) {
-			respondUnauthorized()
-			return
-		}
-		data, readErr := h.readPinnedPage(id, pin, generation, asset)
-		if readErr != nil {
-			http.NotFound(res, req)
-			return
-		}
-		h.writeAsset(res, req, asset, data)
-		return
-	}
 
 	// Normalize the path to prevent traversal via sequences like "foo/../bar".
 	requestedFilename = path.Clean(requestedFilename)

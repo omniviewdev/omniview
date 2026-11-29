@@ -136,12 +136,6 @@ func (pm *pluginManager) InstallDevPluginFromPath(path string) (info plugintypes
 			emitUnloaded(pm.emitter, metadata.ID, UnloadFailed)
 		}
 	}()
-	// A development build can reuse this directory. It cannot inherit the
-	// completed archive's signing receipt, even across a restart.
-	if err = pm.removeExtensionReceipt(metadata.ID); err != nil {
-		pm.emitter.Emit(EventDevInstallError, metadata)
-		return info, err
-	}
 	if err = pm.prepareDevInstallDir(path, metadata); err != nil {
 		pm.emitter.Emit(EventDevInstallError, metadata)
 		return info, err

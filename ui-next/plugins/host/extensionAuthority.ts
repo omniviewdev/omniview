@@ -1,5 +1,5 @@
 import {
-  prepareExtensionSource, sameNames, type DeclaredExtensionPoint, type ExtensionOffer, type ExtensionPoint,
+  prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer, type ExtensionPoint,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
@@ -9,14 +9,12 @@ export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContrac
 type ExtensionPair = { readonly point: string; readonly offer: string };
 
 export type ExtensionBinding = ExtensionPair & {
-  readonly ownerPin: string;
   readonly ownerGeneration: string;
-  readonly contributorPin: string;
   readonly contributorGeneration: string;
-  /** Native-verified, frozen role export lists, each unique to this source lifetime and window. */
+  /** The offers whose code is in each role module: frozen, and unique to the contributor's load and to this window, so they key the code loaded for the binding. */
   readonly featureExports: readonly string[];
   readonly viewExports: readonly string[];
-  /** New on every admission, even for the same pins and effective fields. */
+  /** New on every admission, even for the same generations and effective fields. */
   readonly generation: number;
   readonly declaration: ExtensionOffer;
   readonly placement: ExtensionPoint['placement'];
@@ -126,7 +124,7 @@ export class ExtensionAuthority {
   #viewVisit = 0;
   readonly #updatedViews = new WeakMap<ExtensionDemand, { readonly visit: number; readonly committed: boolean }>();
 
-  /** Replace the complete verified/Running set. Withdraw old work before awaiting any digest, including on a bad replacement. */
+  /** Replace the complete Running set. A source with another generation, or none, is withdrawn with everything bound to it before anything is awaited, and so is one whose replacement does not decode. */
   async replaceSources(rows: readonly ExtensionSource[]): Promise<void> {
     if (this.#disposed) {
       return;
@@ -134,9 +132,8 @@ export class ExtensionAuthority {
 
     const inventory = new Map<string, ExtensionSource | undefined>();
     for (const row of rows) {
-      const valid = !inventory.has(row.id) && /^sha256:[0-9a-f]{64}$/.test(row.pin) && typeof row.generation === 'string' &&
-        row.generation !== '' && typeof row.manifest === 'string' && row.manifest.length <= 256 * 1024 &&
-        Array.isArray(row.features) && row.features.length <= 1024 && Array.isArray(row.views) && row.views.length <= 1024;
+      const valid = !inventory.has(row.id) && typeof row.generation === 'string' && row.generation !== '' &&
+        typeof row.manifest === 'string' && row.manifest.length <= 256 * 1024;
       inventory.set(row.id, valid ? row : undefined);
     }
 
@@ -144,16 +141,14 @@ export class ExtensionAuthority {
     const reads: Array<Promise<void>> = [];
     for (const [id, source] of this.#sources) {
       const next = inventory.get(id);
-      if (next?.pin !== source.row.pin) {
+      if (next?.generation !== source.row.generation) {
+        // A reload, an update or a rebuild is another load of the plugin: everything bound to the old one goes with it.
         this.#withdraw(source, dirty);
         this.#sources.delete(id);
-      } else if (next.manifest !== source.row.manifest || !sameNames(next.features, source.row.features) || !sameNames(next.views, source.row.views)) {
-        // Replacement bytes or contradictory role evidence under a retained pin can never become a new authority.
+      } else if (next.manifest !== source.row.manifest) {
+        // Other bytes under the same generation can never become a new authority.
         this.#withdraw(source, dirty);
         source.refused = true;
-      } else if (next.generation !== source.row.generation) {
-        this.#withdraw(source, dirty);
-        this.#sources.delete(id);
       }
     }
 
@@ -171,7 +166,7 @@ export class ExtensionAuthority {
           }
         }
       } else {
-        source = { row: { ...row, features: Object.freeze([...row.features]), views: Object.freeze([...row.views]) }, ordinaryReady: row.ordinaryReady, refused: false };
+        source = { row: { ...row }, ordinaryReady: row.ordinaryReady, refused: false };
         this.#sources.set(row.id, source);
         source.pending = this.#prepare(source);
       }
@@ -595,9 +590,9 @@ export class ExtensionAuthority {
           const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
           const fields = Object.freeze(effective);
           const generation = ++this.#serial;
-          const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerPin: info.ownerPin, ownerGeneration: info.sourceGeneration,
-            contributorPin: peer.source.row.pin, contributorGeneration: peer.source.row.generation, viewExports: peer.source.row.views,
-            featureExports: peer.source.row.features, generation,
+          const { features, views } = peer.source.prepared!; // A contributor is an edge here only while its source is prepared.
+          const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerGeneration: info.sourceGeneration,
+            contributorGeneration: peer.source.row.generation, viewExports: views, featureExports: features, generation,
             declaration: offer, placement: info.declaration.placement, fields, ...(read === undefined ? {} : { read }) });
           rows.set(name, { binding, owner, peer,
             rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } });

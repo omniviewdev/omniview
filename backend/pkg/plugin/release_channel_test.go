@@ -3,11 +3,6 @@ package plugin
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -98,14 +93,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "feature bundle"},
 	})
-	data, err := os.ReadFile(archive)
-	require.NoError(t, err)
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(publicKey)))
-	hash := sha256.Sum256(data)
-	checksum := hex.EncodeToString(hash[:])
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
+	data, checksum, signature := signedArtifact(t, archive)
 
 	var server *httptest.Server
 	var explicitRequests int
@@ -144,7 +132,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	for _, id := range []string{"flux", "explicit"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
 		require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath(id+"/assets"), 0755))
-		_, err = pm.LoadPlugin(id, nil)
+		_, err := pm.LoadPlugin(id, nil)
 		require.NoError(t, err)
 	}
 	pm.records["explicit"].ReleaseChannel = "stable"
@@ -179,14 +167,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "bundle"},
 	})
-	data, err := os.ReadFile(archive)
-	require.NoError(t, err)
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(publicKey)))
-	hash := sha256.Sum256(data)
-	checksum := hex.EncodeToString(hash[:])
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
+	data, checksum, signature := signedArtifact(t, archive)
 	syncWaiting, releaseSync := make(chan struct{}), make(chan struct{})
 	installWaiting, releaseInstall := make(chan struct{}), make(chan struct{})
 	var downloads atomic.Int32
@@ -237,7 +218,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
-	_, err = pm.LoadPlugin("flux", nil)
+	_, err := pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
 
 	syncDone := make(chan struct{})

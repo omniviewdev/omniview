@@ -3,7 +3,6 @@ import type { InstalledPlugin } from './inventory';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
-type Listed = InstalledPlugin & { readonly extension?: Omit<ExtensionSource, 'id' | 'ordinaryReady'> | null; readonly extensionRefused?: boolean };
 export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
 
 /** One instance per mounted window. Never accept query-cache data as proof of a live generation. */
@@ -14,7 +13,7 @@ export class ExtensionWindow {
 
   constructor(private readonly authority: ExtensionAuthority, private readonly pages: PluginStore) {}
 
-  async inventory<T extends Listed>(list: () => Promise<readonly T[]>): Promise<readonly T[]> {
+  async inventory<T extends InstalledPlugin>(list: () => Promise<readonly T[]>): Promise<readonly T[]> {
     const epoch = this.epoch;
     const subscribed = this.live;
     let rows: readonly T[];
@@ -40,20 +39,21 @@ export class ExtensionWindow {
     const sources: ExtensionSource[] = [];
     const owners = new Map<string, string>();
     for (const row of rows) {
-      if (!row.extension || row.extensionRefused === true || row.phase !== 'Running' || !row.enabled || row.origin === 'builtin' || row.incompatible != null) {
+      const { extension } = row;
+      if (!extension || extension.error !== undefined || extension.manifest === undefined || row.phase !== 'Running' || !row.enabled || row.origin === 'builtin' || row.incompatible != null) {
         continue;
       }
 
-      const owner = row.hasPage === true && !!row.extension.pageDigest;
+      const owner = row.hasPage === true;
       if (owner) {
-        owners.set(row.id, row.extension.generation);
+        owners.set(row.id, extension.generation);
       }
 
-      sources.push({ ...row.extension, id: row.id, ordinaryReady: owner && ready.get(row.id) === row.extension.generation });
+      sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest, ordinaryReady: owner && ready.get(row.id) === extension.generation });
     }
 
     this.admitted = owners;
-    // Ordinary page discovery never waits for extension metadata hashing.
+    // Ordinary page discovery never waits for extension metadata to be decoded.
     void this.authority.replaceSources(sources).catch(() => {
       if (epoch === this.epoch) {
         this.authority.clearSources();
@@ -139,8 +139,8 @@ export class ExtensionWindow {
   private readyPages(): Map<string, string> {
     const ready = new Map<string, string>();
     for (const page of this.pages.getSnapshot()) {
-      if (page.phase === 'ready' && page.artifact) {
-        ready.set(page.id, page.artifact.generation);
+      if (page.phase === 'ready' && page.generation !== undefined) {
+        ready.set(page.id, page.generation);
       }
     }
 

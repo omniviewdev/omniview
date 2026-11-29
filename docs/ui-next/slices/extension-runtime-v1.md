@@ -67,7 +67,7 @@ an arbitrary parameters bag or a second plugin router.
   contributor connection, or carry across another tab's params. Omit `connection` only for
   an owner workspace that is genuinely unscoped.
 - **Disclosure:** in v1 the sidebar point has empty input, no condition and no related read.
-  Binding consent is still required. The Body receives `input: {}`, not the location above,
+  The Body receives `input: {}`, not the location above,
   Kubernetes credentials, a cluster client or `ContextV1`. Showing an admin view does not
   authorize administering a cluster. A standalone peer page, if present, stays independent.
 
@@ -148,8 +148,8 @@ address; for the example above:
    Treat a saved face/key as untrusted, not proof of a binding. Keep the existing limits: up to
    50 route entries in memory, 10 around the persisted cursor; no persisted page-local state.
 4. On a deep link, Back/Forward, reopen, window transfer or foreground restore, rebuild from
-   current inventory, owner sidebar declaration, scope, live binding grant and both artifact pins.
-   Background restore/new-tab records a place only. Unknown policy or loading inventory may
+   current inventory, owner sidebar declaration, scope and both source generations.
+   Background restore/new-tab records a place only. A loading inventory may
    show a local pending state, never cached peer content. A valid foreground visit is fresh demand.
    A plain external link uses this tab or creates one if absent; consume it once.
 5. If a *current* binding disappears, immediately unmount the Body, withdraw the leaf, and keep
@@ -168,21 +168,24 @@ deep link or cold restore opens that resource under normal owner selection, neve
 
 ### Admit declarations, not code
 
-1. At install/update, inventory completed, trusted, verified package bytes under the installed
-   plugin ID and artifact digest. `assets/extensions.v1.json` is generated metadata
-   (`schemaVersion: 1`); `assets/extensions.js` holds scalar functions; `assets/views.js` holds
-   named view Bodies. An asset exists only when the author contract requires it.
+1. Any installed, enabled, Running plugin that is not builtin is a source, whatever put its files there: the
+   registry, a local archive, or the development workspace's archive runtime (`--plugin-runtime archive`, which
+   installs the archive it builds). A plugin the workspace links to its source tree (the default runtime) serves
+   its interface from its dev server and publishes no source yet; a later stage (EX2b) serves one from there, and
+   nothing under its `plugins/<id>/assets` is ever read for it. `assets/extensions.v1.json` is generated
+   metadata (`schemaVersion: 1`); `assets/extensions.js` holds scalar functions; `assets/views.js`
+   holds named view Bodies. An asset exists only when the author contract requires it.
    `assets/entry.js`/`contributionV1` remain the [ordinary page seam](n19-plugin-seam.md).
 2. Use the same bounded, closed decoder at build and host admission. Reject unknown members,
    duplicate JSON keys, duplicate local declarations/edges, bad lengths, malformed IDs, surplus
    exports and contradictory contracts. An offer for an absent external owner can be parked;
    absence is not an install or activation request. No discovery by evaluating modules,
    querying plugins, probing missing files or resolving npm packages at run time.
-3. Bind every asset to the **same verified installed artifact**. Reject traversal, overlays,
-   redirects or replacement bytes under an old digest. Bound sizes before parsing, buffering
-   and evaluation. Neither a version string, an event nor a cache-busting URL proves identity.
-   A bad replacement atomically withdraws that source's former extension declarations/work.
-   Keep unrelated sources and independently valid ordinary pages intact.
+3. Bound every read. The native side opens `plugins/<id>/assets` one directory at a time and
+   refuses a link at any step, reads one regular file of at most 256 KiB (the manifest) or 1 MiB
+   (a role module), never blocks on a pipe, and never evaluates, scans or fetches anything. A
+   manifest it cannot read is published with a sentence, not dropped. Keep unrelated sources and
+   ordinary pages intact.
 4. Resolve **explicit** `(qualified point, qualified offer)` edges. The installed point owner
    controls its local mounts. A binding must match the placement, kind, exact protocol major
    and full compiled definition, including optionality and any named read/row contract.
@@ -191,14 +194,20 @@ deep link or cold restore opens that resource under normal owner selection, neve
    belongs to its protocol owner. A disagreement between independently valid sources parks the
    edge, not the whole page. `[package, version, export]` identifies a developer import only.
 
-Check host switch, profile, trust, compatible capability and enabled/Running generation of both
-ends. An owner supplying an ordinary UI adapter must pass ordinary admission too. A peer with
-only scalar features or view Bodies needs no home, page hook, placeholder entry, sidebar or rail.
-No contributor can claim the `host` identity, install a dependency or recursively invoke a peer.
+Every load of a plugin gets a new **generation**, a random token the host issues natively. The
+renderer fences every placement, demand, module read and related read by it: a reload, an update,
+a reinstall or a rebuild retires everything bound to the old generation and swaps the new one in
+place, and a module read or an answer for a retired generation is dropped, never accepted. This is
+the whole fence: no consent, grant, pin, digest or signature stands between an installed plugin and
+its extension points (decision A28).
 
-**Production trust boundary.** Extension admission starts with a completed, verified registry archive. A development overlay, an unsigned local install, and an older installation without a verified inventory cannot establish an extension source. None acquires trust by declaring a digest. Ordinary pages keep their existing admission path.
-
-For an extension owner, ordinary page admission also names the active installation generation. Its entry and relative chunks resolve under the verified package, not the mutable plugin URL. A route-less contributor has no ordinary page to load. The catalogue can describe a point before its owner page is ready; that does not make the point eligible.
+Check the compatible capability and the enabled, Running generation of both ends. An owner
+supplying an ordinary UI adapter must pass ordinary admission too, and its page is loaded again
+when its generation changes: a page places only the points of the generation it was loaded for. A
+peer with only scalar features or view Bodies needs no home, page hook, placeholder entry, sidebar
+or rail, and a route-less contributor has no ordinary page to load. The catalogue can describe a
+point before its owner page is ready; that does not make the point eligible. No contributor can
+claim the `host` identity, install a dependency or recursively invoke a peer.
 
 ### Form one binding's projection
 
@@ -321,7 +330,7 @@ that opts in. Never mirror a tab item into the emulator, or register a global `c
 2. **Open on the hit session.** Right click, Menu key or Shift+F10 resolves that trigger's
    session and surface without activating a different terminal. On the body, honor the native
    input and mouse rules first. Keep built-ins available immediately. Consult only that
-   session's owner adapter, behind its own boundary and after static point/consent screening.
+   session's owner adapter, behind its own boundary and after static point screening.
    The owner revalidates the authorized resource and returns `{extensionScopeKey, extensionRoot, outlet}` or
    nothing. Match the current row's full resource identity and connection to launch. No witness or usable projection: no contributed rows.
    In a split terminal, each visible pane can offer its own body menu. Moving focus to a sibling
@@ -362,7 +371,7 @@ See the [Service example](extension-view-scenarios.md) for what constitutes an a
    explicitly sets `requestRead: true`. Neither the mount grant, its scalar fields nor a peer
    supplying the same read ID authorizes rows.
 2. The host broker dispatches **native `ReadRelatedV1`** only on current selection, under
-   separate consent for that exact read/binding and both pins. Derive authenticated principal,
+   the owner-declared read ID and both current source generations. Derive authenticated principal,
    owner, operation, connection and verified root object/incarnation from the private mount.
    The peer supplies no query/resource ID, filters, cursor, callback or token.
    The owner obtains an opaque `ExtensionRootV1` via owner-only `extensionRootOf(record)` from
@@ -399,8 +408,8 @@ them. On mount loss withdraw the whole Body. Fence late values **and errors** in
 
 | Lifetime | Opens when | Fence immediately on |
 |---|---|---|
-| Source | Manager inventory and pinned bytes agree on a Running installation. | Stop/disable, crash, reload/rebuild, update/uninstall, ambiguous reconnect. |
-| Binding | Exact compatible pair, valid policy revision and no disable. | Either pin/lifetime changes, revocation/reissue or effective disclosure changes. |
+| Source | Manager inventory lists a Running, enabled load, and its generation is the one the window holds. | Stop/disable, crash, reload/rebuild, update/uninstall, ambiguous reconnect. |
+| Binding | Exact compatible pair and no disable. | Either source generation changes, or effective disclosure changes. |
 | Placement | Current visible owner outlet recognizes the authorized scope. | Hide/deselect, object or connection replacement, holder change, superseding visit. |
 | Demand | One actual selection or one visible automatic section needs work. | Superseding request, invalid placement/binding, timeout or window teardown. |
 
@@ -437,7 +446,7 @@ field grant must retire local Body state that could otherwise keep displaying wi
 | Visible admitted section, or chosen `info` item | `assets/extensions.js`; call only the named export `(input, signal)` | Other functions, Bodies or arbitrary result renderers |
 | Visible selected sidebar/detail view | `assets/views.js`; mount only the named Body as a component. Run a requested read through the broker only. | Contributor landing, ordinary page hook or generic runtime/data backend |
 
-Preflight fixed pinned assets. The scalar module is self-contained and dependency-free at its
+Read the fixed assets of the current generation only. The scalar module is self-contained and dependency-free at its
 boundary. The view module may share **only** the author contract's React/JSX and kit surface,
 not the broader ordinary page allowlist, a second React, shell objects or a backend runtime.
 No contributor-supplied loader, remote URL, follow-on import, global style or top-level
@@ -494,7 +503,7 @@ not suffice. Enforce limits before I/O at host and client; do not trust `Content
 
 Reserve at most two hints/window, 32 KiB each, one attempt per contributor lifetime, 750 ms
 read deadline and 15 s retention. Drop hints on expiry, revoke or unload. Demand may use a
-completed, pinned hint with no second read. Cancel unfinished warmth and use the normal demand
+completed hint of the same source generations with no second read. Cancel unfinished warmth and use the normal demand
 path immediately. Warming failure does not fail a binding.
 
 ### Release measurements
@@ -543,7 +552,7 @@ the gate after measuring.
   kill switch plus a startup override (`OMNIVIEW_DISABLE_UI_EXTENSIONS=1`, proposed) bypass
   extension activation even with an unusable renderer. No imports, mounts, reads, hints or
   dispatch. Keep ordinary pages, native menus, Back and operator controls. Restart under the
-  override for a clean JS realm. Re-enable only explicitly, with current policy/pins.
+  override for a clean JS realm. Re-enable only explicitly.
 
 ## Release conformance
 
@@ -560,7 +569,7 @@ fail its named assertion rather than dying earlier on an unrelated import.
 | Related read, permission change and same-name replacement | Check both directions against independently authorized evidence; test complete-empty, partial, truncated, denied, slow and failed reads. Forge a root/citation, change subject/connection/UID or revoke mid-read: no stale/private rows or counts. Missing read grant never calls the backend. |
 | Two same-labelled Pod sessions; B right-clicked with A active | Each menu uses B's live origin, including when A's document shows another cluster. Verify separate header/body grants, native items first, mouse reporting and keyboard/Escape. Listing makes no contributor call and reads no terminal data **for an offer**. Close, reopen, take over or reattach B while menu open; stale click cannot operate on A, B or a replacement. |
 | Native fallback and menu destination | Local shell, restored/held session without proof, stale attributes or ungranted fields: native actions only. Select one `info`, then another: only current result is announced. `openView` cannot smuggle a URL, foreign page, wrong object, denied destination, command, clipboard operation or terminal access. |
-| Admission, ordering and consent | Page-only and route-less packages work. Reverse install/grant order, reuse a protocol at two points, duplicate labels and collide with an owner key. Bad pins/shape, surplus export, incompatible major or policy race never publish; the healthy sibling retains its DOM, focus and subscription. |
+| Admission and ordering | Page-only and route-less packages work. Reverse install order, reuse a protocol at two points, duplicate labels and collide with an owner key. Bad shape, surplus export, incompatible major or a reload race never publish; the healthy sibling retains its DOM, focus and subscription. |
 | Reentrancy, stale work and failure | Use getters/proxies, wrong types and oversized results; never inspect denied fields or raw throws. Delay success **and failure** past A → B → A, hide, revoke/regrant, unload or window teardown. Shared import may finish for another live mount but cannot resurrect the retired one. |
 | Budgets, inspection, kill switch | Exercise N and N+1, read and code timeouts, hint expiry, noisy terminal output and cold catalogue. Disable one binding, then all. No hidden work, duplicate activation or owner displacement; blocked code cannot overwrite healthy output. Run the paired native measures above. |
 

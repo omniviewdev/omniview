@@ -57,8 +57,8 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
       const feed = sessions.feedOf(id);
       const bound = feed && shells.originOf(feed);
       const useOutlet = bound?.entry.contribution.panel?.sessions?.terminal?.useMenuOutlet;
-      const artifact = bound?.entry.artifact;
-      if (!bound || !feed || !useOutlet || !artifact || !authority.hasMenuBindings(bound.entry.id, artifact.generation)) {
+      const generation = bound?.entry.generation;
+      if (!bound || !feed || !useOutlet || generation === undefined || !authority.hasMenuBindings(bound.entry.id, generation)) {
         return builtins;
       }
 
@@ -90,7 +90,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         const visible = surface === 'session-tab' ? panel.selectors.shown(state)?.tool === 'terminal' : panel.selectors.isShown(state, id);
         return phase !== 'closed' && !document.hidden && visible &&
           clicked?.tool === 'terminal' && clicked.plugin === entry.id && clicked.state === 'running' && sessions.feedOf(id) === feed &&
-          shells.originOf(feed) === bound && bound.current() && (!witness || witness.current()) && authority.hasMenuBindings(entry.id, artifact.generation);
+          shells.originOf(feed) === bound && bound.current() && (!witness || witness.current()) && authority.hasMenuBindings(entry.id, generation);
       };
 
       if (!current()) {
@@ -164,7 +164,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           return false;
         }
 
-        // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the pinned target.
+        // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
         if (binding === chosen && handed) {
           return handed === target;
         }
@@ -334,7 +334,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           navigation = nav;
           const point = value && `${entry.id}/${value.outlet.point}`;
           const info = point && authority.declaredPoint(point);
-          if (value?.extensionScopeKey !== extensionScopeKey || !point || !info || info.ownerPin !== artifact.pin || info.sourceGeneration !== artifact.generation || info.declaration.placement !== 'context-menu') {
+          if (value?.extensionScopeKey !== extensionScopeKey || !point || !info || info.sourceGeneration !== generation || info.declaration.placement !== 'context-menu') {
             if (placement) {
               close();
             }
@@ -391,7 +391,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         stops.push(() => {
           document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', close); window.removeEventListener('blur', close);
         },
-        panel.subscribe(lost), sessions.subscribeFeeds(lost), bound.onRetire(close), authority.subscribeMenuBindings(entry.id, artifact.generation, lost));
+        panel.subscribe(lost), sessions.subscribeFeeds(lost), bound.onRetire(close), authority.subscribeMenuBindings(entry.id, generation, lost));
         if (!current()) {
           close();
         } else {

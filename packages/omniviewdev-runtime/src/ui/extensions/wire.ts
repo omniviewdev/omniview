@@ -292,7 +292,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
 function manifest(value: unknown, installedId: string): asserts value is Manifest {
   record(value, 'root', ['schemaVersion', 'id', 'points', 'offers', 'bindings']);
   if (value.schemaVersion !== 1) fail('schemaVersion', '1');
-  if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the verified, non-reserved installed source ID');
+  if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
   list(value.points, 'points', 0, MAX_DECLARATIONS);
   list(value.offers, 'offers', 0, MAX_DECLARATIONS);
   list(value.bindings, 'bindings', 0, MAX_DECLARATIONS);

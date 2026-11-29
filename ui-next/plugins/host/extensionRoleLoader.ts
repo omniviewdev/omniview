@@ -30,8 +30,8 @@ type Declare = (publish: Publish) => {
 type Registration = { readonly dependencies: readonly Specifier[]; readonly declare: Declare };
 type Exports = ReadonlyMap<string, Callable>;
 
-/** Native admission parsed the whole AST: exactly one anonymous register, declarative linking, no follow-on import.
- * ReadExtensionAsset checks these same bytes under the verified pin and Running generation. Never call this on a URL. */
+/** The one anonymous `System.register` of a role module's text, linked only to the shared names. ReadExtensionAsset answered these bytes
+ * for the generation of the binding while that load of the plugin was current. Never call this on a URL. */
 function registration(source: string, role: Role): Registration {
   if (typeof source !== 'string' || !source.length || source.length > MAX_BYTES ||
       (source.length > MAX_BYTES / 3 && new Blob([source]).size > MAX_BYTES)) {
@@ -51,7 +51,7 @@ function registration(source: string, role: Role): Registration {
     },
   };
   // Capture the registration lexically instead of installing a global or supplying SystemJS's execution context.
-  // This verified contributor still runs as trusted code in the host realm, not in a sandbox.
+  // This contributor still runs as trusted code in the host realm, not in a sandbox.
   new Function('System', `"use strict";\n${source}`)(system);
   if (!captured) {
     throw unavailable();
@@ -120,7 +120,7 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
   const { PluginManager } = await import('@omniviewdev/runtime/api');
   check();
   const peer = binding.offer.slice(0, binding.offer.indexOf('/'));
-  const read = PluginManager.ReadExtensionAsset(peer, binding.contributorPin, binding.contributorGeneration, role);
+  const read = PluginManager.ReadExtensionAsset(peer, binding.contributorGeneration, role);
   const cancel = () => {
     void read.cancel().catch(() => { /* The lease, not native cancellation, fences the response. */ });
   };
@@ -147,8 +147,8 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
 
 type Current = () => boolean;
 type Flight = { readonly users: Set<Current>; readonly stop: AbortController; readonly result: Promise<Exports> };
-// Different windows and re-admissions (even the same digest after a disconnect) never share this weak key.
-// Cache only code, not a render, selection, invocation or result. The native source owns the lifetime of the key.
+// Different windows and re-admissions (even of the same bytes after a disconnect) never share this weak key.
+// Cache only code, not a render, selection, invocation or result. The prepared source owns the lifetime of the key.
 const bySource = new WeakMap<readonly string[], Exports | Flight>();
 
 function start(binding: ExtensionBinding, role: Role, names: readonly string[]): Flight {
@@ -198,7 +198,7 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
   return flight;
 }
 
-/** The native export list is unique per source lifetime AND role; names, versions and digest strings alone are not keys. */
+/** The export list of a prepared source is unique per source lifetime AND role; names and versions alone are not keys. */
 async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role: Role, signal: AbortSignal): Promise<Callable> {
   const { binding } = demand;
   const current = () => !document.hidden && !signal.aborted && !demand.signal.aborted && authority.current(demand);
@@ -257,7 +257,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   return named;
 }
 
-/** A verified sidebar and a ready object outlet can share code; they never share scope or props. */
+/** A sidebar and a ready object outlet can share code; they never share scope or props. */
 export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
   const { binding } = demand;
   if (binding.placement !== surface || binding.declaration.kind !== 'view' ||

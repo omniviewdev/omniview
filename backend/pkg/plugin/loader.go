@@ -222,21 +222,12 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 
 	// Build the record directly.
 	record = newLoadRecord(id, metadata, opts)
-	var ui *extensionReceipt
-	if opts == nil || opts.archive == nil || opts.archiveRestore {
-		ui = pm.readExtensionReceipt(record)
-	} else {
-		// A candidate can reach Running before the durable marker is committed.
-		// Suppress its ordinary page import as well as all extension authority.
-		ui = new(extensionReceipt)
-		ui.ID = id
-	}
 	if !record.Enabled {
 		record.Phase = lifecycle.PhaseInstalled
 		record.StateMachine.ForcePhase(record.Phase, "plugin disabled")
 		pm.recordsMu.Lock()
 		pm.records[id] = record
-		pm.setExtensionLocked(record, ui)
+		pm.setExtensionLocked(record)
 		pm.recordsMu.Unlock()
 		return record.ToInfo(), nil
 	}
@@ -268,7 +259,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 	record.Backend = backend
 	pm.recordsMu.Lock()
 	pm.records[id] = record
-	pm.setExtensionLocked(record, ui)
+	pm.setExtensionLocked(record)
 	pm.recordsMu.Unlock()
 	if ctrl, ok := pm.connlessControllers[sdktypes.CapabilityTools].(interface{ Refresh() }); ok {
 		ctrl.Refresh()

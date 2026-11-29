@@ -1,11 +1,9 @@
-import { webcrypto } from 'node:crypto';
-import { TextEncoder } from 'node:util';
 import { LinkProvider } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useContext } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelProvider, useMaybePanel } from '../../shell/panel/context';
 import { useMaybeRenaming } from '../../shell/panel/renaming';
 import { staticPanel } from '../../shell/panel/testing';
@@ -54,14 +52,14 @@ const point = 'workspace/sidebar';
 const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as const;
 function pointSource(placement: 'sidebar' | 'detail-tab'): ExtensionSource {
   return {
-    id: 'workspace', pin: `sha256:${'a'.repeat(64)}`, generation: 'owner-1', ordinaryReady: true, features: [], views: [],
+    id: 'workspace', generation: 'owner-1', ordinaryReady: true,
     manifest: JSON.stringify({ schemaVersion: 1, id: 'workspace', points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement,
       contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
   };
 }
 
 const peer: ExtensionSource = {
-  id: 'peer', pin: `sha256:${'b'.repeat(64)}`, generation: 'peer-1', ordinaryReady: false, features: [], views: names,
+  id: 'peer', generation: 'peer-1', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: names.map(id => ({ ...protocol, id, label: 'Panel', requests: [] })),
     bindings: names.map(offer => ({ offer, target: point })) }),
 };
@@ -88,10 +86,6 @@ async function host(kind: 'sidebar' | 'detail-tab' = 'sidebar') {
   return { authority, owner, placement, binding, frame, back, ownerLinks };
 }
 
-beforeAll(() => {
-  vi.stubGlobal('crypto', webcrypto);
-  vi.stubGlobal('TextEncoder', TextEncoder);
-});
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   native.read.mockReset().mockImplementation(() => cancellable(Promise.resolve(code)));
@@ -104,14 +98,14 @@ afterEach(() => {
 });
 
 describe('selected owner sidebar Body', () => {
-  it('starts only with a live binding, reads only the pinned views role, and mounts just the named component with frozen empty input', async () => {
+  it('starts only with a live binding, reads only the views role of the loaded generation, and mounts just the named component with frozen empty input', async () => {
     const h = await host();
     const page = render(h.frame('absent'));
     expect(native.read).not.toHaveBeenCalled();
     expect(native.linkReact).not.toHaveBeenCalled();
     page.rerender(h.frame()); // The cold foreground visit now has its first admitted binding.
     const button = await screen.findByRole('button', { name: 'Count 0' });
-    expect(native.read.mock.calls).toEqual([['peer', peer.pin, peer.generation, 'views']]);
+    expect(native.read.mock.calls).toEqual([['peer', peer.generation, 'views']]);
     expect(screen.getByText('input|{}|true|true')).toBeVisible();
     expect(screen.queryByText('Sibling Body')).toBeNull();
     fireEvent.click(button);
@@ -167,7 +161,7 @@ describe('selected owner sidebar Body', () => {
       ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
     }] }) };
     const ids = ['plain', 'requesting'];
-    const source = { ...peer, views: ids, manifest: JSON.stringify({ schemaVersion: 1, id: peer.id, points: [], offers: ids.map(id => ({
+    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 1, id: peer.id, points: [], offers: ids.map(id => ({
       ...proto, id, label: 'Object information', requests: ['name'], ...(id === 'requesting' ? { requestRead: true } : {}),
     })), bindings: ids.map(offer => ({ offer, target })) }) };
     await a.replaceSources([owner, source]);
@@ -203,10 +197,10 @@ describe('selected owner sidebar Body', () => {
     const h = await host('detail-tab');
     const menu = { kind: 'menu', protocol: 'terminal-owner/actions@1', fields: {} };
     const target = 'terminal-owner/menu';
-    const owner: ExtensionSource = { ...h.owner, id: 'terminal-owner', pin: `sha256:${'c'.repeat(64)}`, manifest: JSON.stringify({ schemaVersion: 1, id: 'terminal-owner',
+    const owner: ExtensionSource = { ...h.owner, id: 'terminal-owner', manifest: JSON.stringify({ schemaVersion: 1, id: 'terminal-owner',
       points: [{ ...menu, id: 'menu', label: 'Actions', placement: 'context-menu', contract: { package: '@test/menu', version: '1.0.0', export: 'menu' } }],
       offers: [], bindings: [] }) };
-    const actor: ExtensionSource = { ...peer, id: 'actor', pin: `sha256:${'d'.repeat(64)}`, features: ['info'], views: [], manifest: JSON.stringify({ schemaVersion: 1, id: 'actor',
+    const actor: ExtensionSource = { ...peer, id: 'actor', manifest: JSON.stringify({ schemaVersion: 1, id: 'actor',
       points: [], offers: [{ ...menu, id: 'info', label: 'Information', requests: [], action: { kind: 'info' } }], bindings: [{ offer: 'info', target }] }) };
     await h.authority.replaceSources([h.owner, peer, owner, actor]);
     render(<ExtensionAuthorityContext.Provider value={h.authority}><ExtensionView placement={h.placement} binding={h.binding('panel')} /></ExtensionAuthorityContext.Provider>);
@@ -248,7 +242,7 @@ describe('selected owner sidebar Body', () => {
     expect(h.back).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Count 0' })).toBeVisible();
-    // Remove and readmit the *same pin and native generation*. Its old code cannot be reused across a source lifetime gap.
+    // Remove and readmit the same generation. Its old code cannot be reused across a source lifetime gap.
     act(() => {
       h.authority.retireSource('peer');
     });
@@ -260,6 +254,55 @@ describe('selected owner sidebar Body', () => {
     // Initial visit, Retry after the first reload, and the fresh visit after the second reload each read and link anew.
     expect(native.read).toHaveBeenCalledTimes(3);
     expect(native.linkReact).toHaveBeenCalledTimes(3);
+  });
+
+  it('never runs the code of a replaced load for the new binding', async () => {
+    const h = await host();
+    native.read.mockImplementation((_id: string, generation: string) => cancellable(Promise.resolve(
+      generation === 'peer-2' ? code.replace('\'Count \'', '\'Replaced \'') : code,
+    )));
+    const page = render(h.frame());
+    await screen.findByRole('button', { name: 'Count 0' });
+    expect(native.read.mock.calls).toEqual([['peer', 'peer-1', 'views']]);
+    await act(async () => {
+      await h.authority.replaceSources([h.owner, { ...peer, generation: 'peer-2' }]);
+    });
+    expect(screen.queryByRole('button', { name: 'Count 0' })).toBeNull();
+    page.rerender(h.frame('panel', 2));
+    expect(await screen.findByRole('button', { name: 'Replaced 0' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Count 0' })).toBeNull();
+    expect(native.read.mock.calls).toEqual([['peer', 'peer-1', 'views'], ['peer', 'peer-2', 'views']]);
+    expect(native.linkReact).toHaveBeenCalledTimes(2);
+  });
+
+  it('retires a mounted view whose source was rebuilt while its code was being read', async () => {
+    const started = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<string>();
+    const request = cancellable(late.promise);
+    const executed = vi.fn();
+    vi.stubGlobal('__executed', executed);
+    native.read.mockImplementationOnce(() => {
+      started.resolve();
+      return request;
+    });
+    const h = await host();
+    const begin = vi.spyOn(h.authority, 'beginDemand');
+    render(h.frame());
+    await started.promise;
+    const demand = begin.mock.results[0].value;
+    expect(demand.signal.aborted).toBe(false);
+    await act(async () => {
+      await h.authority.replaceSources([h.owner, { ...peer, generation: 'peer-2' }]);
+    });
+    expect(demand.signal.aborted).toBe(true);
+    await act(async () => {
+      late.resolve('__executed("top");System.register([],function(ex){__executed("declare");return {execute:function(){__executed("execute");ex({panel:function(){return null;},sibling:function(){return null;}});}};});');
+    });
+    expect(executed).not.toHaveBeenCalled();
+    expect(native.linkReact).not.toHaveBeenCalled();
+    expect(request.cancel).toHaveBeenCalledOnce();
+    expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'View content' })).toBeNull();
   });
 
   it.each(['success', 'failure'])('fences a late native %s across withdrawal, reload and fresh Retry', async outcome => {
