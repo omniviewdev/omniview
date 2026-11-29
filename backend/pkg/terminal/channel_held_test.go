@@ -57,8 +57,9 @@ func TestAPageThatStopsAcknowledgingIsNeverSentPastTheWindowAcrossStallReleases(
 	// the stall; it is made again until the host counts the release, because the sender's stamp of the gap's progress may come after
 	// an advance (an advance that finds nobody waiting is harmless: it only makes the page idler).
 	acks := []uint64{0, 4096, 1, 17000, 513, 20000}
+	const cycles = 4
 	waitSenderParked(t, f)
-	for round := range 4 * len(acks) {
+	for round := range cycles * len(acks) {
 		ack := acks[round%len(acks)]
 		page.waitBytes(int(window + acked))
 		releases := s.channelStats().stallReleases
@@ -79,8 +80,18 @@ func TestAPageThatStopsAcknowledgingIsNeverSentPastTheWindowAcrossStallReleases(
 		}
 	}
 
+	// How much the shell wrote is a count and not a time: the writer is driven, a release at a time, until it has written more than
+	// four rings, and only then is the precondition checked. (How much it writes between two releases depends on the load: a run
+	// under load wrote 3.9 rings in the 24 releases above.)
+	waitHost(t, s, page, "the shell never wrote more than four rings", func(st channelStats) bool {
+		if st.end > 4*ring {
+			return true
+		}
+		clock.Advance(m.channel.stall)
+		return false
+	})
 	stats := s.channelStats()
-	assert.GreaterOrEqual(t, stats.stallReleases, uint64(24), "the shell was let go 24 times")
+	assert.GreaterOrEqual(t, stats.stallReleases, uint64(cycles*len(acks)), "the shell was let go once for each round")
 	assert.Greater(t, stats.end, 4*ring, "and wrote more than four rings, so that the ring overwrote")
 	t.Logf("shell wrote %d bytes (%.1f rings), let go %d times, ring overwrote %d; page handed %d, acknowledged %d, window %d", stats.end, float64(stats.end)/float64(ring), stats.stallReleases, stats.overwritten, delivered(), acked, window)
 	guarded(t, "past-the-window", func() {
