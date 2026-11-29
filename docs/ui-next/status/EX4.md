@@ -1,7 +1,7 @@
 # EX4 · Attribute failures, keep refusal sentences, record timings, feed Problems
 
 - Goal: every refusal, failure and slow record of an extension is attributed to `<plugin>/<offer>` at `<owner>/<point>`, kept in one catalogue that the later Extensions page (EX5b) reads, and listed in Problems. Two items earlier reviews gave this stage: a per-contributor limit at a point, so that one plugin's offers cannot hide another's (EX1 review, finding 2), and a sentence on screen for the refusal and for a thrown view (EX3 notes). Decision A28 (the owner, 2026-11-29): "using bad extensions is on them for now", so the host says whose fault it is.
-- Worktree: `~/Repos/omniviewdev/worktrees/ex4-attribution`. Branch: `ext/ex4-attribution`, cut from `origin/main` a16ea0c85 and rebased onto de889511b (EX3 is in it: #850).
+- Worktree: `~/Repos/omniviewdev/worktrees/ex4-attribution`. Branch: `ext/ex4-attribution`, cut from `origin/main` a16ea0c85 and rebased onto cf7471bb8 (EX3, #850, and EX7a, #852, are in it).
 - Plan: EX4 of the extension fix plan (`~/Notes/omniview/ext-fix-plan.md`, not in the repo). Track file: `status/EX.md`.
 - Repos: host only (TypeScript). No Go change, no SDK tag, no contract change: plugins need not re-vendor.
 
@@ -13,6 +13,7 @@
 - 2026-11-29 Problems: `extensionConditions` in `conditions.ts`, one producer (`extensions`) in `panelTools.ts`, handed the authority by `PluginHost`.
 - 2026-11-29 Seam: phase `extensions` gains one assertion (the boundary's sentence, and Problems lists the view that threw as an error and `stale` as a warning) and its control `problems-listed`.
 - 2026-11-29 Review round (Main, eleven items): below, "Review round". The catalogue became a cheap store (one revision, one announcement), Problems no longer builds it, the limits became a table per placement, and a plugin's own words pass the host's text gate.
+- 2026-11-29 Rebase onto EX7a (#852): one textual conflict, in `seam.check.mjs` (the table of controls and the flow after the `broken` step), resolved by keeping both stages' lines. The packages had to be rebuilt (EX7a changed the kit's `PageHeader`); after that both tsc projects and every `ui-next` test passed unchanged. The header menu's per-contributor limit comes through `eligible`, which `contributedMenu` asks: no second cap exists on the header, overview or terminal path, and the test EX7a left to this stage is in `PluginHost.detailOutlets.test.tsx`.
 
 ## What was added
 
@@ -76,16 +77,16 @@ Each guard was mutated and its test failed, with every other mutant's tests gree
 ## Left for later stages
 
 - **Notes from the review (no code).** Problems gets **one row per incompatible offer**: collapse them per plugin in EX5b if that is noisy. A quarantined contributor (a feature call that timed out suppresses new calls of that generation's feature role) **hides its sibling cards silently**: show it in the inspector, EX5b. The `off` state is produced by EX5a.
-- **EX6 / EX7a.** EX6 deletes the `edge.when` and sidebar clause in `#resolve` and moves sidebar leaves onto `eligible`: then `sidebarGroup`'s local count can go. EX7a plans a per-contributor cap of three in `eligible` for menus: it is here, for every placement (told to EX7a); its helper only has to keep the twelve of a menu.
+- **EX6.** EX6 deletes the `edge.when` and sidebar clause in `#resolve` and moves sidebar leaves onto `eligible`: then `sidebarGroup`'s local count can go. **EX7a (merged)** relies on `eligible` for its caps and adds none of its own, so the header, overview and terminal menus all get the menu limit (3 of one contributor, 12 in all); "shows at most three items of one contributor in the owner's header menu…" fails alone when the menu limit is made 12. A route-less contributor's items are still named by its id in a menu (the surfaces' `acts.name` uses the plugin entries); `authority.sourceName(id)` is there for them.
 - **EX5a/EX5b.** `ExtensionStage` keeps `command` for EX8. The Extensions page reads `catalogue()` and `diagnostics`; it subscribes with `subscribeCatalogue` and the diagnostics for timings.
 - **`over` is only what is sure.** An offer with a condition that a placement drops because its contributor already shows its limit, and a menu's offers past the limit, are not recorded: a read must not write, and neither case is knowable without a placement.
 - **API document** (`extension-api-v1.md`): not re-read for fan-out wording; EX11 consolidates it.
 
-## Verification (2026-11-29, macOS arm64, worktree root, on the tree rebased onto de889511b)
+## Verification (2026-11-29, macOS arm64, worktree root, on the tree rebased onto cf7471bb8)
 
-- `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json`: no errors. `eslint ui-next packages/kit --report-unused-disable-directives`, `pnpm lint:ui-policy`, `pnpm lint:css`: clean. `pnpm --filter @omniviewdev/kit run verify`: ok (the kit is unchanged, so no `refresh`). `node --test scripts/react-compiler.test.mjs`: 13 of 13. `node scripts/ci/seam-shards.mjs check`: ok (32 phases, 278 controls, 27 units).
-- `pnpm test` (root): 517 files passed, 1 skipped; 12,002 tests passed, 3 skipped.
-- Real host (server mode, `OMNIVIEW_UI=next task build:server` rebuilt, `env -i PATH HOME ENGINES=webkit,chromium`, load average 23 at the start, rule 27): phase `extensions` passes in WebKit (9.5 s) and Chromium (7.1 s). `SEAM_CONTROL=extensions`: all 16 controls detected in both engines (exit 0), among them `problems-listed`; `SEAM_CONTROL=problems-listed SEAM_REMOVE=problems-listed`: "NOT DETECTED … with its assertion removed, as it must be" in both (exit 0). What the new assertion sees: the tab of `broken` says "View unavailable" and "Seam Extension Peer › Broken failed in Seam Extension Owner › Detail tabs: This view fails on purpose" with the owner's tabs intact, and Problems lists "Extension failed" (an error) and "Extension incompatible" (a warning, the `stale` offer with its "Rebuild …" sentence). A screenshot of the first real-host run is `/tmp/ex4/problems-chromium.png`.
+- `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json`: no errors. `eslint ui-next packages/kit --report-unused-disable-directives`, `pnpm lint:ui-policy`, `pnpm lint:css`: clean. `pnpm --filter @omniviewdev/kit run verify`: ok (the kit is unchanged, so no `refresh`). `node --test scripts/react-compiler.test.mjs`: 13 of 13. `node scripts/ci/seam-shards.mjs check`: ok (32 phases, 281 controls, 27 units). The CI scripts' own tests (`node --test scripts/ci/*.test.mjs`): 283 of 283.
+- `pnpm test` (root): 518 files passed, 1 skipped; 12,030 tests passed, 3 skipped.
+- Real host (server mode, `OMNIVIEW_UI=next task build:server` rebuilt, `env -i PATH HOME ENGINES=webkit,chromium`, load average 18 at the start of the seam runs, rule 27): phase `extensions` passes in WebKit (8.7 s) and Chromium (7.0 s). `SEAM_CONTROL=extensions`: all 19 controls (EX3's, `problems-listed` and EX7a's `menu-own`, `header-keyboard` and `menu-alone`) detected in both engines (exit 0); `SEAM_CONTROL=problems-listed SEAM_REMOVE=problems-listed`: "NOT DETECTED … with its assertion removed, as it must be" in both (exit 0). What the new assertion sees: the tab of `broken` says "View unavailable" and "Seam Extension Peer › Broken failed in Seam Extension Owner › Detail tabs: This view fails on purpose" with the owner's tabs intact, and Problems lists "Extension failed" (an error) and "Extension incompatible" (a warning, the `stale` offer with its "Rebuild …" sentence).
 
 ## Not verified
 
