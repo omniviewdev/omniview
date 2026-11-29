@@ -45,6 +45,7 @@ describe('the cause of a failure as a sentence', () => {
     const detail = 'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none/sh": not found; /bin/bash: not found';
     expect(causeSentence({ stage: 'start', code: 'SHELL_UNAVAILABLE', message: detail })).toBe(`No shell could be started. ${detail}.`);
     expect(causeSentence({ stage: 'start', code: 'SHELL_UNSUPPORTED', message: 'unsupported terminal shell "/bin/cat"' })).toBe('This program is not a shell Omniview starts. unsupported terminal shell "/bin/cat".');
+    expect(causeSentence({ stage: 'start', code: 'LAUNCH_ENVIRONMENT_UNRECORDED', message: 'Restart Omniview.' })).toBe('The host did not record the environment it was launched with, so it starts no shell. Restart Omniview.');
     expect(causeSentence({ stage: 'start', code: 'START_FAILED', message: 'Failed to start terminal' })).toBe('Couldn\'t start the terminal. Failed to start terminal.');
     expect(causeSentence({ stage: 'start', message: 'Failed to start terminal' })).toBe('Couldn\'t start the terminal. Failed to start terminal.');
   });

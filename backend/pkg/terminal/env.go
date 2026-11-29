@@ -85,45 +85,9 @@ func terminalEnvironment(base []string, shellPath, dir, version string) []string
 	return environment
 }
 
-// hostPrivatePrefixes and hostPrivateNames are the variables of the launch environment that are not the
-// user's and have no place in a terminal's:
-//
-//   - the host's own: OMNIVIEW_*, PLUGIN_*, GOWORK (the host keeps its plugin builds apart from the user's
-//     Go workspace with GOWORK=off, which must not reach the user's go commands), and what a dev supervisor
-//     hands the host (WAILS_*, which include the MCP bearer token, and FRONTEND_DEVSERVER_URL);
-//   - what describes the terminal or multiplexer the host was launched from, which is not this terminal:
-//     its size (COLUMNS, LINES), its multiplexer (TMUX, TMUX_PANE, STY) and its emulator (VTE_VERSION,
-//     TERM_SESSION_ID, ITERM_*, LC_TERMINAL*, KITTY_*, WEZTERM_*, ALACRITTY_*, GHOSTTY_*, VSCODE_*,
-//     TERMINAL_EMULATOR, WT_SESSION, WT_PROFILE_ID): a shell that finds ITERM_SESSION_ID loads iTerm's
-//     integration and writes its escape sequences into this terminal.
-//
-// This list is not what keeps a variable the host added after launch out: the shell does not start from
-// the process environment at all, so nothing the host sets after it launched is in it. It is what keeps out
-// what the host was LAUNCHED with that is not the user's.
-//
-//nolint:gochecknoglobals // Fixed tables of names, read only.
-var (
-	hostPrivatePrefixes = []string{
-		"OMNIVIEW_", "PLUGIN_", "WAILS_", "ITERM_", "KITTY_", "WEZTERM_", "ALACRITTY_", "GHOSTTY_", "VSCODE_", "LC_TERMINAL",
-	}
-	hostPrivateNames = map[string]bool{
-		"GOWORK": true, "FRONTEND_DEVSERVER_URL": true,
-		"COLUMNS": true, "LINES": true, "TMUX": true, "TMUX_PANE": true, "STY": true,
-		"VTE_VERSION": true, "TERM_SESSION_ID": true, "TERMINAL_EMULATOR": true, "WT_SESSION": true, "WT_PROFILE_ID": true,
-	}
-)
-
-func hostPrivate(key string) bool {
-	if hostPrivateNames[key] {
-		return true
-	}
-	for _, prefix := range hostPrivatePrefixes {
-		if strings.HasPrefix(key, prefix) {
-			return true
-		}
-	}
-	return false
-}
+// hostPrivate says whether the host's own or the launching terminal's variable has no place in a terminal's environment
+// (shellenv.HostPrivate: one list serves the shell and the login probe).
+func hostPrivate(key string) bool { return shellenv.HostPrivate(key) }
 
 // defaultLocale is a UTF-8 locale every installation of the platform has: macOS ships en_US.UTF-8, and
 // C.UTF-8 is in glibc since 2.35 and in Debian and Ubuntu before it.

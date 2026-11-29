@@ -21,6 +21,8 @@ function startWords(code: string | undefined): string | undefined {
       return 'No shell could be started';
     case 'SHELL_UNSUPPORTED':
       return 'This program is not a shell Omniview starts';
+    case 'LAUNCH_ENVIRONMENT_UNRECORDED':
+      return 'The host did not record the environment it was launched with, so it starts no shell';
     case undefined:
     default:
       return undefined;

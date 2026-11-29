@@ -104,7 +104,7 @@ func newTestManager(t *testing.T) (*Manager, *recorder) {
 	t.Setenv("HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := newRecorder()
-	m := NewManager(ctx, logging.NewNop(), rec)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), rec))
 	t.Cleanup(func() {
 		for _, s := range m.running() {
 			_ = m.CloseSession(s)

@@ -63,7 +63,7 @@ type Manager struct {
 	// base is the environment a shell starts from (shellenv.LaunchEnvironment), resolve picks the shell
 	// (shellenv.Resolve) and probe says how the host's login-environment probe went (shellenv.Probe):
 	// fields, so that a test can state a machine. Nothing else changes them.
-	base    func() []string
+	base    func() ([]string, error)
 	resolve func(command []string) (string, []string, error)
 	probe   func() shellenv.ProbeResult
 
@@ -545,7 +545,11 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	if err != nil {
 		return nil, err
 	}
-	env, err := instance.RestoreNativeChildEnvironment(m.base())
+	launched, err := m.base()
+	if err != nil {
+		return nil, launchEnvironmentError(err)
+	}
+	env, err := instance.RestoreNativeChildEnvironment(launched)
 	if err != nil {
 		return nil, startError(err)
 	}

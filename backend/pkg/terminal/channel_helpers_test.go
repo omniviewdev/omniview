@@ -755,7 +755,7 @@ func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *pa
 	t.Setenv("HOME", t.TempDir())
 	sink := newPageSink()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	if limits != nil {
 		limits(&m.channel)
 	}

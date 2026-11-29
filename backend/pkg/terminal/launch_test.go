@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"testing"
 
@@ -22,4 +23,16 @@ func TestANewManagerStartsShellsFromTheLaunchEnvironment(t *testing.T) {
 	m := NewManager(ctx, logging.NewNop(), newChunkSink())
 	assert.Equal(t, reflect.ValueOf(shellenv.LaunchEnvironment).Pointer(), reflect.ValueOf(m.base).Pointer(),
 		"the environment a shell starts from is shellenv.LaunchEnvironment")
+}
+
+// recordedEnvironment is a launch environment a test hands a manager: what the host recorded at launch.
+func recordedEnvironment(environment func() []string) func() ([]string, error) {
+	return func() ([]string, error) { return environment(), nil }
+}
+
+// liveEnvironment makes a manager start its shells from the test process's environment, which a test sets
+// (HOME, PATH) with t.Setenv. Only a test may: the host's manager reads shellenv.LaunchEnvironment and nothing else.
+func liveEnvironment(m *Manager) *Manager {
+	m.base = recordedEnvironment(os.Environ)
+	return m
 }
