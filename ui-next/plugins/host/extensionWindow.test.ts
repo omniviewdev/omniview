@@ -14,6 +14,14 @@ const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external
   }] }),
 } };
 
+/** The owner with its page and a route-less peer that offers one gauge at the owner's `usage` point, at one native generation. */
+function pair(generation = 'one') {
+  const owner = { ...source, hasPage: true, extension: { ...source.extension, generation, pageDigest: source.extension.pin } };
+  const peer = { ...source, id: 'peer', extension: { ...source.extension, generation, pin: `sha256:${'2'.repeat(64)}`, features: ['gauge'],
+    manifest: JSON.stringify({ schemaVersion: 1, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'visuals/utilization@1', requests:['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
+  return [owner, peer];
+}
+
 describe('window admission', () => {
   beforeEach(() => {
     vi.stubGlobal('crypto', webcrypto); 
@@ -32,15 +40,12 @@ describe('window admission', () => {
       clearBundle: vi.fn(), log: vi.fn(),
     });
     const bridge = new ExtensionWindow(authority, pages);
-    const owner = { ...source, hasPage: true, extension: { ...source.extension, pageDigest: source.extension.pin } };
-    const peer = { ...source, id: 'peer', extension: { ...source.extension, pin: `sha256:${'2'.repeat(64)}`, features: ['gauge'],
-      manifest: JSON.stringify({ schemaVersion: 1, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'visuals/utilization@1', requests:['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
     const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
       fn(true);
       return vi.fn();
     });
     try {
-      const rows = await bridge.inventory(async () => [owner, peer]);
+      const rows = await bridge.inventory(async () => pair());
       await vi.waitFor(() => {
         expect(authority.declaredPoint('owner/usage')).toBeTruthy();
       });
@@ -58,25 +63,89 @@ describe('window admission', () => {
     }
   });
 
+  it('withdraws every contribution when the events transport is lost, admits no read that finishes while it is down, and admits again from a fresh read on reconnect', async () => {
+    const authority = new ExtensionAuthority();
+    const replace = vi.spyOn(authority, 'replaceSources');
+    const pages = new PluginStore({ importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: acme() }), clearBundle: vi.fn(), log: vi.fn() });
+    const bridge = new ExtensionWindow(authority, pages);
+    const refresh = vi.fn();
+    let transport!: (connected: boolean) => void;
+    const stop = bridge.listen({ On: () => vi.fn() }, refresh, fn => {
+      transport = fn;
+      fn(true);
+      return vi.fn();
+    });
+    const admit = async (generation: string) => {
+      for (const page of describePlugins(await bridge.inventory(async () => pair(generation)))) {
+        await pages.load(page);
+      }
+
+      await vi.waitFor(() => {
+        expect(authority.point('owner/usage')).toHaveLength(1);
+      });
+      return authority.point('owner/usage')[0];
+    };
+
+    try {
+      const binding = await admit('one');
+      const outlet = { owner: 'owner', point: 'owner/usage', placement: 'overview-section' as const, visible: true, ready: true, visit: {},
+        subject: 'item', scopeKey: 'first', context: { used: 1, capacity: 2 } };
+      const placement = authority.setPlacement({}, outlet)!;
+      const demand = authority.beginDemand(placement, binding)!;
+      expect(authority.current(demand)).toBe(true);
+
+      const gate = Promise.withResolvers<void>();
+      const inFlight = bridge.inventory(async () => {
+        await gate.promise;
+        return pair();
+      }); // A read the socket outlives.
+      replace.mockClear();
+      transport(false);
+      expect(authority.declaredPoint('owner/usage')).toBeUndefined();
+      expect(authority.point('owner/usage')).toEqual([]);
+      expect(demand.signal.aborted).toBe(true);
+      expect(authority.current(demand)).toBe(false);
+      expect(authority.beginDemand(placement, binding)).toBeUndefined();
+      expect(authority.setPlacement({}, outlet)).toBeUndefined();
+
+      // A read that finishes while the transport is down still lists the plugins, and neither it nor one started while down reaches the authority.
+      gate.resolve();
+      await expect(inFlight).resolves.toHaveLength(2);
+      await expect(bridge.inventory(async () => pair())).resolves.toHaveLength(2);
+      expect(replace).not.toHaveBeenCalled();
+
+      refresh.mockClear();
+      transport(true);
+      await vi.waitFor(() => {
+        expect(refresh).toHaveBeenCalledOnce();
+      });
+      const again = await admit('two');
+      expect(again).not.toBe(binding);
+      expect(again.ownerGeneration).toBe('two');
+      expect(authority.beginDemand(placement, again)).toBeUndefined(); // The closed placement never revives.
+      expect(authority.current(demand)).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+
   it('shares discovery with pages, never loads a route-less owner, and fences inventory spanning an unload', async () => {
     const authority = new ExtensionAuthority();
+    const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
     const handlers = new Map<string, Parameters<EventSource['On']>[1]>();
-    let connection: ((online: boolean) => void) | undefined;
     const stop = bridge.listen({ On: (name, cb) => {
       handlers.set(name, cb); return () => {
-        handlers.delete(name); 
-      }; 
-    } },
-    vi.fn(), notify => {
-      connection = notify; notify(true); return () => {
-        connection = undefined; 
-      }; 
+        handlers.delete(name);
+      };
+    } }, vi.fn(), notify => {
+      notify(true);
+      return vi.fn();
     });
     try {
       expect(describePlugins(await bridge.inventory(async () => [source]))).toEqual([]);
       await vi.waitFor(() => {
-        expect(authority.declaredPoint('owner/usage')).toBeTruthy(); 
+        expect(authority.declaredPoint('owner/usage')).toBeTruthy();
       });
       const pending = Promise.withResolvers<Array<typeof source>>();
       const read = bridge.inventory(async () => pending.promise);
@@ -84,12 +153,9 @@ describe('window admission', () => {
       expect(authority.declaredPoint('owner/usage')).toBeFalsy();
       pending.resolve([source]);
       await expect(read).rejects.toThrow('Plugin inventory changed during read');
-      expect(authority.declaredPoint('owner/usage')).toBeFalsy();
-      connection?.(false);
-      await bridge.inventory(async () => [source]);
-      expect(authority.declaredPoint('owner/usage')).toBeFalsy();
+      expect(replace).toHaveBeenCalledTimes(1); // Only the first read reached the authority; the fenced one never did.
     } finally {
-      stop(); 
+      stop();
     }
 
     expect(handlers.size).toBe(0);

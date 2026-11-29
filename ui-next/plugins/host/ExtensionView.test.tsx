@@ -17,7 +17,7 @@ import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { ExtensionView } from './ExtensionView';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS } from './extensionRoleLoader';
 
-// Only the transport is replaced. Admission, grants, projection, linking, React hooks and kit all use production code.
+// Only the transport is replaced. Admission, projection, linking, React hooks and kit all use production code.
 const native = vi.hoisted(() => ({ read: vi.fn(), linkReact: vi.fn() }));
 vi.mock('@omniviewdev/runtime/api', async load => {
   const api = await load<typeof RuntimeApi>();

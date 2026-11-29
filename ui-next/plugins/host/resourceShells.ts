@@ -217,7 +217,7 @@ export function createResourceShells({ plugins, connections, sessions, activated
       };
 
       origins.set(feed, Object.freeze({ entry, route: locator, connection, extensionScopeKey: scope, current, verify, onRetire, witnessOf }));
-      // A lost origin cannot reappear after a reconnect; only the producer/registry ends a shell. A grant or check never clears a transcript.
+      // A lost origin cannot reappear after a reconnect; only the producer/registry ends a shell. A binding change or check never clears a transcript.
       function withdraw() {
         live = false; origins.delete(feed);
         for (const stop of stops.splice(0)) {

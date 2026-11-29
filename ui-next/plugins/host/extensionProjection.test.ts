@@ -5,7 +5,7 @@ const live = () => true;
 const one: ProjectionRule = { fields: { fact: 'string' }, optional: [], effective: ['fact'], when: undefined };
 
 describe('one binding’s effective scalar projection', () => {
-  it('never enumerates the context or reads, measures, or invokes a denied member, even for an empty grant', () => {
+  it('never enumerates the context or reads, measures, or invokes a member outside the effective set, even for an empty set', () => {
     const denied = vi.fn(() => {
       throw Error('denied'); 
     });
@@ -58,7 +58,7 @@ describe('one binding’s effective scalar projection', () => {
     expect(projectExtension(rule, values, live)).toBeUndefined();
   });
 
-  it('tests a fully granted conjunction using exact types and values; empty string and zero can match', () => {
+  it('establishes that every tested field is effective before reading a value, then tests the conjunction using exact types and values; empty string and zero can match', () => {
     const tested: ProjectionRule = { fields: { a: 'string', b: 'number', c: 'string' }, optional: ['c'], effective: ['a', 'b', 'c'],
       when: [{ field: 'a', equals: '' }, { field: 'b', equals: 0 }] };
     const descriptors = vi.fn(Reflect.getOwnPropertyDescriptor);

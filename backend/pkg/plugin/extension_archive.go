@@ -38,7 +38,7 @@ const (
 )
 
 // Receipt is private host state, never extracted plugin metadata or a load option.
-// No live generation, JS, plugin-supplied path or operator grant is persisted.
+// No live generation, JS or plugin-supplied path is persisted.
 type extensionReceipt struct {
 	Version    int                         `json:"version"`
 	ID         string                      `json:"id"`

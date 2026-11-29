@@ -6,7 +6,7 @@ import { matchesExtension, projectExtension, sameInput, type ExtensionInput, typ
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 
-export type ExtensionPair = { readonly point: string; readonly offer: string };
+type ExtensionPair = { readonly point: string; readonly offer: string };
 
 export type ExtensionBinding = ExtensionPair & {
   readonly ownerPin: string;
@@ -573,7 +573,7 @@ export class ExtensionAuthority {
     const byOffer = this.#edges.get(point);
     const rows = new Map<string, Row>();
     if (owner && byOffer) {
-      // Never scan all installed packages or evaluate a predicate here.
+      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, at most 32. No predicate is evaluated here.
       for (const name of [...byOffer.keys()].sort()) {
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
@@ -582,16 +582,17 @@ export class ExtensionAuthority {
           continue;
         }
 
+        // The decoder and the exact protocol match already keep requests within the owner's fields; the filter is defence in depth.
         const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key));
         if (edge.when?.some(({ field }) => !effective.includes(field))) {
           continue;
         }
 
-        const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
         const previous = before.rows.get(name);
-        if (previous?.owner === owner && previous.peer === peer && sameNames(previous.rule.effective, effective) && previous.binding.read === read) {
-          rows.set(name, previous);
+        if (previous?.owner === owner && previous.peer === peer) {
+          rows.set(name, previous); // The same prepared owner and contributor give the same fields and read.
         } else {
+          const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
           const fields = Object.freeze(effective);
           const generation = ++this.#serial;
           const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerPin: info.ownerPin, ownerGeneration: info.sourceGeneration,
