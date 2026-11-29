@@ -3004,6 +3004,140 @@ describe('the GPU renderer of a real emulator (#698 item 15)', () => {
   });
 });
 
+// The renderer the person chose (#697 step 4, `gpuAcceleration`): `auto` is the GPU's while the terminal is shown with a sticky fall back to the DOM's after two failures, `on` is the GPU's without that fall back (a failure is
+// tried again at the next showing), and `off` is the kill switch: the DOM's renderer for the life of the terminal, and no addon made. Applied live to a terminal that is open. The addon is the mock above (the real one needs a
+// GL context, which jsdom has not; the real contexts are the probe's, in real browsers).
+describe('the renderer the person chose, on a real emulator (#697 step 4)', () => {
+  const make = (gpu?: 'auto' | 'on' | 'off') => createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false, ...(gpu === undefined ? {} : { gpu }) });
+  const live = () => gpus.made.filter((addon) => !addon.disposed).length;
+
+  beforeEach(() => {
+    gpus.made.length = 0;
+    gpus.failNext = 0;
+  });
+
+  it('says what it draws with and how many failures it counted: the DOM at first, the GPU while shown, the DOM after a lost context with one failure', async () => {
+    const engine = make();
+    expect(engine.rendererState()).toEqual({ renderer: 'dom', failures: 0, sticky: false });
+    await engine.setRenderer('gpu');
+    expect(engine.rendererState()).toEqual({ renderer: 'gpu', failures: 0, sticky: false });
+    gpus.made[0]?.lose();
+    expect(engine.rendererState()).toEqual({ renderer: 'dom', failures: 1, sticky: false });
+    engine.dispose();
+  });
+
+  it('is sticky on the DOM after two failures with auto, and says so', async () => {
+    const engine = make('auto');
+    for (let loss = 0; loss < 2; loss += 1) {
+      await engine.setRenderer('gpu');
+      gpus.made[loss]?.lose();
+      await engine.setRenderer('dom');
+    }
+
+    await engine.setRenderer('gpu');
+    expect(engine.rendererState()).toEqual({ renderer: 'dom', failures: 2, sticky: true });
+    engine.dispose();
+  });
+
+  it('makes no addon when it is made off: 40 showings make none, and it draws with the DOM', async () => {
+    const engine = make('off');
+    for (let cycle = 0; cycle < 40; cycle += 1) {
+      await engine.setRenderer('gpu');
+      await engine.setRenderer('dom');
+    }
+
+    expect(gpus.made).toHaveLength(0);
+    expect(engine.rendererState().renderer).toBe('dom');
+    engine.dispose();
+  });
+
+  it('lets go of the addon at once when it is turned off while the GPU is drawing, and makes none again however often it is shown', async () => {
+    const engine = make('auto');
+    await engine.setRenderer('gpu');
+    expect(live()).toBe(1);
+    engine.setGpuPolicy('off');
+    expect(live()).toBe(0);
+    expect(engine.rendererState().renderer).toBe('dom');
+    for (let cycle = 0; cycle < 40; cycle += 1) {
+      await engine.setRenderer('dom');
+      await engine.setRenderer('gpu');
+    }
+
+    expect(gpus.made).toHaveLength(1);
+    expect(engine.rendererState().renderer).toBe('dom');
+    engine.dispose();
+  });
+
+  it('makes the addon when it is turned back to auto while shown, and waits for the next showing when it is not shown', async () => {
+    const shown = make('off');
+    await shown.setRenderer('gpu');
+    expect(gpus.made).toHaveLength(0);
+    shown.setGpuPolicy('auto');
+    await vi.waitFor(() => {
+      expect(gpus.made).toHaveLength(1);
+    });
+    expect(shown.rendererState().renderer).toBe('gpu');
+
+    const hidden = make('off');
+    await hidden.setRenderer('gpu');
+    await hidden.setRenderer('dom');
+    hidden.setGpuPolicy('auto');
+    await Promise.resolve();
+    expect(gpus.made).toHaveLength(1);
+    await hidden.setRenderer('gpu');
+    expect(gpus.made).toHaveLength(2);
+    shown.dispose();
+    hidden.dispose();
+  });
+
+  it('tries again with on after the fall back was sticky: the count starts over, and a failure is tried again at the next showing, as often as it is shown', async () => {
+    const engine = make('auto');
+    for (let loss = 0; loss < 2; loss += 1) {
+      await engine.setRenderer('gpu');
+      gpus.made[loss]?.lose();
+      await engine.setRenderer('dom');
+    }
+
+    await engine.setRenderer('gpu');
+    expect(live()).toBe(0);
+    engine.setGpuPolicy('on');
+    await vi.waitFor(() => {
+      expect(gpus.made).toHaveLength(3);
+    });
+    expect(engine.rendererState()).toMatchObject({ renderer: 'gpu', failures: 0, sticky: false });
+    for (let loss = 0; loss < 4; loss += 1) {
+      gpus.made.at(-1)?.lose();
+      await engine.setRenderer('dom');
+      await engine.setRenderer('gpu');
+    }
+
+    expect(gpus.made).toHaveLength(7);
+    expect(engine.rendererState().sticky).toBe(false);
+    engine.dispose();
+  });
+
+  it('keeps one addon for a terminal with on as with auto: 40 showings make one', async () => {
+    const engine = make('on');
+    for (let cycle = 0; cycle < 40; cycle += 1) {
+      await engine.setRenderer('gpu');
+      await engine.setRenderer('dom');
+    }
+
+    expect(gpus.made).toHaveLength(1);
+    engine.dispose();
+  });
+
+  it('does not make the addon for a showing that is over before the chunk came, whatever the setting turned to meanwhile', async () => {
+    const engine = make('auto');
+    const showing = engine.setRenderer('gpu');
+    engine.setGpuPolicy('off');
+    await showing;
+    expect(live()).toBe(0);
+    expect(engine.rendererState().renderer).toBe('dom');
+    engine.dispose();
+  });
+});
+
 // The person's settings reach a real emulator (#697 step 1): the font names, the size, the line height and the cursor are applied to the emulator that is there. It is the same object (the engine is not made again) and its
 // scrollback is untouched: the lines written before the change are the lines after it.
 describe('the person\'s settings on a real emulator', () => {

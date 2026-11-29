@@ -6,7 +6,7 @@ import type { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal, type IMarker, type ITheme, type IViewportRange } from '@xterm/xterm';
 import xtermCss from '@xterm/xterm/css/xterm.css?inline';
 import { PALETTE_ROLES } from './appearance';
-import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type LinkHandler, type LinkHover, type PasteGuard } from './engine';
+import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type GpuPolicy, type LinkHandler, type LinkHover, type PasteGuard } from './engine';
 import { findDecorations } from './findColours';
 import { createFileLinkProvider, fileCandidatesInView, type FileLinkProvider } from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
@@ -162,10 +162,63 @@ export function createXtermEngine(options: EngineOptions): Engine {
     }
   };
 
-  let renderer: EngineRenderer = 'dom';
+  /** The renderer the person chose, and the one the screen asked for (the GPU's while it is shown). */
+  let policy: GpuPolicy = options.gpu ?? 'auto';
+  let wished: EngineRenderer = 'dom';
   let gpu: WebglAddon | undefined;
   /** The contexts lost and the addons that could not be made so far: at `GPU_FAILURES` the terminal stays on the DOM's renderer for its life. */
   let gpuFailures = 0;
+  /** After two failures `auto` stays on the DOM's renderer for the life of the terminal; `on` never does. */
+  const killed = (): boolean => policy === 'off';
+  const stickyDom = (): boolean => policy === 'auto' && gpuFailures >= GPU_FAILURES;
+
+  /**
+   * Brings the renderer to what the person chose and the screen asked for. The addon is made ONCE for a terminal and kept while the screen is hidden: in addon-webgl 0.19.0 `dispose()` does not release the GL context (WebKit allows 16
+   * live ones in a page), so a hiding that disposed it would leak one context for every showing. A hidden terminal is not on screen, and the emulator's own render service pauses what is not intersecting, so it draws nothing there. The
+   * addon goes on a lost context, with the terminal, and when the person turns the GPU off (the kill switch: the one case that lets go of it on purpose). A terminal that lost two, or could not make one twice, stays on the DOM's renderer
+   * for its life with `auto`. Called again for every change of what was asked, and a call that finds the state it wants does nothing.
+   */
+  const settleRenderer = async (): Promise<void> => {
+    if (disposed) {
+      return;
+    }
+
+    if (policy === 'off') {
+      gpu?.dispose();
+      gpu = undefined;
+      return;
+    }
+
+    if (wished !== 'gpu' || gpu !== undefined || stickyDom()) {
+      return;
+    }
+
+    try {
+      // The GPU renderer is its own chunk; whoever hid the screen again, or turned the GPU off, before it came leaves it unused.
+      const { WebglAddon: Gpu } = await import('@xterm/addon-webgl');
+      if (wished !== 'gpu' || killed() || disposed || gpu !== undefined || stickyDom()) {
+        return;
+      }
+
+      const addon = new Gpu();
+      // A lost context falls back to the DOM's renderer, with the screen as it was.
+      addon.onContextLoss(() => {
+        addon.dispose();
+        if (gpu === addon) {
+          gpu = undefined;
+          gpuFailures += 1;
+        }
+      });
+      terminal.loadAddon(addon);
+      gpu = addon;
+      calibrate();
+    } catch {
+      // No chunk, or no context: the DOM's renderer stays, and draws the same screen.
+      gpu = undefined;
+      gpuFailures += 1;
+    }
+  };
+
   let disposed = false;
   let element: HTMLElement | undefined;
   let pitch = pitchOf(appearance);
@@ -708,49 +761,25 @@ export function createXtermEngine(options: EngineOptions): Engine {
     },
 
     setRenderer: async (next) => {
-      if (next === renderer || disposed) {
-        return;
-      }
-
-      // The addon is made once for a terminal and kept while the screen is hidden: in addon-webgl 0.19.0 `dispose()` does not release the GL context (WebKit allows 16 live ones in a page), so a hiding that
-      // disposed it would leak one context for every showing. A hidden terminal is not on screen, and the emulator's own render service pauses what is not intersecting, so it draws nothing there. The addon goes on
-      // a lost context and with the terminal; a terminal that lost two, or could not make one twice, stays on the DOM's renderer for its life.
-      renderer = next;
-      if (next === 'dom' || gpu !== undefined) {
-        return;
-      }
-
-      if (gpuFailures >= GPU_FAILURES) {
-        renderer = 'dom';
-        return;
-      }
-
-      try {
-        // The GPU renderer is its own chunk; whoever hid the screen again before it came leaves it unused.
-        const { WebglAddon: Gpu } = await import('@xterm/addon-webgl');
-        if (renderer !== 'gpu' || disposed || gpu !== undefined) {
-          return;
-        }
-
-        const addon = new Gpu();
-        // A lost context falls back to the DOM's renderer, with the screen as it was.
-        addon.onContextLoss(() => {
-          addon.dispose();
-          if (gpu === addon) {
-            gpu = undefined;
-            gpuFailures += 1;
-          }
-        });
-        terminal.loadAddon(addon);
-        gpu = addon;
-        calibrate();
-      } catch {
-        // No chunk, or no context: the DOM's renderer stays, and draws the same screen.
-        renderer = 'dom';
-        gpu = undefined;
-        gpuFailures += 1;
-      }
+      wished = next;
+      await settleRenderer();
     },
+
+    setGpuPolicy: (next) => {
+      if (next === policy) {
+        return;
+      }
+
+      policy = next;
+      if (next === 'on') {
+        // The person asked for the GPU whatever happened: the count starts over.
+        gpuFailures = 0;
+      }
+
+      void settleRenderer();
+    },
+
+    rendererState: () => ({ renderer: wished === 'gpu' && gpu !== undefined ? 'gpu' : 'dom', failures: gpuFailures, sticky: stickyDom() }),
 
     describe: (label, descriptionId) => {
       terminal.textarea?.setAttribute('aria-label', label);

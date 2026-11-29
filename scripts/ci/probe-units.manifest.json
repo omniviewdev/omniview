@@ -670,7 +670,11 @@
       "copy-off-copies",
       "paste-bracketed-asks",
       "paste-not-modal",
-      "paste-preview-unbounded"
+      "paste-preview-unbounded",
+      "renderer-off-context",
+      "renderer-kill-not-live",
+      "renderer-context-per-show",
+      "renderer-not-sticky"
     ]
   },
   "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {
@@ -698,6 +702,10 @@
     "controls": []
   },
   "ui-next/shell/probes/terminal-reattach-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-renderer-probe.mjs": {
     "probe": true,
     "controls": []
   },

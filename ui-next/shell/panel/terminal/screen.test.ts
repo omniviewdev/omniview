@@ -3793,3 +3793,55 @@ describe('copy on select', () => {
     expect(seen).toEqual(['one', 'two']);
   });
 });
+
+// The renderer the person chose on a screen (#697 step 4): the emulator is made in it and told when it changes, hidden or shown, once for each change and for no other setting. The emulator's side (the addon, the failures, the
+// kill switch) is `xtermEngine.test.ts` on a real one and the probe's in real browsers; here a FAKE engine.
+describe('the renderer setting', () => {
+  async function shown(initial: Partial<TerminalPreferences>) {
+    const prefs = fakePreferences(initial);
+    const r = rig({ preferences: prefs.source });
+    r.screen.mount(r.host);
+    r.screen.show();
+    await r.settle();
+    return { ...r, prefs };
+  }
+
+  it('makes the emulator in the setting', async () => {
+    const { loader } = await shown({ gpuAcceleration: 'off' });
+    expect(loader.engines[0]?.options.gpu).toBe('off');
+  });
+
+  it('tells the emulator that is there once for each change, shown or hidden, and no new emulator', async () => {
+    const { engine, loader, prefs, screen, settle } = await shown({ gpuAcceleration: 'auto' });
+    expect(engine().gpuPolicies).toEqual([]);
+    prefs.change({ gpuAcceleration: 'off' });
+    await settle();
+    expect(engine().gpuPolicies).toEqual(['off']);
+    screen.hide();
+    prefs.change({ gpuAcceleration: 'on' });
+    await settle();
+    expect(engine().gpuPolicies).toEqual(['off', 'on']);
+    expect(loader.engines).toHaveLength(1);
+  });
+
+  it('does not tell it for a change of another setting, and not for the same setting again', async () => {
+    const { engine, prefs, settle } = await shown({ gpuAcceleration: 'auto' });
+    prefs.change({ bell: 'off', copyOnSelect: true, fontSize: 14 });
+    prefs.change({ gpuAcceleration: 'auto' });
+    await settle();
+    expect(engine().gpuPolicies).toEqual([]);
+  });
+
+  it('takes a change that came while the emulator was being made: the setting it was made in is the one it was read in', async () => {
+    const prefs = fakePreferences({ gpuAcceleration: 'auto' });
+    const { screen, host, loader, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    screen.mount(host);
+    screen.show();
+    await settle();
+    prefs.change({ gpuAcceleration: 'off' });
+    fonts.release();
+    await settle();
+    const made = loader.engines[0];
+    expect(made?.gpuPolicies.at(-1) ?? made?.options.gpu).toBe('off');
+  });
+});

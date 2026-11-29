@@ -335,6 +335,16 @@ export const units = [
     seconds: 120,
   },
 
+  // The renderer the person chose (#697 step 4): the kill switch makes no WebGL context and lets go of the one a terminal has, auto falls back to the DOM's renderer for good after two lost contexts, and on tries again (the sections
+  // are in terminal-renderer.mjs). WebKit and Chromium at both viewports. 150 s is an ESTIMATE from the laptop, to be set from the first nightly figure.
+  {
+    id: 'terminal-renderer',
+    name: 'Probe that the GPU setting makes no context when off, lets go of the one a terminal has, and falls back to the DOM renderer for good after two lost contexts with auto',
+    script: 'ui-next/shell/probes/terminal-renderer-probe.mjs',
+    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-renderer-probe.json' },
+    seconds: 150,
+  },
+
   // T3a: find in the scrollback, the context menu of the terminal and the links in its output (the sections are in terminal-find.mjs, the fixture is terminal-fixture.tsx, the mock's bar is measured by
   // mock-terminal-find-measure.mjs), four probes of their own, WebKit and Chromium at both viewports. The seconds are the laptop's measure times 1.3: the sections wait on what the page shows and on counters, with no clock,
   // so they take 1 to 5 s each at each of the four sizes.
@@ -533,5 +543,16 @@ export const units = [
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
     seconds: 120,
+  },
+
+  {
+    id: 'terminal-controls-renderer',
+    name: 'Probe that the renderer probe sees a context made with the GPU off, a kill switch that is never heard, a context for each showing, and a third context after two were lost',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['renderer-off-context', 'renderer-kill-not-live', 'renderer-context-per-show', 'renderer-not-sticky'],
+    plants: 'page',
+    // An ESTIMATE from the laptop, to be set from the first nightly figure.
+    seconds: 150,
   },
 ];

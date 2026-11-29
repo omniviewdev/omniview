@@ -1,4 +1,4 @@
-import type { Engine, EngineAppearance, EngineBehaviour, PasteGuard, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
+import type { Engine, EngineAppearance, EngineBehaviour, GpuPolicy, PasteGuard, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
 import type { ChannelEvents, ChannelLink, TerminalChannels } from './channel';
 import type { PlacedMark, TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalLink, TerminalFeedSnapshot, TerminalOutput, TerminalReplay, TerminalRestart, TerminalShellAttempt } from './feed';
 
@@ -262,6 +262,8 @@ export type FakeEngine = Engine & {
   /** Every call of `setScreenReaderMode`, in order: the changes made after the emulator was made (what it was made with is `options.screenReaderMode`). */
   readonly screenReaderModes: readonly boolean[];
   readonly appearances: readonly EngineAppearance[];
+  /** Every call of `setGpuPolicy`, in order. */
+  readonly gpuPolicies: readonly GpuPolicy[];
   /** Every call of `setBehaviour`, in order. */
   readonly behaviours: readonly EngineBehaviour[];
   readonly labels: ReadonlyArray<readonly [string, string]>;
@@ -367,6 +369,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
   const screenReaderModes: boolean[] = [];
   const appearances: EngineAppearance[] = [];
   const behaviours: EngineBehaviour[] = [];
+  const gpuPolicies: GpuPolicy[] = [];
   const labels: Array<readonly [string, string]> = [];
   const writeSizes: Array<readonly [number, number]> = [];
   const emitted: string[] = [];
@@ -510,6 +513,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     inputs,
     appearances,
     behaviours,
+    gpuPolicies,
     labels,
     host: () => host,
     disposed: () => disposed,
@@ -575,6 +579,10 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     setInput: (on) => {
       inputs.push(on);
     },
+    setGpuPolicy: (policy) => {
+      gpuPolicies.push(policy);
+    },
+    rendererState: () => ({ renderer: renderers.at(-1) ?? 'dom', failures: 0, sticky: false }),
     setBehaviour: (behaviour) => {
       behaviours.push(behaviour);
     },
