@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BundleTimeoutError, IncompatibleBundleError, classify } from './failure';
-import { clearBundle, entryUrl, importBundle } from './importBundle';
+import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify } from './failure';
+import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { systemJs } from './systemjs';
 
 // The loader against the real SystemJS and a faked `fetch`: SystemJS fetches the plugin's file through the hook the loader installs, the host reads what
@@ -125,5 +125,64 @@ describe('clearBundle', () => {
 
     expect(systemJs.has(entryUrl('keep'))).toBe(false);
     expect(systemJs.has(entryUrl('keep-too'))).toBe(true);
+  });
+});
+
+describe('importDevBundle', () => {
+  const origin = 'http://127.0.0.1:24101';
+  const chunk = `${origin}/__omniview/page/v1/assets/chunk.js`;
+  const refusal = (status: number, body: string) => ({ status, body });
+
+  it('links the bundle its dev server builds to the host\'s React, as it does an installed one', async () => {
+    files[devEntryUrl(origin)] = { body: ANSWER };
+
+    expect(await importDevBundle('acme', origin)).toMatchObject({ answer: 'function' });
+    expect(devEntryUrl(origin)).toBe(`${origin}/__omniview/page/v1/assets/entry.js`);
+  });
+
+  it('refuses a bundle that imports what the host does not serve, and runs none of it: the rule of an installed bundle', async () => {
+    files[devEntryUrl(origin)] = { body: 'System.register(["@omniviewdev/base-ui"],function(){return{execute:function(){window.__ran=true}}});' };
+
+    const failure = await importDevBundle('old', origin).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(IncompatibleBundleError);
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+  });
+
+  it.each(['http://localhost:24101', 'http://127.0.0.2:24101', 'http://127.0.0.1', 'https://127.0.0.1:24101', 'http://127.0.0.1:24101/x', 'http://evil.example:80'])('is never read from %s: only the loopback address of a leased port', async (elsewhere) => {
+    const failure = await importDevBundle('acme', elsewhere).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(DevServerError);
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
+  it('says the words of a failed build, and a build that is not ready or a dev server without the preset in its own', async () => {
+    files[devEntryUrl(origin)] = refusal(500, JSON.stringify({ error: 'Unexpected end of file (src/helper.ts:1:42)' }));
+    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error))).toMatchObject({
+      kind: 'development', message: 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)',
+    });
+
+    files[devEntryUrl(origin)] = refusal(503, 'building');
+    clearBundle('acme');
+    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error)).message).toContain('still building');
+
+    files[devEntryUrl(origin)] = refusal(404, 'Not found');
+    clearBundle('acme');
+    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error)).message).toContain('omniviewExtensionsV1()');
+  });
+
+  it('drops the entry and the chunks of a plugin imported from its dev server, and no other plugin\'s', async () => {
+    files[devEntryUrl(origin)] = { body: 'System.register(["./chunk.js"],function(){return{setters:[function(){}],execute:function(){}}});' };
+    files[chunk] = { body: 'System.register([],function(){return{execute:function(){}}});' };
+    files[entryUrl('keep')] = { body: ANSWER };
+    await importDevBundle('acme', origin);
+    await importBundle('keep');
+    expect(systemJs.has(chunk)).toBe(true);
+
+    clearBundle('acme');
+
+    expect(systemJs.has(devEntryUrl(origin))).toBe(false);
+    expect(systemJs.has(chunk)).toBe(false);
+    expect(systemJs.has(entryUrl('keep'))).toBe(true);
   });
 });

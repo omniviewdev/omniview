@@ -1,16 +1,18 @@
-// Why a plugin has no contribution, as the page words it. Six kinds, each a different thing for a person to do:
+// Why a plugin has no contribution, as the page words it. Seven kinds, each a different thing for a person to do:
 //
 // - `missing`:      the bundle could not be read (not installed, removed, the host could not serve it). Try again, or reinstall.
 // - `incompatible`: the bundle imports what this version of the app does not serve, so it was built for another one. Update the plugin.
 // - `broken`:       the bundle was read and linked but threw when it ran. A defect of the plugin.
 // - `timeout`:      it did not finish in time.
 // - `contract`:     it ran but does not hand the host a contribution this version understands (`admit.ts`).
+// - `development`:  a plugin linked to its source tree whose dev server could not give its page: not ready, no page to serve, or a build that failed. The words are the dev server's own (Vite's): the one text of a plugin
+//                   that a window shows, because the person who runs a dev server is the author of what it says.
 // - `unloaded`:     it had a contribution, and the host says it stopped serving the window or could not start (`plugin/unloaded`, host/lifecycle.ts): its process crashed, it is reloading, its load failed, its process
 //                   did not answer in time, or the host refused it because it speaks a plugin protocol this Omniview does not run (`incompatible`). Wait, or try again, except for the last: asking again cannot help.
 //
 // The messages are sentences for the page; the detail is for the log and the details view. A failure is a value, never a throw, past the loader.
 
-export type LoadFailureKind = 'missing' | 'incompatible' | 'broken' | 'timeout' | 'contract' | 'unloaded';
+export type LoadFailureKind = 'missing' | 'incompatible' | 'broken' | 'timeout' | 'contract' | 'development' | 'unloaded';
 
 /**
  * Why the host says a plugin is not serving the window: what the event carries besides the plugin's id (backend/pkg/plugin/events.go, `UnloadCause`). One of seven words, never text: each is worded here, for the person, by the host.
@@ -162,10 +164,21 @@ export class ContractError extends Error {
   }
 }
 
+/** The dev server of a plugin linked to its source could not give its page. `words` is a sentence, and for a failed build it is the build's own (SystemJS adds the URL to `message`, which the page never shows). */
+export class DevServerError extends Error {
+  constructor(readonly words: string) {
+    super(words);
+    this.name = 'DevServerError';
+  }
+}
+
 const UNRESOLVED = /Unable to resolve bare specifier '([^']+)'/;
 const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate)\b|, loading https?:/i;
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
+
+/** What a page has room for of a dev server's words: a build error can be a paragraph. */
+const DEVELOPMENT_MESSAGE_LIMIT = 600;
 
 /** The failure a thrown value means. Anything that is not one of the loader's own errors is read from its text, as SystemJS words its own. */
 export function classify(error: unknown): LoadFailure {
@@ -179,6 +192,11 @@ export function classify(error: unknown): LoadFailure {
 
   if (error instanceof ContractError) {
     return { kind: 'contract', message: 'This plugin does not describe its pages in a way this version understands.', detail: error.message };
+  }
+
+  if (error instanceof DevServerError) {
+    const message = error.words.length > DEVELOPMENT_MESSAGE_LIMIT ? `${error.words.slice(0, DEVELOPMENT_MESSAGE_LIMIT)}…` : error.words;
+    return { kind: 'development', message, detail: error.words };
   }
 
   const text = error instanceof Error ? error.message : String(error);

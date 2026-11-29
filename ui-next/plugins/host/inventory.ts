@@ -5,12 +5,16 @@ import type { PluginDescriptor } from './pluginStore';
 // refused because their process speaks a plugin protocol this Omniview does not run (`incompatible`: two numbers). The phase is read and nothing else of the plugin's state: the inventory carries the text of its last error
 // (`lastError`), which is the plugins page's to show and never this window's, so no word of a plugin or of its process reaches a page by this way.
 
-/** The members of an inventory entry (`PluginInfo`) that the window reads. `incompatible` is read as numbers or not at all (`readIncompatibility`). */
+/**
+ * The members of an inventory entry (`PluginInfo`) that the window reads. `incompatible` is read as numbers or not at all (`readIncompatibility`). `devMode` is a plugin linked to its source tree: its dev server serves its interface, and its
+ * `extension.generation` changes with each edit of its source (backend/pkg/plugin/extension_dev.go).
+ */
 export type InstalledPlugin = {
   readonly id: string;
   readonly origin: string;
   readonly enabled: boolean;
   readonly phase: string;
+  readonly devMode?: boolean;
   readonly hasPage?: boolean | null;
   readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
   readonly metadata: { readonly name: string; readonly version?: string };
@@ -35,6 +39,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           id: plugin.id,
           ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
+          ...(plugin.devMode === true ? { dev: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),
         };

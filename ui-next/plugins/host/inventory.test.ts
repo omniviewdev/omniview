@@ -14,6 +14,15 @@ describe('describePlugins', () => {
     ]);
   });
 
+  it('says a plugin linked to its source tree is served by its dev server, and carries the generation its dev server\'s last edit gave it', () => {
+    const linked = plugin({ id: 'acme', devMode: true, hasPage: true, extension: { generation: 'g1' } });
+
+    expect(describePlugins([linked, plugin({ id: 'other', devMode: false })])).toEqual([
+      { id: 'acme', name: 'Name of acme', generation: 'g1', dev: true },
+      { id: 'other', name: 'Name of other' },
+    ]);
+  });
+
   it('leaves out what has no bundle to load here: the host\'s own frontends, and a plugin that was turned off', () => {
     expect(describePlugins([plugin({ id: 'built', origin: 'builtin' }), plugin({ id: 'off', enabled: false }), plugin({ id: 'acme' })]).map((described) => described.id)).toEqual(['acme']);
   });

@@ -201,6 +201,16 @@ not inferred from install success. `inspect` reports the cohort as
 `archivePlugins` (archive digest, backend digest, asset count, install operation).
 In-place source updates are refused in this runtime; stop the workspace first (`workspace down`), update it stopped, then `workspace up`.
 
+### A linked plugin in the new UI (`OMNIVIEW_UI=next`)
+
+A plugin the default (managed) runtime links to its source tree needs no step beyond `workspace up`, in the new UI as in the old one:
+
+- **Its pages load from its own Vite dev server.** The plugin's `ui/vite.config.ts` lists `omniviewExtensionsV1()` from `@omniviewdev/vite-plugin`, after its other plugins. In serve the preset builds the page as the production build does (the project's own config, `System.register`) in watch mode inside the dev server, and the host imports that bundle through the loader an installed bundle goes through: the same shared names (one React, one kit) and the same refusal of an import it does not serve. There is no Fast Refresh: an edit reloads the page, and the open tab and its route stay.
+- **It is an extension source, as an owner, a contributor or both.** The same preset compiles `src/extension.ts` and its roles with the compiler the build uses, and the host reads the answer from the dev server about once a second (`GET /__omniview/extensions/v1`). Each version of the page or of the extension files is a new generation: contributions and the page are swapped in place and the old generation's reads are refused. A Go rebuild reloads the plugin and does the same. Nothing is installed and nothing under `plugins/<id>/assets` is read for a link.
+- **A failed build is shown in the window.** The page's failure state carries Vite's message and the next good build replaces it. An extension source that does not compile keeps its last good contributions, and the error is in the Vite log.
+
+A plugin whose config does not list the preset has no page for the new UI: its dev server answers 404 and the window says so. The archive runtime (`--plugin-runtime archive`) publishes what it installs instead and needs none of this.
+
 Managed plugins follow their declared `requires.connections` dependencies.
 The supervisor links selected owners before their consumers.
 A dependency cycle stops startup before the first plugin link.
