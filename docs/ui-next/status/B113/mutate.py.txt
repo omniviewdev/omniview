@@ -1,92 +1,124 @@
-#!/usr/bin/env python3
-"""B-113 negative controls: each fault is put into a scratch copy of controller.go (go test -overlay; the worktree is
-not edited), and the tests it must turn red are run. Run from the worktree root:  python3 mutate.py [name ...]"""
-import json, os, re, subprocess, sys, tempfile
+"""B-113 negative controls (AGENTS 28). Each fault is put into a scratch copy of a source file (go test -overlay; the worktree is
+not edited, so nothing is left to put back and nothing is OS-specific: the edit is a string replace here, not sed). Every control runs
+in two halves on the WHOLE package:
+  (a) the fault is in: the tests named for it must fail by an assertion (no build failure, panic, data race or timeout), and every
+      other test that fails must be one the control DECLARES as a co-guard (the 4th member of the control);
+  (b) the fault is in and the named tests and the declared co-guards are skipped (go test -skip: the assertion removed): the package
+      must pass whole, so the fault goes undetected.
+Run from the worktree root:  python3 mutate.py [name ...]   Exit 0 only when every control run passes both halves."""
+import json, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.getcwd()
-TARGET = os.path.join(ROOT, "backend/pkg/plugin/exec/controller.go")
-SRC = open(TARGET).read()
 PKG = "./backend/pkg/plugin/exec/"
-ALL = r"TestCreateSessionRefuses|TestAPluginSessionThatAnswers|TestTheRefusalOfADuplicateID|TestAFrameOfAPluginThatNames"
+EXEC = os.path.join(ROOT, "backend/pkg/plugin/exec")
+CONTROLLER = "controller.go"
 
 EARLY = '''	if opts.ID != "" && c.hasSession(opts.ID) {
 		return nil, terminal.IDInUse(opts.ID)
 	}
 '''
-WRITE = '''	if held, taken := c.sessionIndex[session.ID]; taken {
+WRITE = '''	if held := c.sessionIndex[session.ID]; c.idHeldLocked(session.ID) {
 		c.mu.Unlock()
 		c.closeRefusedSession(ctx, pctx, client, plugin, held.pluginID, session.ID)
 		return nil, terminal.IDInUse(session.ID)
 	}
 '''
-GUARD_HEAD = "	if recorded && record.pluginID != output.pluginID {"
+GUARD_HEAD = "	if heldByAnother(record, recorded, output.pluginID, channelHeld) {"
 CLOSE = "	if err := client.CloseSession(pctx, sessionID); err != nil {"
 
+A = "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered"
+B = "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"
+C = "TestTheRefusalOfADuplicateIDNeverClosesTheSessionThePluginHoldsUnderThatID"
+D = "TestCreateSessionRefusesTheIDOfATerminalOfAnotherWindow"
+E = "TestCreateSessionRefusesAnIDThatASessionOfAnotherPluginHasWithoutAskingThePlugin"
+F = "TestCreateSessionRefusesAnIDThatASessionOfTheSamePluginHasWithoutAskingThePlugin"
+G = "TestAFrameOfAPluginThatNamesTheIDOfAnotherSessionIsNotDelivered"
+H = "TestACloseThatWasLetThroughDoesNotEndTheSessionAnotherPluginRecordedMeanwhile"
+# Tests of the channel terminals (#693) that now guard the same ids; each is declared where it also fails.
+CH_HELD = "TestAnIDThatAChannelTerminalIsBeingMadeWithIsHeldAgainstEveryLane"
+CH_EARLY = "TestCreateSessionRefusesTheIDOfAChannelTerminalAndNoPluginIsAsked"
+CH_WRITE = "TestAPluginSessionThatAnswersTheIDOfAChannelTerminalMadeMeanwhileIsRefusedAndClosed"
+CH_RACE = "TestTwoCreatesOfOneIDAtOnceFromAChannelAndAPluginHaveOneWinner"
+CH_FRAME = "TestAPluginFrameUnderTheIDOfAChannelTerminalIsDropped"
+CH_CLOSE = "TestAPluginsCloseUnderTheIDOfAChannelTerminalNeitherEndsItNorReachesAWindow"
+# Tests of the frames of a session's own plugin: the guard that drops them breaks every session of a plugin.
+OWN_1 = "TestACommandWhoseWindowIsAttachedEndsWithoutARecord"
+OWN_2 = "TestNativeExecRetirementDropsQueuedOutput"
+OWN_3 = "TestTheOutputOfAShortCommandReachesALateAttach"
+
+# name: (file, replace-from, replace-to, tests that must fail, co-guards: tests that also fail, declared)
 MUTATIONS = {
-    # name: (replace-from, replace-to, tests that must fail)
-    "no-early-check": (EARLY, "", ["TestCreateSessionRefusesTheIDOfATerminalOfAnotherWindow",
-        "TestCreateSessionRefusesAnIDThatASessionOfAnotherPluginHasWithoutAskingThePlugin",
-        "TestCreateSessionRefusesAnIDThatASessionOfTheSamePluginHasWithoutAskingThePlugin"]),
-    "no-write-check": (WRITE, "", ["TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered",
-        "TestTheRefusalOfADuplicateIDNeverClosesTheSessionThePluginHoldsUnderThatID",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"]),
-    "refusal-is-not-typed": (WRITE, WRITE.replace("terminal.IDInUse(session.ID)", "errors.New(\"id in use\")"), [
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered",
-        "TestTheRefusalOfADuplicateIDNeverClosesTheSessionThePluginHoldsUnderThatID",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"]),
-    "early-refusal-is-not-typed": (EARLY, EARLY.replace("terminal.IDInUse(opts.ID)", "errors.New(\"id in use\")"), [
-        "TestCreateSessionRefusesTheIDOfATerminalOfAnotherWindow",
-        "TestCreateSessionRefusesAnIDThatASessionOfAnotherPluginHasWithoutAskingThePlugin",
-        "TestCreateSessionRefusesAnIDThatASessionOfTheSamePluginHasWithoutAskingThePlugin"]),
-    "refused-session-not-closed": (CLOSE, "	if err := error(nil); err != nil {", [
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"]),
-    "refused-session-closed-by-the-hosts-own-close": (CLOSE, "	if err := c.CloseSession(sessionID); err != nil {", [
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"]),
-    "same-plugin-duplicate-is-closed": ("	if heldBy == plugin {", "	if false {", [
-        "TestTheRefusalOfADuplicateIDNeverClosesTheSessionThePluginHoldsUnderThatID"]),
-    "no-frame-guard": (GUARD_HEAD, "	if recorded && record.pluginID != output.pluginID && false {", [
-        "TestAFrameOfAPluginThatNamesTheIDOfAnotherSessionIsNotDelivered",
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed"]),
-    "frame-guard-only-for-terminals": (GUARD_HEAD, '	if recorded && record.pluginID == "" {', [
-        "TestAFrameOfAPluginThatNamesTheIDOfAnotherSessionIsNotDelivered",
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered"]),
-    "frame-guard-drops-the-sessions-own-frames": (GUARD_HEAD, "	if recorded && record.pluginID == output.pluginID {", [
-        "TestAFrameOfAPluginThatNamesTheIDOfAnotherSessionIsNotDelivered",
-        "TestAPluginSessionThatAnswersTheIDOfATerminalMadeMeanwhileIsRefusedAndClosed",
-        "TestCreateSessionRefusesAnIDThatAnotherPluginTookWhileThisOneAnswered"]),
+    "no-early-check": (CONTROLLER, EARLY, "", [D, E, F], [CH_HELD, CH_EARLY]),
+    "no-write-check": (CONTROLLER, WRITE, "", [A, C, B], [CH_WRITE, CH_RACE]),
+    "refusal-is-not-typed": (CONTROLLER, WRITE, WRITE.replace("terminal.IDInUse(session.ID)", "errors.New(\"id in use\")"), [A, C, B], [CH_WRITE, CH_RACE]),
+    "early-refusal-is-not-typed": (CONTROLLER, EARLY, EARLY.replace("terminal.IDInUse(opts.ID)", "errors.New(\"id in use\")"), [D, E, F], [CH_HELD, CH_EARLY]),
+    "refused-session-not-closed": (CONTROLLER, CLOSE, "	if err := error(nil); err != nil {", [A, B], [CH_WRITE, CH_RACE]),
+    "refused-session-closed-by-the-hosts-own-close": (CONTROLLER, CLOSE, "	if err := c.CloseSession(sessionID); err != nil {", [A, B], [CH_WRITE, CH_RACE]),
+    "same-plugin-duplicate-is-closed": (CONTROLLER, "	if heldBy == plugin {", "	if false {", [C], []),
+    # Since the close-state change re-checks the owner (the last control), the closed session's CLOSE no longer reaches the other
+    # record without the frame guard, so A and B (named when the control was written) pass; G is the test of the guard.
+    "no-frame-guard": (CONTROLLER, GUARD_HEAD, "	if false && heldByAnother(record, recorded, output.pluginID, channelHeld) {", [G], [CH_FRAME]),
+    "frame-guard-only-for-terminals": (CONTROLLER, GUARD_HEAD, "	if channelHeld || (recorded && record.pluginID == \"\") {", [G], []),
+    "frame-guard-drops-the-sessions-own-frames": (CONTROLLER, GUARD_HEAD, "	if channelHeld || (recorded && record.pluginID == output.pluginID) {", [G, A], [OWN_1, OWN_2, OWN_3]),
+    "the-close-state-change-does-not-recheck-the-owner": ("ended_session.go", "if c.resourceShells[sessionID] != nil || heldByAnother(record, recorded, pluginID, c.channelHoldsLocked(sessionID)) {", "if c.resourceShells[sessionID] != nil || (false && heldByAnother(record, recorded, pluginID, c.channelHoldsLocked(sessionID))) {", [H], [CH_CLOSE]),
 }
 
-def run(name, src_from, src_to, must):
-    assert src_from in SRC, f"{name}: the text to replace is not in controller.go"
-    mutated = SRC.replace(src_from, src_to, 1)
+def names(out, header):
+    return sorted(set(re.findall(header, out, re.M)))
+
+def go(overlay, extra):
+    # -short, as CI runs it (AGENTS 40): the flood tests of the terminal package skip, and they fail on a loaded box with no fault.
+    """A go test run that something outside it killed (exit 128+signal; a test failure is exit 1) says nothing about the fault:
+    it is run again, up to 4 times."""
+    for _ in range(5):
+        p = subprocess.run(["go", "test", "-short", f"-overlay={overlay}", PKG, "-count=1", "-timeout", "300s", *extra],
+                           capture_output=True, text=True, env=dict(os.environ, GOWORK="off", GOTOOLCHAIN="local"), cwd=ROOT)
+        if 0 <= p.returncode < 128:
+            break
+    return p.returncode, p.stdout + p.stderr
+
+def run(name, file, src_from, src_to, must, also):
+    target = os.path.join(EXEC, file)
+    src = open(target).read()
+    if src_from not in src:
+        print(f"{name}: FAULT NOT APPLIED (the text to replace is not in {file})")
+        return False
+    mutated = src.replace(src_from, src_to, 1)
     if "errors.New" in mutated and '"errors"' not in mutated:
         mutated = mutated.replace('import (\n', 'import (\n\t"errors"\n', 1)
     tmp = tempfile.mkdtemp(prefix="b113-")
-    mfile = os.path.join(tmp, "controller.go")
-    open(mfile, "w").write(mutated)
-    overlay = os.path.join(tmp, "overlay.json")
-    json.dump({"Replace": {TARGET: mfile}}, open(overlay, "w"))
-    env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local")
-    out = subprocess.run(["go", "test", f"-overlay={overlay}", PKG, "-count=1", "-run", ALL, "-v"],
-                         capture_output=True, text=True, env=env, cwd=ROOT).stdout
-    failed = sorted(set(re.findall(r"^--- FAIL: (\w+)", out, re.M)))
-    built = "--- PASS" in out or "--- FAIL" in out
-    missing = [t for t in must if t not in failed]
-    extra = [t for t in failed if t not in must]
-    if re.search(r"^(panic:|fatal error:|FAIL\s+.*\[build failed\])|test timed out", out, re.M):
-        print(f"{name}: a panic, a timeout or a build failure is in the output: that is not an assertion")
-        return False
-    status = "RED as named" if built and not missing and not extra else ("RED but not only the named" if built and not missing else "NOT RED / DID NOT BUILD")
-    print(f"{name}: {status}\n   failed: {failed}\n   named but green: {missing}\n   failed but not named: {extra}")
-    return built and not missing and not extra
+    try:
+        mfile = os.path.join(tmp, file)
+        open(mfile, "w").write(mutated)
+        overlay = os.path.join(tmp, "overlay.json")
+        json.dump({"Replace": {target: mfile}}, open(overlay, "w"))
+        code, out = go(overlay, [])
+        if code == 0:
+            print(f"{name}: (a) UNDETECTED, the package passed with the fault in")
+            return False
+        if re.search(r"^(panic:|fatal error:|FAIL\s+.*\[(build|setup) failed\])|test timed out|^WARNING: DATA RACE", out, re.M):
+            print(f"{name}: (a) NOT AN ASSERTION (a build failure, a panic, a race or a timeout is in the output)")
+            return False
+        failed = names(out, r"^--- FAIL: (\w+)")
+        missing = [t for t in must if t not in failed]
+        extra = [t for t in failed if t not in must and t not in also]
+        if missing or extra:
+            print(f"{name}: (a) NOT as named\n   failed: {failed}\n   named but green: {missing}\n   failed but not named or declared: {extra}")
+            return False
+        skip = "^(" + "|".join(list(must) + list(also)) + ")$"
+        code, out = go(overlay, ["-skip", skip])
+        if code != 0:
+            print(f"{name}: (b) STILL CAUGHT with the named tests skipped: {names(out, r'^--- FAIL: (\w+)')}")
+            return False
+        print(f"{name}: OK (a) RED: {failed} (b) PASS with {len(must) + len(also)} tests skipped")
+        return True
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == "__main__":
-    names = sys.argv[1:] or list(MUTATIONS)
+    selected = sys.argv[1:] or list(MUTATIONS)
     ok = True
-    for n in names:
-        f, t, must = MUTATIONS[n]
-        ok = run(n, f, t, must) and ok
+    for n in selected:
+        ok = run(n, *MUTATIONS[n]) and ok
+    print("controls:", len(selected), "every one caught by its own tests and undetected without them" if ok else "SOME NOT OK")
     sys.exit(0 if ok else 1)

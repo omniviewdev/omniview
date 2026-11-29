@@ -1,32 +1,95 @@
 #!/bin/bash
-# Negative controls for T2-go: each fault is put into a SCRATCH copy of one source file and built with
-# `go test -overlay`; the worktree is never edited. A control passes when the test named for it turns red.
-# ROOT is the worktree (default: the current directory); ONLY=<regexp> runs the controls whose name matches.
+# Negative controls for T2-go (AGENTS 28). Each fault is put into a SCRATCH copy of one source file and built with
+# `go test -overlay`; the worktree is never edited, so there is nothing to put back. The edit is `sed ... < in > out`
+# (no `-i`), which is the same on GNU sed (Linux) and BSD sed (macOS). Run from the worktree root:
+#   bash docs/ui-next/status/T2-go/mutations.sh.txt
+# Every control runs in two halves, on the WHOLE package (not only the named tests):
+#   (a) the fault is in: the tests named for it (the 5th member, a regexp on the test names) must fail by an assertion (no build
+#       failure, panic or timeout), and every other test that fails must be one the control DECLARES as a co-guard (the 6th member);
+#   (b) the fault is in and the named tests AND the declared co-guards are skipped (`go test -skip`: the assertion removed): the
+#       package must pass whole, so the fault goes undetected. A fault that another, undeclared test also catches counts as not caught.
+# Exit 0 only when every control passes both halves and the untouched packages are green first.
+# ROOT is the worktree (default: the current directory); ONLY=<regexp> runs the controls whose name matches; JOBS=<n> runs
+# n controls at once (default 3; each is its own go test process, so keep it low on a loaded box); MDIR is the scratch directory.
 export GOWORK=off GOTOOLCHAIN=local
 WT=${ROOT:-$PWD}
-M=${MDIR:-/tmp/t2go-mut}
+M=${MDIR:-${TMPDIR:-/tmp}/t2go-mut}
 ONLY=${ONLY:-.}
+JOBS=${JOBS:-3}
+TIMEOUT=${TIMEOUT:-900s}
+# Two tests of this package fail by themselves on `main` with no fault in, and are skipped in every run, baseline included, so that
+# they are not counted for or against a control: TestAStormOfStreams... (1 run in 300 under -short, "page N: no more applied
+# frames than inputs", channel_wire_test.go:533) and TestTwoHundredStartsAndKills... (on a loaded box, "the integration is
+# "unconfirmed"", integration_lifecycle_test.go:298; load average 30 when it failed).
+FLAKY='^(TestAStormOfStreamsKeepsTheProtocolCountsEveryByteOnceAndLeavesNothing|TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor)$'
 rm -rf "$M" && mkdir -p "$M"
 cd "$WT" || exit 2
 
-# name | package | file | sed expression | test regexp
+# Every run is `go test -short`, as CI runs it (AGENTS 40): the flood tests that take 3 s or more skip themselves, and they fail by
+# themselves on a loaded box with no fault in. A control whose named test is one of them is run with `FULL=1 run ...` (no -short).
+# A `go test` run that something outside it killed (exit 128+signal: 137 or 143 were seen on a box where other agents run tests; a
+# test failure is exit 1) says nothing about the fault, so it is run again, up to 4 times. Prints the output, returns the exit code.
+gotest() {
+  local o c n=0 short=-short
+  [ -n "${FULL:-}" ] && short=
+  while :; do
+    o=$(go test $short "$@" 2>&1); c=$?
+    if [ $c -lt 128 ] || [ $n -ge 4 ]; then break; fi
+    n=$((n+1))
+  done
+  printf '%s\n' "$o"; return $c
+}
+
+# the names of the top-level tests that failed
+failed_tests() { grep -E '^--- FAIL' | sed -E 's/^--- FAIL: ([^ ]+).*/\1/'; }
+# a build failure, a panic, a data race or a timeout is not an assertion
+not_an_assertion() { grep -Eq '^(panic:|fatal error:|FAIL[[:space:]].*\[(build|setup) failed\])|test timed out|^WARNING: DATA RACE' <<<"$1"; }
+
+# control NAME PACKAGE FILE SED-EXPRESSION NAMED-TESTS-REGEXP [CO-GUARDS-REGEXP]
+control() {
+  local name="$1" pkg="$2" file="$3" expr="$4" test="$5" also="${6:-}"
+  local mf="$M/$name.go" out code t named="" co="" extra="" skip res
+  sed -e "$expr" "$WT/$file" >"$mf"
+  if cmp -s "$WT/$file" "$mf"; then echo "CONTROL $name: FAULT NOT APPLIED (the text to change is not in $file)"; return 1; fi
+  printf '{"Replace":{"%s":"%s"}}' "$WT/$file" "$mf" >"$M/$name.json"
+  out=$(gotest -overlay="$M/$name.json" "$pkg" -skip "$FLAKY" -count=1 -timeout "$TIMEOUT" 2>&1); code=$?
+  printf '%s\n' "$out" >"$M/$name.a.out"
+  if [ $code -eq 0 ]; then echo "CONTROL $name: (a) UNDETECTED, the package passed with the fault in <- $test"; return 1; fi
+  if not_an_assertion "$out"; then echo "CONTROL $name: (a) NOT AN ASSERTION (a build failure, a panic, a race or a timeout)"; return 1; fi
+  for t in $(failed_tests <<<"$out"); do
+    if grep -Eq "$test" <<<"$t"; then named="$named $t"
+    elif [ -n "$also" ] && grep -Eq "$also" <<<"$t"; then co="$co $t"
+    else extra="$extra $t"; fi
+  done
+  if [ -z "$named" ]; then echo "CONTROL $name: (a) NOT RED as named, failed:${extra:- nothing} <- $test"; return 1; fi
+  if [ -n "$extra" ]; then echo "CONTROL $name: (a) RED, but caught by tests it does not declare:$extra (named:$named)"; return 1; fi
+  skip="($test)|$FLAKY"; [ -n "$also" ] && skip="($test)|($also)|$FLAKY"
+  out=$(gotest -overlay="$M/$name.json" "$pkg" -skip "$skip" -count=1 -timeout "$TIMEOUT" 2>&1); code=$?
+  printf '%s\n' "$out" >"$M/$name.b.out"
+  if [ $code -ne 0 ]; then
+    echo "CONTROL $name: (b) STILL CAUGHT with the named tests skipped:$(failed_tests <<<"$out" | tr '\n' ' ')$(not_an_assertion "$out" && echo '(not an assertion)')"; return 1
+  fi
+  echo "CONTROL $name: OK (a) RED:$named${co:+ | co-guards:$co} (b) PASS with them skipped"
+}
+
+# the controls start here: run NAME PACKAGE FILE SED-EXPRESSION NAMED-TESTS-REGEXP [CO-GUARDS-REGEXP]
+ORDER="$M/order"; : >"$ORDER"
 run() {
-  name="$1"; pkg="$2"; file="$3"; expr="$4"; test="$5"
-  echo "$name" | grep -Eq "$ONLY" || return
-  cp "$WT/$file" "$M/$name.go"
-  sed -i '' -e "$expr" "$M/$name.go"
-  if cmp -s "$WT/$file" "$M/$name.go"; then echo "CONTROL $name: FAULT NOT APPLIED"; return; fi
-  printf '{"Replace":{"%s":"%s"}}' "$WT/$file" "$M/$name.go" > "$M/$name.json"
-  out=$(go test -overlay="$M/$name.json" "$pkg" -run "$test" -count=1 -timeout 150s 2>&1)
-  code=$?
-  failed=$(echo "$out" | grep -E "^--- FAIL" | sed 's/ (.*//' | tr '\n' ' ')
-  if [ $code -eq 0 ]; then echo "CONTROL $name: UNDETECTED (tests passed) <- $test"
-  elif [ -z "$failed" ]; then echo "CONTROL $name: NOT A DETECTION (no test failed: the build or the setup did)"
-  else echo "CONTROL $name: RED  $failed"; fi
+  echo "$1" | grep -Eq "$ONLY" || return 0
+  echo "$1" >>"$ORDER"
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
+  # A control that does not pass is run once more: a test of this package that waits on a shell failed once in a full run on a loaded
+  # box and passed 300 of 300 alone, with and without the fault. A real catch by a test that is not declared fails both runs.
+  ( control "$@" >"$M/$1.res" 2>&1 || control "$@" >"$M/$1.res" 2>&1 ) &
 }
 
 T=./backend/pkg/terminal/
 X=./backend/pkg/plugin/exec/
+
+# The packages must be green without a fault, or a red below proves nothing.
+for p in $T $X .; do
+  if ! gotest "$p" -skip "$FLAKY" -count=1 -timeout "$TIMEOUT" >"$M/baseline.out" 2>&1; then echo "BASELINE RED: go test $p"; tail -20 "$M/baseline.out"; exit 1; fi
+done
 
 run lease-generation-ignored $T backend/pkg/terminal/reattach.go \
   's/if gen != s.leaseGen || !s.detached/if !s.detached/' \
@@ -34,23 +97,28 @@ run lease-generation-ignored $T backend/pkg/terminal/reattach.go \
 
 run attach-leaves-the-terminal-detached $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) takeOverLocked/,/^}/{s/^\ts.detached = false$/\t_ = 0/;s/^\t\ts.leaseTimer.Stop()$/\t\t_ = 0/;}' \
-  '^TestAnAttachBeforeTheLeaseEnds'
+  '^TestAnAttachBeforeTheLeaseEnds' \
+  '^(TestAPageIsToldWhenItsTerminalIsTakenOverOrDetachedAndWhichAttachmentItWas|TestTheCleanupOfAFailedCreateEndsATerminalNobodyAttachedAndLeavesOneAnotherWindowAttachedAndDetached|TestAttachAgainstAttachNeverLosesOrRepeatsAByte|TestAStormOfAttachesAndDetachesLeavesTheTerminalInOneOfItsTwoStates|TestOnlyTheKeyOrTheOwningWindowAttachesAndNothingListsAnotherPagesTerminals|TestTheExpiryOfALeaseThatWasEndedDoesNothingEvenWhenTheTerminalWasDetachedAgain)$'
 
-run detach-does-not-hold-the-flow $T backend/pkg/terminal/reattach.go \
+FULL=1 run detach-does-not-hold-the-flow $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) detachLocked/,/^}/ s/^\ts.flow.hold()$/\t_ = 0/' \
-  '^TestADetachedTerminalHoldsItsFlood|^TestAStormOfAttaches'
+  '^TestADetachedTerminalHoldsItsFlood|^TestAStormOfAttaches' \
+  '^(TestAReloadUnderAFloodReattachesByteExactByOffset|TestTwoHundredDetachedTerminalsHoldABoundedStateAndTheirLeasesLeaveNothing|TestAnAttachHandsOverWhatTheTerminalWroteMeanwhileAndWhatItWritesNext)$'
 
 run attach-does-not-restart-the-flow $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) takeOver(/,/^}/ s/^\t\ts.flow.restart()$/\t\t_ = 0/' \
-  '^TestAnAttachHandsOver'
+  '^TestAnAttachHandsOver' \
+  '^(TestAttachAgainstAttachNeverLosesOrRepeatsAByte|TestAStormOfAttachesAndDetachesLeavesTheTerminalInOneOfItsTwoStates|TestAnAttachAndAListSayWhichInputSequenceNumberTheTerminalTakesNext)$'
 
 run offsets-off-by-one $T backend/pkg/terminal/reattach.go \
   's/^\toffset := s.ring.end$/\toffset := s.ring.end + 1/' \
-  '^TestTheOutputOfATerminalWithAPageKey'
+  '^TestTheOutputOfATerminalWithAPageKey' \
+  '^(TestTheTeeHoldsEveryByteTheHostReadFromThePtyBeforeTheHostSawIt|TestAttachAgainstAttachNeverLosesOrRepeatsAByte|TestTheEndOfATerminalSaysHowManyBytesItWrote|TestAnAttachHandsOverWhatTheTerminalWroteMeanwhileAndWhatItWritesNext|TestATerminalThatEndsWhileNoPageIsAttachedLeavesItsEndAndItsOutputForThePageThatComesBack)$'
 
 run replay-ignores-from-offset $T backend/pkg/terminal/replay.go \
   's/start = max(first, \*from)/start = first/' \
-  '^TestTheRingReplaysFromTheOffset'
+  '^TestTheRingReplaysFromTheOffset' \
+  '^(TestAReattachOlderThanTheRingSaysExactlyHowMuchWasLost|TestAStreamThatReloadsUnderAFloodResumesByteExactByOffset|TestTwentyReloadsUnderAFloodLeaveOneShellWithTheSamePid|TestAReplayGivesTheSameMarksAtTheSameOffsets|TestTheEndOfATerminalIsSentAfterItsLastOutputAndTheStreamClosesAndTheCapabilityStaysValidUntilDismissed|TestADetachFrameLetsTheTerminalGoAtOnceAndTheNextStreamResumesByOffset|TestAPageThatComesBackIsSentTheTitleTheHostHoldsAfterReady|TestAnAttachHandsOverWhatTheTerminalWroteMeanwhileAndWhatItWritesNext|TestAnAttachSaysTheSizeTheTerminalHasNowAndTheSizeTheReplayStartedAt|TestTheRingSaysTheSizeTheOutputWasWrittenFor)$'
 
 run ring-front-not-at-a-boundary $T backend/pkg/terminal/replay.go \
   's/(r.kept > r.limit || !r.chunks\[0\].ground)/(r.kept > r.limit)/' \
@@ -61,12 +129,14 @@ run size-never-logged $T backend/pkg/terminal/pty.go \
   '^TestAnAttachSaysTheSize'
 
 run tombstone-never-kept $T backend/pkg/terminal/reattach.go \
-  '/^func (m \*Manager) keepTombstone/,/^}/ s/if s.pageKey == "" || end.Reason == EndClosed {/if true {/' \
-  '^TestATerminalThatEndsWhileNoPageIsAttached'
+  '/^func (m \*Manager) keepTombstone/,/^}/ s/if (s.pageKey == "" \&\& s.channel == nil) || end.Reason == EndClosed {/if true {/' \
+  '^TestATerminalThatEndsWhileNoPageIsAttached' \
+  '^(TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId|TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundForAnyThatOpensNothing|TestTheDismissalOfTheEndOfATerminalAndTheAttachOfItAtOnceHaveOneOutcome|TestTheKeptEndOfATerminalHasItsMarks|TestAChannelTerminalsThatEndCannotEvictTheEndOfAnEventsLaneTerminal|TestEventsLaneTerminalsThatEndCannotEvictTheEndOfAChannelTerminal|TestAChannelListedEndIsACopyThatNoCallerCanChange|TestNoVerbPrintsTheCapabilityOfAChannelStructThatHoldsIt|TestTheEndOfATerminalIsSentAfterItsLastOutputAndTheStreamClosesAndTheCapabilityStaysValidUntilDismissed|TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut|TestATerminalThatEndedAndIsAttachedAfterwardsIsSentNoTitleAndReadySaysNone|TestTheReadyOfTheKeptEndOfATerminalSaysNoInputAppliedAndHowItEnded|TestTombstonesThatExpiredAreFreedByATimerAndTheTimerStopsWithTheManager|TestATerminalThatEndedTakesNoInputAndSaysSo|TestTheHostRemembersABoundedNumberOfTerminalsThatEndedAndOnlyThoseThatEndedByThemselves|TestATombstoneIsKeptForTheLeaseTheTerminalWasDetachedWith)$'
 
 run key-not-checked $T backend/pkg/terminal/reattach.go \
   's/return s.holdsKey(key) || (caller != nil \&\& s.owner != nil \&\& s.owner == caller)/return true/' \
-  '^TestOnlyTheKeyOrTheOwningWindow'
+  '^TestOnlyTheKeyOrTheOwningWindow' \
+  '^(TestAPageIsToldWhenItsTerminalIsTakenOverOrDetachedAndWhichAttachmentItWas|TestAWindowGoingAwayDetachesATerminalWithAPageKeyAndEndsAnyOther|TestATerminalWithoutAPageKeyCannotBeAttachedOrDetached|TestAnOwnerThatCannotBeComparedIsRefusedByEveryCallThatTakesOne)$'
 
 run empty-key-opens-a-terminal-without-one $T backend/pkg/terminal/reattach.go \
   's/return s.pageKey != "" \&\& subtle/return subtle/' \
@@ -78,17 +148,19 @@ run lease-timer-outlives-the-terminal $T backend/pkg/terminal/manager.go \
 
 run release-ends-a-keyed-terminal $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) release/,/^}/ s/if s.pageKey == "" {/if true {/' \
-  '^TestAWindowGoingAwayDetaches'
+  '^TestAWindowGoingAwayDetaches' \
+  '^(TestAChannelTerminalsThatEndCannotEvictTheEndOfAnEventsLaneTerminal|TestAPageIsToldWhenItsTerminalIsTakenOverOrDetachedAndWhichAttachmentItWas|TestTheCleanupOfAFailedCreateEndsATerminalNobodyAttachedAndLeavesOneAnotherWindowAttachedAndDetached|TestAttachAgainstAttachNeverLosesOrRepeatsAByte|TestAttachAgainstCloseEndsInOneOfTwoWaysAndLeavesNothing|TestAStormOfAttachesAndDetachesLeavesTheTerminalInOneOfItsTwoStates|TestAnAttachAndAListSayWhichInputSequenceNumberTheTerminalTakesNext|TestALateRetirementOfThePageThatLeftDoesNotDetachWhatAnotherPageTookOver|TestAnAttachHandsOverWhatTheTerminalWroteMeanwhileAndWhatItWritesNext|TestAnAttachSaysTheSizeTheTerminalHasNowAndTheSizeTheReplayStartedAt|TestAnAttachSaysTheModesAProgramSwitchedOnEvenAfterTheirBytesFellOutOfTheRing|TestOnlyTheKeyOrTheOwningWindowAttachesAndNothingListsAnotherPagesTerminals|TestALeaseThatRunsOutEndsTheTerminalTheWayACloseDoes|TestAnAttachBeforeTheLeaseEndsKeepsTheTerminalAndTheNextDetachStartsANewLease|TestTheExpiryOfALeaseThatWasEndedDoesNothingEvenWhenTheTerminalWasDetachedAgain|TestAnOwnerThatCannotBeComparedIsRefusedByEveryCallThatTakesOne|TestTheHostQuittingEndsTheDetachedTerminalsToo|TestATerminalThatEndsWhileNoPageIsAttachedLeavesItsEndAndItsOutputForThePageThatComesBack|TestTheHostRemembersABoundedNumberOfTerminalsThatEndedAndOnlyThoseThatEndedByThemselves)$'
 
 run detach-keeps-the-owner $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) detachLocked/,/^}/ s/^\ts.owner = nil$/\t_ = 0/' \
-  '^TestOnlyTheKeyOrTheOwningWindow|^TestAStormOfAttaches'
+  '^TestOnlyTheKeyOrTheOwningWindow|^TestAStormOfAttaches' \
+  '^(TestAPageThatWasDisplacedCannotDetachTheTerminalThePageThatTookOverOwns|TestTheCleanupOfAFailedCreateEndsATerminalNobodyAttachedAndLeavesOneAnotherWindowAttachedAndDetached|TestAWindowGoingAwayDetachesATerminalWithAPageKeyAndEndsAnyOther|TestDetachKeepsTheTerminalForALeaseThatIsCutToTheMostAndIsIdempotent)$'
 
 run credit-source-forgotten-at-attach $T backend/pkg/terminal/flow.go \
   '/^func (f \*flowControl) restart/,/^}/ s/^\tf.held = false$/\tf.held = false; f.explicit = false/' \
   '^TestAHeldFlowStays'
 
-run ring-smaller-than-the-credit-window $T backend/pkg/terminal/types.go \
+FULL=1 run ring-smaller-than-the-credit-window $T backend/pkg/terminal/types.go \
   's/ReplayBytes = FlowHighBytes + FlowLowBytes/ReplayBytes = FlowLowBytes/' \
   '^TestAReloadUnderAFlood'
 
@@ -98,7 +170,8 @@ run owner-checked-by-type-only $T backend/pkg/terminal/reattach.go \
 
 run keyed-output-on-the-old-event $X backend/pkg/plugin/exec/terminal.go \
   's/s.emitOutput(localOffsetOutputEvent+sessionID,/s.emitOutput(localOutputEvent+sessionID,/' \
-  '^TestTheOutputEventOfATerminalWithAPageKey'
+  '^TestTheOutputEventOfATerminalWithAPageKey' \
+  '^(TestATerminalWithAPageKeySurvivesItsPageAndTheNextPageFindsItByItsKey|TestTwentyReloadsOfAServerModePageLeaveOneShellWithTheSamePID|TestAReloadedPageContinuesTheInputSequenceFromTheNumberTheHostSays|TestCloseSessionDismissesTheEndOfATerminalThatEndedWhileDetached)$'
 
 run a-failed-create-never-closes-its-terminal $X backend/pkg/plugin/exec/service_wrapper.go \
   's/^\t\ts.Ctrl.CloseTerminalUnlessTakenOver(session.ID, owner)$/\t\t_ = session/' \
@@ -136,17 +209,19 @@ run a-detach-does-not-tell-the-page $T backend/pkg/terminal/reattach.go \
 
 run the-attachment-is-not-counted $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) takeOverLocked/,/^}/ s/^\ts.attachment++$/\t_ = 0/' \
-  '^TestAPageIsToldWhen'
+  '^TestAPageIsToldWhen' \
+  '^(TestTheCleanupOfAFailedCreateEndsATerminalNobodyAttachedAndLeavesOneAnotherWindowAttachedAndDetached)$'
 
 run the-tombstone-timer-is-never-armed $T backend/pkg/terminal/reattach.go \
   '/^func (m \*Manager) armTombstoneTimerLocked/,/^}/ s/if m.closing.Load() || len(m.tombs) == 0 {/if true {/' \
-  '^TestTombstonesThatExpired'
+  '^TestTombstonesThatExpired' \
+  '^(TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut)$'
 
 run the-shutdown-leaves-the-tombstone-timer $T backend/pkg/terminal/manager.go \
   's/^\tm.armTombstoneTimerLocked(m.clock.Now())$/\t_ = 0/' \
   '^TestTombstonesThatExpired'
 
-run the-policy-allows-attach-terminal . internal/auditgate/policy.json \
+run the-policy-allows-attach-terminal ./ internal/auditgate/policy.json \
   '/exec.ServiceWrapper.AttachTerminal"/ s/"decision": "deny"/"decision": "allow"/' \
   '^TestDangerousMethodsStayDenied'
 
@@ -160,30 +235,36 @@ run a-failed-create-ends-a-terminal-another-window-attached-and-released $T back
 
 run the-input-sequence-is-always-one $T backend/pkg/terminal/ordered.go \
   '/^func (q \*inputQueue) expects/,/^}/ s/^\treturn q.next$/\treturn 1/' \
-  '^TestAnAttachAndAListSay'
+  '^TestAnAttachAndAListSay' \
+  '^(TestQueueGapTimerThatFiredLateDoesNotGiveUpNumbersANewerTimerWaitsFor|TestQueueGapTimerFiringThatWaitsForTheLockReadsTheGenerationUnderIt)$'
 
 run an-attach-does-not-say-the-input-sequence $T backend/pkg/terminal/reattach.go \
   '/^func (m \*Manager) attachLive/,/^}/ s/NextInputSeq: s.queue.expects()/NextInputSeq: 0/' \
-  '^TestAnAttachAndAListSay'
+  '^TestAnAttachAndAListSay' \
+  '^(TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor)$'
 
 # The tests that were decided by time or by the echo (the resize answer, the tombstone timer, the leases) now run on a
 # clock the test moves, or count what the shell computes; each fault below must still turn them red.
 
 run the-resize-is-never-applied $T backend/pkg/terminal/pty.go \
   '/^func (d ptyDevice) Resize/,/^}/ s/return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols, Xpixel: 0, Ypixel: 0})/return nil/' \
-  '^TestResizeAppliesInOrder'
+  '^TestResizeAppliesInOrder' \
+  '^(TestInputResizeAndAcknowledgementsTravelOnTheStreamInTheOrderTheyWereSent|TestInputAndResizeReachTheShellInTheOrderTheyWereNumbered)$'
 
 run a-size-of-zero-is-a-size $T backend/pkg/terminal/errors.go \
   's/if d.value < 1 || d.value > MaxDimension {/if d.value > MaxDimension {/' \
-  '^TestResizeAppliesInOrder'
+  '^TestResizeAppliesInOrder' \
+  '^(TestAProtocolTableNeverPanicsAndAlwaysClosesCleanly|TestZeroSizesAreNeverAppliedToThePty)$'
 
 run the-tombstone-timer-waits-twice-as-long $T backend/pkg/terminal/reattach.go \
   '/^func (m \*Manager) armTombstoneTimerLocked/,/^}/ s/max(first.Sub(now), 0)/max(first.Sub(now), 0)*2/' \
-  '^TestTombstonesThatExpired'
+  '^TestTombstonesThatExpired' \
+  '^(TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut)$'
 
 run a-tombstone-lives-for-no-time $T backend/pkg/terminal/reattach.go \
   's/until, attachment := s.tombstoneTerms(now)/until, attachment := now, uint64(0)/' \
-  '^TestTombstonesThatExpired|^TestATombstoneIsKept'
+  '^TestTombstonesThatExpired|^TestATombstoneIsKept' \
+  '^(TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId|TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundForAnyThatOpensNothing|TestTheDismissalOfTheEndOfATerminalAndTheAttachOfItAtOnceHaveOneOutcome|TestTheKeptEndOfATerminalHasItsMarks|TestAChannelTerminalsThatEndCannotEvictTheEndOfAnEventsLaneTerminal|TestEventsLaneTerminalsThatEndCannotEvictTheEndOfAChannelTerminal|TestAChannelListedEndIsACopyThatNoCallerCanChange|TestNoVerbPrintsTheCapabilityOfAChannelStructThatHoldsIt|TestTheEndOfATerminalIsSentAfterItsLastOutputAndTheStreamClosesAndTheCapabilityStaysValidUntilDismissed|TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut|TestATerminalThatEndedAndIsAttachedAfterwardsIsSentNoTitleAndReadySaysNone|TestTheReadyOfTheKeptEndOfATerminalSaysNoInputAppliedAndHowItEnded|TestATerminalThatEndedTakesNoInputAndSaysSo|TestATerminalThatEndsWhileNoPageIsAttachedLeavesItsEndAndItsOutputForThePageThatComesBack|TestTheHostRemembersABoundedNumberOfTerminalsThatEndedAndOnlyThoseThatEndedByThemselves)$'
 
 run a-tombstone-keeps-the-lease-it-was-opened-with $T backend/pkg/terminal/reattach.go \
   '/^func (s \*session) tombstoneTerms/,/^}/ s/return s.leaseEnd, s.attachment/return now.Add(s.lease), s.attachment/' \
@@ -191,4 +272,11 @@ run a-tombstone-keeps-the-lease-it-was-opened-with $T backend/pkg/terminal/reatt
 
 run a-lease-runs-on-the-wall-clock $T backend/pkg/terminal/reattach.go \
   's/s.leaseTimer = s.clock.AfterFunc(lease, func() { s.expire(gen) })/s.leaseTimer = time.AfterFunc(lease, func() { s.expire(gen) })/' \
-  '^TestAnAttachBeforeTheLeaseEnds'
+  '^TestAnAttachBeforeTheLeaseEnds' \
+  '^(TestATerminalWhoseEndIsDecidedByItsLeaseCannotBeClaimed)$'
+
+wait
+fail=0
+while read -r n; do cat "$M/$n.res"; grep -q ': OK ' "$M/$n.res" || fail=1; done <"$ORDER"
+echo "$(grep -c . "$ORDER") controls, $([ $fail -eq 0 ] && echo 'every one caught by its own tests and undetected without them' || echo 'SOME NOT OK')"
+exit $fail
