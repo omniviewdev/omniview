@@ -160,14 +160,12 @@ func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, erro
 	if lease.port < 1 || lease.port > 65535 {
 		return nil, errors.New("no dev server port")
 	}
-	//nolint:gosec // G704: the URL is 127.0.0.1 and a port the host leased (devLease.url), and the client dials nothing else (dialDevServer).
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lease.url(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lease.url(), nil) //nolint:gosec // G704: the URL is 127.0.0.1 and a port the host leased (devLease.url), and the client dials nothing else (dialDevServer).
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	//nolint:gosec // G704: see above.
-	response, err := devExtensionClient.Do(request)
+	response, err := devExtensionClient.Do(request) //nolint:gosec // G704: see above.
 	if err != nil {
 		return nil, err
 	}

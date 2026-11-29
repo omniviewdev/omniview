@@ -67,7 +67,7 @@
 
 - **The real host.** I did not run the Go host with a dev-linked fixture, did not load a plugin page from its dev server in a browser, did not edit a file and watch the window, and did not measure edit-to-visible time or a build error in the window. Everything above is by unit and integration tests of the pieces (the Go manager against a stub dev server, a real Vite dev server with the preset, the loader against a faked `fetch`); the seam between them (the Wails binding's `viteURL`, CORS from the window's origin in a browser, `wails://localhost`) is unproven.
 - The rule-28 mutation table covers the Go guards only; the preset's guards (Host check, origin list, method, last-good, `failed` invalidation, page-build marker) were not mutated.
-- Changed-lines `golangci-lint`, the kit's `verify` and the full root `pnpm test` were not run on the final tree.
+- The kit's `verify` and the full root `pnpm test` were not run on the final tree (the `ui-next/plugins` tests, 94 files / 2536 tests, both tsc projects, eslint over `ui-next` and `packages/kit`, and the react-compiler test were). Changed-lines `golangci-lint` (v2.15.0) reports 0 issues.
 
 ## Mutation table (rule 28; a throwaway harness copies the file, changes one string, runs the new Go tests and restores it; nothing of it is committed)
 
