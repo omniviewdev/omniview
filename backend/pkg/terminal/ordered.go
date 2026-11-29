@@ -44,6 +44,9 @@ func newOp(kind opKind, seq uint64) *op {
 // finish answers the caller, once: whoever ends the operation first decides the answer.
 func (o *op) finish(err error) { o.once.Do(func() { o.done <- err }) }
 
+// gapTimer is what the queue needs of the timer it arms.
+type gapTimer interface{ Stop() bool }
+
 // queueLimits are the bounds of one queue.
 type queueLimits struct {
 	ops     int
@@ -82,14 +85,17 @@ type inputQueue struct {
 	quit    chan struct{}
 	stopped chan struct{}
 
-	mu      sync.Mutex
-	err     error // set when the queue is closed: what every pending and later operation fails with
-	next    uint64
-	held    map[uint64]*op // sequenced operations that arrived ahead of next
-	gap     *time.Timer    // runs while held is not empty
-	pending int            // operations held, ready or running
-	bytes   int            // their bytes
-	running *op
+	mu     sync.Mutex
+	err    error // set when the queue is closed: what every pending and later operation fails with
+	next   uint64
+	held   map[uint64]*op // sequenced operations that arrived ahead of next
+	gap    gapTimer       // runs while held is not empty
+	gapGen uint64         // the generation of the timer in gap: a firing of an older one is stale
+	// afterFunc makes the gap timer; a test replaces it to decide when a timer fires.
+	afterFunc func(d time.Duration, f func()) gapTimer
+	pending   int // operations held, ready or running
+	bytes     int // their bytes
+	running   *op
 	// changed is closed, and set to nil, when room in the queue may have grown or the queue is closed, for a caller that waits for
 	// room (admitOrWait). It is made when one waits: an operation that finishes with nobody waiting allocates nothing.
 	changed chan struct{}
@@ -99,7 +105,8 @@ func newInputQueue(dev device, limit queueLimits) *inputQueue {
 	q := &inputQueue{
 		dev: dev, limit: limit,
 		ready: make(chan *op, limit.ops), quit: make(chan struct{}), stopped: make(chan struct{}),
-		mu: sync.Mutex{}, err: nil, next: 1, held: make(map[uint64]*op), gap: nil, pending: 0, bytes: 0, running: nil, changed: nil,
+		mu: sync.Mutex{}, err: nil, next: 1, held: make(map[uint64]*op), gap: nil, gapGen: 0,
+		afterFunc: func(d time.Duration, f func()) gapTimer { return time.AfterFunc(d, f) }, pending: 0, bytes: 0, running: nil, changed: nil,
 	}
 	go q.run()
 	return q
@@ -244,7 +251,9 @@ func (q *inputQueue) releaseHeld() {
 
 func (q *inputQueue) armGap() {
 	if q.gap == nil {
-		q.gap = time.AfterFunc(q.limit.gapWait, q.giveUp)
+		q.gapGen++
+		gen := q.gapGen
+		q.gap = q.afterFunc(q.limit.gapWait, func() { q.giveUp(gen) })
 	}
 }
 
@@ -257,9 +266,16 @@ func (q *inputQueue) disarmGap() {
 
 // giveUp is the gap timer's function: the operation the held ones wait for did not come, so the
 // numbers up to the first held one are given up and the held ones go on.
-func (q *inputQueue) giveUp() {
+//
+// gen is the generation of the timer that fired. A timer that expired while a call held q.mu has been stopped and replaced
+// by the time it gets the lock, and Stop does not recall a function that already runs: the older firing does nothing, for the
+// newer timer waits for numbers it must not give up.
+func (q *inputQueue) giveUp(gen uint64) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if gen != q.gapGen || q.gap == nil {
+		return
+	}
 	q.gap = nil
 	if q.err != nil || len(q.held) == 0 {
 		return
