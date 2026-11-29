@@ -44,6 +44,7 @@ EX10 publish kit: any time.   EX11 docs: last.   K1 after EX3.   K2a/K2b after E
 ## Log
 
 - 2026-11-29 EX0: A28 and A29 recorded in `decisions.md`; the A28 exception added to AGENTS rule 9; `KL-rest.md`, the three `slices/extension-*-v1.md`/`-scenarios.md` status lines and the TRACKER KL-rest row now say extension points v1 are on main, unreleased, still enforcing consent and the signed-registry requirement until EX1 and EX2. Docs only; no code changed. Next: EX1.
+- 2026-11-29 EX1: consent removed. `backend/extensionpolicy`, its Wails service, event, bindings and audit entries are gone; the authority joins every compatible installed edge with no grant, continuity or policy read; the consent and policy sections of the runtime and API documents are deleted. Pins, contract fingerprints and the receipt-based admission stay for EX2. Checks, differences from the plan and what was not run: `status/EX1.md`. Next: EX2.
 
 ## Not verified
 
