@@ -9,18 +9,48 @@
 # The host starts bash as `bash --rcfile <this file> -i`, and without -l: bash ignores --rcfile under -l. So this file
 # does what a login shell does, in its order: /etc/profile, then the first of ~/.bash_profile, ~/.bash_login and ~/.profile
 # (each once; the user's own files, which are never edited, run at the top level of this file, as they would in a login
-# shell). It then installs the hooks. The host sends two lines on file descriptor 3: the session's nonce, and a line that
-# bash does not use. The nonce is kept in a variable that is not exported. The file writes "ready" to descriptor 3 when
+# shell). It then installs the hooks. The host sends two lines on file descriptor 3: the session's nonce, and the system
+# profile to run (/etc/profile). The nonce is kept in a variable that is not exported. The file writes "ready" to descriptor 3 when
 # it has run everything, and closes it.
 
 {
-  IFS= read -r -t 5 -u 3 __omniview_nonce && IFS= read -r -t 5 -u 3 __omniview_unused
-} 2>/dev/null || __omniview_nonce=
-unset __omniview_unused
+  IFS= read -r -t 5 -u 3 __omniview_nonce && IFS= read -r -t 5 -u 3 __omniview_profile
+} 2>/dev/null || { __omniview_nonce=; __omniview_profile=/etc/profile; }
+# The entries to put back in front of the PATH (see below): taken out of the environment before any file of the user's runs.
+__omniview_user_path=${OMNIVIEW_USER_PATH-}
+unset OMNIVIEW_USER_PATH
 
-if [ -r /etc/profile ]; then
-  . /etc/profile
+if [ -r "$__omniview_profile" ]; then
+  . "$__omniview_profile"
 fi
+unset __omniview_profile
+
+# path_helper (macOS, run by the system profile) puts /etc/paths first and every other entry behind it, which moves the
+# user's directories, those of the PATH the host was launched with, behind the system's. They are put back in front here:
+# once, after the system's profile and before the user's own files, so that what those do to the PATH stands. Only an entry
+# that the profile left in the PATH is put back, in its launch order.
+__omniview_list=${__omniview_user_path-}:
+__omniview_front=
+__omniview_rest=:$PATH:
+while [ -n "$__omniview_list" ] && [ "$__omniview_list" != : ]; do
+  __omniview_entry=${__omniview_list%%:*}
+  __omniview_list=${__omniview_list#*:}
+  case $__omniview_rest in
+    *":$__omniview_entry:"*)
+      while case $__omniview_rest in *":$__omniview_entry:"*) true ;; *) false ;; esac; do
+        __omniview_rest=${__omniview_rest/":$__omniview_entry:"/:}
+      done
+      __omniview_front=$__omniview_front:$__omniview_entry
+      ;;
+  esac
+done
+if [ -n "$__omniview_front" ]; then
+  __omniview_rest=${__omniview_rest#:}
+  __omniview_rest=${__omniview_rest%:}
+  PATH=${__omniview_front#:}${__omniview_rest:+:$__omniview_rest}
+fi
+unset __omniview_list __omniview_front __omniview_rest __omniview_entry __omniview_user_path
+
 for __omniview_file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
   if [ -r "$__omniview_file" ]; then
     . "$__omniview_file"

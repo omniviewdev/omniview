@@ -1,5 +1,31 @@
 # Omniview shell integration for zsh: .zprofile of the shim directory. See .zshenv of this directory.
 if [[ -n ${__omniview_shim-} ]]; then
+  # path_helper (macOS, run by /etc/zprofile, which zsh sources before this file) puts /etc/paths first and every other entry
+  # behind it, which moves the user's directories, those of the PATH the host was launched with, behind the system's. They are
+  # put back in front here: once, before the user's own .zprofile, so that what that does to the PATH stands. Only an entry
+  # that the profile left in the PATH is put back, in its launch order.
+  __omniview_list=${__omniview_user_path-}:
+  __omniview_front=
+  __omniview_rest=:$PATH:
+  while [ -n "$__omniview_list" ] && [ "$__omniview_list" != : ]; do
+    __omniview_entry=${__omniview_list%%:*}
+    __omniview_list=${__omniview_list#*:}
+    case $__omniview_rest in
+      *":$__omniview_entry:"*)
+        while case $__omniview_rest in *":$__omniview_entry:"*) true ;; *) false ;; esac; do
+          __omniview_rest=${__omniview_rest/":$__omniview_entry:"/:}
+        done
+        __omniview_front=$__omniview_front:$__omniview_entry
+        ;;
+    esac
+  done
+  if [ -n "$__omniview_front" ]; then
+    __omniview_rest=${__omniview_rest#:}
+    __omniview_rest=${__omniview_rest%:}
+    PATH=${__omniview_front#:}${__omniview_rest:+:$__omniview_rest}
+  fi
+  unset __omniview_list __omniview_front __omniview_rest __omniview_entry __omniview_user_path
+
   if (( __omniview_zd_set )); then ZDOTDIR=$__omniview_zd_val; else unset ZDOTDIR; fi
   [[ -r ${ZDOTDIR:-$HOME}/.zprofile ]] && builtin source ${ZDOTDIR:-$HOME}/.zprofile
   __omniview_zd_set=${+ZDOTDIR} __omniview_zd_val=${ZDOTDIR-}
