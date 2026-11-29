@@ -314,6 +314,12 @@ export function createApplySections({ check, note, report }) {
       const off = await count();
       if (off !== rest) problems.push(`with the blink off and the focus, ${String(off)} live timers, not the ${String(rest)} of a terminal at rest`);
 
+      // Off and without the focus: what a terminal that is not typed in holds. It is its own reference: the 6.1 emulator keeps ONE timer of 300 s (`CursorBlinkStateManager._resetIdleTimer`, the blink that stops after five minutes
+      // idle) on a cursor that has the focus, whatever the setting, so a terminal at rest WITH the focus holds one more than one without.
+      await page.evaluate(() => window.__apply.blur());
+      const calm = await count();
+      await page.evaluate(() => window.__apply.focus());
+
       // On, with the focus: the blink is a timer.
       await change(page, { blinkingCursor: true });
       const focusedOn = await count();
@@ -323,7 +329,7 @@ export function createApplySections({ check, note, report }) {
       await page.evaluate(() => window.__apply.blur());
       await perturb(ctx, page, 'unfocused');
       const unfocused = await count();
-      if (unfocused !== rest) problems.push(`with the blink on and no focus, ${String(unfocused)} live timers, not the ${String(rest)} of a terminal at rest`);
+      if (unfocused !== calm) problems.push(`with the blink on and no focus, ${String(unfocused)} live timers, not the ${String(calm)} of a terminal with no focus and the blink off`);
 
       // The focus comes back: the blink is back. Off again, with the focus: no timer.
       await page.evaluate(() => window.__apply.focus());
@@ -333,8 +339,8 @@ export function createApplySections({ check, note, report }) {
       const turnedOff = await count();
       if (turnedOff !== rest) problems.push(`the blink turned off with the focus: ${String(turnedOff)} live timers, not the ${String(rest)} of a terminal at rest`);
 
-      check('apply.blink', problems.length === 0, `${tag}: the live timers of the page, counted after 20 frames: ${problems.length === 0 ? `${String(rest)} at rest, ${String(off)} off with the focus, ${String(focusedOn)} on with the focus, ${String(unfocused)} on with no focus, ${String(turnedOff)} off again` : problems.join('; ')}`);
-      report.numbers[`apply-blink ${tag}`] = { rest, off, focusedOn, unfocused, turnedOff };
+      check('apply.blink', problems.length === 0, `${tag}: the live timers of the page, counted after 20 frames: ${problems.length === 0 ? `${String(rest)} at rest with the focus, ${String(calm)} with none, ${String(off)} off with the focus, ${String(focusedOn)} on with the focus, ${String(unfocused)} on with no focus, ${String(turnedOff)} off again` : problems.join('; ')}`);
+      report.numbers[`apply-blink ${tag}`] = { rest, calm, off, focusedOn, unfocused, turnedOff };
     } finally {
       await session.close();
     }
