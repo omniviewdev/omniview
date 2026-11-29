@@ -136,12 +136,12 @@ func dialDevServer(ctx context.Context, network, address string) (net.Conn, erro
 	return dialer.DialContext(ctx, "tcp4", address)
 }
 
+// Every request carries its own deadline (its context), which bounds the wait for headers and for the body alike.
 var devExtensionClient = &http.Client{
 	Transport: &http.Transport{
 		Proxy:                  nil,
 		DialContext:            dialDevServer,
 		DisableKeepAlives:      true,
-		ResponseHeaderTimeout:  devExtensionPollWait,
 		MaxResponseHeaderBytes: 16 << 10,
 	},
 	// A redirect is an answer, not an instruction: it is refused as any status but 200.
@@ -258,7 +258,11 @@ func (pm *pluginManager) pollDevExtension(s *extensionInstall) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(s.life, devExtensionPollWait)
+	wait := devExtensionPollWait
+	if pm.devPollWait > 0 {
+		wait = pm.devPollWait
+	}
+	ctx, cancel := context.WithTimeout(s.life, wait)
 	defer cancel()
 	next, err := fetchDevExtension(ctx, lease)
 	if err != nil {

@@ -445,12 +445,15 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = listener.Close() })
+		// The refusal is the guard's own, never a failed connection: a dial that was let through to an address that does not answer would end in another error.
 		for _, address := range []string{"localhost:80", "[::1]:80", "127.0.0.2:80", "10.0.0.1:80", "example.invalid:80", "127.0.0.1"} {
-			_, dialErr := dialDevServer(ctx, "tcp", address)
-			require.Error(t, dialErr, address)
+			attempt, cancel := context.WithTimeout(ctx, time.Second)
+			_, dialErr := dialDevServer(attempt, "tcp", address)
+			cancel()
+			require.ErrorContains(t, dialErr, "refusing to dial", address)
 		}
 		_, err = dialDevServer(ctx, "udp", listener.Addr().String())
-		require.Error(t, err, "only TCP")
+		require.ErrorContains(t, err, "refusing to dial", "only TCP")
 		conn, err := dialDevServer(ctx, "tcp", listener.Addr().String())
 		require.NoError(t, err, "control: the loopback address of the lease is dialled")
 		require.NoError(t, conn.Close())
@@ -555,6 +558,7 @@ func TestASlowDevServerNeverBlocksALoadAListingOrAShutdown(t *testing.T) {
 	stub.hold.Store(true)
 	link := newDevLinkManager(t, stub)
 	link.pm.devFirstWait = 20 * time.Millisecond
+	link.pm.devPollWait = time.Hour // nothing but the end of the plugin can give up on a poll
 
 	_, err := link.pm.InstallDevPluginFromPath(link.source)
 	require.NoError(t, err, "the load gives up on the dev server and goes on")

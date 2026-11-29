@@ -247,6 +247,8 @@ type pluginManager struct {
 	devTicker func() (<-chan time.Time, func())
 	// devFirstWait is how long a load waits for the dev server of a development link. Zero is devExtensionFirstWait: only a test holds another.
 	devFirstWait time.Duration
+	// devPollWait is how long a watcher waits for each answer. Zero is devExtensionPollWait: only a test holds another.
+	devPollWait time.Duration
 }
 
 // managedDevServers is the process boundary used by initialization and install

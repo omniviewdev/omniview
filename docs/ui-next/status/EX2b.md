@@ -66,8 +66,26 @@
 ## Not verified
 
 - **The real host.** I did not run the Go host with a dev-linked fixture, did not load a plugin page from its dev server in a browser, did not edit a file and watch the window, and did not measure edit-to-visible time or a build error in the window. Everything above is by unit and integration tests of the pieces (the Go manager against a stub dev server, a real Vite dev server with the preset, the loader against a faked `fetch`); the seam between them (the Wails binding's `viteURL`, CORS from the window's origin in a browser, `wails://localhost`) is unproven.
-- The rule-28 mutation table for the Go and preset guards was not run.
-- Changed-lines `golangci-lint`, the kit's `verify`, the full root `pnpm test` and the react-compiler test were not run on the final tree.
+- The rule-28 mutation table covers the Go guards only; the preset's guards (Host check, origin list, method, last-good, `failed` invalidation, page-build marker) were not mutated.
+- Changed-lines `golangci-lint`, the kit's `verify` and the full root `pnpm test` were not run on the final tree.
+
+## Mutation table (rule 28; a throwaway harness copies the file, changes one string, runs the new Go tests and restores it; nothing of it is committed)
+
+| Guard | Mutant | Failed |
+|---|---|---|
+| redirect refusal | `CheckRedirect: nil` | `TestADevFetchReachesOnlyTheLeasedLoopbackServer` (redirect) |
+| dial only `127.0.0.1` | `host == ""` | the same, "only a loopback address is dialled" (the first version of this test also passed the mutant: it accepted any error, now it requires the guard's own) |
+| status 200 only | `if false` | "only JSON with status 200" |
+| answer limit | `if false` | "an answer over the limit" |
+| each file's limit | `if false` | `TestADevSnapshotHoldsEachFileToItsLimit` |
+| lease: ready, canonical `DevPath` | clause dropped | `TestADevLeaseIsOnlyThePluginsOwnReadyServer` (each) |
+| refresh: equal content | clause dropped | `TestAnEditOfTheSourceMintsAGenerationAndRetiresTheOldOne` |
+| refresh: load still running | clause dropped | `TestAWatcherLeavesALoadThatIsNotTheRunningOneAlone` |
+| poll: load still running | block dropped | the same |
+| poll bounded by the load's life | `context.Background()` | `TestASlowDevServerNeverBlocksALoadAListingOrAShutdown` (survived the first time: the transport's own 5 s timeout ended the request; that timeout is gone and the test holds the poll wait at one hour through `devPollWait`) |
+| watcher exits on retirement | no `return` | slow-server, edit and stress tests |
+| a link reads its snapshot, never disk | `if false` | six tests |
+| only a link is watched | `if true` | `TestADevLinkPublishesWhatItsDevServerCompiles` |
 
 ## Dev tools
 

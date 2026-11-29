@@ -129,19 +129,27 @@ describe('clearBundle', () => {
 });
 
 describe('importDevBundle', () => {
-  const origin = 'http://127.0.0.1:24101';
-  const chunk = `${origin}/__omniview/page/v1/assets/chunk.js`;
+  // SystemJS keeps what it loaded by URL: each test is served by a dev server of its own, as a plugin whose dev server moved would be.
+  let port = 24100;
+  const leased = () => {
+    port += 1;
+    const origin = `http://127.0.0.1:${String(port)}`;
+    return { origin, entry: devEntryUrl(origin), chunk: `${origin}/__omniview/page/v1/assets/chunk.js` };
+  };
+
   const refusal = (status: number, body: string) => ({ status, body });
 
   it('links the bundle its dev server builds to the host\'s React, as it does an installed one', async () => {
-    files[devEntryUrl(origin)] = { body: ANSWER };
+    const { origin, entry } = leased();
+    files[entry] = { body: ANSWER };
 
     expect(await importDevBundle('acme', origin)).toMatchObject({ answer: 'function' });
-    expect(devEntryUrl(origin)).toBe(`${origin}/__omniview/page/v1/assets/entry.js`);
+    expect(entry).toBe(`${origin}/__omniview/page/v1/assets/entry.js`);
   });
 
   it('refuses a bundle that imports what the host does not serve, and runs none of it: the rule of an installed bundle', async () => {
-    files[devEntryUrl(origin)] = { body: 'System.register(["@omniviewdev/base-ui"],function(){return{execute:function(){window.__ran=true}}});' };
+    const { origin, entry } = leased();
+    files[entry] = { body: 'System.register(["@omniviewdev/base-ui"],function(){return{execute:function(){window.__ran=true}}});' };
 
     const failure = await importDevBundle('old', origin).catch((error: unknown) => error);
 
@@ -156,23 +164,23 @@ describe('importDevBundle', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  it('says the words of a failed build, and a build that is not ready or a dev server without the preset in its own', async () => {
-    files[devEntryUrl(origin)] = refusal(500, JSON.stringify({ error: 'Unexpected end of file (src/helper.ts:1:42)' }));
-    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error))).toMatchObject({
-      kind: 'development', message: 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)',
-    });
+  it.each([
+    [500, JSON.stringify({ error: 'Unexpected end of file (src/helper.ts:1:42)' }), 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)'],
+    [503, 'building', 'The plugin\'s page is still building.'],
+    [404, 'Not found', 'The plugin\'s dev server does not serve its page: add omniviewExtensionsV1() to its vite.config.'],
+  ])('says what a dev server that answers %i means, in a development failure: the build\'s own words, or that it is not ready or lacks the preset', async (status, body, words) => {
+    const { origin, entry } = leased();
+    files[entry] = refusal(status, body);
 
-    files[devEntryUrl(origin)] = refusal(503, 'building');
-    clearBundle('acme');
-    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error)).message).toContain('still building');
+    const failure = await importDevBundle('acme', origin).catch((error: unknown) => error);
 
-    files[devEntryUrl(origin)] = refusal(404, 'Not found');
-    clearBundle('acme');
-    expect(classify(await importDevBundle('acme', origin).catch((error: unknown) => error)).message).toContain('omniviewExtensionsV1()');
+    expect(failure).toBeInstanceOf(DevServerError);
+    expect(classify(failure)).toMatchObject({ kind: 'development', message: words });
   });
 
   it('drops the entry and the chunks of a plugin imported from its dev server, and no other plugin\'s', async () => {
-    files[devEntryUrl(origin)] = { body: 'System.register(["./chunk.js"],function(){return{setters:[function(){}],execute:function(){}}});' };
+    const { origin, entry, chunk } = leased();
+    files[entry] = { body: 'System.register(["./chunk.js"],function(){return{setters:[function(){}],execute:function(){}}});' };
     files[chunk] = { body: 'System.register([],function(){return{execute:function(){}}});' };
     files[entryUrl('keep')] = { body: ANSWER };
     await importDevBundle('acme', origin);
@@ -181,7 +189,7 @@ describe('importDevBundle', () => {
 
     clearBundle('acme');
 
-    expect(systemJs.has(devEntryUrl(origin))).toBe(false);
+    expect(systemJs.has(entry)).toBe(false);
     expect(systemJs.has(chunk)).toBe(false);
     expect(systemJs.has(entryUrl('keep'))).toBe(true);
   });
