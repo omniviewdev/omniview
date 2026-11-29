@@ -74,6 +74,10 @@ afterEach(() => {
   cleanup(); vi.useRealTimers(); vi.clearAllMocks();
 });
 
+type Settling = { readonly resolve: (value: unknown) => void; readonly reject: (reason?: unknown) => void };
+
+const recordOf = (authority: ExtensionAuthority) => authority.diagnostics.getSnapshot().records.get(`${point}|${offer}`);
+
 describe('related data on a selected view only', () => {
   it('does not call native for an offer that did not request the read, missing proof, clone, wrong connection or same-name replacement UID', async () => {
     const make = witnesses(), good = make();
@@ -180,6 +184,7 @@ describe('related data on a selected view only', () => {
     });
     expect(h.result.current.related).toEqual({ state: 'failed' });
     expect(call.cancel).toHaveBeenCalled();
+    expect(recordOf(authority)?.failure?.sentence).toBe('peer › Edges failed in owner › Details: The related read did not answer within 5 s.');
     act(() => {
       h.rerender({ d: visit() });
     });
@@ -244,5 +249,55 @@ describe('related data on a selected view only', () => {
     }
 
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejects', (call: Settling) => {
+      call.reject(new Error('transport'));
+    }],
+    ['answers rows of another shape', (call: Settling) => {
+      call.resolve(ready([{ direction: 'x', value: '1' }]));
+    }],
+  ])('says that a read that %s failed, attributed to the offer; a later answer clears it', async (_what, settleWith) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const root = witnesses()();
+    const { authority, visit } = await selected(true);
+    const first = pending();
+    native.call.mockReturnValueOnce(first.call);
+    const firstDemand = visit();
+    const failed = renderHook(() => useExtensionRelated(authority, firstDemand, root.handle));
+    await settle();
+    await act(async () => {
+      settleWith(first);
+    });
+    expect(failed.result.current.related).toEqual({ state: 'failed' });
+    expect(recordOf(authority)?.failure).toMatchObject({ stage: 'read', sentence: 'peer › Edges failed in owner › Details: The related read failed.' });
+    failed.unmount();
+    const second = pending();
+    native.call.mockReturnValueOnce(second.call);
+    const secondDemand = visit();
+    const again = renderHook(() => useExtensionRelated(authority, secondDemand, root.handle));
+    await settle();
+    await act(async () => {
+      second.resolve(ready([{ direction: 'in', value: 1 }]));
+    });
+    expect(again.result.current.related.state).toBe('ready');
+    expect(recordOf(authority)?.failure).toBeUndefined();
+    expect(recordOf(authority)?.timings.read).toBeTypeOf('number');
+  });
+
+  it('does not say that a read that the owner declined is a failure', async () => {
+    const root = witnesses()();
+    const { authority, visit } = await selected(true);
+    const call = pending();
+    native.call.mockReturnValueOnce(call.call);
+    const demand = visit();
+    const h = renderHook(() => useExtensionRelated(authority, demand, root.handle));
+    await settle();
+    await act(async () => {
+      call.resolve({ state: 'unavailable' });
+    });
+    expect(h.result.current.related).toEqual({ state: 'unavailable' });
+    expect(recordOf(authority)).toBeUndefined();
   });
 });

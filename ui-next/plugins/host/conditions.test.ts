@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityRecordLike, ActivitySeverity, SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '../contract/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
-import { activityConditions, alertConditions, connectionConditions, pluginConditions } from './conditions';
+import { activityConditions, alertConditions, connectionConditions, extensionConditions, pluginConditions } from './conditions';
 import { createConnectionsStore, type ConnectionsApi, type ConnectionsState, type ConnectionState, type HostConnection } from './connections';
+import type { CatalogueEntry, ExtensionCatalogue, ExtensionState } from './extensionAuthority';
+import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
 import { unusedVerbs } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 
@@ -411,5 +413,52 @@ describe('activityConditions: an activity service that could not be observed', (
     expect(activityConditions(`  ${SENTENCE}\n`, resolver)[0]?.title).toBe(SENTENCE);
     expect(activityConditions('', resolver)[0]?.title).toBe('Activity isn\'t available');
     expect(activityConditions('  \n ', resolver)[0]?.title).toBe('Activity isn\'t available');
+  });
+});
+
+describe('extensionConditions: extensions that cannot do what they declare', () => {
+  // The catalogue and the diagnostics say what is wrong and in whose words; the adapter only chooses which of it is a problem and about whom. Waiting, turned off and over the limit are states of the Extensions page, not problems.
+  const names: Record<string, string> = { bad: 'Bad Plugin', peer: 'Peer Tools' };
+  const name = (id: string) => names[id] ?? id;
+  const entry = (state: ExtensionState, offer = 'peer/detail', sentence = ''): CatalogueEntry => ({ point: 'owner/tabs', offer, label: 'Detail', state, sentence });
+  const catalogue = (entries: readonly CatalogueEntry[] = [], refused: ReadonlyArray<readonly [string, string]> = []): ExtensionCatalogue => ({
+    points: [{ point: 'owner/tabs', owner: 'owner', label: 'Detail tabs', placement: 'detail-tab', protocol: 'owner/item@1', fields: [], entries }], waiting: [], refusedSources: new Map(refused),
+  });
+  const record = (patch: Partial<ExtensionRecord> = {}): ExtensionRecord => ({ key: 'owner/tabs|peer/detail', point: 'owner/tabs', offer: 'peer/detail', timings: {}, ...patch });
+  const diagnostics = (...records: readonly ExtensionRecord[]): ExtensionDiagnosticsSnapshot => ({ records: new Map(records.map(r => [r.key, r])) });
+  const about = { source: { id: 'peer', name: 'Peer Tools' }, target: 'Peer Tools', subject: { kind: 'plugin', plugin: 'peer' } };
+
+  it('is an error for a plugin whose manifest the host refused, worded with its name and the host’s sentence', () => {
+    expect(extensionConditions(catalogue([], [['bad', 'extensions.v1.json could not be read.']]), diagnostics(), name)).toEqual([{
+      key: 'extension:source:bad', severity: 'error', label: 'Extensions refused', title: 'Bad Plugin\'s extensions were refused: extensions.v1.json could not be read.',
+      source: { id: 'bad', name: 'Bad Plugin' }, target: 'Bad Plugin', subject: { kind: 'plugin', plugin: 'bad' },
+    }]);
+  });
+
+  it('is a warning for an offer built for another definition than its owner declares, about the plugin that offers it', () => {
+    expect(extensionConditions(catalogue([entry('refused', 'peer/detail', 'Peer Tools › Detail was built for owner/item@2; Owner now declares owner/item@1.')]), diagnostics(), name)).toEqual([{
+      key: 'extension:edge:owner/tabs|peer/detail', severity: 'warning', label: 'Extension incompatible', title: 'Peer Tools › Detail was built for owner/item@2; Owner now declares owner/item@1.', ...about,
+    }]);
+  });
+
+  it('is an error for an offer whose last step failed, and a warning for one that was slow, each with the sentence the diagnostics worded', () => {
+    const failure = { stage: 'render', sentence: 'Peer Tools › Detail failed in Owner › Detail tabs: boom', at: 1 } as const;
+    const slow = { stage: 'load', ms: 1400, sentence: 'Peer Tools › Detail took 1,400 ms to load in Owner › Detail tabs.' } as const;
+    expect(extensionConditions(catalogue(), diagnostics(record({ failure, slow })), name)).toEqual([
+      { key: 'extension:failed:owner/tabs|peer/detail', severity: 'error', label: 'Extension failed', title: failure.sentence, ...about },
+      { key: 'extension:slow:owner/tabs|peer/detail', severity: 'warning', label: 'Slow extension', title: slow.sentence, ...about },
+    ]);
+  });
+
+  it('says nothing of a state that is not a problem, nor of a record that only has timings', () => {
+    const states: readonly ExtensionState[] = ['active', 'waiting', 'off', 'over', 'failed'];
+    expect(extensionConditions(catalogue(states.map((state, i) => entry(state, `peer/o${String(i)}`, 'A sentence.'))), diagnostics(record({ timings: { render: 4 } })), name)).toEqual([]);
+  });
+
+  it('keeps a key for the binding and not its generation, so the same fault is the same row', () => {
+    const failure = { stage: 'render', sentence: 'First.', at: 1 } as const;
+    const first = extensionConditions(catalogue(), diagnostics(record({ failure })), name);
+    const again = extensionConditions(catalogue(), diagnostics(record({ failure: { ...failure, sentence: 'Other words.', at: 2 } })), name);
+    expect(first.map(c => c.key)).toEqual(again.map(c => c.key));
   });
 });

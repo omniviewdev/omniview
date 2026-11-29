@@ -8,6 +8,7 @@ import { acme } from '../testing';
 import { unloadedFailure } from '../loader/failure';
 import { alertConditions } from './conditions';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from './connections';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type SubjectOpenerDeps } from './panelTools';
 
@@ -66,7 +67,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 });
 
 /** The window: every producer a test can drive, the two real models over them, and the wiring attached. */
-function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string) {
+function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority) {
   const plugins = source(entries);
   const store = source(state(connections));
   const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
@@ -77,7 +78,7 @@ function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')]
     control.push([], failure);
   }
 
-  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve });
+  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions });
   const heard = vi.fn();
   problems.subscribe(heard);
   return { plugins, store, control, problems, operations, resolve, stop, heard, rows: () => problems.getSnapshot().rows, ops: () => operations.getSnapshot().rows };
@@ -387,6 +388,57 @@ describe('letting go', () => {
     window.stop();
     window.control.push([], 'The activity service did not answer.');
     expect(window.rows()).toEqual([]);
+  });
+});
+
+describe('Problems: the extensions of the window', () => {
+  const tabs = { id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: {}, placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' } };
+  const broken = { id: 'broken', kind: 'view', protocol: 'owner/item@1', fields: {}, label: 'Broken', requests: [] };
+  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
+  const peer: ExtensionSource = { id: 'peer', generation: 'one', ordinaryReady: false, name: 'Peer Tools',
+    manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
+  const plugins = [ready('owner', 'Owner'), ready('peer', 'Peer Tools')];
+
+  it('lists a contribution that failed, attributed to <plugin>/<offer>, and takes the row away when its step completes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, peer]);
+    const window = mount(plugins, [], undefined, authority);
+    expect(window.rows()).toEqual([]);
+    const [binding] = authority.point('owner/tabs');
+    authority.diagnostics.failed(binding, 'render', new Error('boom'));
+    expect(window.rows()).toMatchObject([{ key: 'extension:failed:owner/tabs|peer/broken', severity: 'error', label: 'Extension failed', title: 'Peer Tools › Broken failed in Owner › Detail tabs: boom',
+      source: { id: 'peer', name: 'Peer Tools' }, subject: { kind: 'plugin', plugin: 'peer' } }]);
+    authority.diagnostics.timed(binding, 'render', 3);
+    expect(window.rows()).toEqual([]);
+    window.stop();
+    authority.dispose();
+  });
+
+  it('lists a plugin whose extensions the host refused, in a microtask after, and takes the row away when a later load reads', async () => {
+    const authority = new ExtensionAuthority();
+    const window = mount(plugins, [], undefined, authority);
+    await authority.replaceSources([owner, { id: 'peer', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    await Promise.resolve();
+    expect(window.rows()).toMatchObject([{ key: 'extension:source:peer', severity: 'error', title: 'Peer Tools\'s extensions were refused: extensions.v1.json could not be read.' }]);
+    await authority.replaceSources([owner, { ...peer, generation: 'two' }]);
+    await Promise.resolve();
+    expect(window.rows()).toEqual([]);
+    window.stop();
+    authority.dispose();
+  });
+
+  it('follows nothing of the extensions once the window stops', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, peer]);
+    const window = mount(plugins, [], undefined, authority);
+    window.stop();
+    authority.diagnostics.failed(authority.point('owner/tabs')[0], 'render', new Error('boom'));
+    await authority.replaceSources([owner, { ...peer, manifest: '{}', generation: 'two' }]);
+    await Promise.resolve();
+    expect(window.rows()).toEqual([]);
+    authority.dispose();
   });
 });
 

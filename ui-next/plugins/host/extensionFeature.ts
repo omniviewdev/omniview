@@ -4,6 +4,15 @@ import { weigh } from './portSize';
 
 export type ExtensionFeatureResult = { readonly label: string; readonly value: string } | { readonly text: string };
 const unavailable = () => new Error('Feature unavailable');
+
+/** The call was withdrawn. Only the host's own checks throw it: whatever else comes out of the contributor's function is what it threw. */
+class Withdrawn extends Error {
+  constructor() {
+    super('Feature unavailable');
+  }
+}
+
+type Fault = { readonly thrown?: unknown; readonly message?: string };
 const claimed = new WeakSet<ExtensionDemand>();
 const timedOut = new WeakMap<readonly string[], number>();
 const sections = new WeakMap<ExtensionAuthority, { active: number; readonly waiting: Set<() => void> }>();
@@ -109,7 +118,7 @@ export async function evaluateExtensionFeature(
 
   const check = () => {
     if (work.signal.aborted || signal.aborted || document.hidden || !authority.current(demand)) {
-      throw unavailable();
+      throw new Withdrawn();
     }
   };
 
@@ -117,6 +126,8 @@ export async function evaluateExtensionFeature(
   let quarantined = false;
   let release: (() => void) | undefined;
   let refuse: (() => void) | undefined;
+  let fault: Fault | undefined;
+  let took = 0;
   signal.addEventListener('abort', retire, { once: true });
   document.addEventListener('visibilitychange', hide);
   const timer = setTimeout(() => {
@@ -149,6 +160,8 @@ export async function evaluateExtensionFeature(
     }
 
     invoking = true;
+    const began = performance.now();
+    let judging = false;
     try {
       const raw: unknown = call(demand.input, work.signal);
       // Do not let the Promise assimilation algorithm read a surplus `then` getter on a synchronous scalar record.
@@ -166,11 +179,21 @@ export async function evaluateExtensionFeature(
           void Promise.prototype.then.call(raw, undefined, () => undefined);
         } catch { /* Not a native Promise. */ }
 
-        throw unavailable();
+        throw new Withdrawn();
       }
 
       const result: unknown = direct ? raw : await raw;
-      return scalarResult(result, section, check);
+      judging = true;
+      const answer = scalarResult(result, section, check);
+      took = performance.now() - began;
+      return answer;
+    } catch (error) {
+      // In here the host throws `Withdrawn` and nothing else but the judgement of the answer: the rest is what the contributor's function threw or rejected with.
+      if (!(error instanceof Withdrawn)) {
+        fault = judging ? { message: section ? 'Its answer was not a valid label and value.' : 'Its answer was not a valid text.' } : { thrown: error };
+      }
+
+      throw error;
     } finally {
       invoking = false;
       if (quarantined) {
@@ -201,6 +224,12 @@ export async function evaluateExtensionFeature(
     result = await Promise.race([evaluate(), stopped]);
     check();
   } catch {
+    // A contributor that did not answer in time is quarantined; any other reason to give up (a withdrawal, a role that did not load, a queue) is not its answer.
+    const failed = fault ?? (quarantined ? { message: `It did not answer within ${String(EXTENSION_DEADLINE_MS / 1000)} s.` } : undefined);
+    if (failed) {
+      authority.diagnostics.failed(binding, 'evaluate', failed.thrown, failed.message);
+    }
+
     throw unavailable();
   } finally {
     clearTimeout(timer);
@@ -218,6 +247,8 @@ export async function evaluateExtensionFeature(
   if (document.hidden || signal.aborted || !authority.current(demand)) {
     throw unavailable();
   }
+
+  authority.diagnostics.timed(binding, 'evaluate', took);
 
   return result;
 }

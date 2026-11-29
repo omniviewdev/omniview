@@ -6,9 +6,10 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
 import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
-import { activityConditions, alertConditions, connectionConditions, pluginConditions } from './conditions';
+import { activityConditions, alertConditions, connectionConditions, extensionConditions, pluginConditions } from './conditions';
 import type { ConnectionActions, ConnectionsStore, HostConnection } from './connections';
 import { HOME_PAGE, type PluginSource } from './contributions';
+import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
 // The host's side of the Problems and Operations tools (ch16 S121, S122; docs/ui-next/status/PT1.md): which producers feed them and what keeps them true while the window lives. The tools and their models are the shell's
@@ -18,6 +19,7 @@ import type { PluginEntry } from './pluginStore';
 //   connections  the connection store (a start that failed, by class; `connection/status` keeps it current)
 //   alerts       the activity service's alerts (a condition a plugin process reports and resolves; the runtime's provider observes them and the screen's tap hands them over, `PluginHostScreen.tsx`)
 //   activity     the activity service itself: when the provider could not observe it the feed carries its sentence, and one condition of the host says that nothing is known of the alerts and the tasks while it stands
+//   extensions   the extension authority's catalogue and diagnostics (`ExtensionAuthority`: a plugin whose manifest was refused, an offer built against another definition than its owner's, one that failed, one that was slow; the diagnostics' records keep them true)
 //   operations   the activity service's tasks, the same feed
 //
 // A change of a plugin's name or of a connection's makes the rows of every tool say the new name, so a change of the plugins or the connections refreshes all of it; a change of the records is read by the tool that
@@ -84,6 +86,8 @@ export type PanelToolsDeps = {
   readonly plugins: PluginSource;
   /** Absent: the window has no connection data, and no connection is ever a problem. */
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
+  /** Absent: the window has no extension authority, and no extension is ever a problem. */
+  readonly extensions?: Pick<ExtensionAuthority, 'catalogue' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
   readonly feed: ActivityFeed;
   readonly problems: Problems;
   readonly operations: Operations;
@@ -92,9 +96,9 @@ export type PanelToolsDeps = {
 
 /**
  * Keeps both tools true for as long as the window is on screen: reads every producer once, and again when it says it changed. Answers the function that stops it (nothing is followed afterwards). It costs
- * three subscriptions and the Operations model's own, and no timer.
+ * three subscriptions, two more when the window has extensions, and the Operations model's own, and no timer.
  */
-export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve }: PanelToolsDeps): () => void {
+export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions }: PanelToolsDeps): () => void {
   const syncPlugins = (): void => {
     problems.set('plugins', pluginConditions(plugins.getSnapshot()));
   };
@@ -117,6 +121,10 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     problems.set('activity', activityConditions(feed.getError(), resolve));
   };
 
+  const syncExtensions = (): void => {
+    problems.set('extensions', extensions === undefined ? [] : extensionConditions(extensions.catalogue(), extensions.diagnostics.getSnapshot(), (id) => resolve.plugin(id).name));
+  };
+
   // A plugin's name or a connection's changed: every row that names one is made again.
   const renamed = (): void => {
     syncAlerts();
@@ -127,16 +135,20 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
   syncConnections();
   syncAlerts();
   syncActivity();
+  syncExtensions();
   const stops = [
     plugins.subscribe(() => {
       syncPlugins();
       syncConnections();
+      syncExtensions();
       renamed();
     }),
     connections?.subscribe(() => {
       syncConnections();
       renamed();
     }),
+    extensions?.subscribeCatalogue(syncExtensions),
+    extensions?.diagnostics.subscribe(syncExtensions),
     feed.subscribe(() => {
       syncAlerts();
       syncActivity();

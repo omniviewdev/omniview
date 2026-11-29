@@ -3,6 +3,7 @@ import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionRelated } from './extensionRelated';
 import type { ExtensionInput } from './extensionProjection';
+import { messageOf } from './extensionDiagnostics';
 
 type Surface = 'detail-tab' | 'sidebar';
 type Role = 'features' | 'views';
@@ -12,7 +13,25 @@ export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly r
 export const EXTENSION_DEADLINE_MS = 5000;
 export const EXTENSION_TIMEOUT = Symbol('extension deadline');
 const MAX_BYTES = 1 << 20;
-const unavailable = () => new Error('Extension unavailable');
+
+/** A role that was withdrawn or that does not fit what the host checks. Only a host check throws it: nothing a plugin threw is an instance. */
+class Unavailable extends Error {
+  constructor() {
+    super('Extension unavailable');
+  }
+}
+
+/** Every demand waiting for the role was withdrawn: not the contributor's fault. */
+class Withdrawn extends Unavailable {}
+
+/** A role that did not load because of what the contributor shipped: what to say of it, and what was thrown, if anything. Each demand that waited for the role records it for its own binding. */
+class LoadFailure extends Error {
+  constructor(readonly sentence: string, readonly thrown?: unknown) {
+    super('Extension unavailable');
+  }
+}
+
+const unavailable = () => new Unavailable();
 
 // The ordinary page runtime and its URL/import map are deliberately not part of this linker.
 const shared = {
@@ -107,8 +126,9 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
   }
 
   check();
-  if (names.some(name => !functions.has(name))) {
-    throw unavailable();
+  const missing = names.find(name => !functions.has(name));
+  if (missing !== undefined) {
+    throw new LoadFailure(`Its module does not export ${missing}.`);
   }
 
   return functions;
@@ -134,6 +154,8 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
   let source: string;
   try {
     source = await read;
+  } catch (error) {
+    throw new LoadFailure(`Its ${role} module could not be read.`, error);
   } finally {
     signal.removeEventListener('abort', cancel);
   }
@@ -163,7 +185,28 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
       }
     }
 
-    throw unavailable();
+    throw new Withdrawn();
+  };
+
+  /** What a failure of the role is to the demands waiting for it: a withdrawal is not the contributor's fault, and neither is anything that happens once nobody waits. */
+  const failure = (error: unknown): Error => {
+    if (error instanceof Withdrawn) {
+      return error;
+    }
+
+    try {
+      check();
+    } catch {
+      return unavailable();
+    }
+
+    if (error instanceof LoadFailure) {
+      return error;
+    }
+
+    return error instanceof Unavailable
+      ? new LoadFailure(`Its ${role} module is not valid.`)
+      : new LoadFailure(`Its ${role} module threw while loading: ${messageOf(error)}`, error);
   };
 
   // Reserve the shared flight before the native call or any peer evaluation can reenter the host.
@@ -173,8 +216,8 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
       check();
       bySource.set(names, functions);
       return functions;
-    } catch {
-      throw unavailable();
+    } catch (error) {
+      throw failure(error);
     } finally {
       clearTimeout(timer);
       if (bySource.get(names) === flight) {
@@ -190,7 +233,7 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
   const stopped = new Promise<never>((_, reject) => {
     stop.signal.addEventListener('abort', () => {
       clearTimeout(timer);
-      reject(unavailable());
+      reject(stop.signal.reason === EXTENSION_TIMEOUT ? new LoadFailure(`Its ${role} module did not load within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`) : unavailable());
     }, { once: true });
   });
   const flight: Flight = { users, stop, result: Promise.race([work, stopped]) };
@@ -208,6 +251,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
 
   const names = role === 'views' ? binding.viewExports : binding.featureExports;
 
+  const began = performance.now();
   const entry = bySource.get(names) ?? start(binding, role, names);
   let functions: Exports;
   if ('users' in entry) {
@@ -241,10 +285,18 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
     signal.addEventListener('abort', cancel, { once: true });
     try {
       functions = await Promise.race([flight.result, withdrawn]);
+    } catch (error) {
+      if (error instanceof LoadFailure) {
+        authority.diagnostics.failed(binding, 'load', error.thrown, error.sentence);
+      }
+
+      throw error;
     } finally {
       signal.removeEventListener('abort', cancel);
       flight.users.delete(current);
     }
+
+    authority.diagnostics.timed(binding, 'load', performance.now() - began);
   } else {
     functions = entry;
   }

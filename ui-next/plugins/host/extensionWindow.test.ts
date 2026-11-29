@@ -23,7 +23,7 @@ function pair(generation = 'one') {
 }
 
 describe('window admission', () => {
-  it('publishes no source for a row whose extension failed to read, has no manifest or says both, and keeps its page', async () => {
+  it('refuses a row whose extension failed to read with the host’s sentence, publishes nothing for one that has no manifest, and keeps its page', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
@@ -38,8 +38,29 @@ describe('window admission', () => {
       const both = { ...peer, id: 'both', extension: { ...peer.extension, error: 'manifest unreadable' } };
       const rows = await bridge.inventory(async () => [broken, bare, both]);
       expect(describePlugins(rows)).toEqual([{ id: 'owner', generation: 'one', name: 'Owner' }]);
-      expect(replace).toHaveBeenCalledWith([]);
+      expect(replace).toHaveBeenCalledWith([
+        { id: 'owner', generation: 'one', manifest: '', ordinaryReady: false, name: 'Owner', error: 'manifest unreadable' },
+        { id: 'both', generation: 'one', manifest: peer.extension.manifest, ordinaryReady: false, name: 'Owner', error: 'manifest unreadable' },
+      ]);
+      expect([...authority.catalogue().refusedSources]).toEqual([['both', 'manifest unreadable'], ['owner', 'manifest unreadable']]);
       expect(authority.declaredPoint('owner/usage')).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('gives the authority the name and the version a plugin reports, and its id when it reports no name', async () => {
+    const authority = new ExtensionAuthority();
+    const replace = vi.spyOn(authority, 'replaceSources');
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      await bridge.inventory(async () => [{ ...owner, metadata: { name: 'Owner', version: '1.2.0' } }, { ...peer, metadata: { name: '' } }]);
+      expect(replace.mock.calls[0][0].map(({ id, name, version }) => [id, name, version])).toEqual([['owner', 'Owner', '1.2.0'], ['peer', 'peer', undefined]]);
     } finally {
       stop();
     }

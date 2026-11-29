@@ -4,7 +4,7 @@ import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, SidebarNodeV1 } from '../contract/v1';
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
-import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import { SOURCE_LIMIT, type ExtensionAuthority, type ExtensionBinding, type ExtensionPlacement } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -113,8 +113,15 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     return undefined;
   }
 
-  // Gate 2 admitted an empty context and no condition. Its first 16 rows are the live sidebar fan-out, before ID collisions.
-  const rows = bindings.slice(0, LIMIT).filter(row => !reserved.has(`${groupId}/${row.offer}`));
+  // Gate 2 admitted an empty context and no condition, so what a contributor shows is known without a placement: its first `SOURCE_LIMIT` rows, the limit `eligible` applies after the conditions. The first 16 of those are the live sidebar fan-out, before ID collisions.
+  const taken = new Map<string, number>();
+  const within = bindings.filter(({ offer }) => {
+    const plugin = offer.slice(0, offer.indexOf('/'));
+    const count = (taken.get(plugin) ?? 0) + 1;
+    taken.set(plugin, count);
+    return count <= SOURCE_LIMIT;
+  });
+  const rows = within.slice(0, LIMIT).filter(row => !reserved.has(`${groupId}/${row.offer}`));
   if (!rows.length) {
     return undefined;
   }

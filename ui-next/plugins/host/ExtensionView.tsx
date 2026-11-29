@@ -10,6 +10,7 @@ import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { recordKey } from './extensionDiagnostics';
 import { useExtensionRelated } from './extensionRelated';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
@@ -19,7 +20,11 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly root?: never } |
   { readonly surface?: 'detail-tab'; readonly root?: ExtensionRootV1 | undefined; readonly onBack?: never });
-type Visit = { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean };
+type Visit = {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
+  /** When the Body arrived: its render is timed from here, the code load having been timed on its own. */
+  bodyAt?: number;
+};
 type Mount = { readonly visit: Visit; readonly Body?: ExtensionBody };
 type State = { readonly mount: Mount | null };
 
@@ -98,11 +103,30 @@ function Loading({ visit, onTimeout }: { readonly visit: Visit; readonly onTimeo
   return <><div role="group" aria-label="View content" aria-busy="true" /><span role="status">{message}</span></>;
 }
 
+const subscribeNone = () => () => undefined;
+
+/** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
+function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason }: {
+  readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: 'sidebar' | 'detail-tab' | undefined;
+  readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
+}) {
+  const diagnostics = authority?.diagnostics;
+  const key = binding && recordKey(binding);
+  const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
+  return (
+    <Notice title="View unavailable" actions={<>
+      {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
+      <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
+    </>}>
+      {failure ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
+    </Notice>
+  );
+}
+
 /** Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. */
 export class ExtensionView extends Component<Props, State> {
   static contextType = ExtensionAuthorityContext;
   static getDerivedStateFromError(): State {
-    // Do not inspect, stringify, report or retain a value thrown by peer code.
     return { mount: null };
   }
 
@@ -116,7 +140,9 @@ export class ExtensionView extends Component<Props, State> {
   private updatedView?: ExtensionDemand;
   private live?: Visit;
 
-  componentDidCatch(): void {
+  componentDidCatch(error: unknown): void {
+    // Its own `message`, as one line, is the one thing read of what the contributor's view threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`.
+    this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
     this.retire();
   }
 
@@ -167,12 +193,8 @@ export class ExtensionView extends Component<Props, State> {
               : <Body input={live.demand.input} />} />
           </Suspense>
         ) : live ? <Loading visit={live} /> : (
-          <Notice title="View unavailable" actions={<>
-            {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
-            <Button size="compact" onClick={this.retry} disabledReason={!binding || !placement ? 'This view is not currently available.' : undefined}>Retry</Button>
-          </>}>
-            {`Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
-          </Notice>
+          <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
+            retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
         )}
       </section>
     );
@@ -231,6 +253,7 @@ export class ExtensionView extends Component<Props, State> {
 
   private readonly expire = (demand: ExtensionDemand) => {
     if (this.current(demand)) {
+      this.live?.authority.diagnostics.failed(demand.binding, 'render', undefined, `It did not finish rendering within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`);
       this.withdraw();
     }
   };
@@ -248,6 +271,10 @@ export class ExtensionView extends Component<Props, State> {
   private readonly committed = (demand: ExtensionDemand) => {
     const visit = this.live;
     if (visit?.demand === demand && !demand.signal.aborted) {
+      if (!visit.committed && visit.bodyAt !== undefined) {
+        visit.authority.diagnostics.timed(demand.binding, 'render', performance.now() - visit.bodyAt);
+      }
+
       visit.committed = true;
       visit.authority.viewCommitted(demand);
     }
@@ -272,12 +299,13 @@ export class ExtensionView extends Component<Props, State> {
       return;
     }
 
-    const visit = { authority, demand, started: performance.now(), committed: false };
+    const visit: Visit = { authority, demand, started: performance.now(), committed: false };
     this.live = visit;
     demand.signal.addEventListener('abort', this.withdraw, { once: true });
     this.setState({ mount: { visit } });
     void loadExtensionBody(authority, demand, surface).then(Body => {
       if (this.current(demand)) {
+        visit.bodyAt = performance.now();
         this.setState({ mount: { visit, Body } });
       }
     }, () => {

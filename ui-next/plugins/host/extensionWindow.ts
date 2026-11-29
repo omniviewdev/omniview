@@ -40,16 +40,23 @@ export class ExtensionWindow {
     const owners = new Map<string, string>();
     for (const row of rows) {
       const { extension } = row;
-      if (!extension || extension.error !== undefined || extension.manifest === undefined || row.phase !== 'Running' || !row.enabled || row.origin === 'builtin' || row.incompatible != null) {
+      if (!extension || row.phase !== 'Running' || !row.enabled || row.origin === 'builtin' || row.incompatible != null) {
         continue;
       }
 
-      const owner = row.hasPage === true;
+      // A load that ships no extension manifest and says nothing of one has no extensions. One whose manifest the host could not read is refused, with the host's own sentence.
+      if (extension.error === undefined && extension.manifest === undefined) {
+        continue;
+      }
+
+      const owner = row.hasPage === true && extension.error === undefined;
       if (owner) {
         owners.set(row.id, extension.generation);
       }
 
-      sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest, ordinaryReady: owner && ready.get(row.id) === extension.generation });
+      const { name, version } = row.metadata;
+      sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
+        name: name === '' ? row.id : name, ...(version ? { version } : {}), ...(extension.error === undefined ? {} : { error: extension.error }) });
     }
 
     this.admitted = owners;
