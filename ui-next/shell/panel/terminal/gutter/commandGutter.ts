@@ -557,7 +557,10 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
         return { kind: 'unknown' };
       }
 
-      return { kind: 'known', path: owner.cwd };
+      // A row that an earlier command's output ended on (no final line break) is where the next prompt landed, so the row is the next command's by its line: when that earlier command ran in another directory the output on
+      // the row was printed there, and the directory the shell moved to is not it.
+      const shared = entries.some((other) => other !== owner && other.end !== undefined && other.end.column > 0 && other.end.marker.line() === row && other.cwd !== owner.cwd);
+      return shared ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
     },
     onEvent: (listener) => {
       listeners.add(listener);

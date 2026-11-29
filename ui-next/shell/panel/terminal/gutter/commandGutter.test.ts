@@ -824,6 +824,26 @@ describe('the directory of a row', () => {
     expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN]);
   });
 
+  // A ROW THAT TWO COMMANDS SHARE (review of #823): output with no final line break (`printf 'src/a.go:1'; cd /b`) leaves the next prompt on the row the output is on, so the row is the next command's by its line and its directory
+  // is the one the shell moved to; the output was printed in the directory before.
+  it('is unknown for a row that holds the end of an earlier command\'s output when that command ran in another directory: the next prompt landed on the output row', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    await feed('', [CWD('/b')]);
+    await run('make', 'out\r\n', { id: 'c2' });
+    expect(gutter.commands().map((one) => [one.cwd, one.line])).toEqual([['/a', 0], ['/b', 1]]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), UNKNOWN, known('/b')]);
+  });
+
+  it('keeps that row known when the two commands ran in the same directory', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    await run('make', 'out\r\n', { id: 'c2' });
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), known('/a')]);
+  });
+
   it('is the shell\'s own for a terminal that has had no mark: no integration, the documented fallback', async () => {
     const { gutter, feed } = setup();
     await feed('plain\r\nlines\r\n');
