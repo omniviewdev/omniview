@@ -1,6 +1,6 @@
 # UI extensions v1: host behavior and release tests
 
-**Proposed for owner review. Not approved, implemented or released.**
+**Implemented on main (#805), not released. Sections about consent, grants, pins and the signed-registry requirement are obsolete under A28; stages EX1, EX2 and EX11 remove them.**
 The owner chooses a place. A contributor supplies a fact, a menu item or the body of a view.
 The host owns admission, navigation, focus, and the lifetime of anything it discloses.
 

@@ -1,0 +1,50 @@
+# EX · Extension points: remove consent, then finish the system
+
+Resume file for the track (AGENTS rule 12). One status file per stage may sit beside it (`EX1.md` and so on); this one holds the goal, the order and one dated line per stage.
+
+## Goal
+
+Host #805 (ed2f5b68c) put UI extension points on `main`, unreleased. It asks a per-binding profile consent, pins packages and contracts, and admits only plugins installed from the signed registry. The owner ruled on 2026-11-29 (A28, `decisions.md`):
+
+> "This should not have friction for users. Do not require them to approve extension point contributions. The permission should happen at install/update time, and using bad extensions is on them for now. There shouldn't be signing or per-point approval. In dev mode especially there should be no friction."
+
+The track removes consent and pins, makes every installed, enabled, running, non-builtin plugin a source whatever its origin, fences by generation, then adds debugging, menus, commands, a contribution's access to its own backend (A29) and owner adoption. The owner's declaration stays the control. Plugin install integrity (the registry signature check, the extracted-archive digest check) stays.
+
+- Worktree for this file: `~/Repos/omniviewdev/worktrees/ex0-decisions`, branch `ext/ex0-decisions` from `origin/main` 2d3f05030.
+- Rule 9 has the A28 exception (`AGENTS.md`). The tracker row is KL-rest.
+
+## Order
+
+```
+EX0 (docs) ─────────┐
+EX1 consent out ────┴─> EX2 any origin ─> EX3 fixture pair + seam phase ─┬─> Lane A: EX4 diagnostics ─> EX5a settings ─> EX5b Extensions page
+                                                                          │                └────────────────────────────> EX9 own backend
+                                                                          ├─> Lane B: EX6 list facts/conditions ─┐
+                                                                          └─> Lane C: EX7a header menus ─> EX7b rows/custom ─┴─> EX8 commands
+EX10 publish kit: any time.   EX11 docs: last.   K1 after EX3.   K2a/K2b after EX6 + EX7b (K2 commands optional, after EX8).
+```
+
+| Stage | Title | Size | Rule 36 |
+|---|---|---|---|
+| EX0 | Record A28/A29; make status true | S | |
+| EX1 | Remove consent | L | yes |
+| EX2 | Every installed plugin is a source; generation-only fencing | L | yes |
+| EX3 | Conformance fixture pair + seam phase (test-only) | M | |
+| EX4 | Attribution, refusal sentences, timings, Problems | M | |
+| EX5a | Recovery switches in host settings | S | |
+| EX5b | Extensions page, slot overlay, Plugins-page listing | M | |
+| EX6 | List facts; conditions on every binding | M | |
+| EX7a | Header menus (detail/overview); overview outlets; one menu helper | M | |
+| EX7b | List-row and custom-page menus | M | |
+| EX8 | `command` action | M | |
+| EX9 | Contribution reaches its own backend | S | yes |
+| EX10 | Publish the kit beside runtime/vite-plugin | S | |
+| EX11 | Docs consolidation (last) | M | |
+
+## Log
+
+- 2026-11-29 EX0: A28 and A29 recorded in `decisions.md`; the A28 exception added to AGENTS rule 9; `KL-rest.md`, the three `slices/extension-*-v1.md`/`-scenarios.md` status lines and the TRACKER KL-rest row now say extension points v1 are on main, unreleased, still enforcing consent and the signed-registry requirement until EX1 and EX2. Docs only; no code changed. Next: EX1.
+
+## Not verified
+
+The rest of the plan's sentences to correct (the body of the runtime, API and scenarios documents, `KL-rest.md` Gate 4) wait for the stage that changes the code they describe (EX1, EX2, EX5b, EX6, EX9, EX11).

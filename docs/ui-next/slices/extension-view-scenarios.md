@@ -1,6 +1,6 @@
 # Four places a plugin can contribute
 
-**Design for review, not a shipped SDK.** The rule is simple: the owner chooses **where**, the contributor supplies **what**, and the host decides **whether**. Selecting an extension does not transfer ownership of the workspace or grant access to another plugin's backend.
+**Implemented on main (#805), not released. Sections about consent, grants, pins and the signed-registry requirement are obsolete under A28; stages EX1, EX2 and EX11 remove them.** The rule is simple: the owner chooses **where**, the contributor supplies **what**, and the host decides **whether**. Selecting an extension does not transfer ownership of the workspace or grant access to another plugin's backend.
 
 | User action | What should change | What must stay |
 |---|---|---|

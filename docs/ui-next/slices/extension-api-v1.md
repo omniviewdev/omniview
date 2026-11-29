@@ -1,6 +1,6 @@
 # Plugin UI extensions v1: author API and wire contract
 
-**Approved production contract; not released.** The first implementation gate covers the author SDK, manifest decoder and Vite packager. A successful build does not enable a binding or authorize a read. See the [owner brief](../status/KL-rest.md) for delivery gates, the [worked scenarios](extension-view-scenarios.md) for Kubernetes semantics and the [runtime reference](extension-runtime-v1.md) for host obligations.
+**Implemented on main (#805), not released. Sections about consent, grants, pins and the signed-registry requirement are obsolete under A28; stages EX1, EX2 and EX11 remove them.** See the [owner brief](../status/KL-rest.md) for delivery gates, the [worked scenarios](extension-view-scenarios.md) for Kubernetes semantics and the [runtime reference](extension-runtime-v1.md) for host obligations.
 
 ## Choose a placement
 
