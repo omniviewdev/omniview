@@ -88,6 +88,9 @@ func startClose(t *testing.T, m *Manager, clock *fakeClock, id string) <-chan er
 	return closed
 }
 
+// shq quotes a path for the shell the host typed into: one word, whatever the path holds.
+func shq(path string) string { return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" }
+
 // ptyDescriptors counts the descriptors of this process that are a pty: the master side (/dev/ptmx) and a slave (/dev/pts/N).
 func ptyDescriptors(t *testing.T) int {
 	t.Helper()
@@ -122,8 +125,8 @@ func TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace(t 
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
 	// The program records each signal it is sent and stays; its sleep ignores both, so that only the program's own traps are seen.
-	send(t, m, info.ID, bash+" -c 'trap \"echo HUP >> "+record+"\" HUP; trap \"echo TERM >> "+record+"\" TERM; echo $$ > "+pidFile+
-		"; (trap \"\" HUP TERM; exec sleep 60020) & echo $! > "+sleepFile+"; echo READY >> "+record+"; while :; do wait; done'")
+	send(t, m, info.ID, bash+` -c 'trap "echo HUP >> \"$1\"" HUP; trap "echo TERM >> \"$1\"" TERM; echo $$ > "$2"; (trap "" HUP TERM; exec sleep 60020) & echo $! > "$3"; echo READY >> "$1"; while :; do wait; done' bash `+
+		shq(record)+" "+shq(pidFile)+" "+shq(sleepFile))
 	waitLines(t, record, "READY")
 	program := pidIn(t, pidFile)
 
@@ -154,8 +157,8 @@ func TestTheCloseLadderKillsAShellThatIgnoresHangupAndTerminateAndItsBackgroundJ
 	require.NoError(t, err)
 	send(t, m, info.ID, "trap '' HUP TERM")
 	send(t, m, info.ID, "set -m")
-	send(t, m, info.ID, "sleep 60021 & echo $! > "+jobPid)
-	send(t, m, info.ID, "echo READY >> "+ready)
+	send(t, m, info.ID, "sleep 60021 & echo $! > "+shq(jobPid))
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	job := pidIn(t, jobPid)
 	require.False(t, ended(job))
@@ -180,8 +183,8 @@ func TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGon
 	ready := filepath.Join(dir, "ready")
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
-	send(t, m, info.ID, "setsid -w sh -c 'trap \"\" HUP TERM; echo $$ > "+childPid+"; exec sleep 60022' </dev/null >/dev/null 2>&1 &")
-	send(t, m, info.ID, "echo READY >> "+ready)
+	send(t, m, info.ID, `setsid -w sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60022' sh `+shq(childPid)+` </dev/null >/dev/null 2>&1 &`)
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	child := pidIn(t, childPid)
 	require.False(t, ended(child))
@@ -254,8 +257,8 @@ func TestTheCloseLadderKillsADaemonThatLeftEveryGroupButStillHoldsTheTerminal(t 
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
 	send(t, m, info.ID, "set -m")
-	send(t, m, info.ID, "setsid sh -c 'trap \"\" HUP TERM; echo $$ > "+daemonPid+"; exec sleep 60023' &")
-	send(t, m, info.ID, "echo READY >> "+ready)
+	send(t, m, info.ID, `setsid sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60023' sh `+shq(daemonPid)+` &`)
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	daemon := pidIn(t, daemonPid)
 	// The daemon is no descendant of anything of the terminal once the shell that forked it is gone.
@@ -277,7 +280,7 @@ func TestShutdownWaitsForTheLadderAndEndsWhatOutlivesItsShell(t *testing.T) {
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
 	// The job says it is ready once it has its traps: a hangup that came before them would end it and the test would prove nothing.
-	send(t, m, info.ID, "(trap '' HUP TERM; echo READY >> "+ready+"; exec sleep 60024) & echo $! > "+jobPid)
+	send(t, m, info.ID, "(trap '' HUP TERM; echo READY >> "+shq(ready)+"; exec sleep 60024) & echo $! > "+shq(jobPid))
 	waitLines(t, ready, "READY")
 	job := pidIn(t, jobPid)
 	s := m.session(t, info.ID)
@@ -358,7 +361,7 @@ func TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse(t 
 	require.NoError(t, err)
 	send(t, m, info.ID, "trap '' HUP")
 	ready := filepath.Join(t.TempDir(), "ready")
-	send(t, m, info.ID, "echo READY >> "+ready)
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	_ = startClose(t, m, clock, info.ID)
 	require.Eventually(t, func() bool { return clock.pending() == 2 }, 20*time.Second, 5*time.Millisecond, "the ladder arms two steps")
@@ -478,7 +481,7 @@ func TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts(t
 	ready := filepath.Join(t.TempDir(), "ready")
 	send(t, m, b.ID, "exec 3>"+pts)
 	send(t, m, b.ID, "set +m; cat "+pts+" >/dev/null &")
-	send(t, m, b.ID, "echo READY >> "+ready)
+	send(t, m, b.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 
 	// A's shell ends at the hangup and nothing of A is left, so its ladder may stop before a poll could see a step on the clock: the close
@@ -494,7 +497,7 @@ func TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts(t
 		require.FailNow(t, "A's close did not return")
 	}
 	assert.False(t, ended(b.PID), "B's shell holds A's pts and is another terminal's: it lives")
-	send(t, m, b.ID, "echo STILL-ALIVE >> "+ready)
+	send(t, m, b.ID, "echo STILL-ALIVE >> "+shq(ready))
 	waitLines(t, ready, "READY", "STILL-ALIVE")
 }
 
@@ -649,8 +652,8 @@ func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescripto
 	jobFile, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
-	send(t, m, info.ID, `( ( sh -c 'trap "" HUP TERM; echo $$ > `+jobFile+`; exec sleep 60029' </dev/null >/dev/null 2>&1 & ) )`)
-	send(t, m, info.ID, "echo READY >> "+ready)
+	send(t, m, info.ID, `( ( sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60029' sh `+shq(jobFile)+` </dev/null >/dev/null 2>&1 & ) )`)
+	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	job := pidIn(t, jobFile)
 
@@ -667,4 +670,18 @@ func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescripto
 		require.FailNow(t, "the close did not return")
 	}
 	requireGone(t, job, "the job that was orphaned before the close")
+}
+
+// dueIn is when each timer that is still armed falls due, counted from now, in order.
+func (c *fakeClock) dueIn() []time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var due []time.Duration
+	for _, t := range c.timers {
+		if t.live {
+			due = append(due, t.at.Sub(c.now))
+		}
+	}
+	slices.Sort(due)
+	return due
 }

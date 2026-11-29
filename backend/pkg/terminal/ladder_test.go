@@ -85,7 +85,7 @@ func newRecordedLadder() *recordedLadder {
 			r.mu.Unlock()
 			r.event("kill")
 		},
-		finish: func() { r.event("finish") }, arrived: nil, queued: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
+		finish: func() { r.event("finish") }, arrived: nil, terminate: newTermGate(), delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
 	}
 	return r
 }
@@ -253,7 +253,8 @@ func TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid(t *testing
 	}
 	k.sent = nil
 	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
-	want := []string{"-102 9", "200 9", "201 9"}
+	// Pid 100 is a stranger now, so the session is no longer trusted: the job that was seen is signalled by its pid, not by its group.
+	want := []string{"102 9", "200 9", "201 9"}
 	slices.Sort(want)
 	assert.Equal(t, want, k.all(), "the reused pid 100 is not the shell, and what the child of 200 is, it is by its parent")
 }
@@ -267,9 +268,9 @@ func TestALineageForgetsItsSessionWhenNothingOfItIsLeft(t *testing.T) {
 	table = nil
 	_, ok := l.scan(false)
 	require.True(t, ok)
-	table = []procInfo{{pid: 100, ppid: 1, pgid: 100, session: 100, start: 99}, {pid: 101, ppid: 100, pgid: 100, session: 100, start: 100}}
+	// Nothing is left of the terminal, and a stranger's session has the id (its leader has gone, its member has not): not trusted.
+	table = []procInfo{{pid: 101, ppid: 1, pgid: 100, session: 100, start: 100}}
 	k.sent = nil
-	// The stranger's session has the shell's old pid and another start time: it is not the shell, and its session is not trusted.
 	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Empty(t, k.all(), "a stranger's session that took the id is not signalled")
 }
@@ -401,11 +402,11 @@ func TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives(t *testing.T)
 	l.holders = func() ([]int, uint64) { return nil, 0 }
 	orphan := procInfo{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}
 	living := true
-	l.sessionPids = func(session uint64) []int {
+	l.sessionPids = func(session uint64) ([]int, bool) {
 		if session == 100 && living {
-			return []int{160}
+			return []int{160}, true
 		}
-		return nil
+		return nil, true
 	}
 	l.tree = func(_ int, extra []int) ([]procInfo, bool) {
 		if slices.Contains(extra, 160) && living {
@@ -497,26 +498,17 @@ func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) 
 	assert.Equal(t, []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM}, r.signals(), "the hangup first, then the terminate")
 }
 
-// The kill never overtakes a terminate that is pending: it does not even ask for its turn until the terminate is over (delivered, or
-// cancelled), whatever the order the callbacks run in. The test watches for the kill to ask, with the terminate not yet delivered (a wait
-// for something not to happen can only get weaker on a busy machine, never produce a false alarm), then delivers the terminate.
+// The kill never overtakes a terminate that is pending: it waits for the terminate to be over (delivered, or cancelled) before it asks for
+// its turn, whatever the order the callbacks run in. The test waits for the kill to be PARKED at that wait (the gate counts its waiters
+// under the lock it waits on, so a count of one means it has gone to sleep: positive evidence, no time), then delivers the terminate. A
+// kill that does not wait is never parked, and the test fails for want of it.
 func TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup(t *testing.T) {
 	r := newRecordedLadder()
 	t.Cleanup(r.exit)
-	killAsks := make(chan struct{})
-	r.queued = func(sig syscall.Signal) {
-		if sig == syscall.SIGKILL {
-			close(killAsks)
-		}
-	}
 	var steps sync.WaitGroup
 	steps.Add(1)
 	go func() { defer steps.Done(); r.step(syscall.SIGKILL) }() // the kill comes first, the terminate has not been delivered
-	select {
-	case <-killAsks:
-		require.FailNow(t, "the kill asked for its turn while the terminate was still to come")
-	case <-time.After(50 * time.Millisecond):
-	}
+	require.Eventually(t, func() bool { return r.terminate.parked() == 1 }, settle, time.Millisecond, "the kill never waited for the terminate")
 	r.step(syscall.SIGTERM)
 	steps.Wait()
 	assert.Equal(t, []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}, r.signals(), "terminate, then kill")
@@ -674,10 +666,11 @@ func TestTheFallbackContinuesAfterHangupAndTerminateAndNotAfterTheKill(t *testin
 		fallbackSignals(100, group, sig, cont, func(target int, s syscall.Signal) { sent = append(sent, strconv.Itoa(target)+" "+strconv.Itoa(int(s))) })
 		return sent
 	}
-	assert.Equal(t, []string{"-300 1", "-300 18", "100 1", "100 18"}, record(syscall.SIGHUP, true, 300))
-	assert.Equal(t, []string{"-300 15", "-300 18", "100 15", "100 18"}, record(syscall.SIGTERM, true, 300))
+	c := strconv.Itoa(int(syscall.SIGCONT)) // 18 on Linux, 19 on macOS
+	assert.Equal(t, []string{"-300 1", "-300 " + c, "100 1", "100 " + c}, record(syscall.SIGHUP, true, 300))
+	assert.Equal(t, []string{"-300 15", "-300 " + c, "100 15", "100 " + c}, record(syscall.SIGTERM, true, 300))
 	assert.Equal(t, []string{"-300 9", "100 9"}, record(syscall.SIGKILL, false, 300))
-	assert.Equal(t, []string{"100 1", "100 18"}, record(syscall.SIGHUP, true, 0), "no foreground group of its own: the shell alone")
+	assert.Equal(t, []string{"100 1", "100 " + c}, record(syscall.SIGHUP, true, 0), "no foreground group of its own: the shell alone")
 }
 
 // The hangup is delivered to the shell and its foreground group at once, before the table is read: a scan that takes its time (a
@@ -717,7 +710,8 @@ func TestALineageLeavesOutTheGroupThatWasSignalledAlready(t *testing.T) {
 	k := &kills{}
 	l := lineageOn(&table, k)
 	require.True(t, l.signalWith(syscall.SIGHUP, true, true, false, false, 500))
-	assert.Equal(t, []string{"-100 1", "-100 18", "-102 1", "-102 18"}, k.all())
+	c := strconv.Itoa(int(syscall.SIGCONT))
+	assert.Equal(t, []string{"-100 1", "-100 " + c, "-102 1", "-102 " + c}, k.all())
 }
 
 // The look at what holds the pts is left out when it is not asked for.
@@ -751,7 +745,8 @@ func TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable(t *testin
 	require.True(t, l.signalWith(syscall.SIGHUP, true, true, false, true, 0))
 	assert.Zero(t, whole, "the table was not read")
 	assert.Equal(t, []int{100}, rooted, "the shell's tree was")
-	assert.Equal(t, []string{"-100 1", "-100 18", "-101 1", "-101 18"}, k.all())
+	c := strconv.Itoa(int(syscall.SIGCONT))
+	assert.Equal(t, []string{"-100 1", "-100 " + c, "-101 1", "-101 " + c}, k.all())
 
 	assert.False(t, l.empty(false) && false)
 	rooted = nil
@@ -764,4 +759,73 @@ func TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable(t *testin
 	table = []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}}
 	_ = l.signalWith(syscall.SIGHUP, true, true, false, true, 0)
 	assert.Equal(t, 1, whole, "where the kernel cannot give the tree, the table is read")
+}
+
+// A's survivors die after the terminate, and the pid that was A's session leader comes back as a new session leader of a stranger: A's
+// kill does not go into that session. The system gives a pid to a new process only when no process of the old session lives, so a pid in
+// use again by a process other than the shell says the session is empty.
+func TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader(t *testing.T) {
+	table := []procInfo{
+		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},
+		{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11},
+	}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	l.stableSession = true
+	require.True(t, l.signalWith(syscall.SIGTERM, true, true, true, false, 0)) // the session is learned from the shell
+
+	// Everything of A has died; pid 100 is a new session leader, with a member of its own.
+	table = []procInfo{
+		{pid: 100, ppid: 1, pgid: 100, session: 100, start: 900},
+		{pid: 101, ppid: 100, pgid: 101, session: 100, start: 901},
+	}
+	k.sent = nil
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
+	assert.Empty(t, k.all(), "the session of pid 100 is a stranger's now")
+
+	// A table without pid 100 says nothing: the old session may live on, and its members are found.
+	l = lineageOn(&table, k)
+	l.stableSession = true
+	table = []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}, {pid: 101, ppid: 100, pgid: 101, session: 100, start: 11}}
+	require.True(t, l.signalWith(syscall.SIGTERM, true, true, true, false, 0))
+	table = []procInfo{{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}}
+	k.sent = nil
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
+	assert.Equal(t, []string{"-160 9"}, k.all(), "the leader is gone and nobody has its pid: the session is still A's")
+}
+
+// A table that was not whole forgets nothing: a process that was seen and is not in it is remembered, and found by the next whole table
+// even though it has been reparented, is in no session of the terminal and holds nothing of it.
+func TestAPartialTableDoesNotMakeTheLineageForgetWhatItSaw(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}
+	daemon := procInfo{pid: 200, ppid: 100, pgid: 200, session: 200, start: 20} // called setsid
+	table := []procInfo{shell, daemon}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	partial := false
+	l.list = func() ([]procInfo, bool) { return slices.Clone(table), !partial }
+	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0)) // a whole table: the daemon is seen
+
+	partial, table = true, []procInfo{shell} // one that could not read the daemon's row
+	require.True(t, l.signalWith(syscall.SIGTERM, true, false, true, false, 0))
+
+	partial, table = false, []procInfo{{pid: 200, ppid: 1, pgid: 200, session: 200, start: 20}} // the daemon, orphaned, with no tie to the terminal
+	k.sent = nil
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
+	assert.Equal(t, []string{"200 9"}, k.all(), "the daemon that was seen is still the terminal's")
+}
+
+// A listing of the session that failed is not a session with nobody in it: the quick look is then not whole, and the ladder does not stop.
+func TestAFailedSessionListingIsNotAnEmptySession(t *testing.T) {
+	table := []procInfo{}
+	l := lineageOn(&table, &kills{})
+	l.stableSession = true
+	l.session = 100
+	l.holders = func() ([]int, uint64) { return nil, 0 }
+	l.tree = func(int, []int) ([]procInfo, bool) { return []procInfo{}, true }
+	listed := false
+	l.sessionPids = func(uint64) ([]int, bool) { return nil, listed }
+	assert.False(t, l.empty(false), "the listing of the session failed: nothing is said of the session")
+	listed = true
+	assert.True(t, l.empty(false), "a listing that was made and found nobody")
 }

@@ -102,15 +102,15 @@ run reused-pid-trusted ladder.go '(wasSeen && kept.start == p.start)' '(wasSeen 
 run shell-start-ignored ladder.go '(l.shellStart == 0 || p.start == l.shellStart)' 'true' 'TestALineageDoesNotTakeAProcessThatHasTheShellsPid' '^(TestALineageForgetsItsSessionWhenNothingOfItIsLeft)$'
 run signalled-twice ladder.go '		if _, covered := groups[p.pgid]; (covered && snap.owned(p)) || (skipGroup != 0 && p.pgid == skipGroup) {
 			continue
-		}' '		_ = groups' 'TestALineageSignalsTheSession' '^(TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead|TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn|TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone|TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone|TestALineageLooksAtEachProcessRightBeforeItsOwnSignal|TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession|TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace|TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty|TestALineageLeavesOutTheGroupThatWasSignalledAlready|TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable)$'
+		}' '		_ = groups' TestALineageSignalsTheSession '^(TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead|TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn|TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone|TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone|TestALineageLooksAtEachProcessRightBeforeItsOwnSignal|TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession|TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace|TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty|TestALineageLeavesOutTheGroupThatWasSignalledAlready|TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable|TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader)$'
 run no-identity-recheck ladder.go '	if l.startOf == nil {' '	if true {' 'TestALineageDoesNotSignalAProcessThatWasReplaced' '^(TestALineageLooksAtEachProcessRightBeforeItsOwnSignal)$'
 run session-trusted-when-empty ladder.go '		if len(members.byPid) == 0 && complete && !quick {' '		if false {' 'TestALineageForgetsItsSession' '^(TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone)$'
-run no-holder-scan ladder.go '	if l.holders == nil {' '	if true {' 'TestALineageTakesAProcess|TestTheCloseLadderKillsADaemon' '^(TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession|TestALineageDoesNotLookAtTheHoldersWhenItIsNotAskedTo|TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal|TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives)$'
+run no-holder-scan ladder.go '	if l.holders == nil {' '	if true {' 'TestALineageTakesAProcess|TestTheCloseLadderKillsADaemon' '^(TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession|TestALineageDoesNotLookAtTheHoldersWhenItIsNotAskedTo|TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal|TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives|TestAFailedSessionListingIsNotAnEmptySession)$'
 run shutdown-does-not-wait manager.go '	m.awaitLadders()
 }' '}' 'TestShutdownWaitsForTheLadder' '^(TestShutdownWaitsForALadderWhoseSessionHasLeftTheTable)$'
 run no-descendants ladder.go '			if _, parent := m.byPid[p.ppid]; parent && m.add(p) {
 				grown = true
-			}' '			_ = p' 'TestTheCloseLadderKillsAChildThatLeftTheSession' '^(TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse|TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound)$'
+			}' '			_ = p' TestTheCloseLadderKillsAChildThatLeftTheSession '^(TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse|TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound|TestAPartialTableDoesNotMakeTheLineageForgetWhatItSaw)$'
 run no-group-kill ladder.go '			l.deliver(-group, sig, cont)' '			l.deliver(group, sig, cont)' 'TestALineage' '^(TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty|TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable|TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal)$'
 run master-never-closed manager.go '	_ = s.master.Close()
 	// What a page that comes back needs' '	// What a page that comes back needs' 'TestAThousandOpenAndCloseCycles' '^(TestTheCloseLadderLeavesAProcessThatHoldsTheSameNumberInAnotherDevptsInstance|TestATransportThatNeverCreditsTricklesAndIsBoundedByTheCeiling|TestASessionWhoseShellDoesNotReadDoesNotBlockAnother|TestAfterEverythingSettlesNoProcessNoSessionNoTimerNoGoroutineAndNoDescriptorIsLeft)$'
@@ -125,18 +125,18 @@ run rungs-not-ordered ladder.go '	l.delivery.Lock()
 	l.mu.Lock()
 	stopped := l.stopped' '	l.mu.Lock()
 	stopped := l.stopped' 'TestALadderDeliversTheTerminateOnlyAfter' '^(TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered)$'
-run unreadable-table-is-empty ladder.go 'return ok && snap.complete && len(snap.members) == 0' 'return (ok || !ok) && len(snap.members) == 0' 'TestALineageThatCannotReadTheTable' '^(TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty)$'
-run group-of-a-holder-signalled ladder.go 'if snap.owned(p) && p.pgid > 1 && p.pgid != own && p.pgid != skipGroup {' 'if p.pgid > 1 && p.pgid != own && p.pgid != skipGroup {' 'TestALineageDoesNotSignalTheGroupOfAHolder|TestALineageTakesAProcessThatHolds|TestALineageSignalsTheSession' '^(TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageLooksAtEachProcessRightBeforeItsOwnSignal|TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound)$'
+run unreadable-table-is-empty ladder.go 'return ok && snap.complete && len(snap.members) == 0' 'return (ok || !ok) && len(snap.members) == 0' TestALineageThatCannotReadTheTable '^(TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty|TestAFailedSessionListingIsNotAnEmptySession)$'
+run group-of-a-holder-signalled ladder.go 'if snap.owned(p) && p.pgid > 1 && p.pgid != own && p.pgid != skipGroup {' 'if p.pgid > 1 && p.pgid != own && p.pgid != skipGroup {' 'TestALineageDoesNotSignalTheGroupOfAHolder|TestALineageTakesAProcessThatHolds|TestALineageSignalsTheSession' '^(TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid|TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell|TestALineageLooksAtEachProcessRightBeforeItsOwnSignal|TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound|TestAPartialTableDoesNotMakeTheLineageForgetWhatItSaw)$'
 run identity-looked-at-once ladder.go '		if l.same(p) {
 			l.deliver(p.pid, sig, cont)
 		}' '		{
 			l.deliver(p.pid, sig, cont)
 		}' 'TestALineageLooksAtEachProcessRightBeforeItsOwnSignal'
-run stable-session-ignored ladder.go 'sessionOpen := shellLives || l.stableSession' 'sessionOpen := shellLives' 'TestALineageOnAStableSessionKey' '^(TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal|TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives)$'
+run stable-session-ignored ladder.go 'sessionOpen := shellLives || l.stableSession' 'sessionOpen := shellLives' TestALineageOnAStableSessionKey '^(TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal|TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives|TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader)$'
 run ladder-book-not-read manager.go 'running := m.ladders.pending()' 'running := []chan struct{}(nil)' 'TestShutdownWaitsForALadderWhoseSession' '^(TestShutdownWaitsForTheLadderAndEndsWhatOutlivesItsShell)$'
 run negative-tty-row-dropped proctable_linux.go 'e4 != nil || e5 != nil {' 'e4 != nil || e5 != nil || ttySigned < 0 {' 'TestAStatRowWhoseTtyNumber'
 run kill-overtakes-the-terminate ladder.go '	case syscall.SIGKILL:
-		<-l.termDone' '	case syscall.SIGKILL:' 'TestALadderDeliversTheTerminateBeforeTheKill'
+		l.terminate.wait()' '	case syscall.SIGKILL:' 'TestALadderDeliversTheTerminateBeforeTheKill'
 run observer-stops-without-the-delivery-lock ladder.go '			l.delivery.Lock()
 			defer l.delivery.Unlock()
 			l.stop()' '			l.stop()' 'TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered'
@@ -145,8 +145,8 @@ run snapshot-forgets-its-session ladder.go 'snapshot{members: out, session: l.se
 run zombie-in-the-table proctable_linux.go '		if !exited(p.state) {' '		if true {' 'TestTheProcessTableLeavesOutAProcessThatHasExited'
 
 run stale-scan-commits ladder.go '	if ticket < l.committed {' '	if false {' 'TestAScanThatReadTheTableFirstAndCommitsLast'
-run partial-table-is-empty ladder.go 'return ok && snap.complete && len(snap.members) == 0' 'return ok && len(snap.members) == 0' 'TestAPartialTableIsSignalledForWhatItShows'
-run partial-table-without-the-shell-needs-no-fallback ladder.go 'return snap.complete || slices.ContainsFunc(members, func(p procInfo) bool { return p.pid == l.shell })' 'return snap.complete || !slices.ContainsFunc(members, func(p procInfo) bool { return p.pid == l.shell })' 'TestAPartialTableIsSignalledForWhatItShows'
+run partial-table-is-empty ladder.go 'return ok && snap.complete && len(snap.members) == 0' 'return ok && len(snap.members) == 0' TestAPartialTableIsSignalledForWhatItShows '^(TestAFailedSessionListingIsNotAnEmptySession)$'
+run partial-table-without-the-shell-needs-no-fallback ladder.go 'return snap.complete || slices.ContainsFunc(members, func(p procInfo) bool { return p.pid == l.shell })' 'return snap.complete || !slices.ContainsFunc(members, func(p procInfo) bool { return p.pid == l.shell })' TestAPartialTableIsSignalledForWhatItShows '^(TestAPartialTableDoesNotMakeTheLineageForgetWhatItSaw)$'
 run fallback-does-not-continue manager.go '		if cont {
 			send(target, syscall.SIGCONT)
 		}' '		_ = cont' 'TestTheFallbackContinuesAfterHangupAndTerminate'
@@ -165,10 +165,13 @@ run slave-closed-never-reported proctable_linux.go 'return err == nil && n > 0 &
 	return false' 'TestThePtyMasterSaysWhenNoProcessHoldsTheSlave'
 run denied-row-makes-the-table-partial proctable_linux.go ' || errors.Is(readErr, fs.ErrPermission) {' ' {' 'TestTheProcessTableSkipsARowThatIsDenied'
 
-run quick-scan-reads-the-table ladder.go '	if quick && l.tree != nil {' '	if false {' 'TestAQuickScanReadsTheShellsTree' '^(TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives)$'
+run quick-scan-reads-the-table ladder.go '	if quick && l.tree != nil {' '	if false {' TestAQuickScanReadsTheShellsTree '^(TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives|TestAFailedSessionListingIsNotAnEmptySession)$'
 run tree-misses-the-children proctable_linux.go '				kids = append(kids, child)' '				_ = child' 'TestTheTreeOfAShellIsTheShellItsJobsAndTheirChildren' '^(TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone)$'
 
-run quick-look-skips-the-session ladder.go '		if holders != nil && l.stableSession && l.sessionPids != nil && session != 0 {' '		if false {' 'TestAnEmptyQuickLookIsNotTheEnd|TestTheCloseLadderKillsAJobThatWasOrphaned'
+run quick-look-skips-the-session ladder.go '	if holders != nil && l.stableSession && l.sessionPids != nil && session != 0 {' '	if false {' 'TestAnEmptyQuickLookIsNotTheEnd|TestTheCloseLadderKillsAJobThatWasOrphaned' '^(TestAFailedSessionListingIsNotAnEmptySession)$'
+run session-id-reused-trusted ladder.go '		if uint64(p.pid) == l.session && p.start != l.shellStart { //nolint:gosec // a pid' '		if false && uint64(p.pid) == l.session && p.start != l.shellStart { //nolint:gosec // a pid' TestALineageForgetsASessionWhoseLeaderPid '^(TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid)$'
+run partial-table-forgets-what-it-saw ladder.go '	maps.Copy(kept, l.known)' '	_ = kept' 'TestAPartialTableDoesNotMakeTheLineageForget'
+run failed-session-listing-is-complete ladder.go '		complete = listedOK' '		_ = listedOK' 'TestAFailedSessionListingIsNotAnEmptySession'
 
 wait
 if [ ! -s "$ORDER" ]; then echo "NO CONTROL MATCHES ONLY=$ONLY"; exit 2; fi

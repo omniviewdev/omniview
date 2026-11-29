@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -49,7 +50,7 @@ type lineage struct {
 	kill       func(pid int, sig syscall.Signal)
 	// sessionPids lists the processes of a session by one system call each (getsid), without reading a row of the table: a quick scan then
 	// finds what the shell's death orphaned and left in the session. Nil where the key of a session is not stable.
-	sessionPids func(session uint64) []int
+	sessionPids func(session uint64) ([]int, bool)
 	// tree reads the rows of a process (zero: none) and its descendants, and of the pids given: nil where the system cannot say.
 	tree func(root int, extra []int) ([]procInfo, bool)
 	// ticket numbers the scans in the order they began, committed is the number of the newest one whose result was kept, and afterRead (a
@@ -72,12 +73,7 @@ func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
 		ticket: atomic.Uint64{}, committed: 0, afterRead: nil,
 		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
-	if l.stableSession {
-		// The session is known before anything is signalled: a shell that dies of the first hangup leaves its orphans in it.
-		if sid, err := unix.Getsid(shell); err == nil {
-			l.session = uint64(sid) //nolint:gosec // a session id is a pid
-		}
-	}
+	l.learnSession()
 	return l
 }
 
@@ -130,6 +126,7 @@ func (l *lineage) scanWith(shellLives, withHolders, quick bool) (snapshot, bool)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.forgetASessionWhoseIDIsAnotherProcess(table)
 	members := &memberSet{own: l.ownPid, byPid: map[int]procInfo{}}
 	l.seed(members, table, shellLives, holders, tty)
 	members.descend(table)
@@ -142,7 +139,7 @@ func (l *lineage) scanWith(shellLives, withHolders, quick bool) (snapshot, bool)
 		if len(members.byPid) == 0 && complete && !quick {
 			l.session = 0
 		}
-		l.known = members.byPid
+		l.known = l.remembered(members.byPid, complete)
 		l.committed = ticket
 	}
 	out := make([]procInfo, 0, len(members.byPid))
@@ -152,33 +149,91 @@ func (l *lineage) scanWith(shellLives, withHolders, quick bool) (snapshot, bool)
 	return snapshot{members: out, session: l.session, tty: l.tty, complete: complete}, true
 }
 
+// learnSession learns the shell's session before anything is signalled, where its key is stable: a shell that dies of the first hangup
+// leaves its orphans in it. Only while the pid is still the shell: the start time is read before and after, and a pid that has been
+// reused is no session of ours.
+func (l *lineage) learnSession() {
+	if !l.stableSession {
+		return
+	}
+	before, ok := processStart(l.shell)
+	if !ok || before != l.shellStart {
+		return
+	}
+	sid, err := unix.Getsid(l.shell)
+	if err != nil {
+		return
+	}
+	if after, again := processStart(l.shell); again && after == l.shellStart {
+		l.session = uint64(sid) //nolint:gosec // a session id is a pid
+	}
+}
+
+// remembered is what the lineage knows after a scan found these: just these after a whole table, and, after one that was not, what was
+// seen before as well (a table that was not whole says nothing of what it did not show; every record is looked at again, by start time,
+// before any signal, so that a pid that has been reused is not admitted).
+func (l *lineage) remembered(found map[int]procInfo, complete bool) map[int]procInfo {
+	if complete {
+		return found
+	}
+	kept := make(map[int]procInfo, len(found)+len(l.known))
+	maps.Copy(kept, l.known)
+	maps.Copy(kept, found)
+	return kept
+}
+
+// forgetASessionWhoseIDIsAnotherProcess (called with the lock held) stops trusting the session once its id (the pid of the shell, its leader) is a process that is not
+// the shell: the system does not give a pid to a new process while a process of the session lives, so a pid that is in use again says
+// the old session is empty, and the id may be a stranger's session now. A table without that pid says nothing (the session may live on).
+func (l *lineage) forgetASessionWhoseIDIsAnotherProcess(table []procInfo) {
+	if !l.stableSession || l.session == 0 || l.shellStart == 0 {
+		return
+	}
+	for _, p := range table {
+		if uint64(p.pid) == l.session && p.start != l.shellStart { //nolint:gosec // a pid
+			l.session = 0
+			return
+		}
+	}
+}
+
 // readTable reads what a scan looks at: the whole table, or, when quick and the system can say it, the shell's descendants, what was seen
 // before, what holds the pts and, in the look that asks about the holders (the end of a close), what is in the session: each as a row of
 // its own.
 func (l *lineage) readTable(shellLives, quick bool, holders map[int]struct{}) ([]procInfo, bool) {
 	if quick && l.tree != nil {
-		l.mu.Lock()
-		extra := make([]int, 0, len(l.known)+1)
-		for pid := range l.known {
-			extra = append(extra, pid)
-		}
-		session := l.session
-		l.mu.Unlock()
-		for pid := range holders {
-			extra = append(extra, pid)
-		}
-		if holders != nil && l.stableSession && l.sessionPids != nil && session != 0 {
-			extra = append(extra, l.sessionPids(session)...)
-		}
-		root := 0
-		if shellLives {
-			root = l.shell
-		}
-		if table, ok := l.tree(root, extra); ok {
-			return table, true
+		if table, complete, ok := l.quickTable(shellLives, holders); ok {
+			return table, complete
 		}
 	}
 	return l.list()
+}
+
+// quickTable is the quick read: ok is false where the kernel cannot give the tree (the whole table is read instead), and complete false
+// where the listing of the session could not be made.
+func (l *lineage) quickTable(shellLives bool, holders map[int]struct{}) ([]procInfo, bool, bool) {
+	l.mu.Lock()
+	extra := make([]int, 0, len(l.known)+len(holders)+1)
+	for pid := range l.known {
+		extra = append(extra, pid)
+	}
+	session := l.session
+	l.mu.Unlock()
+	for pid := range holders {
+		extra = append(extra, pid)
+	}
+	complete := true
+	if holders != nil && l.stableSession && l.sessionPids != nil && session != 0 {
+		listed, listedOK := l.sessionPids(session)
+		complete = listedOK
+		extra = append(extra, listed...)
+	}
+	root := 0
+	if shellLives {
+		root = l.shell
+	}
+	table, ok := l.tree(root, extra)
+	return table, complete, ok
 }
 
 // scansRunning counts the reads of the process table that are going on: a table is alive for a moment, and a reading of the host's heap
@@ -350,12 +405,9 @@ type ladder struct {
 
 	// arrived, when set, is told of every step as it begins to wait for its turn (the tests' view of the order).
 	arrived func(sig syscall.Signal)
-	// queued, when set, is told of every step as it is about to ask for the delivery lock, after it has passed what it waits for first.
-	queued func(sig syscall.Signal)
-	// termDone is closed when the terminate step is over (delivered, or cancelled): the kill waits for it, so that the terminate always
-	// comes before it whenever it is pending.
-	termDone chan struct{}
-	termOnce sync.Once
+	// term is open until the terminate step is over (delivered, or cancelled): the kill waits for it, so that the terminate always comes
+	// before it whenever it is pending.
+	terminate *termGate
 
 	// delivery orders the steps: a step is delivered only after the one before it is, whatever the clock says.
 	delivery sync.Mutex
@@ -403,12 +455,9 @@ func (l *ladder) step(sig syscall.Signal) {
 	}
 	switch sig { //nolint:exhaustive // only the two steps that come late
 	case syscall.SIGKILL:
-		<-l.termDone
+		l.terminate.wait()
 	case syscall.SIGTERM:
 		defer l.endTerm()
-	}
-	if l.queued != nil {
-		l.queued(sig)
 	}
 	l.delivery.Lock()
 	defer l.delivery.Unlock()
@@ -426,7 +475,48 @@ func (l *ladder) step(sig syscall.Signal) {
 }
 
 // endTerm says that the terminate step is over.
-func (l *ladder) endTerm() { l.termOnce.Do(func() { close(l.termDone) }) }
+func (l *ladder) endTerm() { l.terminate.finish() }
+
+// termGate holds back what waits for the terminate step. It counts those that wait, under the lock they wait on, so that a test can tell
+// that one has gone to sleep.
+type termGate struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	over    bool
+	waiters int
+}
+
+func newTermGate() *termGate {
+	g := &termGate{mu: sync.Mutex{}, cond: nil, over: false, waiters: 0}
+	g.cond = sync.NewCond(&g.mu)
+	return g
+}
+
+// wait returns once the terminate step is over.
+func (g *termGate) wait() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for !g.over {
+		g.waiters++
+		g.cond.Wait()
+		g.waiters--
+	}
+}
+
+// finish says the terminate step is over, and lets the waiters go.
+func (g *termGate) finish() {
+	g.mu.Lock()
+	g.over = true
+	g.mu.Unlock()
+	g.cond.Broadcast()
+}
+
+// parked is the number of those that wait.
+func (g *termGate) parked() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.waiters
+}
 
 // stop ends the ladder: its steps that have not run are cancelled.
 func (l *ladder) stop() {

@@ -14,14 +14,14 @@ const noTerminal = ^uint32(0)
 // session is the key of the process's session: XNU leaves e_sess empty, so it is the controlling terminal's device, which every
 // process of a session has and a process that called setsid has not (it is 0, which no session is).
 func sessionOf(p *unix.KinfoProc) uint64 {
-	if dev := uint32(p.Eproc.Tdev); dev != noTerminal && dev != 0 {
+	if dev := uint32(p.Eproc.Tdev); dev != noTerminal && dev != 0 { //nolint:gosec // the bits of a device number
 		return uint64(dev)
 	}
 	return 0
 }
 
 func startOf(p *unix.KinfoProc) uint64 {
-	return uint64(p.Proc.P_starttime.Sec)*1_000_000 + uint64(p.Proc.P_starttime.Usec)
+	return uint64(p.Proc.P_starttime.Sec)*1_000_000 + uint64(p.Proc.P_starttime.Usec) //nolint:gosec // a time since the epoch
 }
 
 // listingSupported: see lineage.listing.
@@ -66,4 +66,4 @@ func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
 func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
 // sessionPids: the key of a session is not stable here (see lineage.stableSession), and none is listed.
-func sessionPids(uint64) []int { return nil }
+func sessionPids(uint64) ([]int, bool) { return nil, true }

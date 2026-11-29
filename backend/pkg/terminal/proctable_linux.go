@@ -307,16 +307,16 @@ func childrenOfPid(pid int) ([]int, bool) {
 }
 
 // sessionPids lists the processes of a session: one getsid(2) for each pid that /proc names, which costs a system call and no read of
-// a file, against three and a parse for a row of the table.
-func sessionPids(session uint64) []int {
+// a file, against three and a parse for a row of the table. The second result is false where the listing could not be made.
+func sessionPids(session uint64) ([]int, bool) {
 	dir, err := os.Open("/proc")
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer func() { _ = dir.Close() }()
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var pids []int
 	for _, name := range names {
@@ -328,5 +328,5 @@ func sessionPids(session uint64) []int {
 			pids = append(pids, pid)
 		}
 	}
-	return pids
+	return pids, true
 }

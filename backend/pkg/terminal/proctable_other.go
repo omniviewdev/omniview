@@ -22,4 +22,4 @@ func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
 func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
 // sessionPids: the key of a session is not stable here (see lineage.stableSession), and none is listed.
-func sessionPids(uint64) []int { return nil }
+func sessionPids(uint64) ([]int, bool) { return nil, true }

@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -127,18 +126,4 @@ func TestTheFakeClockRunsTheTimersThatFallDueInOrderAndNothingElse(t *testing.T)
 	assert.Equal(t, []string{"two", "armed by two", "three"}, order, "a timer that a function armed runs when it falls due, in its place")
 	assert.Equal(t, start.Add(3*time.Second), c.Now())
 	assert.Zero(t, c.pending())
-}
-
-// dueIn is when each timer that is still armed falls due, counted from now, in order.
-func (c *fakeClock) dueIn() []time.Duration {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var due []time.Duration
-	for _, t := range c.timers {
-		if t.live {
-			due = append(due, t.at.Sub(c.now))
-		}
-	}
-	slices.Sort(due)
-	return due
 }
