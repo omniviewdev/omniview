@@ -165,7 +165,8 @@ describe('importDevBundle', () => {
   });
 
   it.each([
-    [500, JSON.stringify({ error: 'Unexpected end of file (src/helper.ts:1:42)' }), 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)'],
+    [500, JSON.stringify({ error: 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)' }), 'The page failed to build: Unexpected end of file (src/helper.ts:1:42)'],
+    [500, JSON.stringify({ error: 'The extension files failed to build: src/views.tsx:5:23: TS1109: Expression expected.' }), 'The extension files failed to build: src/views.tsx:5:23: TS1109: Expression expected.'],
     [503, 'building', 'The plugin\'s page is still building.'],
     [404, 'Not found', 'The plugin\'s dev server does not serve its page: add omniviewExtensionsV1() to its vite.config.'],
   ])('says what a dev server that answers %i means, in a development failure: the build\'s own words, or that it is not ready or lacks the preset', async (status, body, words) => {

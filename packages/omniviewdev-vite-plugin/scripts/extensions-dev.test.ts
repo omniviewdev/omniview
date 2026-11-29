@@ -6,8 +6,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { build, type ViteDevServer } from 'vite';
+import { build, createServer, type Plugin, type ViteDevServer } from 'vite';
 import { omniviewExtensionsV1 } from '../src/index';
+import { hostAllowed } from '../src/extensions/dev';
 import { startDevServer } from './fixtures/dev-server';
 
 const sdk = '@omniviewdev/runtime/ui/extensions/v1';
@@ -126,6 +127,7 @@ test('the dev server answers the extension files the build writes, and the page 
   assert.equal(entry.status, 200);
   assert.equal(entry.headers.get('content-type'), 'application/javascript');
   assert.equal(entry.headers.get('cache-control'), 'no-store');
+  assert.equal(entry.headers.get('x-content-type-options'), 'nosniff', 'a page is never sniffed into another type');
   const code = await entry.text();
   assert.match(code, /^System\.register\(/, 'the page is the one the build emits');
   assert.ok(code.includes('first'));
@@ -172,7 +174,7 @@ test('a failed build of the page is the answer, with its message, until the next
   const refusal = await page(url);
   assert.equal(refusal.status, 500);
   const error = await refusalOf(refusal);
-  assert.match(error, /helper\.ts/, 'it says where');
+  assert.match(error, /^The page failed to build: [^[].*helper\.ts/, 'it says what failed and where, without the plugin that raised it');
   assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
 
   write(path.join(root, 'src/helper.ts'), helper('fixed'));
@@ -226,15 +228,15 @@ test('a project without extension files has a page and no assets; one without a 
 
 test('only the host\'s window can read it, and only under a name that is the machine\'s own', async () => {
   const { url } = await serve(project());
-  const ask = async (headers: Record<string, string>, method = 'GET') => new Promise<{ status: number | undefined; allow: string | string[] | undefined }>((resolve, reject) => {
+  const ask = async (headers: Record<string, string>, method = 'GET') => new Promise<{ status: number | undefined; allow: string | string[] | undefined; vary: string | string[] | undefined }>((resolve, reject) => {
     const target = new URL(`${url}/__omniview/extensions/v1`);
     http.request({ host: target.hostname, port: target.port, path: target.pathname, method, headers }, response => {
       response.resume();
-      resolve({ status: response.statusCode, allow: response.headers['access-control-allow-origin'] });
+      resolve({ status: response.statusCode, allow: response.headers['access-control-allow-origin'], vary: response.headers.vary });
     }).on('error', reject).end();
   });
   for (const origin of ['http://localhost:9245', 'http://127.0.0.1:34115', 'wails://localhost', 'http://wails.localhost']) {
-    assert.deepEqual(await ask({ origin }), { status: 200, allow: origin }, origin);
+    assert.deepEqual(await ask({ origin }), { status: 200, allow: origin, vary: 'Origin' }, origin);
   }
 
   for (const origin of ['https://evil.example', 'http://localhost.evil.example', 'http://127.0.0.1.evil.example:80', 'null']) {
@@ -243,6 +245,7 @@ test('only the host\'s window can read it, and only under a name that is the mac
 
   assert.equal((await ask({ host: 'evil.example' })).status, 403, 'a page on another name is refused');
   assert.equal((await ask({}, 'POST')).status, 405);
+  assert.equal((await ask({ origin: 'wails://localhost' })).vary, 'Origin', 'an answer that depends on the origin says so to caches');
 });
 
 test('closing the dev server leaves no page build, no watcher and no timer behind', async () => {
@@ -263,3 +266,76 @@ test('closing the dev server leaves no page build, no watcher and no timer behin
 function leftovers(): string[] {
   return readdirSync(tmpdir()).filter(name => name.startsWith('omniview-dev-page-')).flatMap(name => readdirSync(path.join(tmpdir(), name), { recursive: true }).map(String));
 }
+
+test('a page with no first build yet is no answer: the host asks again, and the first answer carries the build', async () => {
+  const root = project();
+  const gate = Promise.withResolvers<void>();
+  const slow: Plugin = { name: 'slow-first-build', apply: 'build', buildStart: async () => gate.promise };
+  const { server, url } = await startDevServer(root, [slow]);
+  servers.push(server);
+  const early = await fetch(`${url}/__omniview/extensions/v1`);
+  assert.equal(early.status, 503, 'a version that stands for "not built yet" would be replaced by the first generation, and the window would load the page twice');
+  gate.resolve();
+  const answered = await eventually('the first build', async () => fetch(`${url}/__omniview/extensions/v1`), response => response.status === 200);
+  assert.match(readSnapshot(await answered.json()).pageVersion, /^[0-9a-f]{16}$/);
+});
+
+test('extension files that do not compile are a failure of the page, with the compile\'s message, until the next good compile', async () => {
+  const root = project();
+  const { url } = await serve(root);
+  const good = await snapshot(url);
+  assert.equal((await page(url)).status, 200);
+
+  // esbuild accepts a type error: the page builds, and the compile of the extension files, which checks the project, does not.
+  write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => 1;\n');
+  const failed = await eventually('the failed compile', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
+  assert.deepEqual(failed.assets, good.assets, 'the last good files stand');
+  const refusal = await page(url);
+  assert.equal(refusal.status, 500);
+  const error = await refusalOf(refusal);
+  assert.match(error, /^The extension files failed to build: .*helper\.ts/);
+  assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
+
+  write(path.join(root, 'src/helper.ts'), helper('fixed'));
+  await eventually('the compile after the fix', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
+  assert.equal((await page(url)).status, 200);
+});
+
+test('the preset configures builds and leaves the configuration of a dev server as the project wrote it', async () => {
+  const root = project();
+  const server = await createServer({ root, configFile: false, publicDir: false, logLevel: 'silent', appType: 'custom', plugins: [omniviewExtensionsV1()], server: { host: '127.0.0.1', port: 0 } });
+  servers.push(server);
+  assert.equal(server.config.build.rollupOptions.input, undefined, 'no page entry is chosen for the dev server');
+  assert.equal(server.config.build.rollupOptions.output, undefined, 'and no output format');
+});
+
+test('the host rule is Vite\'s own: the machine\'s names and addresses, and what the project allows', () => {
+  const server = (allowedHosts: true | string[] | undefined) => ({ config: { server: { allowedHosts } } }) as unknown as ViteDevServer;
+  const allowed = (host: string, allowedHosts?: true | string[]) => hostAllowed(server(allowedHosts), { headers: { host } });
+  for (const host of ['localhost:9245', 'app.localhost', '127.0.0.1:15173', '[::1]:15173', '10.0.0.7']) {
+    assert.equal(allowed(host), true, host);
+  }
+
+  assert.equal(allowed('evil.example'), false, 'a page on another name cannot read it');
+  assert.equal(allowed('evil.example:80'), false);
+  assert.equal(allowed('plugin.dev.example', ['plugin.dev.example']), true, 'a name the project allows');
+  assert.equal(allowed('a.dev.example', ['.dev.example']), true, 'and a domain it allows');
+  assert.equal(allowed('dev.example', ['.dev.example']), false, 'a domain is not its parent');
+  assert.equal(allowed('evil.example', ['plugin.dev.example']), false);
+  assert.equal(allowed('evil.example', true), true, 'and every name when it allows every name');
+});
+
+test('a project that lets every origin read its dev server still has the window\'s origin answered, and the answer says it depends on it', async () => {
+  // The Kubernetes plugin's own configuration: Vite answers `*`, and the preset's answer for the window is the window's origin.
+  const { server, url } = await startDevServer(project(), [], { cors: true });
+  servers.push(server);
+  const target = new URL(`${url}/__omniview/extensions/v1`);
+  const headers = await new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
+    http.request({ host: target.hostname, port: target.port, path: target.pathname, headers: { origin: 'wails://localhost' } }, response => {
+      response.resume();
+      resolve(response.headers);
+    }).on('error', reject).end();
+  });
+  assert.equal(headers['access-control-allow-origin'], 'wails://localhost');
+  assert.equal(headers.vary, 'Origin');
+});

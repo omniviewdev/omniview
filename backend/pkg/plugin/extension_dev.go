@@ -66,6 +66,16 @@ type devExtension struct {
 	page   bool                // the project has an ordinary page of its own
 	assets map[string]devAsset // by file name; a file the project does not have is absent
 	hash   string              // of everything above and of the page build the dev server serves: equal hashes are one version
+	// noPreset marks the answer of a dev server that is up and is not served by the Omniview preset: it has nothing to publish,
+	// and the window is let to load its page, which is how it learns why there is none.
+	noPreset bool
+}
+
+// errDevNoPreset is what a dev server that is not served by the Omniview preset answers to the question of what it compiled.
+var errDevNoPreset = errors.New("the dev server does not serve extension snapshots: add omniviewExtensionsV1() to its Vite config")
+
+func devNoPreset() *devExtension {
+	return &devExtension{page: false, assets: map[string]devAsset{}, hash: "no preset", noPreset: true}
 }
 
 // compiled reports whether the dev server has answered at all.
@@ -155,7 +165,9 @@ var devExtensionClient = &http.Client{
 }
 
 // fetchDevExtension asks the leased dev server what it compiled. Only a JSON answer with status 200 and at most
-// devExtensionBodyLimit bytes counts, and every file in it is held to its own limit.
+// devExtensionBodyLimit bytes counts, and every file in it is held to its own limit. A dev server that has no such route (a
+// 404, or the page Vite answers for a path it does not know) is not served by the preset: errDevNoPreset. Any other status is a
+// dev server that is not ready, which the preset says with a 503 while its page has no first build.
 func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, error) {
 	if lease.port < 1 || lease.port > 65535 {
 		return nil, errors.New("no dev server port")
@@ -170,11 +182,14 @@ func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, erro
 		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
+	switch {
+	case response.StatusCode == http.StatusNotFound:
+		return nil, errDevNoPreset
+	case response.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("the dev server answered %s", response.Status)
 	}
 	if kind, _, parseErr := mime.ParseMediaType(response.Header.Get("Content-Type")); parseErr != nil || kind != "application/json" {
-		return nil, errors.New("the dev server does not serve extension snapshots: add omniviewExtensionsV1() to its Vite config")
+		return nil, errDevNoPreset
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, devExtensionBodyLimit+1))
 	if err != nil {
@@ -204,7 +219,8 @@ func (pm *pluginManager) devExtensionLease(id, source string) (devLease, bool) {
 }
 
 // devExtensionFor is the one fetch of a load of a development link. It runs before the load takes recordsMu, so no lock is
-// held across the network, and it waits at most devExtensionFirstWait: whatever it does not get, the watcher gets.
+// held across the network, and it waits at most devExtensionFirstWait: whatever it does not get, the watcher gets. A dev
+// server that is not the preset's is a state of the link, as it is for the watcher.
 func (pm *pluginManager) devExtensionFor(rec *plugintypes.PluginRecord) *devExtension {
 	if pm.extensionsOff || !devLinked(rec.DevMode, rec.DevPath) || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
 		return nil
@@ -220,7 +236,10 @@ func (pm *pluginManager) devExtensionFor(rec *plugintypes.PluginRecord) *devExte
 	ctx, cancel := context.WithTimeout(pm.installBaseContext(), wait)
 	defer cancel()
 	next, err := fetchDevExtension(ctx, lease)
-	if err != nil {
+	switch {
+	case errors.Is(err, errDevNoPreset):
+		return devNoPreset()
+	case err != nil:
 		return nil
 	}
 	return next
@@ -271,7 +290,10 @@ func (pm *pluginManager) pollDevExtension(s *extensionInstall) {
 	ctx, cancel := context.WithTimeout(s.life, wait)
 	defer cancel()
 	next, err := fetchDevExtension(ctx, lease)
-	if err != nil {
+	switch {
+	case errors.Is(err, errDevNoPreset):
+		next = devNoPreset()
+	case err != nil:
 		return
 	}
 	pm.refreshDevExtension(s, next)

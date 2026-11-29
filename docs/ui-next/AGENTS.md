@@ -72,7 +72,7 @@ node --test scripts/react-compiler.test.mjs scripts/ui-flavour.test.mjs   # ui-f
 
 Go commands run as `GOWORK=off GOTOOLCHAIN=local go ...`; Wails bindings are generated only through `task bindings`. Building one flavour replaces `dist/`: the other flavour's output is gone. Both TypeScript projects, eslint, the React Compiler admission test and vitest cover `ui-next/`; the kit has its own tsconfig, vitest and build (Vite 8, plugin-react 6) and is covered by `task packages`, `task check:ui-typecheck`, `pnpm lint` and the CI step "Kit contracts". The root vitest does not run kit tests. The kit commands were run on 2026-11-16 on the head of PR #507.
 
-Not verified: `OMNIVIEW_UI=next task dev` (the managed dev workspace, `docs/development-workspaces.md`). Its build-reuse records may not key on the variable, so it may reuse the other flavour's output; check before relying on it. The native window, WKWebView and Windows were never launched with the new tree.
+Not verified: `OMNIVIEW_UI=next task dev` (the managed dev workspace, `docs/development-workspaces.md`) end to end. Its build-reuse records key on the variable (`internal/devworkspace/build_reuse.go`) and its host is built with the `ui_next` tag (`hostUITags`), so it does not reuse the other flavour's output; what EX2b ran is the real host in server mode (`OMNIVIEW_UI=next task build:server`, a private HOME and port) with plugins linked through `InstallDevPluginFromPath`, which is what `plugin dev link` calls (`status/EX2b.md`). The native window, WKWebView and Windows were never launched with the new tree.
 
 ## Working rules
 

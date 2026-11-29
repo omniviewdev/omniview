@@ -39,10 +39,16 @@ const sha = (...parts: Array<string | Uint8Array>): string => {
   return hash.digest('hex').slice(0, 16);
 };
 
+/** One bounded line for a person: the first line of a message, without the plugin that raised it and the project's own directory. */
+function oneLine(message: string, root: string): string {
+  const first = (message.replace(ANSI, '').split('\n')[0] ?? '').replace(/^\[[^\]]+\]\s*/, '').split(`${root}${path.sep}`).join('');
+  return first.length > ERROR_LIMIT ? `${first.slice(0, ERROR_LIMIT)}…` : first;
+}
+
 function describeError(error: RollupError, root: string): string {
   const where = error.loc?.file ?? error.id;
   const place = where ? ` (${path.relative(root, where)}${error.loc ? `:${error.loc.line}:${error.loc.column}` : ''})` : '';
-  const text = `${error.message.replace(ANSI, '').split('\n')[0] ?? ''}${place}`;
+  const text = `${oneLine(error.message, root)}${place}`;
   return text.length > ERROR_LIMIT ? `${text.slice(0, ERROR_LIMIT)}…` : text;
 }
 
@@ -179,6 +185,7 @@ class ExtensionCompile {
   private failed = false;
   private good: Record<string, string> = {};
   private reported = '';
+  private error: string | undefined;
 
   constructor(private readonly server: ViteDevServer, private readonly root: string) {
     server.watcher.on('all', (_event, file) => {
@@ -190,6 +197,11 @@ class ExtensionCompile {
 
   assets(): Promise<Record<string, string>> {
     return (this.compiled ??= this.run());
+  }
+
+  /** Why the last compile failed, in one line, or nothing when it did not: read after `assets()`. */
+  failure(): string | undefined {
+    return this.error;
   }
 
   /** The files the last compile read, and, after a failed one (which stopped before it had read them all), the project's sources and its configuration. */
@@ -207,6 +219,7 @@ class ExtensionCompile {
     if (!existsSync(descriptor)) {
       this.good = {};
       this.failed = false;
+      this.error = undefined;
       return this.good;
     }
 
@@ -221,10 +234,12 @@ class ExtensionCompile {
       this.good = Object.fromEntries(ASSETS.filter(name => files.has(name)).map(name => [name, files.get(name) ?? '']));
       this.failed = false;
       this.reported = '';
+      this.error = undefined;
     } catch (error) {
       // The last good files stand: a source that does not compile yet does not take its contributions away.
       this.failed = true;
       const message = error instanceof Error ? error.message : String(error);
+      this.error = oneLine(message, this.root);
       if (message !== this.reported) {
         this.reported = message;
         this.server.config.logger.error(`[omniview] the extension files failed to build, and the last good ones are kept: ${message}`, { timestamp: true });
@@ -238,7 +253,7 @@ class ExtensionCompile {
 }
 
 /** Vite's own rule for the Host header of its server, which keeps a page on another name from reading the dev server through DNS rebinding. */
-function hostAllowed(server: ViteDevServer, request: IncomingMessage): boolean {
+export function hostAllowed(server: ViteDevServer, request: Pick<IncomingMessage, 'headers'>): boolean {
   const header = request.headers.host ?? '';
   const host = header.startsWith('[') ? header.slice(1, header.indexOf(']')) : header.replace(/:\d+$/, '');
   if (host === 'localhost' || host.endsWith('.localhost') || net.isIP(host) !== 0) {
@@ -299,14 +314,23 @@ export function attachExtensionDevServer(server: ViteDevServer): () => Promise<v
     }
 
     void (async () => {
+      // The extension files are compiled the first time they are asked for after an edit: what the answer and the page say of them is that one compile.
+      const assets = await extensions.assets();
+      const failure = extensions.failure();
       if (url.pathname === SNAPSHOT) {
-        const assets = await extensions.assets();
         const withPage = hasPage();
         let pageVersion = '';
         if (withPage) {
+          // A page with no result yet is no answer: the host has nothing to publish for it and asks again, so that its first generation is the one the window loads.
           const built = await page.firstResult(FIRST_BUILD_WAIT_MS);
           const state = page.current();
-          pageVersion = built && state.status !== 'building' ? state.version : 'building';
+          if (!built || state.status === 'building') {
+            send(response, request, 503, 'text/plain', 'The page is still building.');
+            return;
+          }
+
+          // A failed compile of the extension files is a state of the page, as a failed build of it is: another version, which the window loads and is told the failure on.
+          pageVersion = failure === undefined ? state.version : sha(state.version, 'extensions', failure);
         }
 
         send(response, request, 200, 'application/json', JSON.stringify({ page: withPage, pageVersion, assets }));
@@ -320,7 +344,12 @@ export function attachExtensionDevServer(server: ViteDevServer): () => Promise<v
 
       const state = page.current();
       if (state.status === 'error') {
-        send(response, request, 500, 'application/json', JSON.stringify({ error: state.message }));
+        send(response, request, 500, 'application/json', JSON.stringify({ error: `The page failed to build: ${state.message}` }));
+        return;
+      }
+
+      if (failure !== undefined) {
+        send(response, request, 500, 'application/json', JSON.stringify({ error: `The extension files failed to build: ${failure}` }));
         return;
       }
 

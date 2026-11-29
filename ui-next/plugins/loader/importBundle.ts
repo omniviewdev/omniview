@@ -44,7 +44,7 @@ type SystemHooks = {
 let configured = false;
 
 /**
- * What a dev server says when it has no page to give: a build error carries its message, as `{ error }`, and anything else is the status it answered.
+ * What a dev server says when it has no page to give: a failed build carries its sentence, as `{ error }` (the page's or the extension files'), and anything else is the status it answered.
  * A dev server of a project that does not use the preset answers 404.
  */
 async function devServerRefusal(response: Response): Promise<DevServerError> {
@@ -52,7 +52,7 @@ async function devServerRefusal(response: Response): Promise<DevServerError> {
     const body: unknown = await response.json().catch(() => undefined);
     const text: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
     if (typeof text === 'string' && text !== '') {
-      return new DevServerError(`The page failed to build: ${text}`);
+      return new DevServerError(text);
     }
   }
 

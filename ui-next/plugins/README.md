@@ -45,6 +45,10 @@ OMNIVIEW_UI=next task build:server           # bin/Omniview-server: the real hos
 node ui-next/plugins/e2e/seam.check.mjs      # needs Playwright's browsers; exit 0 is a pass
 ```
 
+## A plugin in development
+
+A plugin linked to its source tree (`omniview-dev plugin dev link`, the workspace's default runtime, `InstallDevPluginFromPath`) is served by its own Vite dev server, and the window imports its page from there (`importDevBundle` in `loader/importBundle.ts`) through the loader an installed bundle goes through: one React and one kit, the same refusal of an import the host does not serve, `clearBundle` on a new generation. Its `ui/vite.config.ts` lists `omniviewExtensionsV1()` from `@omniviewdev/vite-plugin`: in serve the preset builds the page as the production build does, in memory, compiles `src/extension.ts` and its roles with the compiler the build uses, and answers the host at `/__omniview/extensions/v1` and `/__omniview/page/v1/`. The host (`backend/pkg/plugin/extension_dev.go`) polls the answer about once a second and gives each new version a generation, so an edit of the page or of the extension files swaps the page and the contributions in place (0.2 to 0.8 s, no Fast Refresh, the tab and the route stay) and a contributed view of the old generation is withdrawn until Retry. A failed build of the page, and an extension source that does not compile, reach the window as the page's failure with Vite's message (`development` in `loader/failure.ts`); a stopped dev server says it is not ready.
+
 ## Rules
 
 1. A bundle exports `contributionV1` and nothing else is the host's business. The version is the export name.

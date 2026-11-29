@@ -480,15 +480,20 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 		lease := devLease{port: stub.port()}
 		_, err := fetchDevExtension(ctx, lease)
 		require.NoError(t, err, "control: the stub answers")
-		for _, status := range []int{http.StatusNoContent, http.StatusNotFound, http.StatusInternalServerError} {
+		for _, status := range []int{http.StatusNoContent, http.StatusInternalServerError, http.StatusServiceUnavailable} {
 			stub.status.Store(int32(status))
 			_, err = fetchDevExtension(ctx, lease)
 			require.Error(t, err, "status %d", status)
+			require.NotErrorIs(t, err, errDevNoPreset, "status %d is a dev server that is not ready, not one without the preset", status)
 		}
+		stub.status.Store(http.StatusNotFound)
+		_, err = fetchDevExtension(ctx, lease)
+		require.ErrorIs(t, err, errDevNoPreset, "no such route")
 		stub.status.Store(http.StatusOK)
 		html := "text/html"
 		stub.kind.Store(&html) // what Vite answers for a path it does not know
 		_, err = fetchDevExtension(ctx, lease)
+		require.ErrorIs(t, err, errDevNoPreset)
 		require.ErrorContains(t, err, "omniviewExtensionsV1")
 	})
 	t.Run("an answer over the limit", func(t *testing.T) {
@@ -585,7 +590,8 @@ func TestASlowDevServerNeverBlocksALoadAListingOrAShutdown(t *testing.T) {
 	}
 	row := listedPlugin(t, link.pm, "flux")
 	require.Nil(t, row.Extension, "no source until the dev server answers")
-	require.Nil(t, row.HasPage)
+	require.NotNil(t, row.HasPage)
+	require.False(t, *row.HasPage, "nothing is known of its page, and the window loads nothing before its first generation")
 	for range 3 {
 		listedPlugin(t, link.pm, "flux") // the listing asks nobody
 	}
@@ -620,6 +626,7 @@ func TestAFirstFetchThatMissedIsPickedUpByTheWatcher(t *testing.T) {
 	stub.awaitServed(t) // the load's own request
 	watcher := link.clock.watcher(t, 0)
 	require.Nil(t, listedPlugin(t, link.pm, "flux").Extension)
+	require.False(t, *listedPlugin(t, link.pm, "flux").HasPage, "no page is known yet, so none is loaded")
 	require.Equal(t, "Running", listedPlugin(t, link.pm, "flux").Phase, "the plugin runs without it")
 	watcher.tick(t)
 	stub.awaitServed(t) // the poll saw the same answer
@@ -759,4 +766,34 @@ func TestAnOwnersDeclaredReadIsTheOneItsDevServerCompiled(t *testing.T) {
 	require.False(t, ok, "the binding of the old generation is refused")
 	_, ok = link.pm.ResolveExtensionRead(binding("owner/near@3"))
 	require.True(t, ok, "the new declaration under the new generation")
+}
+
+// A dev server that is up and is not served by the preset says so: the link has a page the window can try, which is how the window
+// says why there is none. It is published once, and the preset's own answer replaces it.
+func TestADevServerThatIsNotThePresetsIsAPageTheWindowCanTry(t *testing.T) {
+	stub := newViteStub(t)
+	stub.status.Store(http.StatusNotFound)
+	link := linkDevPlugin(t, stub)
+	row := listedPlugin(t, link.pm, "flux")
+	require.NotNil(t, row.HasPage)
+	require.True(t, *row.HasPage)
+	require.NotNil(t, row.Extension)
+	require.NotEmpty(t, row.Extension.Generation)
+	require.Empty(t, row.Extension.Manifest)
+	require.Contains(t, row.Extension.Error, "omniviewExtensionsV1")
+	watcher := link.clock.watcher(t, 0)
+	watcher.tick(t)
+	stub.awaitServed(t) // the load's own request
+	stub.awaitServed(t) // the poll saw the same answer, and it is settled: nothing the test changes now reaches it
+	link.requireQuiet(t, "the same answer again")
+	require.Equal(t, row.Extension.Generation, extensionGeneration(t, link.pm, "flux"))
+
+	stub.status.Store(http.StatusOK)
+	stub.serve(t, true, "page-1", devAssets("v1"))
+	watcher.tick(t)
+	link.requireChanged(t, "the preset's first answer")
+	next := listedPlugin(t, link.pm, "flux")
+	require.Empty(t, next.Extension.Error)
+	require.NotEqual(t, row.Extension.Generation, next.Extension.Generation)
+	require.True(t, *next.HasPage)
 }

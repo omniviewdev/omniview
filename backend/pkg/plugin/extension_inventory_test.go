@@ -214,7 +214,8 @@ func TestDevLinkOverAnArchiveInstallPublishesNothingFromItsStaleAssets(t *testin
 	row := listedPlugin(t, pm, "flux")
 	require.True(t, row.DevMode)
 	require.Nil(t, row.Extension, "and none of them is published for the link")
-	require.Nil(t, row.HasPage, "or promised as its page")
+	require.NotNil(t, row.HasPage, "the link has said nothing of its page yet, and says there is none until its dev server answers")
+	require.False(t, *row.HasPage, "so that nothing of the archive's page is promised")
 	_, err = pm.ReadExtensionAsset("flux", old, "views")
 	require.ErrorIs(t, err, errExtensionUnavailable)
 }

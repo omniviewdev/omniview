@@ -220,9 +220,18 @@ func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *e
 }
 
 // addDevExtension adds what the dev server of a development link compiled: its page, and its source. A project that
-// declares no extension points still has a generation, which is how its page is loaded again after an edit.
+// declares no extension points still has a generation, which is how its page is loaded again after an edit. Until the dev
+// server has answered nothing is known of its page, so the window is told there is none: a load before the first generation
+// would be one that the first generation replaces. A dev server that answered and is not the preset's is shown to the window
+// as a page it can try, which is how it says why there is none.
 func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
-	if !s.snapshot.compiled() {
+	switch {
+	case s.snapshot.noPreset:
+		info.HasPage = new(true)
+		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: errDevNoPreset.Error()}
+		return
+	case !s.snapshot.compiled():
+		info.HasPage = new(false)
 		return
 	}
 	info.HasPage = new(s.snapshot.page)
