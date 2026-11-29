@@ -59,7 +59,7 @@ import { currentOf, leafOf, readTarget } from '../contract/sidebarTargets';
 import type { ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ContributionBoundary } from './ContributionBoundary';
-import { DetailOutlets } from './DetailOutlets';
+import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionsHostsOf } from './connectionsHost';
@@ -74,7 +74,7 @@ import { homePage } from './homePage';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, registerHostPage } from './hostPages';
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
-import { createHostNotices, type HostNotices } from './notices';
+import { createHostNotices, nameOf, type HostNotices } from './notices';
 import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
@@ -364,7 +364,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
   const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation });
   const panelHosts = panelHostsOf(logs, forwarding, shells);
-  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs }) : undefined;
+  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, name: (plugin) => nameOf(plugins.getSnapshot(), plugin) ?? plugin }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
@@ -632,19 +632,21 @@ type OverviewProps = {
   readonly memory: PageMemory;
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
   readonly panelHost: PanelHostV1;
-};
-
-type DetailProps = OverviewProps & {
+  /** The tab model and the tab this page is drawn for, and what the window knows of its connections: the owner's outlets are placed in the tab on screen, in a connection that is connected. */
   readonly tabs: TabsStore;
   readonly tabId: TabId;
   readonly connections: HostConnections | undefined;
+  /** The installed plugins, by which a contributor is named. */
+  readonly entries: readonly PluginEntry[];
 };
+
+type DetailProps = OverviewProps;
 
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, panelHost, memory }: DetailProps) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: DetailProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -655,6 +657,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost }), [entry.id, pageId, connection, params, panelHost]);
   const { scope, source } = page.usePage(context);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries);
   const { definition } = page;
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
@@ -672,7 +675,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       source={source}
       memory={memory}
       guardedCommands={guardedCommands}
-      renderStrip={entry.generation === undefined ? undefined : (strip) => <DetailOutlets strip={strip} entry={entry} source={source} route={route} tabs={tabs} tabId={tabId} connections={connections?.store} />}
+      renderStrip={outlets.renderStrip}
+      extendMenu={outlets.extendMenu}
     />
   );
 }
@@ -682,7 +686,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
  * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one this page's lane says,
  * else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
-function OverviewContribution({ entry, route, page: pageId, frames, names, panelHost, memory }: OverviewProps) {
+function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OverviewProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'overview') {
     throw new Error(`The plugin has no overview page "${pageId}"`);
@@ -693,6 +697,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, panel
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost }), [entry.id, pageId, connection, panelHost]);
   const { scope, source } = page.usePage(context);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries);
   const { definition } = page;
   const detail = useMemo(() => overviewAsDetail(definition), [definition]);
   const pluginName = entry.contribution.plugin.name;
@@ -706,7 +711,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, panel
   }, [frames, route, face, definition.tile.icon, path, scope]);
 
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
-  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} />;
+  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} />;
 }
 
 type ConnectionFaceProps = {
@@ -951,9 +956,9 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
     <LinkProvider handler={handler}>
       <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page} fallback={(retry) => <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
         ) : found?.kind === 'overview' ? (
-          <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
+          <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
           <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} />

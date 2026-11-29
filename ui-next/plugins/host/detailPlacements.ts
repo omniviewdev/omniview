@@ -4,7 +4,7 @@ import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority'
 import { ownData, type DetailScope } from './detailScope';
 
 type Surface = 'detail-tab' | 'overview-section' | 'context-menu';
-type DetailRequest = { readonly point: string; readonly surface: Surface; readonly context: unknown; readonly accept?: (binding: ExtensionBinding) => boolean };
+type DetailRequest = { readonly point: string; readonly surface: Surface; readonly context: unknown };
 export type DetailPoint = { readonly placement: ExtensionPlacement; readonly label: string; readonly bindings: readonly ExtensionBinding[] };
 type Slot = { readonly holder: Record<string, unknown>; readonly stop: () => void; request: DetailRequest; point?: DetailPoint; revision: number };
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
@@ -32,13 +32,19 @@ function request(scope: DetailScope, surface: Surface, adapter: unknown): Detail
   }
 }
 
+/** An object's strip only: the page of a connection names no object for a tab to be about. */
 export function detailTabPoint(scope: DetailScope | undefined, view: unknown): readonly DetailRequest[] {
-  const tab = scope && request(scope, 'detail-tab', ownData(view, 'tabOutlet'));
+  const tab = scope?.identity && request(scope, 'detail-tab', ownData(view, 'tabOutlet'));
   return tab ? [tab] : NONE;
 }
 
+/** The point the owner's header menu names, checked as every outlet is. */
+export function headerMenuPoint(scope: DetailScope, view: unknown): DetailRequest | undefined {
+  return request(scope, 'context-menu', ownData(view, 'headerMenuOutlet'));
+}
+
 /** Consult only the bounded owner list. Do not iterate or enumerate an author's projection. */
-export function overviewPoints(scope: DetailScope, content: unknown, accept: (binding: ExtensionBinding) => boolean): { requests: readonly DetailRequest[]; duplicate: string | undefined } {
+export function overviewPoints(scope: DetailScope, content: unknown): { requests: readonly DetailRequest[]; duplicate: string | undefined } {
   const requests: DetailRequest[] = [];
   let duplicate: string | undefined;
   const entries = ownData(content, 'outlets');
@@ -58,12 +64,7 @@ export function overviewPoints(scope: DetailScope, content: unknown, accept: (bi
         }
       }
     }
-  } catch { /* A malformed section list cannot withdraw the separate menu or the ordinary Overview. */ }
-
-  const menu = request(scope, 'context-menu', ownData(content, 'menuOutlet'));
-  if (menu) {
-    requests.push({ ...menu, accept });
-  }
+  } catch { /* A malformed section list cannot withdraw the ordinary Overview. */ }
 
   return { requests, duplicate };
 }
@@ -164,9 +165,9 @@ class DetailPoints {
       authority.point(point).length && scope.current();
     const placement = authority.setPlacement(slot.holder, eligible ? {
       owner: scope.owner, point, context, placement: surface, ready: true, visible: true, connection: scope.connection,
-      subject: scope.owner, visit: scope.visit, scopeKey: scope.extensionScopeKey,
+      subject: scope.subject, visit: scope.visit, scopeKey: scope.extensionScopeKey,
     } : undefined);
-    const bindings = placement && authority.eligible(placement, slot.request.accept);
+    const bindings = placement && authority.eligible(placement);
     if (this.#slots.get(key) !== slot || rev !== slot.revision) {
       return;
     } // A descriptor trap can reenter an observer.

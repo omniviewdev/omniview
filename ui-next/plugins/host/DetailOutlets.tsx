@@ -1,15 +1,19 @@
-import { TabPanel, Tabs, type TabsItem } from '@omniviewdev/kit';
+import { TabPanel, Tabs, type MenuItem, type TabsItem } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
-import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
+import { useNotices } from '../../shell';
 import { DetailFocus } from './DetailFocus';
 import { OverviewOutlets } from './OverviewOutlets';
 import { ExtensionView } from './ExtensionView';
-import { attachDetailTarget } from './detailMenuTarget';
-import { bindingLabel, detailTabPoint, useDetailPoints, type DetailPoint } from './detailPlacements';
-import { ownData, useDetailScope, type DetailHost } from './detailScope';
+import { attachDetailTarget, detailMenuTarget } from './detailMenuTarget';
+import { bindingLabel, detailTabPoint, headerMenuPoint, useDetailPoints, type DetailPoint } from './detailPlacements';
+import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { contributedMenu, infoNotice, withContributions, type Contributed, type MenuActs } from './extensionMenu';
+import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
+import { nameOf } from './notices';
+import type { PluginEntry } from './pluginStore';
 
 type Face = TabsItem & { readonly binding: ExtensionBinding };
 type Selection = { readonly placement: ExtensionPlacement; readonly offer: string; readonly generation: number; readonly focusPanel: boolean };
@@ -33,9 +37,69 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
   });
 }
 
+/** The owner's header menu, extended with the items contributors offer for the point the owner placed there, when it opens. One opening at a time: a menu opened again, a scope that ends and a page that goes end the one before. */
+function useHeaderMenu(scope: DetailScope | undefined, view: unknown, entries: readonly PluginEntry[]) {
+  const navigation = useContext(ExtensionMenuNavigationContext);
+  const { store } = useNotices();
+  const opening = useRef<Contributed | undefined>(undefined);
+  useLayoutEffect(() => () => {
+    opening.current?.retire();
+  }, [scope]);
+  return useCallback((own: readonly MenuItem[]) => {
+    opening.current?.retire();
+    opening.current = undefined;
+    const outlet = scope && headerMenuPoint(scope, view);
+    if (!scope || !outlet) {
+      return own;
+    }
+
+    const { authority } = scope;
+    // The tab of the strip on screen that an item names, as the function that selects it.
+    const tab = (binding: ExtensionBinding) => {
+      const { declaration } = binding;
+      const target = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
+      return target && detailMenuTarget(authority, scope, target.point, target.offer);
+    };
+
+    const acts: MenuActs = {
+      current: scope.current,
+      watch: scope.watch,
+      reach: binding => tab(binding) !== undefined || navigation?.canOpenSidebar(binding, scope.connection) === true,
+      info: infoNotice(authority, store, scope.current),
+      openView: (binding, demand) => {
+        const select = tab(binding);
+        const current = () => scope.current() && authority.current(demand);
+        if (select) {
+          select(current);
+          authority.endDemand(demand);
+        } else if (!navigation?.openSidebar(binding, scope.connection, current)) {
+          authority.endDemand(demand);
+        }
+      },
+      name: plugin => nameOf(entries, plugin) ?? plugin,
+    };
+    opening.current = contributedMenu(authority, own, {
+      owner: scope.owner, ownerGeneration: scope.generation, point: outlet.point, context: outlet.context, subject: scope.subject,
+      connection: scope.connection, scopeKey: scope.extensionScopeKey, visit: scope.visit,
+    }, acts);
+    return withContributions(own, opening.current);
+  }, [scope, view, navigation, store, entries]);
+}
+
+/** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. */
+export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[]) {
+  const owner = useOwnerScope(host);
+  const extendMenu = useHeaderMenu(owner.scope, host.source.view, entries);
+  const { entry, route, tabs, tabId, source } = host;
+  return {
+    extendMenu: owner.scope && extendMenu,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} route={route} tabs={tabs} tabId={tabId} source={source} />,
+  };
+}
+
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-export function DetailOutlets({ strip, ...host }: DetailHost & { readonly strip: OwnerDetailStrip }) {
-  const { scope, pending } = useDetailScope(host);
+function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope }) {
+  const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const point = displayed[0];
@@ -108,7 +172,7 @@ export function DetailOutlets({ strip, ...host }: DetailHost & { readonly strip:
     <TabPanel id={strip.id} selected={selectedId}>
       {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
         root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
-        : strip.panel(scope && strip.overview && <OverviewOutlets key={strip.selected} scope={scope} content={strip.overview} strip={strip} resolve={resolve} />)}
+        : strip.panel(scope && strip.overview && <OverviewOutlets key={strip.selected} scope={scope} content={strip.overview} strip={strip} />)}
     </TabPanel>
   </DetailFocus>;
 }

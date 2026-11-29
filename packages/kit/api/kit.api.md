@@ -998,6 +998,7 @@ export type PageHeaderProps = {
     readonly facts?: readonly PageHeaderFact[] | undefined;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
+    readonly extendMenu?: ((own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
     readonly operation?: PageOperation | null | undefined;
     readonly label?: string | undefined;
 } & DataAttributes;

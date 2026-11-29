@@ -5,7 +5,7 @@ import { laneOf } from './lane';
 
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
-// that has a section outlet for each of two points and a menu outlet, and a sidebar outlet. Its process is the connections fixture's (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
+// that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet. Its process is the connections fixture's (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
 type Thing = { readonly name: string; readonly manager: string; readonly used: number };
 
@@ -55,6 +55,8 @@ function viewOf({ name, manager, used }: Thing): DetailView {
   return {
     extensionScopeKey: name,
     tabOutlet: { point: 'tabs', context: facts },
+    commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }, { id: 'labels', label: 'Edit labels', onSelect: () => undefined }] },
+    headerMenuOutlet: { point: 'actions', context: facts },
     tabs: {
       overview: {
         kind: 'overview',
@@ -63,7 +65,6 @@ function viewOf({ name, manager, used }: Thing): DetailView {
           { point: 'cpu', context: { used, capacity: 10 } },
           { point: 'legacy', context: { used, unit: 'GiB' } },
         ],
-        menuOutlet: { point: 'actions', context: facts },
       },
       activity: { kind: 'custom', content: <Text tone="muted">Nothing happened lately.</Text> },
     },

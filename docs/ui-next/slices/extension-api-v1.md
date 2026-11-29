@@ -112,7 +112,8 @@ The owner's [ordinary detail contract](../../../ui-next/page/detailDefinition.ts
 | Ordinary owner contract | Where it applies |
 |---|---|
 | `DetailView.tabOutlet?:` return value of `tabOutlet(point, context)` | One strip on a **detail** page. Put it on `usePage(...).source.view`, not on a particular Overview tab's content. Owner tabs stay first. |
-| `DetailTabContent.outlets?:` list of `outlet(point, context)`; `menuOutlet?:` result of `menuOutlet(point, context)` | Only the `kind: 'overview'` arm. Place facts or a read-only menu in that Overview. This menu is not a terminal menu. |
+| `DetailView.headerMenuOutlet?:` result of `menuOutlet(point, context)` | The ⋯ menu in the page header of a **detail** or an **overview** page. Put it on `usePage(...).source.view`, with the owner's own items in `commands.menu`: the header draws the menu only while it has an item of its own, and contributed items follow those behind a separator. Not a terminal menu. |
+| `DetailTabContent.outlets?:` list of `outlet(point, context)` | Only the `kind: 'overview'` arm, on a detail page and on an overview page. Place facts in that Overview. |
 | `DetailView.extensionScopeKey?: string` | Owner-only object-incarnation key for object-scoped mounts. Nonempty, ≤256 UTF-16 units; stable for that incarnation, new on replacement. Not a route, permission, telemetry field or peer prop. |
 | `DetailView.extensionRoot?: ExtensionRootV1` | Optional opaque native-root proof for a related read. Without it the Body may mount but receives no related data. |
 | `contributionV1.sidebar.outlet?: string` | Local ID of one `view`/`sidebar` point on the ordinary owner's sidebar, not the plugin landing's connection picker. Must have empty `fields` and no `read`. |

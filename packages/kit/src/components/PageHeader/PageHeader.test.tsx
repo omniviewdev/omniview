@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { MenuHost } from '../Menu';
+import { MenuHost, type MenuItem } from '../Menu';
 import { PageHeader, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
@@ -360,6 +360,26 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
       expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'Delete']);
       expect(screen.getAllByRole('separator')).toHaveLength(1);
+    });
+
+    it('asks the caller to extend the menu each time it opens, and draws what it adds after the header\'s own items', () => {
+      const add = vi.fn();
+      const extend = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => [...own, { kind: 'separator', id: 'rule' }, { kind: 'action', id: 'more', label: 'More from outside', onSelect: add }]);
+      render(header({ extendMenu: extend, commands: { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
+      expect(extend).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(extend).toHaveBeenCalledOnce();
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'More from outside']);
+      expect(screen.getAllByRole('separator')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'More from outside' }));
+      expect(add).toHaveBeenCalledOnce();
+    });
+
+    it('draws no trigger for a menu that only the caller would fill', () => {
+      const extend = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => own);
+      render(header({ extendMenu: extend, commands: { primary: command('scale', 'Scale'), menu: [{ id: 'scale', label: 'Scale', onSelect: noop }] } }));
+      expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
+      expect(extend).not.toHaveBeenCalled();
     });
 
     it('draws an entry\'s icon, and a disabled entry with a reason keeps its focus, shows the reason and never activates', () => {

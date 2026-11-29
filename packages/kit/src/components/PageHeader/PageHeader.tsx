@@ -4,7 +4,7 @@ import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
 import { KindTile, type KindTileTone } from '../KindTile';
-import { menuTrigger, useMenu } from '../Menu';
+import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
 import { isDisabled, overflowItems, type OverflowEntry } from './overflow';
@@ -86,6 +86,11 @@ export type PageHeaderProps = {
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
   /**
+   * Called each time the overflow menu opens, with the items the header draws for its own commands. It answers the items to open (the header's, then others) or a source that keeps the open menu current. The trigger
+   * is drawn only while the header has an item of its own: a menu that only the caller fills has no control to open it.
+   */
+  readonly extendMenu?: ((own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
+  /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
    * nothing below the header moves when it starts, ends, fails, retries or clears.
@@ -102,10 +107,11 @@ type OverflowProps = {
   readonly title: string;
   readonly entries: readonly OverflowEntry[];
   readonly visible: ReadonlySet<string>;
+  readonly extend: PageHeaderProps['extendMenu'];
 };
 
 /** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible }: OverflowProps) {
+function Overflow({ title, entries, visible, extend }: OverflowProps) {
   const name = `More actions for ${title}`;
   const latest = useRef({ entries, visible });
   useLayoutEffect(() => {
@@ -117,17 +123,20 @@ function Overflow({ title, entries, visible }: OverflowProps) {
     entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true]),
   ]);
   const id = useMenu(
-    () => overflowItems(entries, visible, (key) => {
-      const current = latest.current;
-      if (current.visible.has(key)) {
-        return;
-      }
+    () => {
+      const own = overflowItems(entries, visible, (key) => {
+        const current = latest.current;
+        if (current.visible.has(key)) {
+          return;
+        }
 
-      const entry = current.entries.find((candidate) => candidate.id === key);
-      if (entry !== undefined && !isDisabled(entry)) {
-        entry.onSelect();
-      }
-    }),
+        const entry = current.entries.find((candidate) => candidate.id === key);
+        if (entry !== undefined && !isDisabled(entry)) {
+          entry.onSelect();
+        }
+      });
+      return extend === undefined ? own : extend(own);
+    },
     revision,
   );
   return <IconButton icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
@@ -161,7 +170,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps. Overflow commands use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, extendMenu, operation, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -292,7 +301,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasOverflow ? <Overflow title={title} entries={entries} visible={visible} /> : null}
+            {hasOverflow ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} /> : null}
           </div>
         ) : null}
       </div>

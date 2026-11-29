@@ -14,6 +14,7 @@ import {
   Tabs,
   TagList,
   type PageHeaderCommands,
+  type PageHeaderProps,
   type PageOperation,
   type TabsProps,
 } from '@omniviewdev/kit';
@@ -43,6 +44,8 @@ export type DetailPageProps = {
   readonly memory?: PageMemory | undefined;
   /** Host-only drawing and error handling, not members of the plugin's detail definition. */
   readonly renderStrip?: ((strip: OwnerDetailStrip) => ReactNode) | undefined;
+  /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
+  readonly extendMenu?: PageHeaderProps['extendMenu'];
   readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
 };
 
@@ -181,7 +184,7 @@ function Body({ body, name, afterMainSections }: { readonly body: DetailBody; re
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, guardedCommands }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read(), definition.tabs));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -237,6 +240,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, gu
           state={model.state}
           facts={model.facts}
           commands={commands}
+          extendMenu={extendMenu}
           operation={model.operation ?? feedback.operation ?? reported}
         />
       </div>

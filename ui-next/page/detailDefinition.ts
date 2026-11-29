@@ -152,7 +152,6 @@ export type DetailTabContent =
     readonly sections: readonly DetailSection[];
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */
     readonly outlets?: readonly DetailOutlet[] | undefined;
-    readonly menuOutlet?: DetailOutlet | undefined;
   }
   | { readonly kind: 'custom'; readonly content: ReactNode };
 
@@ -164,6 +163,8 @@ export type DetailView = {
   readonly extensionRoot?: ExtensionRootV1 | undefined;
   /** One place on this object's detail strip, independent of the selected owner tab. */
   readonly tabOutlet?: DetailOutlet | undefined;
+  /** One place in this object's page header: its overflow menu, where the host adds admitted items after the owner's own. The header draws that menu only while the owner has an item of its own in it. */
+  readonly headerMenuOutlet?: DetailOutlet | undefined;
   /** The lifecycle state, first in the identity line: the platform's word and its role. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a group, an age). With neither a state nor a fact the kind is the one fact, so the identity line is always there and nothing moves when the object arrives. */

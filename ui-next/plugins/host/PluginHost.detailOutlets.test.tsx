@@ -5,12 +5,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
+import { useNotices, type NoticesStore } from '../../shell';
 import { STATE_VERSION, type TabsStore } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { DetailPageV1, DetailSource, DetailView } from '../contract/v1';
+import type { DetailPageV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -69,20 +70,22 @@ const origin = { owner: 'owner', connection: 'west', extensionScopeKey: 'first',
 const tab = (name: string) => screen.getByRole('tab', { name });
 const scope = { tag: 'enabled' };
 function view(key = 'first', context: Readonly<Record<string, string>> = scope, overview: boolean | 'duplicate' = false): DetailView {
-  return { extensionScopeKey: key, tabOutlet: { point: 'panels', context }, tabs: {
-    main: { kind: 'overview', sections: [{ kind: 'kv', id: 'info', title: 'Owner facts', rows: [{ label: 'Type', value: 'Wheel' }] }],
-      ...(overview ? { outlets: [{ point: 'facts', context: { used: 0, capacity: 3 } },
-        ...(overview === 'duplicate' ? [{ point: 'facts', context: { used: 9, capacity: 10 } }] : [])], menuOutlet: { point: 'actions', context } } : {}) },
-    activity: { kind: 'custom', content: 'Owner activity' },
-  } };
+  return { extensionScopeKey: key, tabOutlet: { point: 'panels', context }, headerMenuOutlet: { point: 'actions', context },
+    commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }] }, tabs: {
+      main: { kind: 'overview', sections: [{ kind: 'kv', id: 'info', title: 'Owner facts', rows: [{ label: 'Type', value: 'Wheel' }] }],
+        ...(overview ? { outlets: [{ point: 'facts', context: { used: 0, capacity: 3 } },
+          ...(overview === 'duplicate' ? [{ point: 'facts', context: { used: 9, capacity: 10 } }] : [])] } : {}) },
+      activity: { kind: 'custom', content: 'Owner activity' },
+    } };
 }
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view()) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail') {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([peer, owner]);
   let source = ready(initial);
+  let notices!: NoticesStore;
   const listeners = new Set<() => void>();
   const subscribe = (fn: () => void) => {
     listeners.add(fn); return () => {
@@ -98,12 +101,19 @@ async function mount(initial = view()) {
     });
   };
 
+  // The page's hook runs in the window, so it can hand the test the window's own notices.
+  const usePage = () => {
+    notices = useNotices().store;
+    return { scope: [], source: useSyncExternalStore(subscribe, () => source) };
+  };
+
   const page: DetailPageV1 = { kind: 'detail', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
-    tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] },
-  usePage: () => ({ scope: [], source: useSyncExternalStore(subscribe, () => source) }) };
-  const contribution = acme({ pages: { ...acme().pages, item: page } });
+    tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] }, usePage };
+  const landing: OverviewPageV1 = { kind: 'overview', definition: { title: 'Overview', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }] }, usePage };
+  const contribution = acme({ pages: { ...acme().pages, item: page, landing } });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route, history: { entries: [route], index: 0 } }] } });
+  const here = kind === 'detail' ? route : { plugin: 'owner', contribution: 'landing', params: { connection: 'west' } };
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
   let listed = 'west';
@@ -127,8 +137,8 @@ async function mount(initial = view()) {
           connectionEvents.delete(notify);
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
-  await screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' });
-  return { tabs, set, authority, changeConnection };
+  await (kind === 'detail' ? screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' }) : screen.findByRole('heading', { name: 'Usage' }));
+  return { tabs, set, authority, changeConnection, notices: () => notices };
 }
 
 beforeAll(() => {
@@ -245,9 +255,9 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
   expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
 });
 
-it('puts only the first section after owner sections, runs info on choice, and rechecks an independent menu destination', async () => {
+it('puts only the first section after owner sections and says that a repeated outlet was ignored', async () => {
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  const { set, authority } = await mount(view('first', scope, 'duplicate'));
+  await mount(view('first', scope, 'duplicate'));
   expect(await screen.findByText('0/3')).toBeVisible();
   expect(screen.queryByText('9/10')).toBeNull();
   expect(warning.mock.calls).toEqual([['[extensions] Ignored repeated Overview outlet owner/facts.']]);
@@ -255,34 +265,104 @@ it('puts only the first section after owner sections, runs info on choice, and r
   const ownerHeading = screen.getByRole('heading', { name: 'Owner facts' });
   const usage = screen.getByRole('heading', { name: 'Usage' });
   expect(ownerHeading.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const trigger = screen.getByRole('button', { name: 'Item actions' });
+});
+
+const trigger = () => screen.getByRole('button', { name: 'More actions for wheel' });
+/** What the open menu draws, in order: each item by its label and a separator as a dash. */
+const drawn = () => [...screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="separator"]')].map(row => row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'));
+/** What the window was told, as the contributor's notices: who said it, under which title, in which words. */
+const told = (store: NoticesStore) => store.selectors.recent().map(record => [record.source, record.title, record.text, record.severity]);
+
+it('adds the contributor\'s items to the owner\'s header menu after its own, named by the contributor, by mouse and by keyboard, and tells information as its notice', async () => {
+  const { notices } = await mount();
   const user = userEvent.setup();
-  await user.click(trigger);
-  expect(screen.getByRole('menuitem', { name: 'Describe item' })).toBeVisible();
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
+  expect(screen.getByRole('menuitem', { name: 'Describe item' })).toHaveAttribute('aria-description', 'peer');
+  expect(screen.getByRole('menuitem', { name: 'Copy name' })).not.toHaveAttribute('aria-description');
+  expect(readAsset).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
-  expect(trigger).toHaveFocus();
-  expect(screen.queryByText('About enabled')).toBeNull();
-  await user.click(trigger);
-  await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
-  expect(await screen.findByText('About enabled')).toBeVisible();
-  expect(trigger).toHaveFocus();
+  expect(trigger()).toHaveFocus();
+  await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['peer', 'Describe item', 'About enabled', 'info']]);
+  });
+  expect(trigger()).toHaveFocus();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('opens an independent destination from the header menu, and leaves out an item whose destination is withdrawn', async () => {
+  const { authority } = await mount();
+  const user = userEvent.setup();
   await act(async () => {
     await authority.replaceSources([without(peer, ['inspect', 'show']), owner]);
   });
-  await user.click(trigger);
-  expect(screen.queryByRole('menuitem', { name: 'Show inspection' })).toBeNull();
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', '—', 'Describe item']);
   await user.keyboard('{Escape}');
   await act(async () => {
     await authority.replaceSources([peer, owner]);
   });
-  await user.click(screen.getByRole('button', { name: 'Item actions' }));
+  await user.click(trigger());
   await user.click(screen.getByRole('menuitem', { name: 'Show inspection' }));
   expect(await screen.findByText(/^Inspect /)).toBeVisible();
   expect(screen.getByRole('tabpanel', { name: /peer\/inspect/ })).toHaveFocus();
-  set(ready(view('replacement', {}, true)));
+});
+
+it('dismisses an open header menu when a contributor is withdrawn, and gives the focus back to its trigger', async () => {
+  const { authority } = await mount();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  act(() => {
+    authority.retireSource('peer');
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+  await waitFor(() => {
+    expect(trigger()).toHaveFocus();
+  });
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name']);
+});
+
+it('ends an open header menu with the object it was opened for', async () => {
+  const { set } = await mount();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  expect(drawn()).toContain('Describe item');
+  set(ready(view('replacement')));
+  expect(screen.queryByRole('menu')).toBeNull();
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
+});
+
+it('keeps one opening at a time: opening the menu again ends the information that is still being read', async () => {
+  const { notices } = await mount();
+  const read = Promise.withResolvers<string>();
+  readAsset.mockReturnValueOnce(assetRead(read.promise));
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
+  await waitFor(() => {
+    expect(readAsset).toHaveBeenCalledTimes(1);
+  });
+  await user.click(trigger());
+  await user.keyboard('{Escape}');
+  await act(async () => {
+    read.resolve(features);
+  });
+  expect(told(notices())).toEqual([]);
+});
+
+it('draws the contributor\'s section and items in the Overview page of a connection, and no tab', async () => {
+  await mount(view('connection', scope, true), 'overview');
   expect(await screen.findByText('0/3')).toBeVisible();
-  expect(screen.queryByText('About enabled')).toBeNull();
-  expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByRole('tab', { name: /Peer panel/ })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /^More actions for / }));
+  // The one item that opens a tab of an object's page has nowhere to go here.
+  expect(drawn()).toEqual(['Copy name', '—', 'Describe item']);
 });
 
 it('caps visible cards across points in owner order without displacing surviving cards or owner content', async () => {
@@ -322,20 +402,18 @@ it('caps visible cards across points in owner order without displacing surviving
 });
 
 it.each(['success', 'failure'])('retires an in-flight info choice across A → B → A and fences late %s', async outcome => {
-  const object = view();
-  const menuOnly = { ...object, tabs: { ...object.tabs, main: { kind: 'overview', sections: [], menuOutlet: { point: 'actions', context: scope } } } } as const;
-  const { set } = await mount(menuOnly);
+  const { set, notices } = await mount();
   const read = Promise.withResolvers<string>();
   const cancel = vi.fn(async () => undefined);
   readAsset.mockReturnValueOnce(assetRead(read.promise, cancel));
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Item actions' }));
+  await user.click(trigger());
   await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
   await waitFor(() => {
     expect(readAsset).toHaveBeenCalledTimes(1);
   });
-  set(ready({ ...menuOnly, extensionScopeKey: 'other' }));
-  set(ready(menuOnly));
+  set(ready(view('other')));
+  set(ready(view()));
   await act(async () => {
     if (outcome === 'success') {
       read.resolve(features);
@@ -344,8 +422,8 @@ it.each(['success', 'failure'])('retires an in-flight info choice across A → B
     }
   });
   expect(cancel).toHaveBeenCalled();
-  expect(screen.queryByText('About enabled')).toBeNull();
-  expect(screen.queryByText(/Private failure|Information unavailable/)).toBeNull();
+  expect(told(notices())).toEqual([]);
+  expect(screen.queryByText(/About enabled|Private failure|Information unavailable/)).toBeNull();
   expect(readAsset).toHaveBeenCalledTimes(1);
 });
 
@@ -383,19 +461,8 @@ it('does not run adapter getters or let malformed, foreign or misplaced publicat
   expect(readAsset).not.toHaveBeenCalled();
 });
 
-it('returns focus to the owner strip when the open menu loses its trigger', async () => {
-  const { set } = await mount(view('first', scope, true));
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Item actions' }));
-  await user.keyboard('{ArrowDown}');
-  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
-  set(ready(view()));
-  await waitFor(() => expect(tab('Overview')).toHaveFocus());
-  expect(screen.queryByRole('menu')).toBeNull();
-});
-
 it('does not let unavailable openView destinations consume the visible menu quota or block a later info choice', async () => {
-  const { authority } = await mount(view('first', scope, true));
+  const { authority, notices } = await mount();
   const closed = Array.from({ length: 12 }, (_, i) => ({ ...mp, id: `closed${i}`, label: `Unreachable ${i}`, requests: [],
     action: { kind: 'openView', point: 'owner/panels', offer: 'missing' } }));
   const source: ExtensionSource = { id: 'aaa', generation: 'a', ordinaryReady: false,
@@ -406,10 +473,12 @@ it('does not let unavailable openView destinations consume the visible menu quot
   });
   expect(authority.point('owner/actions')).toHaveLength(14);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Item actions' }));
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Describe item', 'Show inspection']);
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
   await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
-  expect(await screen.findByText('About enabled')).toBeVisible();
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['peer', 'Describe item', 'About enabled', 'info']]);
+  });
   expect(readAsset.mock.calls.some(([id]) => id === 'aaa')).toBe(false);
 });
 

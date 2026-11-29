@@ -137,7 +137,7 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   const pending = Promise.withResolvers<ExtensionFeatureResult>();
   const evaluate = vi.fn<typeof evaluateExtensionFeature>().mockReturnValue(pending.promise);
   const tabs = staticTabs([{ title: 'Other resource', icon: 'box', path: ['Other'] }, { title: 'Another visit', icon: 'box', path: ['Next'] }]);
-  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, ...(realFeature ? {} : { evaluate }) });
+  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, name: plugin => `${plugin} plugin`, ...(realFeature ? {} : { evaluate }) });
   const openDetail = vi.fn<ExtensionMenuNavigation['openDetail']>((_row, _origin, allowed) => allowed());
   const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, onDetailReady: vi.fn() };
   const bindings = {

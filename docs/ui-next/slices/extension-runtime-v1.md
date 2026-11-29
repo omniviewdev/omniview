@@ -237,7 +237,7 @@ missing label suppresses that offer; it cannot hide an unconditional sibling.
 |---|---|---|
 | `overview-section` (`section`) | Visible Overview `outlets` follow owner sections in the main column. | Request one `{label, value}` fact per eligible binding. Draw escaped text in a kit card. |
 | `detail-tab` (`view`) | `DetailView.tabOutlet` extends the owner's strip independently of which owner tab is selected. Append eligible labels from metadata. | Select the peer Body **inside the existing tabpanel** for this authorized resource. |
-| `context-menu` (`menu`) | A published `menuOutlet` adds rows to this owner's menu, not to every menu. No rows means no extra separator or trigger. | `info` computes `{text}`. `openView` asks the host to resolve one exact mounted view. |
+| `context-menu` (`menu`) | A published `DetailView.headerMenuOutlet` adds rows, after the owner's own, to the overflow menu of that page's header (a detail page or an overview page), not to every menu. No rows means no extra separator or trigger. The list is made when the menu opens. | `info` computes `{text}`, told as the contributor's notice. `openView` asks the host to resolve one exact mounted view. |
 | `sidebar` (`view`) | `contributionV1.sidebar.outlet` opts the ordinary resource tree into one group after owner nodes. Not the landing or connection picker. | Navigate to the owner location above, then mount the named Body in the main area. |
 
 All points accept many contributors. Keep owner entries first and unchanged. At a point, order
@@ -279,12 +279,14 @@ regrant alone never selects a contributed detail tab.
 
 ### Menu items are not terminal commands
 
-An Overview may publish its own named menu. A terminal surface may attach different owner
-points to a menu that already contains native actions. A source may offer either:
+A detail or overview page may attach an owner point to the overflow menu of its header, after
+the owner's own items. A terminal surface may attach different owner points to a menu that
+already contains native actions. One composition serves both. A source may offer either:
 
-- **`info`:** on explicit selection call only the named scalar feature. Present pending,
-  result or host-authored error in a local, named atomic status for the triggering context.
-  Never render returned text as a URL, HTML or a command.
+- **`info`:** on explicit selection call only the named scalar feature. A page header tells the
+  result, or that it is unavailable, as the contributor's notice titled with the item's label; a
+  terminal presents pending, result or host-authored error in a local, named atomic status for the
+  triggering context. Never render returned text as a URL, HTML or a command.
 - **`openView`:** no menu feature runs. Resolve the action's qualified view point and
   contributor-local view offer in the **same owner's** workspace. Check source and destination
   bindings, both grants and each placement independently. The menu grant cannot supply view

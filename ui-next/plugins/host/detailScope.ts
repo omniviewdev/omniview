@@ -25,11 +25,17 @@ export type DetailOrigin = {
 export type DetailScope = DetailOrigin & {
   readonly authority: ExtensionAuthority;
   readonly generation: string;
-  readonly identity: DetailIdentity;
+  /** What the placements of this scope are about: the owner for an object's page, the connection for the page of a connection. */
+  readonly subject: string;
+  /** The object's identity. The page of a connection names no object, so an overview has none. */
+  readonly identity: DetailIdentity | undefined;
   readonly visit: Record<string, unknown>;
   readonly current: () => boolean;
   readonly watch: (notify: () => void) => () => void;
 };
+
+/** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
+export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
 
 /** Do not invoke owner accessors or inspect a raw throw. An invalid adapter member costs only that placement. */
 export function ownData(object: unknown, key: string): unknown {
@@ -75,16 +81,28 @@ export function detailResourceParams(identity: DetailIdentity, params: Readonly<
 }
 
 const noop = () => undefined;
+const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 const PENDING_CONNECTION = Symbol('pending owner connection lookup');
 
-/** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation. */
-export function useDetailScope({ entry, route, tabs, tabId, source, connections }: DetailHost) {
+/** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation. An object's page and the page of a connection (an overview) are scopes alike. */
+export function useOwnerScope({ entry, route, tabs, tabId, source, connections }: DetailHost): OwnerScope {
   const authority = useContext(ExtensionAuthorityContext);
   const { generation } = entry;
   const pages = entry.contribution.pages;
   const page = Object.hasOwn(pages, route.contribution) ? pages[route.contribution] : undefined;
   const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
-  const params = useMemo(() => authority && generation && identity ? detailResourceParams(identity, route.params) : undefined, [authority, generation, identity, route.params]);
+  const overview = page?.kind === 'overview';
+  const params = useMemo(() => {
+    if (!authority || !generation) {
+      return undefined;
+    }
+
+    if (identity) {
+      return detailResourceParams(identity, route.params);
+    }
+
+    return overview ? NO_PARAMS : undefined;
+  }, [authority, generation, identity, overview, route.params]);
   const key = params && source.state.kind === 'ready' && !source.refreshing
     ? ownData(source.view, 'extensionScopeKey') : undefined;
   const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
@@ -122,13 +140,13 @@ export function useDetailScope({ entry, route, tabs, tabId, source, connections 
   }, [visit, entry, route, connections]);
   const connected = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : () => noop, readScope);
   const scope = useMemo<DetailScope | undefined>(() => {
-    if (!authority || !generation || !scopeKey || !params || !identity || visit === undefined || typeof connected !== 'string') {
+    if (!authority || !generation || !scopeKey || !params || visit === undefined || typeof connected !== 'string') {
       return undefined;
     }
 
     const location = tabs.getSnapshot().tabs[tabId]?.location;
     return {
-      authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected,
+      authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected, subject: identity ? entry.id : connected,
       identity, route: { page: route.contribution, params }, visit: { tabId, location, visit },
       current: () => activeVisit() === visit && tabs.getSnapshot().tabs[tabId]?.location === location && readScope() === connected,
       watch: (notify: () => void) => {

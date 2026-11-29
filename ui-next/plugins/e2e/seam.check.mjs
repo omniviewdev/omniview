@@ -197,7 +197,7 @@
 //
 //   x  extension points on the real host (EX3, `checkExtensions`), on a host of its own with the extension pair (`writeExtensionPair`): an owner, `fixture-x-owner`, installed as a directory, with the connections fixture's process (its points are placed in a connected connection), and a route-less
 //      contributor, `fixture-y-peer`, installed from a LOCAL ARCHIVE (`InstallPluginFromPath`) while the window is on the owner's page of one of its three things: no registry, signature, grant or pin, and the contributions are drawn at the owner's points, live, one of each kind (the contributor's tabs
-//      after the owner's, a card of the Overview with its value, the owner's menu with its two items and the text of its information item, a group of the sidebar whose tool mounts in the window's one tab and Back returns from). A view that throws is contained by its boundary (`View unavailable`); the offer bound to the point whose definition
+//      after the owner's, a card of the Overview with its value, the two items of the owner's page header menu after its own two (one chosen with the pointer and told as a notice, the other chosen with the keyboard, which opens a tool), a group of the sidebar whose tool mounts in the window's one tab and Back returns from). A view that throws is contained by its boundary (`View unavailable`); the offer bound to the point whose definition
 //      moved with the owner's next minor is refused and draws nothing, and draws its card when built against the owner's own contract. The host wrote no grant, policy or receipt file. Each contribution is fenced by the generation of its load: an update with a tool of the old generation mounted withdraws that mount and the card says the new build in place (the host refuses the
 //      old generation's module and reads the new one's), a reload withdraws a mounted tab, an uninstall takes every contribution away, and the same archive installed again is drawn under another generation. The owner turned off takes them away while the contributor runs; turned on again they are drawn again with nothing asked of the contributor.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
@@ -496,7 +496,7 @@ const EXTENSIONS_CONTROLS = {
   'stale-contract': /its stale offer draws no card/,
   edges: /the contributor's tab draws its body with the owner's fact/,
   broken: /a view of the contributor that throws is contained by its boundary/,
-  'menu-info': /the owner's menu lists the contributor's items and its information item says its text/,
+  'menu-info': /the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text/,
   'sidebar-mounts': /the sidebar tool mounts in the window's one tab/,
   'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
@@ -14758,22 +14758,35 @@ async function checkExtensions(browser, engine, binary, work) {
     const overview = page.getByRole('tabpanel', { name: 'Overview', exact: true });
     const sidebar = page.getByRole('navigation', { name: 'Seam Extension Owner navigation' });
     const windowTabs = async () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label')));
-    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, the owner's menu, and the groups of the sidebar. */
+    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, and the groups of the sidebar. */
     const drawn = async () => ({
       tabs: await strip.getByRole('tab').allTextContents(),
       headings: await overview.getByRole('heading', { level: 2 }).allTextContents(),
       used: await overview.getByRole('group', { name: 'Used', exact: true }).getByRole('definition').allTextContents(),
-      menu: await overview.getByRole('button', { name: 'Context actions' }).count(),
       sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
     });
-    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], menu: 0, sidebar: ['Browse'] };
-    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges'], headings: ['Facts', 'Used'], used: [`3 (${build})`], menu: 1, sidebar: ['Browse', 'Sidebar tools'] });
-    const OFF = { tabs: [], headings: [], used: [], menu: 0, sidebar: [] };
+    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], sidebar: ['Browse'] };
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges'], headings: ['Facts', 'Used'], used: [`3 (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
+    const OFF = { tabs: [], headings: [], used: [], sidebar: [] };
+    /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
+    const OWN_MENU = ['Copy name', 'Edit labels'];
+    const SHOWN_MENU = [...OWN_MENU, '—', 'Describe', 'Open'];
+    const moreActions = () => page.getByRole('button', { name: /^More actions for / });
+    /** The page header's menu as a person reads it: opened with the pointer, its items in order, put away with the keyboard. */
+    const headerMenu = async () => {
+      await moreActions().click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor({ timeout: 30_000 });
+      const items = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'))));
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached', timeout: 30_000 });
+      return items;
+    };
     const reaches = async (shape, what) => waitUntil(what, async () => JSON.stringify(await drawn()) === JSON.stringify(shape), 30_000);
     /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
     const drawnAs = async (build, what) => {
       const seen = await drawn();
-      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value, the owner's menu and its group of the sidebar`);
+      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its group of the sidebar`);
       assert.deepEqual(seen.headings, ['Facts', 'Used'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
     };
     /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
@@ -14838,7 +14851,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'none-first',
       async () => plant('main', DECOY_TABS),
       unplant,
-      async () => assert.deepEqual(await drawn(), BASELINE, `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card, no menu and no sidebar group of the contributor`),
+      async () => assert.deepEqual([await drawn(), await headerMenu()], [BASELINE, OWN_MENU], `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card, only the owner's own two items in the header's menu and no sidebar group of the contributor`),
     );
 
     // 1. THE INSTALL from a local archive: the contributions are drawn at the owner's points, live, with no page reload, and the host published only a generation and a manifest for the source.
@@ -14883,22 +14896,32 @@ async function checkExtensions(browser, engine, binary, work) {
       boundary.undo,
       async () => assert.deepEqual([await notice().count(), await strip.getByRole('tab').allTextContents()], [1, shown('one').tabs], `${engine}: a view of the contributor that throws is contained by its boundary: its tab says View unavailable and the owner's tabs and the contributor's other tab are there`),
     );
-    // The owner's menu offers the contributor's two items, and its information item says its text.
+    // The owner's header menu offers the contributor's two items after its own, behind a separator, and its information item is told as the contributor's notice with its text.
     await toOverview();
-    await overview.getByRole('button', { name: 'Context actions' }).click();
-    await page.getByRole('menuitem', { name: 'Describe' }).waitFor({ timeout: 30_000 });
-    const items = await page.getByRole('menuitem').allTextContents();
+    const items = await headerMenu();
+    await moreActions().click();
     await page.getByRole('menuitem', { name: 'Describe' }).click();
-    await overview.getByRole('status', { name: 'Describe' }).filter({ hasText: 'tools' }).waitFor({ timeout: 30_000 });
-    const described = hiding(page.locator('[role="status"][aria-label="Describe"]'));
+    const told = page.getByRole('status', { name: 'Info: Describe' });
+    await told.filter({ hasText: 'tools' }).waitFor({ timeout: 30_000 });
+    const described = hiding(page.locator('[role="status"][aria-label="Info: Describe"]'));
     await asserting(
       'menu-info',
       described.perturb,
       described.undo,
-      async () => assert.deepEqual([items, await overview.getByRole('status', { name: 'Describe' }).allTextContents()], [['Describe', 'Open'], ['tools (one)']], `${engine}: the owner's menu lists the contributor's items and its information item says its text`),
+      async () => assert.deepEqual([items, await told.locator('[data-notices-part="message"]').allTextContents()], [SHOWN_MENU, ['tools (one)']], `${engine}: the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text`),
     );
-    // The sidebar group opens the tool in the window's one tab, as a page of the owner's workspace.
-    await sidebar.getByRole('treeitem', { name: 'Sidebar tools' }).click();
+    // By the keyboard, its other item opens the contributor's tool in the window's one tab, and Back returns to the owner's page.
+    await moreActions().focus();
+    await page.keyboard.press('ArrowDown');
+    for (let step = 1; step < SHOWN_MENU.filter((item) => item !== '—').length; step += 1) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await tool('one').waitFor({ timeout: 30_000 });
+    assert.deepEqual(await windowTabs(), ['Tools, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await reaches(shown('one'), 'the window to draw the contributions where they were, after Back from the tool the header menu opened');
+    // The sidebar group opens the tool in the window's one tab, as a page of the owner's workspace (the header menu's tool left the group open: it is opened only when it is closed).
+    const group = sidebar.getByRole('treeitem', { name: 'Sidebar tools' });
+    if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
     await sidebar.getByRole('treeitem', { name: 'Tools', exact: true }).click();
     await tool('one').waitFor({ timeout: 30_000 });
     const mounted = hiding(page.locator('main h2', { hasText: 'Tools (one)' }));
@@ -14965,7 +14988,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'uninstall-withdraws',
       async () => plant('main', DECOY_TABS),
       unplant,
-      async () => assert.deepEqual([await drawn(), (await listed(PEER)) === undefined, await readable(third)], [BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, the host lists no contributor and reads no module of its last generation`),
+      async () => assert.deepEqual([await drawn(), await headerMenu(), (await listed(PEER)) === undefined, await readable(third)], [BASELINE, OWN_MENU, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
     const fourth = await issue(PEER, 'the same archive installed again');
@@ -14998,7 +15021,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'owner-back',
       edgesTab.perturb,
       edgesTab.undo,
-      async () => assert.deepEqual([await drawn(), await generationOf(PEER), ownerAfter !== ownerBefore], [shown('one'), fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
+      async () => assert.deepEqual([await drawn(), await headerMenu(), await generationOf(PEER), ownerAfter !== ownerBefore], [shown('one'), SHOWN_MENU, fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
     );
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
