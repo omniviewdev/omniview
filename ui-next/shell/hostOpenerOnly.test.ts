@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // length), never through the runtime's own `Browser.OpenURL`, whose validator lets `vscode:`, `ms-msdt:` and `smb:` through and knows nothing of the host's servers.
 
 /** Only a source that holds one of these words can hold a finding, so the syntax tree is built for a handful of files, not the whole repo (the full parse took 3.8 s). */
-const MENTIONS = /OpenURL|window\s*\.\s*open\b/;
+const MENTIONS = /OpenURL|window(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\.(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*open\b/;
 
 /**
  * The places in a source that name Wails' browser opener: any identifier `OpenURL` or `BrowserOpenURL` (a call, a rename on import `Browser as B`, a destructure `const { OpenURL } = Browser`,
@@ -79,6 +79,8 @@ describe('the page opens addresses through the host\'s opener', () => {
     expect(directOpenerCalls('await openExternalURL(url); const OpenURLs = 1;')).toHaveLength(0);
     expect(directOpenerCalls('window.open(url, \'_blank\');')).toHaveLength(1);
     expect(directOpenerCalls('// window.open(url)')).toHaveLength(0);
+    expect(directOpenerCalls('window/* c */.open(url);')).toHaveLength(1);
+    expect(directOpenerCalls('window // c\n  .open(url);')).toHaveLength(1);
   });
 
   it('finds the three shapes a line pattern missed: a renamed import, a destructure, a call split across lines', () => {
