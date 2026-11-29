@@ -1,4 +1,4 @@
-import type { Engine, EngineAppearance, EngineBehaviour, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
+import type { Engine, EngineAppearance, EngineBehaviour, PasteGuard, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
 import type { ChannelEvents, ChannelLink, TerminalChannels } from './channel';
 import type { PlacedMark, TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalLink, TerminalFeedSnapshot, TerminalOutput, TerminalReplay, TerminalRestart, TerminalShellAttempt } from './feed';
 
@@ -306,8 +306,12 @@ export type FakeEngine = Engine & {
   readonly findListeners: () => number;
   /** The program has the mouse (mouse reporting is on), or lets go of it: what `mouseReporting` answers. */
   readonly mouseReports: (on: boolean) => void;
-  /** The text `paste` was given, in order. */
+  /** The text that went through the one paste path to the shell, in order: what the guard held is not here until it is sent. */
   readonly pastes: readonly string[];
+  /** The program asks for bracketed paste, or stops asking. */
+  readonly bracketedPaste: (on: boolean) => void;
+  /** A drag ended with this text selected (an empty text: nothing is selected). */
+  readonly endSelection: (text: string) => void;
   /** The attributes the input has now: what the last `decorateInput` set. */
   readonly inputAttributes: () => Readonly<Record<string, string>>;
   /** The handler the screen gave the links (`undefined`: it asked for none). */
@@ -386,6 +390,9 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
   const finds: Array<{ readonly direction: 'next' | 'previous'; readonly query: string; readonly options: FindOptions }> = [];
   const findListeners = new Set<(state: FindState) => void>();
   const pastes: string[] = [];
+  let pasteGuard: PasteGuard | undefined;
+  let bracketed = false;
+  const selectionEndListeners = new Set<(text: string) => void>();
   let findClears = 0;
   let findAsks = 0;
   let mouse = false;
@@ -735,8 +742,30 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       return Promise.resolve(finder);
     },
     mouseReporting: () => mouse,
-    paste: (text) => {
+    paste: (text, options) => {
+      // The one path: the person's paste (the chord's event, the menu) is asked of the guard, with the program's bracketed paste mode at that moment; a paste that says it is not the person's (`ask: false`) is not.
+      if (options?.ask !== false && pasteGuard !== undefined && !pasteGuard(text, { bracketed })) {
+        return;
+      }
+
       pastes.push(text);
+    },
+    setPasteGuard: (guard) => {
+      pasteGuard = guard;
+    },
+    onSelectionEnd: (listener) => {
+      selectionEndListeners.add(listener);
+      return () => {
+        selectionEndListeners.delete(listener);
+      };
+    },
+    bracketedPaste: (on) => {
+      bracketed = on;
+    },
+    endSelection: (text) => {
+      for (const listener of [...selectionEndListeners]) {
+        listener(text);
+      }
     },
     decorateInput: (next) => {
       attributes = { ...next };

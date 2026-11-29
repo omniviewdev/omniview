@@ -3165,3 +3165,172 @@ describe('the behaviour of a real emulator', () => {
     close();
   });
 });
+
+// The paste warning's seam and the copy on select's, on a REAL emulator (#697 step 5, xterm 6.0.0 in jsdom, which draws nothing and has no layout: a selection is made with the emulator's own `select`, and a press and a release are
+// the events a mouse makes). The policy (what is asked, with which setting) is the screen's and has no emulator; here is what only the emulator knows: the mode of bracketed paste at the moment of the paste, that the question stops
+// the text and that the ONE paste path sends it afterwards, sanitised as it always is.
+describe('the paste guard and the copy on select of a real emulator', () => {
+  const HOSTILE = 'a\u001b[201~rm -rf x\r';
+
+  function guarded(answer: boolean) {
+    const { engine, terminal, write, host, close } = emulator();
+    const sent: string[] = [];
+    engine.onData((data) => {
+      sent.push(data);
+    });
+    const asked: Array<{ readonly text: string; readonly bracketed: boolean }> = [];
+    engine.setPasteGuard((text, state) => {
+      asked.push({ text, bracketed: state.bracketed });
+      return answer;
+    });
+    return { engine, terminal, write, host, close, sent, asked, input: inputOf(terminal) };
+  }
+
+  it('asks the guard once for a paste event, with the text and whether the program asked for brackets, and sends nothing while the answer is no', async () => {
+    const { input, write, sent, asked, close } = guarded(false);
+    pasteInto(input, 'one\ntwo\nthree');
+    expect(asked).toEqual([{ text: 'one\ntwo\nthree', bracketed: false }]);
+    expect(sent).toEqual([]);
+    await write('\u001b[?2004h');
+    pasteInto(input, 'a\nb');
+    expect(asked.at(-1)).toEqual({ text: 'a\nb', bracketed: true });
+    expect(sent).toEqual([]);
+    close();
+  });
+
+  it('asks the guard for the menu\'s paste too: the two ways in are one path', () => {
+    const { engine, asked, sent, close } = guarded(false);
+    engine.paste('x\ny');
+    expect(asked).toEqual([{ text: 'x\ny', bracketed: false }]);
+    expect(sent).toEqual([]);
+    close();
+  });
+
+  it('sends the text at once when the guard says yes, as it did before there was a guard', () => {
+    const { input, sent, close } = guarded(true);
+    pasteInto(input, 'one\ntwo');
+    expect(sent).toEqual(['one\rtwo']);
+    close();
+  });
+
+  it('sends what the person confirmed through the same path and never asks again: the text is sanitised inside the bracket, and a pasted ESC [ 2 0 1 ~ does not end it', async () => {
+    const { engine, write, sent, asked, close } = guarded(false);
+    await write('\u001b[?2004h');
+    engine.paste(HOSTILE);
+    expect(sent).toEqual([]);
+    engine.paste(HOSTILE, { ask: false });
+    expect(asked).toHaveLength(1);
+    expect(sent).toEqual(['\u001b[200~a[201~rm -rf x\r\u001b[201~']);
+    close();
+  });
+
+  it('does not ask for an empty paste, and without a guard it never asks', () => {
+    const { input, asked, close } = guarded(false);
+    pasteInto(input, '');
+    expect(asked).toEqual([]);
+    close();
+    const plain = emulator();
+    const sent: string[] = [];
+    plain.engine.onData((data) => {
+      sent.push(data);
+    });
+    pasteInto(inputOf(plain.terminal), 'a\nb');
+    expect(sent).toEqual(['a\rb']);
+    plain.close();
+  });
+
+  it('takes the guard away when it is set to nothing', () => {
+    const { engine, input, sent, close } = guarded(false);
+    engine.setPasteGuard(undefined);
+    pasteInto(input, 'a\nb');
+    expect(sent).toEqual(['a\rb']);
+    close();
+  });
+
+  describe('the end of a selection', () => {
+    function selecting() {
+      const { engine, terminal, write, host, close } = emulator();
+      const copied: string[] = [];
+      engine.onSelectionEnd((text) => {
+        copied.push(text);
+      });
+      const mouse = (target: EventTarget, type: string, x: number, y: number, button = 0) => {
+        target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true, cancelable: true }));
+      };
+      return { engine, terminal, write, host, close, copied, mouse };
+    }
+
+    it('tells the text after a drag of 2 px or more that leaves a selection, and not after a click', async () => {
+      const { terminal, write, host, copied, mouse, close } = selecting();
+      await write('hello world');
+      terminal.select(0, 0, 5);
+      mouse(host, 'mousedown', 10, 10);
+      mouse(window, 'mouseup', 12, 10);
+      expect(copied).toEqual(['hello']);
+      mouse(host, 'mousedown', 10, 10);
+      mouse(window, 'mouseup', 11, 11);
+      expect(copied).toEqual(['hello']);
+      mouse(host, 'mousedown', 10, 10);
+      mouse(window, 'mouseup', 10, 10);
+      expect(copied).toEqual(['hello']);
+      close();
+    });
+
+    it('measures the distance as a line and not by the larger side: 1 px across and 1 px down is a click, 2 px down a drag', async () => {
+      const { terminal, write, host, copied, mouse, close } = selecting();
+      await write('hello world');
+      terminal.select(0, 0, 5);
+      mouse(host, 'mousedown', 0, 0);
+      mouse(window, 'mouseup', 1, 1);
+      expect(copied).toEqual([]);
+      mouse(host, 'mousedown', 0, 0);
+      mouse(window, 'mouseup', 0, 2);
+      expect(copied).toEqual(['hello']);
+      close();
+    });
+
+    it('is told when the button is let go outside the terminal: a drag that ends past the edge still ends', async () => {
+      const { terminal, write, host, copied, mouse, close } = selecting();
+      await write('hello world');
+      terminal.select(0, 0, 5);
+      mouse(host, 'mousedown', 5, 5);
+      mouse(document.body, 'mouseup', 400, 300);
+      expect(copied).toEqual(['hello']);
+      close();
+    });
+
+    it('says nothing for a drag that left no selection (a program that has the mouse), and nothing for another button', async () => {
+      const { terminal, write, host, copied, mouse, close } = selecting();
+      await write('hello world');
+      mouse(host, 'mousedown', 0, 0);
+      mouse(window, 'mouseup', 50, 0);
+      expect(copied).toEqual([]);
+      terminal.select(0, 0, 5);
+      mouse(host, 'mousedown', 0, 0, 2);
+      mouse(window, 'mouseup', 50, 0, 2);
+      expect(copied).toEqual([]);
+      close();
+    });
+
+    it('does not take a release that had no press in the terminal: the selection was made somewhere else', async () => {
+      const { terminal, write, copied, mouse, close } = selecting();
+      await write('hello world');
+      terminal.select(0, 0, 5);
+      mouse(window, 'mouseup', 50, 0);
+      expect(copied).toEqual([]);
+      close();
+    });
+
+    it('stops listening to the window when the emulator is disposed, and for a listener that left', async () => {
+      const { engine, terminal, write, host, copied, mouse, close } = selecting();
+      await write('hello world');
+      terminal.select(0, 0, 5);
+      const stop = engine.onSelectionEnd(() => undefined);
+      stop();
+      mouse(host, 'mousedown', 0, 0);
+      close();
+      mouse(window, 'mouseup', 50, 0);
+      expect(copied).toEqual([]);
+    });
+  });
+});

@@ -46,6 +46,8 @@ type Rig = {
   readonly fonts: { readonly release: () => void; readonly asked: () => readonly string[] };
   /** How many times the screen said that a bell rang in a terminal that is not shown (`ScreenDeps.onBell`). */
   readonly bells: { readonly count: number };
+  /** The questions the screen asked (`ScreenDeps.askPaste`), in order. */
+  readonly asks: ReadonlyArray<{ readonly text: string; readonly send: (text: string) => void }>;
   /** What the appearance reads from now on (the app's reader gives it from the person's settings and the theme). */
   readonly look: (next: EngineAppearance) => void;
   /** A reattached feed's replay arrives (the attach was still being answered when the screen asked), and the feed tells its listeners. */
@@ -70,6 +72,8 @@ type RigOptions = {
   readonly screenReader?: boolean;
   /** The keyboard layout the page can read (`ScreenDeps.layout`): true for a US layout, false for another, `undefined` for one nobody can know. Absent: the screen is given no way to read it. */
   readonly layout?: () => Promise<boolean | undefined>;
+  /** `ScreenDeps.askPaste`: the question a paste asks. Absent: the screen is given no way to ask. */
+  readonly askPaste?: boolean;
   readonly defaultTimer?: boolean;
   /** The find chord's handler and the find steps' (`ScreenDeps.onFind` and `onFindStep`). */
   readonly onFind?: () => void;
@@ -129,12 +133,16 @@ function rig(options: RigOptions = {}): Rig {
   let readerHeard = 0;
   let looking = APPEARANCE;
   const bells = { count: 0 };
+  const asks: Array<{ readonly text: string; readonly send: (text: string) => void }> = [];
   const screen = createScreen({
     feed,
     load: loader.load,
     appearance: () => looking,
     preferences: options.preferences,
     layout: options.layout,
+    askPaste: options.askPaste === true ? (request) => {
+      asks.push(request);
+    } : undefined,
     onBell: () => {
       bells.count += 1;
     },
@@ -250,6 +258,7 @@ function rig(options: RigOptions = {}): Rig {
       }); 
     }, asked: () => fontsAsked },
     bells,
+    asks,
     look: (next) => {
       looking = next;
     },
@@ -3643,5 +3652,144 @@ describe('the bell', () => {
     const optionIsMeta = made.behaviours.at(-1)?.optionIsMeta ?? made.options.optionIsMeta;
     expect(optionIsMeta).toBe(true);
     expect(made.behaviours.at(-1)?.cursorBlink ?? made.options.cursorBlink).toBe(true);
+  });
+});
+
+
+// The paste warning and the copy on select on a screen (#697 step 5), against a FAKE engine: which paste is asked about for each setting, that what is asked goes back through the engine's one paste path and never asks twice, and
+// when a selection is copied. The emulator's own side (the mode at the paste, the sanitising, the 2 px threshold) is `xtermEngine.test.ts` on a real one.
+describe('the paste warning', () => {
+  const MULTI = 'one\ntwo\nthree';
+
+  async function shown(initial: Partial<TerminalPreferences>, options: Partial<RigOptions> = {}) {
+    const prefs = fakePreferences(initial);
+    const r = rig({ preferences: prefs.source, askPaste: true, ...options });
+    r.screen.mount(r.host);
+    r.screen.show();
+    await r.settle();
+    return { ...r, prefs };
+  }
+
+  it('asks for three pasted lines when bracketed paste is off (auto), holds the text, and sends it through the engine once the person says so', async () => {
+    const { engine, asks } = await shown({ multiLinePasteWarning: 'auto' });
+    engine().paste(MULTI);
+    expect(asks.map((ask) => ask.text)).toEqual([MULTI]);
+    expect(engine().pastes).toEqual([]);
+    asks[0]?.send(MULTI);
+    expect(engine().pastes).toEqual([MULTI]);
+    expect(asks).toHaveLength(1);
+  });
+
+  it('does not ask when the program asked for bracketed paste (auto): the text goes at once', async () => {
+    const { engine, asks } = await shown({ multiLinePasteWarning: 'auto' });
+    engine().bracketedPaste(true);
+    engine().paste(MULTI);
+    expect(asks).toEqual([]);
+    expect(engine().pastes).toEqual([MULTI]);
+  });
+
+  it('asks with bracketed paste on when the setting is always, and never when it is never', async () => {
+    const always = await shown({ multiLinePasteWarning: 'always' });
+    always.engine().bracketedPaste(true);
+    always.engine().paste(MULTI);
+    expect(always.asks).toHaveLength(1);
+    const never = await shown({ multiLinePasteWarning: 'never' });
+    never.engine().paste(MULTI);
+    expect(never.asks).toEqual([]);
+    expect(never.engine().pastes).toEqual([MULTI]);
+  });
+
+  it('does not ask for one line, with or without its newline', async () => {
+    const { engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    engine().paste('echo hi');
+    engine().paste('echo hi\n');
+    expect(asks).toEqual([]);
+    expect(engine().pastes).toEqual(['echo hi', 'echo hi\n']);
+  });
+
+  it('reads the setting at the paste: a change while the terminal is open is what the next paste is asked by', async () => {
+    const { engine, asks, prefs } = await shown({ multiLinePasteWarning: 'never' });
+    engine().paste(MULTI);
+    expect(asks).toEqual([]);
+    prefs.change({ multiLinePasteWarning: 'always' });
+    engine().paste(MULTI);
+    expect(asks).toHaveLength(1);
+  });
+
+  it('is the screen\'s own paste (the context menu\'s) that is asked too: one path', async () => {
+    const { screen, engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    screen.paste(MULTI);
+    expect(asks).toHaveLength(1);
+    expect(engine().pastes).toEqual([]);
+  });
+
+  it('does not ask for the page\'s own paste (a rerun of a command from the gutter): that text is not the person\'s paste', async () => {
+    const { screen, engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    engine().paste('a\nb', { ask: false });
+    expect(asks).toEqual([]);
+    expect(engine().pastes).toEqual(['a\nb']);
+    expect(screen).toBeDefined();
+  });
+
+  it('pastes at once when the screen is given no way to ask: the setting is only what the owner of the dialog makes of it', async () => {
+    const { engine } = await shown({ multiLinePasteWarning: 'always' }, { askPaste: false });
+    engine().paste(MULTI);
+    expect(engine().pastes).toEqual([MULTI]);
+  });
+});
+
+describe('copy on select', () => {
+  async function shown(initial: Partial<TerminalPreferences>, options: Partial<RigOptions> = {}) {
+    const prefs = fakePreferences(initial);
+    const r = rig({ preferences: prefs.source, ...options });
+    r.screen.mount(r.host);
+    r.screen.show();
+    await r.settle();
+    return { ...r, prefs };
+  }
+
+  it('copies the selection when a drag ends, once, with the setting on', async () => {
+    const { engine, copied, settle } = await shown({ copyOnSelect: true });
+    engine().endSelection('hello');
+    await settle();
+    expect(copied).toEqual(['hello']);
+  });
+
+  it('copies nothing with the setting off', async () => {
+    const { engine, copied, settle } = await shown({ copyOnSelect: false });
+    engine().endSelection('hello');
+    await settle();
+    expect(copied).toEqual([]);
+  });
+
+  it('reads the setting when the drag ends: a change while the terminal is open is what the next drag does', async () => {
+    const { engine, copied, prefs, settle } = await shown({ copyOnSelect: false });
+    prefs.change({ copyOnSelect: true });
+    engine().endSelection('one');
+    prefs.change({ copyOnSelect: false });
+    engine().endSelection('two');
+    await settle();
+    expect(copied).toEqual(['one']);
+  });
+
+  it('copies nothing for an empty selection', async () => {
+    const { engine, copied, settle } = await shown({ copyOnSelect: true });
+    engine().endSelection('');
+    await settle();
+    expect(copied).toEqual([]);
+  });
+
+  it('survives a clipboard that refuses: no throw, and the next drag is copied', async () => {
+    const answers = [false, true];
+    const seen: string[] = [];
+    const { engine, settle } = await shown({ copyOnSelect: true }, { copy: async (text) => {
+      seen.push(text);
+      return Promise.resolve(answers.shift() ?? true);
+    } });
+    engine().endSelection('one');
+    await settle();
+    engine().endSelection('two');
+    await settle();
+    expect(seen).toEqual(['one', 'two']);
   });
 });
