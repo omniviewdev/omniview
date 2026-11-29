@@ -4,7 +4,14 @@ import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority'
 import { ownData, type DetailScope } from './detailScope';
 
 type Surface = 'detail-tab' | 'overview-section' | 'context-menu';
-type DetailRequest = { readonly point: string; readonly surface: Surface; readonly context: unknown };
+/** `accept` screens the eligible bindings of a menu; `watch` says when what it reads outside the authority may have changed (`rescan` asks for the point to be scanned again) and answers the stop. */
+type DetailRequest = {
+  readonly point: string;
+  readonly surface: Surface;
+  readonly context: unknown;
+  readonly accept?: (binding: ExtensionBinding) => boolean;
+  readonly watch?: (rescan: () => void) => () => void;
+};
 export type DetailPoint = { readonly placement: ExtensionPlacement; readonly label: string; readonly bindings: readonly ExtensionBinding[] };
 type Slot = { readonly holder: Record<string, unknown>; readonly stop: () => void; request: DetailRequest; point?: DetailPoint; revision: number };
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
@@ -135,11 +142,17 @@ class DetailPoints {
       const key = `${wanted.surface}:${wanted.point}`;
       let slot = this.#slots.get(key);
       if (!slot) {
-        const stop = scope.authority.subscribePoint(wanted.point, () => {
+        const rescan = () => {
           this.#scan(key);
           this.#publish();
-        });
-        slot = { holder: {}, stop, request: wanted, revision: 0 };
+        };
+
+        const stopPoint = scope.authority.subscribePoint(wanted.point, rescan);
+        const stopWatch = wanted.watch?.(rescan);
+        slot = { holder: {}, stop: () => {
+          stopPoint();
+          stopWatch?.();
+        }, request: wanted, revision: 0 };
         this.#slots.set(key, slot);
       }
 
@@ -167,7 +180,7 @@ class DetailPoints {
       owner: scope.owner, point, context, placement: surface, ready: true, visible: true, connection: scope.connection,
       subject: scope.subject, visit: scope.visit, scopeKey: scope.extensionScopeKey,
     } : undefined);
-    const bindings = placement && authority.eligible(placement);
+    const bindings = placement && authority.eligible(placement, slot.request.accept);
     if (this.#slots.get(key) !== slot || rev !== slot.revision) {
       return;
     } // A descriptor trap can reenter an observer.

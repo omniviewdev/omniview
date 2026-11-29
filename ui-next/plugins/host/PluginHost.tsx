@@ -623,7 +623,7 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   return <ListPage definition={definition} source={source} memory={memory} />;
 }
 
-type OverviewProps = {
+type OwnerPageProps = {
   readonly entry: PluginEntry & { readonly phase: 'ready' };
   readonly route: Route;
   readonly page: string;
@@ -640,13 +640,11 @@ type OverviewProps = {
   readonly entries: readonly PluginEntry[];
 };
 
-type DetailProps = OverviewProps;
-
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: DetailProps) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -686,7 +684,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
  * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one this page's lane says,
  * else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
-function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OverviewProps) {
+function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'overview') {
     throw new Error(`The plugin has no overview page "${pageId}"`);

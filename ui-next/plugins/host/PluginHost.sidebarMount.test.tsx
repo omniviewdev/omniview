@@ -142,33 +142,6 @@ async function workspace(options: Options = {}) {
 }
 
 describe('the owner-hosted sidebar location', () => {
-  it('opens the route-less peer inside the owner tab from a menu action', async () => {
-    const withMenu: DetailPageV1 = { ...deployment, usePage: () => ({
-      source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
-        view: { extensionScopeKey: 'object-incarnation', headerMenuOutlet: { point: 'actions', context: {} }, commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }] },
-          tabs: { overview: { kind: 'overview', sections: [] } } } },
-    }) };
-    const { tabs, authority } = await workspace({ menu: 'sidebar', routeLess: true,
-      owner: { ...contribution, pages: { ...contribution.pages, deployment: withMenu } }, documents: [saved('T', [list, detail])] });
-    const trigger = await screen.findByRole('button', { name: 'More actions for gateway-sample' });
-    expect(readRole).not.toHaveBeenCalled();
-    fireEvent.click(trigger);
-    const command = await screen.findByRole('menuitem', { name: 'Open administration' });
-    fireEvent.click(command);
-    await screen.findByText(managerBody);
-    expect(tabs.getSnapshot().order).toEqual(['T']);
-    expect(tabs.getSnapshot().tabs.T?.location.route).toEqual(view());
-    fireEvent.click(navigation('Back'));
-    await screen.findByRole('button', { name: 'More actions for gateway-sample' });
-    act(() => {
-      authority.retireSource(peer);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for gateway-sample' }));
-    expect(await screen.findByRole('menuitem', { name: 'Copy name' })).toBeVisible();
-    expect(screen.queryByRole('menuitem', { name: 'Open administration' })).not.toBeInTheDocument();
-    expect(tabs.getSnapshot().tabs.T?.location.route).toEqual(detail);
-  });
-
   it.each([true, false])('opens only the terminal’s ordinary resource locator; matching incarnation: %s', async matching => {
     let origin: ShellOrigin;
     function TerminalAction() {

@@ -473,3 +473,18 @@ it('rejects a genuine row witness with the same UID but a different resource add
   expect(w.transport.check.mock.calls.map(([, , proof]) => proof)).toEqual(['']);
   expect(w.evaluate).not.toHaveBeenCalled(); expect(w.transport.write).not.toHaveBeenCalled();
 });
+
+it('ends a chosen row, and shows no answer, when the owner changes the facts it was chosen for', async () => {
+  const w = await workspace(); open(w.tab(w.second)); fireEvent.click(await row());
+  await waitFor(() => {
+    expect(w.evaluate).toHaveBeenCalledTimes(1);
+  });
+  act(() => {
+    w.facts.set({ ...w.facts.getSnapshot(), mark: 'other' });
+  });
+  expect(w.evaluate.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => {
+    w.pending.resolve({ text: 'an answer for the old facts' });
+  });
+  expect(screen.queryByText('an answer for the old facts')).toBeNull();
+});

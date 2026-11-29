@@ -34,28 +34,39 @@ export type MenuActs = {
   readonly name: (contributor: string) => string;
 };
 
-/** The contributed items of one opening, as a source that keeps an open menu current, and the end of the opening. */
-export type Contributed = MenuSource & { readonly retire: () => void };
+/** The contributed items of one opening, as a source that keeps an open menu current (it only ever dismisses it), and the end of the opening. */
+export type Contributed = MenuSource & {
+  readonly retire: () => void;
+  /** The owner's menu facts changed while the opening lives. They are placed again: a choice whose input is no longer the same ends, and so does an open menu that offered an item they no longer allow. */
+  readonly replace: (context: unknown) => void;
+};
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
+
+/** Whether an item can be offered now: its scope stands, and an item that opens a view has somewhere to open it. */
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'reach'>): (binding: ExtensionBinding) => boolean {
+  return binding => acts.current() && binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'info' || acts.reach(binding));
+}
 
 /**
  * The eligible contributed items for one opening, in the authority's order. It holds one lease for the opening: it ends when the menu closes with none of these items chosen, when a chosen item's demand ends, and when `retire` is called.
  * An open menu is dismissed when an item it offered is withdrawn or the scope ends; one that a newcomer would join is left as it is until it opens again. `undefined` when nothing is eligible.
  */
 export function contributedMenu(authority: ExtensionAuthority, own: readonly MenuItem[], opening: MenuOpening, acts: MenuActs): Contributed | undefined {
-  const { point, owner, ownerGeneration, scopeKey, subject, connection, visit, context } = opening;
+  const { point, owner, ownerGeneration, scopeKey, subject, connection, visit } = opening;
   // The page was loaded for one generation of the owner and places only that generation's points. The authority refuses a point that is not a menu's, and an owner that is not ready.
   if (authority.declaredPoint(point)?.sourceGeneration !== ownerGeneration) {
     return undefined;
   }
 
-  const placement = authority.setPlacement({}, { point, owner, placement: 'context-menu', scopeKey, ready: true, visible: true, subject, connection, visit, context });
+  const holder = {};
+  const place = (context: unknown) => authority.setPlacement(holder, { point, owner, placement: 'context-menu', scopeKey, ready: true, visible: true, subject, connection, visit, context });
+  const placement = place(opening.context);
   if (!placement) {
     return undefined;
   }
 
-  const screen = (binding: ExtensionBinding) => acts.current() && binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'info' || acts.reach(binding));
+  const screen = menuScreen(acts);
   const offered = authority.eligible(placement, screen);
   if (offered.length === 0) {
     authority.endPlacement(placement);
@@ -125,6 +136,12 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   return {
     items,
     retire,
+    replace(context) {
+      if (!ended) {
+        place(context);
+        check();
+      }
+    },
     subscribe(notify) {
       if (ended) {
         notify(null);
@@ -148,27 +165,18 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 }
 
-/** The owner's items, a separator, then the contributed ones. With contributions it is a source, so that an open menu follows them. */
-export function withContributions(own: readonly MenuItem[], contributed: Contributed): MenuSource;
-export function withContributions(own: readonly MenuItem[], contributed: Contributed | undefined): readonly MenuItem[] | MenuSource;
-export function withContributions(own: readonly MenuItem[], contributed: Contributed | undefined): readonly MenuItem[] | MenuSource {
-  if (!contributed) {
-    return own;
-  }
-
-  const merge = (tail: readonly MenuItem[]): readonly MenuItem[] => [...own, { id: 'extension:separator', kind: 'separator' }, ...tail];
-  return { items: merge(contributed.items), subscribe: update => contributed.subscribe(items => {
-    update(items && merge(items));
-  }) };
+/** The owner's items, a separator, then the contributed ones. The source is the contributed one's: it only ever dismisses. */
+export function withContributions(own: readonly MenuItem[], contributed: Contributed): MenuSource {
+  return { items: [...own, { id: 'extension:separator', kind: 'separator' }, ...contributed.items], subscribe: contributed.subscribe };
 }
 
-/** The information item of a surface with no place of its own for the answer: the contributor's notice, titled with the item's label, said only while the choice still stands. */
+/** The information item of a surface with no place of its own for the answer: the contributor's notice, titled with the item's label, said only while the choice still stands. An answer is told in full as the notice's details. */
 export function infoNotice(authority: ExtensionAuthority, notices: NoticesStore, current: () => boolean): MenuActs['info'] {
   return (binding, demand) => {
     const producer = notices.forSource(contributorOf(binding));
-    const say = (detail: string, severity: 'info' | 'warning') => {
+    const say = (text: string, severity: 'info' | 'warning') => {
       if (current() && authority.current(demand)) {
-        producer.notify({ title: binding.declaration.label, detail, severity, initiator: 'user' });
+        producer.notify({ title: binding.declaration.label, detail: text, ...(severity === 'info' ? { details: text } : {}), severity, initiator: 'user' });
       }
     };
 

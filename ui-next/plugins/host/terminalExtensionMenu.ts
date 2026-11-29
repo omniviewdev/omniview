@@ -244,9 +244,14 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
             }
           }
 
-          // The first showing that offers something holds the lease. A record that changes under it ends the opening by its witness, not by a new showing of the owner's hook.
-          tail ??= contributedMenu(authority, builtins, { owner: entry.id, ownerGeneration: generation, point, context: value.outlet.context, subject: id, connection, scopeKey: extensionScopeKey, visit }, acts);
-          if (tail && placed === undefined) {
+          // The first showing that offers something holds the lease. Each later showing places the owner's facts again, so that a change to them ends what they no longer allow, as a change to the record does by its witness.
+          if (tail) {
+            tail.replace(value.outlet.context);
+            return;
+          }
+
+          tail = contributedMenu(authority, builtins, { owner: entry.id, ownerGeneration: generation, point, context: value.outlet.context, subject: id, connection, scopeKey: extensionScopeKey, visit }, acts);
+          if (tail) {
             placed = point;
             const merged = withContributions(builtins, tail);
             update?.(merged.items);

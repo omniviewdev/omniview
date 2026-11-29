@@ -497,6 +497,9 @@ const EXTENSIONS_CONTROLS = {
   edges: /the contributor's tab draws its body with the owner's fact/,
   broken: /a view of the contributor that throws is contained by its boundary/,
   'menu-info': /the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text/,
+  'menu-own': /before the contributor is installed the owner's page header has its own two menu items and nothing else/,
+  'header-keyboard': /the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
+  'menu-alone': /the page of a connection, whose owner gives its header menu no item of its own, draws the ⋯ for the contributor's items alone/,
   'sidebar-mounts': /the sidebar tool mounts in the window's one tab/,
   'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
@@ -14771,12 +14774,26 @@ async function checkExtensions(browser, engine, binary, work) {
     /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
     const OWN_MENU = ['Copy name', 'Edit labels'];
     const SHOWN_MENU = [...OWN_MENU, '—', 'Describe', 'Open'];
+    /** The page of a connection, whose owner has no menu item of its own: what the contributor adds is all of its header menu. */
+    const ALONE_MENU = ['Describe', 'Open'];
     const moreActions = () => page.getByRole('button', { name: /^More actions for / });
+    /** What a control of the header menu adds to it: an item that is nothing of the product's (`data-decoy`), planted once the menu is open and put away with the markup of every control. */
+    const decoy = { on: false };
+    const decoyItem = {
+      perturb: async () => {
+        decoy.on = true;
+      },
+      undo: async () => {
+        decoy.on = false;
+        await unplant();
+      },
+    };
     /** The page header's menu as a person reads it: opened with the pointer, its items in order, put away with the keyboard. */
     const headerMenu = async () => {
       await moreActions().click();
       const menu = page.getByRole('menu');
       await menu.waitFor({ timeout: 30_000 });
+      if (decoy.on) await plant('[role="menu"]', '<div role="menuitem" aria-label="Delete" data-decoy></div>');
       const items = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'))));
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached', timeout: 30_000 });
@@ -14851,8 +14868,9 @@ async function checkExtensions(browser, engine, binary, work) {
       'none-first',
       async () => plant('main', DECOY_TABS),
       unplant,
-      async () => assert.deepEqual([await drawn(), await headerMenu()], [BASELINE, OWN_MENU], `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card, only the owner's own two items in the header's menu and no sidebar group of the contributor`),
+      async () => assert.deepEqual(await drawn(), BASELINE, `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card and no sidebar group of the contributor`),
     );
+    await asserting('menu-own', decoyItem.perturb, decoyItem.undo, async () => assert.deepEqual(await headerMenu(), OWN_MENU, `${engine}: before the contributor is installed the owner's page header has its own two menu items and nothing else`));
 
     // 1. THE INSTALL from a local archive: the contributions are drawn at the owner's points, live, with no page reload, and the host published only a generation and a manifest for the source.
     await install(pair.archives.first, 'the first archive, a local file');
@@ -14916,12 +14934,16 @@ async function checkExtensions(browser, engine, binary, work) {
     for (let step = 1; step < SHOWN_MENU.filter((item) => item !== '—').length; step += 1) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await tool('one').waitFor({ timeout: 30_000 });
-    assert.deepEqual(await windowTabs(), ['Tools, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+    await asserting(
+      'header-keyboard',
+      async () => plant('[role="tablist"][aria-label="Open tabs"]', '<div role="tab" aria-label="Decoy" data-decoy></div>'),
+      unplant,
+      async () => assert.deepEqual(await windowTabs(), ['Tools, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`),
+    );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await reaches(shown('one'), 'the window to draw the contributions where they were, after Back from the tool the header menu opened');
-    // The sidebar group opens the tool in the window's one tab, as a page of the owner's workspace (the header menu's tool left the group open: it is opened only when it is closed).
-    const group = sidebar.getByRole('treeitem', { name: 'Sidebar tools' });
-    if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+    // The tool the header menu opened left its group of the sidebar open; the group's leaf opens the same tool as a page of the owner's workspace.
+    assert.equal(await sidebar.getByRole('treeitem', { name: 'Sidebar tools' }).getAttribute('aria-expanded'), 'true', `${engine}: the group of the sidebar tool that the header menu opened is open`);
     await sidebar.getByRole('treeitem', { name: 'Tools', exact: true }).click();
     await tool('one').waitFor({ timeout: 30_000 });
     const mounted = hiding(page.locator('main h2', { hasText: 'Tools (one)' }));
@@ -14986,8 +15008,11 @@ async function checkExtensions(browser, engine, binary, work) {
     await reaches(BASELINE, 'the window to draw none of the contributions of the contributor that was uninstalled');
     await asserting(
       'uninstall-withdraws',
-      async () => plant('main', DECOY_TABS),
-      unplant,
+      async () => {
+        await plant('main', DECOY_TABS);
+        await decoyItem.perturb();
+      },
+      decoyItem.undo,
       async () => assert.deepEqual([await drawn(), await headerMenu(), (await listed(PEER)) === undefined, await readable(third)], [BASELINE, OWN_MENU, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
@@ -15019,10 +15044,20 @@ async function checkExtensions(browser, engine, binary, work) {
     const ownerAfter = await issue(OWNER, 'its second load');
     await asserting(
       'owner-back',
-      edgesTab.perturb,
-      edgesTab.undo,
+      async () => {
+        await edgesTab.perturb();
+        await decoyItem.perturb();
+      },
+      async () => {
+        await edgesTab.undo();
+        await decoyItem.undo();
+      },
       async () => assert.deepEqual([await drawn(), await headerMenu(), await generationOf(PEER), ownerAfter !== ownerBefore], [shown('one'), SHOWN_MENU, fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
     );
+    // The page of a connection, whose owner gives its header menu no item of its own: the ⋯ was unreachable then. It is drawn for the contributor's items alone.
+    await open(page, host.base, `#/${OWNER}/overview?connection=${NORTH_KEY}`);
+    await moreActions().waitFor({ timeout: 30_000 });
+    await asserting('menu-alone', decoyItem.perturb, decoyItem.undo, async () => assert.deepEqual(await headerMenu(), ALONE_MENU, `${engine}: the page of a connection, whose owner gives its header menu no item of its own, draws the ⋯ for the contributor's items alone`));
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
     verdict(engine);

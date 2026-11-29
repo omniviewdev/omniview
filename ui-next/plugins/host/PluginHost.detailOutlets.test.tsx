@@ -81,9 +81,9 @@ function view(key = 'first', context: Readonly<Record<string, string>> = scope, 
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail') {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([peer, owner]);
+  await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
   let notices!: NoticesStore;
   const listeners = new Set<() => void>();
@@ -268,8 +268,8 @@ it('puts only the first section after owner sections and says that a repeated ou
 });
 
 const trigger = () => screen.getByRole('button', { name: 'More actions for wheel' });
-/** What the open menu draws, in order: each item by its label and a separator as a dash. */
-const drawn = () => [...screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="separator"]')].map(row => row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'));
+/** What the open menu draws, in order, by the labels of its items. */
+const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map(item => item.getAttribute('aria-label'));
 /** What the window was told, as the contributor's notices: who said it, under which title, in which words. */
 const told = (store: NoticesStore) => store.selectors.recent().map(record => [record.source, record.title, record.text, record.severity]);
 
@@ -277,7 +277,9 @@ it('adds the contributor\'s items to the owner\'s header menu after its own, nam
   const { notices } = await mount();
   const user = userEvent.setup();
   await user.click(trigger());
-  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
+  expect(drawn()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
+  const rule = screen.getByRole('separator');
+  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Describe item']);
   expect(screen.getByRole('menuitem', { name: 'Describe item' })).toHaveAttribute('aria-description', 'peer');
   expect(screen.getByRole('menuitem', { name: 'Copy name' })).not.toHaveAttribute('aria-description');
   expect(readAsset).not.toHaveBeenCalled();
@@ -298,7 +300,7 @@ it('opens an independent destination from the header menu, and leaves out an ite
     await authority.replaceSources([without(peer, ['inspect', 'show']), owner]);
   });
   await user.click(trigger());
-  expect(drawn()).toEqual(['Copy name', '—', 'Describe item']);
+  expect(drawn()).toEqual(['Copy name', 'Describe item']);
   await user.keyboard('{Escape}');
   await act(async () => {
     await authority.replaceSources([peer, owner]);
@@ -334,7 +336,7 @@ it('ends an open header menu with the object it was opened for', async () => {
   set(ready(view('replacement')));
   expect(screen.queryByRole('menu')).toBeNull();
   await user.click(trigger());
-  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
+  expect(drawn()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
 });
 
 it('keeps one opening at a time: opening the menu again ends the information that is still being read', async () => {
@@ -355,14 +357,56 @@ it('keeps one opening at a time: opening the menu again ends the information tha
   expect(told(notices())).toEqual([]);
 });
 
-it('draws the contributor\'s section and items in the Overview page of a connection, and no tab', async () => {
-  await mount(view('connection', scope, true), 'overview');
-  expect(await screen.findByText('0/3')).toBeVisible();
-  expect(screen.queryByRole('tab', { name: /Peer panel/ })).toBeNull();
+it('ends the information still being read when the owner changes the facts it was chosen for, and tells nothing', async () => {
+  const { set, notices } = await mount();
+  const read = Promise.withResolvers<string>();
+  readAsset.mockReturnValueOnce(assetRead(read.promise));
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /^More actions for / }));
-  // The one item that opens a tab of an object's page has nowhere to go here.
-  expect(drawn()).toEqual(['Copy name', '—', 'Describe item']);
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
+  await waitFor(() => {
+    expect(readAsset).toHaveBeenCalledTimes(1);
+  });
+  set(ready(view('first', { tag: 'changed' })));
+  await act(async () => {
+    read.resolve(features);
+  });
+  expect(told(notices())).toEqual([]);
+});
+
+it('draws the ⋯ for the contributor\'s items alone when the owner has none of its own, on the page of a connection, and takes it away and brings it back with them', async () => {
+  const { authority } = await mount({ ...view('connection', scope, true), commands: undefined }, 'overview');
+  const more = () => screen.queryByRole('button', { name: /^More actions for / });
+  await waitFor(() => {
+    expect(more()).not.toBeNull();
+  });
+  const user = userEvent.setup();
+  await user.click(more()!);
+  expect(drawn()).toEqual(['Describe item']);
+  await user.keyboard('{Escape}');
+  act(() => {
+    authority.retireSource('peer');
+  });
+  expect(more()).toBeNull();
+  await act(async () => {
+    await authority.replaceSources([peer, owner]);
+  });
+  await waitFor(() => {
+    expect(more()).not.toBeNull();
+  });
+});
+
+it('draws the ⋯ for an item that opens a tab and nothing else once the strip it opens in is there, and none for an item that has nowhere to go', async () => {
+  const alone = without(peer, ['describe']);
+  await mount({ ...view(), commands: undefined }, 'detail', alone);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'More actions for wheel' }));
+  expect(drawn()).toEqual(['Show inspection']);
+  await user.keyboard('{Escape}');
+  cleanup();
+  await mount({ ...view('connection', scope, true), commands: undefined }, 'overview', alone);
+  await act(async () => Promise.resolve());
+  expect(screen.queryByRole('button', { name: /^More actions for / })).toBeNull();
 });
 
 it('caps visible cards across points in owner order without displacing surviving cards or owner content', async () => {
@@ -474,7 +518,7 @@ it('does not let unavailable openView destinations consume the visible menu quot
   expect(authority.point('owner/actions')).toHaveLength(14);
   const user = userEvent.setup();
   await user.click(trigger());
-  expect(drawn()).toEqual(['Copy name', '—', 'Describe item', 'Show inspection']);
+  expect(drawn()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
   await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
   await waitFor(() => {
     expect(told(notices())).toEqual([['peer', 'Describe item', 'About enabled', 'info']]);

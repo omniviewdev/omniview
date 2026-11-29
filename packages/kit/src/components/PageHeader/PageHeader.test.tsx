@@ -362,24 +362,35 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(screen.getAllByRole('separator')).toHaveLength(1);
     });
 
-    it('asks the caller to extend the menu each time it opens, and draws what it adds after the header\'s own items', () => {
+    it('puts what the caller adds after every item of the header, the destructive ones too, behind one separator, and gives the caller the header\'s items to read', () => {
       const add = vi.fn();
-      const extend = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => [...own, { kind: 'separator', id: 'rule' }, { kind: 'action', id: 'more', label: 'More from outside', onSelect: add }]);
-      render(header({ extendMenu: extend, commands: { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
-      expect(extend).not.toHaveBeenCalled();
+      const seen: Array<readonly string[]> = [];
+      const items = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => {
+        seen.push(own.map((item) => item.id));
+        return [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: add }];
+      });
+      render(header({ extendMenu: { present: true, items }, commands: { menu: [
+        { id: 'delete', label: 'Delete', destructive: true, onSelect: noop },
+        { id: 'labels', label: 'Edit labels', onSelect: noop },
+      ] } }));
+      expect(items).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
-      expect(extend).toHaveBeenCalledOnce();
-      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'More from outside']);
-      expect(screen.getAllByRole('separator')).toHaveLength(1);
+      expect(seen).toEqual([['action:labels', 'separator:delete', 'action:delete']]);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'Delete', 'More from outside']);
+      expect(screen.getAllByRole('separator')).toHaveLength(2);
       fireEvent.click(screen.getByRole('menuitem', { name: 'More from outside' }));
       expect(add).toHaveBeenCalledOnce();
     });
 
-    it('draws no trigger for a menu that only the caller would fill', () => {
-      const extend = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => own);
-      render(header({ extendMenu: extend, commands: { primary: command('scale', 'Scale'), menu: [{ id: 'scale', label: 'Scale', onSelect: noop }] } }));
+    it('draws the trigger for items that only the caller has, with no separator before them, and none when it has none', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const { rerender } = render(header({ extendMenu: { present: true, items } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['More from outside']);
+      expect(screen.queryByRole('separator')).toBeNull();
+      rerender(header({ extendMenu: { present: false, items } }));
       expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
-      expect(extend).not.toHaveBeenCalled();
+      expect(items).toHaveBeenCalledOnce();
     });
 
     it('draws an entry\'s icon, and a disabled entry with a reason keeps its focus, shows the reason and never activates', () => {
@@ -507,7 +518,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended'].sort(),
     );
   });
 

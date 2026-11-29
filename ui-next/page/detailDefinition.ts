@@ -163,7 +163,7 @@ export type DetailView = {
   readonly extensionRoot?: ExtensionRootV1 | undefined;
   /** One place on this object's detail strip, independent of the selected owner tab. */
   readonly tabOutlet?: DetailOutlet | undefined;
-  /** One place in this object's page header: its overflow menu, where the host adds admitted items after the owner's own. The header draws that menu only while the owner has an item of its own in it. */
+  /** One place in this object's page header: its overflow menu, where the host adds admitted items after the owner's own, behind a separator, and draws the menu for them alone when the owner has no item of its own. */
   readonly headerMenuOutlet?: DetailOutlet | undefined;
   /** The lifecycle state, first in the identity line: the platform's word and its role. */
   readonly state?: PageHeaderState | undefined;

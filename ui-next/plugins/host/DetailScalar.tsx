@@ -6,15 +6,15 @@ import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensi
 import styles from './DetailOutlets.module.css';
 
 type Result = ExtensionFeatureResult | 'failed';
-export type DetailInvocation = { readonly demand: ExtensionDemand; readonly settled: Promise<Result> };
+type DetailInvocation = { readonly demand: ExtensionDemand; readonly settled: Promise<Result> };
 
 /** Start exactly once, at the demand site, not in a result component's (potentially replayed) effect. */
-export function invokeDetailFeature(scope: DetailScope, demand: ExtensionDemand): DetailInvocation {
+function invokeDetailFeature(scope: DetailScope, demand: ExtensionDemand): DetailInvocation {
   return { demand, settled: evaluateExtensionFeature(scope.authority, demand).catch(() => 'failed' as const) };
 }
 
 /** The token and not the presence of a React element decides whether even an error may be displayed. */
-export function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: DetailScope; readonly invocation: DetailInvocation; readonly label: string; readonly onRetry?: () => void }) {
+function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: DetailScope; readonly invocation: DetailInvocation; readonly label: string; readonly onRetry?: () => void }) {
   const { authority } = scope;
   const { demand, settled } = invocation;
   const [result, setResult] = useState<Result>();
@@ -64,7 +64,7 @@ export function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly s
     <div role="group" aria-label={label} aria-busy={result === undefined}>
       {result !== undefined && result !== 'failed' && 'value' in result && <KeyValue rows={[{ label: result.label, value: result.value }]} />}
     </div>
-    <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? waiting : result === 'failed' ? 'Information unavailable.' : 'text' in result ? result.text : ''}</span>
+    <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? waiting : result === 'failed' ? 'Information unavailable.' : ''}</span>
     {result === 'failed' && onRetry && <Button size="compact" onClick={onRetry}>Retry</Button>}
   </div>;
 }

@@ -102,6 +102,14 @@ export const OverflowEntries = () => (
   />
 );
 
+/** A caller that adds to the overflow menu: its items come after every item of the header's own, behind one separator, and `present` makes a header with no item of its own (this one) draw the trigger for them alone. */
+export const OverflowExtended = () => (
+  <PageHeader
+    title="Connection"
+    extendMenu={{ present: true, items: () => [{ kind: 'action', id: 'check', label: 'Check health', metadata: 'Exporter', onSelect: noop }] }}
+  />
+);
+
 /** A flow's header has no state and no facts: one plain muted note under the title, 16 px. */
 export const Note = () => <PageHeader title="Create item" level={2} note="Name and group · step 1 of 3" />;
 

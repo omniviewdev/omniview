@@ -7,7 +7,7 @@ import { KindTile, type KindTileTone } from '../KindTile';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
-import { isDisabled, overflowItems, type OverflowEntry } from './overflow';
+import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
@@ -86,10 +86,13 @@ export type PageHeaderProps = {
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
   /**
-   * Called each time the overflow menu opens, with the items the header draws for its own commands. It answers the items to open (the header's, then others) or a source that keeps the open menu current. The trigger
-   * is drawn only while the header has an item of its own: a menu that only the caller fills has no control to open it.
+   * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
+   * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
    */
-  readonly extendMenu?: ((own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
+  readonly extendMenu?: {
+    readonly present: boolean;
+    readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+  } | undefined;
   /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
@@ -135,7 +138,7 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
           entry.onSelect();
         }
       });
-      return extend === undefined ? own : extend(own);
+      return extend === undefined ? own : withAdded(own, extend.items(own));
     },
     revision,
   );
@@ -186,9 +189,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => ({ id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: command.disabledReason }));
   const entries = [...moved, ...(commands?.menu ?? [])];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
+  const hasMenu = hasOverflow || extendMenu?.present === true;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
-  const icons = (utility === undefined ? 0 : 1) + (hasOverflow ? 1 : 0);
+  const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   const hasLane = labelled.length + icons > 0;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
@@ -301,7 +305,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasOverflow ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} /> : null}
+            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} /> : null}
           </div>
         ) : null}
       </div>

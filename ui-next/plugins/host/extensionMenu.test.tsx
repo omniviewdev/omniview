@@ -1,11 +1,11 @@
 import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeNotices, type Fixture } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { contributedMenu, infoNotice, withContributions, type MenuActs, type MenuOpening } from './extensionMenu';
+import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
+import { contributedMenu, infoNotice, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
@@ -58,19 +58,23 @@ async function trigger(contributors: readonly ExtensionSource[], acts: MenuActs 
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, ...contributors]);
   const surfaceActs = typeof acts === 'function' ? acts(authority) : acts;
+  let opened: Contributed | undefined;
   function Menu() {
-    const id = useMenu(() => withContributions(own, contributedMenu(authority, own, opening, surfaceActs)));
+    const id = useMenu(() => {
+      opened = contributedMenu(authority, own, opening, surfaceActs);
+      return opened ? withContributions(own, opened) : own;
+    });
     return <button type="button" {...menuTrigger(id)}>Actions</button>;
   }
 
   render(<MenuHost><Menu /></MenuHost>);
   const user = userEvent.setup();
   const button = screen.getByRole('button', { name: 'Actions' });
-  return { authority, user, button, show: async () => user.click(button) };
+  return { authority, user, button, opened: () => opened, show: async () => user.click(button) };
 }
 
-/** What the open menu draws, in order: each item by its label and a separator as a dash. */
-const drawn = () => [...screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="separator"]')].map(row => row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'));
+/** What the open menu draws, in order, by the labels of its items. */
+const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map(item => item.getAttribute('aria-label'));
 const note = (id: string, label: string): Item => ({ id, label });
 
 beforeAll(installPopover);
@@ -85,7 +89,9 @@ describe('the owner\'s items and the contributed ones in one menu', () => {
   it('lists the contributed items after the owner\'s behind one separator, in ASCII order of the qualified offer, each named by its contributor, and qualifies a label that another item has', async () => {
     const { show } = await trigger([contributor('zeta', [note('note', 'Describe')]), contributor('beta', [note('note', 'About')]), contributor('alpha', [note('note', 'About'), note('a-note', 'Copy name')])], surface().acts);
     await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', '—', 'Copy name (alpha/a-note)', 'About (alpha/note)', 'About (beta/note)', 'Describe (zeta/note)']);
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Copy name (alpha/a-note)', 'About (alpha/note)', 'About (beta/note)', 'Describe (zeta/note)']);
+    const rule = screen.getByRole('separator');
+    expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Describe', 'Copy name (alpha/a-note)']);
     expect(screen.getByRole('menuitem', { name: 'About (beta/note)' })).toHaveAttribute('aria-description', 'beta plugin');
     expect(screen.getByRole('menuitem', { name: 'Describe (zeta/note)' })).toHaveAttribute('aria-description', 'zeta plugin');
     expect(screen.getByRole('menuitem', { name: 'Copy name' })).not.toHaveAttribute('aria-description');
@@ -96,7 +102,7 @@ describe('the owner\'s items and the contributed ones in one menu', () => {
     const { show, authority } = await trigger(many, surface().acts);
     const place = vi.spyOn(authority, 'setPlacement');
     await show();
-    expect(drawn()).toHaveLength(2 + 1 + 12);
+    expect(drawn()).toHaveLength(2 + 12);
     expect(screen.queryByRole('menuitem', { name: 'Note 12' })).toBeNull();
     expect(place).toHaveBeenCalledOnce();
   });
@@ -138,11 +144,11 @@ describe('a choice', () => {
     const { acts } = surface({ reach });
     const { show, user, button } = await trigger([contributor('alpha', [{ id: 'show', label: 'Show', opens: true }, note('note', 'About')])], acts);
     await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', '—', 'About']);
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About']);
     await user.keyboard('{Escape}');
     reach.mockReturnValue(true);
     await user.click(button);
-    expect(drawn()).toEqual(['Copy name', 'Describe', '—', 'About', 'Show']);
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About', 'Show']);
     await user.click(screen.getByRole('menuitem', { name: 'Show' }));
     expect(acts.openView).toHaveBeenCalledOnce();
     expect(acts.info).not.toHaveBeenCalled();
@@ -185,7 +191,7 @@ describe('the lease and the open menu', () => {
     await act(async () => {
       await authority.replaceSources([owner, contributor('alpha', [note('note', 'About')]), contributor('beta', [note('note', 'Beta')])]);
     });
-    expect(drawn()).toEqual(['Copy name', 'Describe', '—', 'About']);
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About']);
     act(() => {
       authority.retireSource('alpha');
     });
@@ -239,6 +245,39 @@ describe('the lease and the open menu', () => {
   });
 });
 
+describe('the owner\'s facts changing under an opening', () => {
+  it('keeps an open menu while the new facts still allow what it offered, and dismisses it when they do not', async () => {
+    const { show, opened } = await trigger([contributor('alpha', [note('note', 'About'), { id: 'only-on', label: 'Only on', only: 'on' }])], surface().acts);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About', 'Only on']);
+    act(() => {
+      opened()?.replace({ tag: 'on' });
+    });
+    expect(screen.getByRole('menu')).toBeVisible();
+    act(() => {
+      opened()?.replace({ tag: 'off' });
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('ends a chosen item, and the lease with it, when the new facts change what it was chosen for', async () => {
+    const { acts } = surface();
+    const { show, user, authority, opened } = await trigger([contributor('alpha', [note('note', 'About')])], acts);
+    const end = vi.spyOn(authority, 'endPlacement');
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'About' }));
+    const [, demand] = vi.mocked(acts.info).mock.calls[0];
+    act(() => {
+      opened()?.replace({ tag: 'on' });
+    });
+    expect(demand.signal.aborted).toBe(false);
+    act(() => {
+      opened()?.replace({ tag: 'other' });
+    });
+    expect([demand.signal.aborted, end.mock.calls.length]).toEqual([true, 1]);
+  });
+});
+
 describe('information told as a notice', () => {
   /** The information item of a menu whose surface tells the answer as a notice, with the authority's answer as the test gives it. */
   async function ask(answer: () => Promise<{ text: string }>, current: () => boolean = () => true) {
@@ -260,6 +299,14 @@ describe('information told as a notice', () => {
       answer.resolve({ text: 'tools (one)' });
     });
     expect(told(f)).toEqual([['alpha', 'About', 'tools (one)', 'info', 'user']]);
+  });
+
+  it('tells a long answer in full: the notice\'s sentence is cut, its details are not', async () => {
+    const long = 'a'.repeat(300);
+    const { f } = await ask(async () => ({ text: long }));
+    await waitFor(() => {
+      expect(f.store.selectors.recent().map(record => [record.text.length <= 120, record.details])).toEqual([[true, long]]);
+    });
   });
 
   it('says that the information is unavailable when it failed', async () => {
