@@ -272,6 +272,12 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
   if (!isFunction(definition.getRowKey) || !isFunction(definition.searchText)) {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
   }
+
+  for (const member of ['rowMenu', 'rowOutlet'] as const) {
+    if (definition[member] !== undefined && !isFunction(definition[member])) {
+      problems.push(`${at}.definition.${member} is not a function`);
+    }
+  }
 }
 
 /** A plugin brings at most two tools of its own to the panel (ch16 S114: a plugin-specific tool needs the owner's approval and stays under this limit). */

@@ -1,4 +1,4 @@
-import type { ChipTone, DataTableColumn, DataTableSort, IconName, KindTileTone, PageHeaderCommands } from '@omniviewdev/kit';
+import type { ChipTone, DataTableColumn, DataTableSort, IconName, KindTileTone, MenuItem, PageHeaderCommands } from '@omniviewdev/kit';
 
 // What a list page is, and what feeds it. Plain data and one function per question, so a plugin states its page as a value and the host draws
 // it (slice 1a plan 2.4: the shape of the mock's definition record). The page is a pure function of `(definition, source)`: the source is a
@@ -20,6 +20,9 @@ export type ListQuickFilters<TRow> = {
   /** The filters after All, in order. The strip always starts with All. */
   readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
 };
+
+/** One place an owner gives contributors in a list page: the local ID of its extension point and the facts it gives for it (strings, numbers and lists of strings by the names the point declares). The pure SDK outlet builders check a point's exact context before erasing its type here. */
+export type ListOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 export type ListPageDefinition<TRow> = {
   /** The plural name of what the page lists ("Items"): the page's one heading, the name of its table, and the word of its states and of its Refresh command. */
@@ -46,6 +49,17 @@ export type ListPageDefinition<TRow> = {
   readonly getRowKey: (row: TRow) => string;
   /** Everything a person can read in the row, in lower case. The search is a substring match on it, as the design's search is. */
   readonly searchText: (row: TRow) => string;
+  /**
+   * The page's own items for a row's context menu (secondary click, Shift+F10 or the Menu key on a focused control of the row). The page registers ONE menu for the table and calls this when a row's menu opens, with the row's current object: nothing is made for a row before that, and
+   * nothing is kept for one after it. Absent, and with no `rowOutlet`: the rows are no menu trigger and the table is drawn as it was.
+   */
+  readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
+  /**
+   * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
+   * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
+   * placement is `getRowKey(row)`.
+   */
+  readonly rowOutlet?: ((row: TRow) => ListOutlet | undefined) | undefined;
 };
 
 /** Where the source is, as the page words it. */

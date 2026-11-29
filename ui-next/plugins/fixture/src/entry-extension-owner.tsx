@@ -1,11 +1,13 @@
-import { Link, Text, type DataTableColumn } from '@omniviewdev/kit';
+import { CardGrid, Link, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ContextV1, ContributionV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, SidebarContextV1 } from '../../contract/v1';
+import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';
 
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
-// that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. Its process is the connections fixture's (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
+// that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. The menu point of the detail page's header is placed in the rows of the list (the row's
+// facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). Its process is the connections fixture's
+// (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
 type Thing = { readonly name: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
 
@@ -32,9 +34,15 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Thing>> = [
   { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
 ];
 
+/** The facts a thing gives the owner's menu point (`kind`, `manager` and the list `tags`): what a contributor's item tests and is told, whether the menu is the page header's, a row's or a card's. */
+const factsOf = ({ manager, tags }: Thing) => ({ kind: 'Thing', manager, tags });
+/** The facts of the header of the list and of the board: the first manager's, so that the contributor's items, which are for that one, are offered. */
+const HEADER_FACTS = { kind: 'Thing', manager: 'tools', tags: [] as readonly string[] };
+const HEADER_OUTLET = { point: 'actions', context: HEADER_FACTS };
+
 function useThings({ route }: ContextV1): ListPageViewV1<Thing> {
   const source = useMemo<ListSource<Thing>>(() => ({ state: { kind: 'ready' }, rows: THINGS, complete: true, refreshing: false, refresh: refreshNothing }), []);
-  return { frame: { tab: { title: 'Things', icon: 'box' }, path: [PLUGIN_NAME, 'Things'], scope: laneOf(route.connection) }, source };
+  return { frame: { tab: { title: 'Things', icon: 'box' }, path: [PLUGIN_NAME, 'Things'], scope: laneOf(route.connection) }, source, headerMenuOutlet: HEADER_OUTLET };
 }
 
 const thingsPage = {
@@ -46,6 +54,9 @@ const thingsPage = {
     lines: 1,
     getRowKey: (row) => row.name,
     searchText: (row) => `${row.name} ${row.manager}`.toLowerCase(),
+    commands: { menu: [{ id: 'export', label: 'Export things', onSelect: () => undefined }] },
+    rowMenu: () => [{ kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined }],
+    rowOutlet: (row) => ({ point: 'actions', context: factsOf(row) }),
   },
   usePage: useThings,
 } satisfies ListPageV1<Thing>;
@@ -129,6 +140,33 @@ function useCapabilities({ route, connections }: SidebarContextV1): Readonly<Rec
   }, [loaded, rows, route.connection]);
 }
 
+const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
+
+/**
+ * The board, a custom page of the owner's read in a connection: its things as cards under a header, drawn whole from the kit, with the two menus a page registers itself. A card's menu is one `useMenu` for the page: the owner's item and, after a separator, what contributors offer for
+ * the thing's facts (`context.extensions.menu`, which answers the owner's items as they are where nothing is offered). The header's overflow has an item of its own and asks for the contributors' alone (an empty `own`), which the header puts after its own.
+ */
+function Board({ context }: { readonly context: CustomPageContextV1 }) {
+  const { extensions } = context;
+  const cardMenu = useMenu((key) => {
+    const thing = THINGS.find((candidate) => candidate.name === key);
+    return thing === undefined ? null : (extensions?.menu('actions', factsOf(thing), thing.name, BOARD_ITEMS) ?? BOARD_ITEMS);
+  });
+  return (
+    <Stack gap={12}>
+      <PageHeader
+        title="Board"
+        tile={{ icon: 'layers' }}
+        commands={{ menu: [{ id: 'sort', label: 'Sort board', onSelect: () => undefined }] }}
+        extendMenu={{ present: true, items: () => extensions?.menu('actions', HEADER_FACTS, 'board', []) ?? [] }}
+      />
+      <CardGrid label="Things on the board" items={THINGS} getKey={(thing) => thing.name} renderCard={(thing) => <ResourceCard title={thing.name} meta={thing.manager} menu={{ id: cardMenu, key: thing.name }} />} />
+    </Stack>
+  );
+}
+
+const boardPage = { kind: 'custom', scope: 'connection', title: 'Board', icon: 'layers', Body: Board } satisfies CustomPageV1;
+
 export const contributionV1 = {
   plugin: { name: PLUGIN_NAME, accent: 'teal' },
   rail: { icon: 'layers', label: PLUGIN_NAME, order: 50 },
@@ -139,6 +177,6 @@ export const contributionV1 = {
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, overview: overviewPage },
+  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage },
   home: 'things',
 } satisfies ContributionV1;

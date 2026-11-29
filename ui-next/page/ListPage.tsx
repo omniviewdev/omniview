@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, type DataTableSort, type PageHeaderCommands } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, type DataTableSort, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ListPageDefinition, ListSource } from './definition';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
@@ -19,7 +19,16 @@ export type ListPageProps<TRow> = {
    * scrolled (H7). Absent: they live as long as the page is mounted. The page writes each when the person chooses it, and reads them once, when it opens.
    */
   readonly memory?: PageMemory | undefined;
+  /**
+   * What the host adds to a row's menu: called when the menu opens, with the row and the page's own items for it (`definition.rowMenu`), and answers the items to show, or a source of them that keeps the open menu current. Absent: a row's menu is the page's own, if it has one.
+   * A page that has it has a menu on every row, whatever `rowMenu` is: a row with nothing to show opens none, and the table's own contextual menu is as it was.
+   */
+  readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
+  /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
+  readonly extendMenu?: PageHeaderProps['extendMenu'];
 };
+
+const NO_ITEMS: readonly MenuItem[] = [];
 
 /**
  * The list page of a collection (slice 1a plan 1.1, 3.1): the page header with its Refresh command and its operation slot, the quick
@@ -37,8 +46,11 @@ export type ListPageProps<TRow> = {
  *
  * What the person chose is kept for the host to give back (H7, `kept.ts`): the sort, the applied search, the chosen filter and where the table is scrolled (`useScrollMemory`) are written as they change and read
  * once, as the page opens, so a page that is drawn again (Back, Forward, a reload, a page the keep-alive cap let go) is as it was left. Nothing is written when the page opens or while it is left alone.
+ *
+ * A row's context menu is ONE registration for the table (`useMenu`), made whether or not the page has a menu: the table marks its rows as triggers only when the definition has a `rowMenu` or the host an `extendRowMenu`, so a page that has neither draws every row as it did, and a row
+ * that has one is a trigger by attributes, with no handler and no state of its own. The resolver runs when a menu opens: it finds the row of the key the table gives it, among the source's rows as they are then, and makes the items for that row alone.
  */
-export function ListPage<TRow>({ definition, source, memory }: ListPageProps<TRow>) {
+export function ListPage<TRow>({ definition, source, memory, extendRowMenu, extendMenu }: ListPageProps<TRow>) {
   // What the host held when the page was drawn: the sort, the search, the filter and the position it was left with. Read once.
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -55,6 +67,16 @@ export function ListPage<TRow>({ definition, source, memory }: ListPageProps<TRo
   const failed = source.state.kind === 'failed';
   const feedback = useRefreshFeedback({ title: definition.title, refresh: source.refresh, failed });
   const view = deriveListView(definition, source, { text: normalizeSearch(search.query), filter: chosen });
+  const { rows } = source;
+  const rowMenu = useMenu((key) => {
+    const row = key === undefined ? undefined : rows.find((candidate) => definition.getRowKey(candidate) === key);
+    if (row === undefined) {
+      return null;
+    }
+
+    const own = definition.rowMenu?.(row) ?? NO_ITEMS;
+    return extendRowMenu === undefined ? own : extendRowMenu(row, own);
+  });
 
   const commands: PageHeaderCommands = {
     ...definition.commands,
@@ -90,7 +112,7 @@ export function ListPage<TRow>({ definition, source, memory }: ListPageProps<TRo
     <div className={styles.page} ref={page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       <DataView<TRow>
         label={definition.title}
-        header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} operation={feedback.operation} />}
+        header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={extendMenu} operation={feedback.operation} />}
         quickFilters={
           view.quickFilters === undefined
             ? undefined
@@ -118,7 +140,16 @@ export function ListPage<TRow>({ definition, source, memory }: ListPageProps<TRo
             ) : null}
           </WorkspaceToolbar>
         }
-        table={{ rows: view.rows, getRowKey: definition.getRowKey, columns: definition.columns, lines: definition.lines, sort, onSortChange: sortBy, rowsAreImmutable: true }}
+        table={{
+          rows: view.rows,
+          getRowKey: definition.getRowKey,
+          columns: definition.columns,
+          lines: definition.lines,
+          sort,
+          onSortChange: sortBy,
+          rowsAreImmutable: true,
+          rowMenu: definition.rowMenu === undefined && extendRowMenu === undefined ? undefined : rowMenu,
+        }}
         footer={{ shown: view.footer.shown, total: view.footer.total, noun: definition.nouns.one, plural: definition.nouns.other }}
         state={view.state}
       />
