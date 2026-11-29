@@ -53,15 +53,15 @@
      (`data-scrollable`, set by the adapter once the buffer holds more than the screen): a full-height slider over a screen that does not scroll is a block of grey. The slider's colour is the emulator's own, the text colour at
      20% (40% on hover, 50% pressed), so it follows the theme. It is shown on scroll and on hover by the emulator (opacity), as the platform's is. The inline widths are beaten without `!important` (the built stylesheet may carry
      none, `scripts/ui-flavour.test.mjs`): a maximum size wins over an inline size, and a margin moves the slider whatever its inline offset. */
-  .screen:not([data-scrollable]) :global(.xterm-scrollable-element > .scrollbar) {
+  .screen:not([data-scrollable]) :global(.xterm-scrollable-element > .xterm-scrollbar) {
     display: none;
   }
 
-  .screen :global(.xterm-scrollable-element > .scrollbar.vertical) {
+  .screen :global(.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical) {
     max-inline-size: 10px;
   }
 
-  .screen :global(.xterm-scrollable-element > .scrollbar.vertical > .slider) {
+  .screen :global(.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider) {
     max-inline-size: 6px;
     margin-inline-start: var(--ov-spacing-2);
     border-radius: var(--ov-radius-mark);
