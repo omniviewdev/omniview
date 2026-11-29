@@ -32,7 +32,7 @@ func TestAnAttachAndAListSayWhichInputSequenceNumberTheTerminalTakesNext(t *test
 	assert.Equal(t, uint64(4), m.List("w1", "")[0].NextInputSeq, "a write and a resize take a number each; an unsequenced call takes none")
 
 	// The page goes, and a page that never saw those numbers attaches.
-	assert.Equal(t, Released{Detached: 1, Ended: 0}, m.ReleaseOwned("w1", ClosedByWindow))
+	require.Equal(t, Released{Detached: 1, Ended: 0}, m.ReleaseOwned("w1", ClosedByWindow))
 	assert.Equal(t, uint64(4), m.List(nil, testKey)[0].NextInputSeq, "a detached terminal keeps its place in the sequence")
 	attached, err := m.Attach(info.ID, "w2", AttachRequest{PageKey: testKey})
 	require.NoError(t, err)
