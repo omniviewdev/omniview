@@ -100,7 +100,7 @@ vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
 control "page lets file: through (scheme)" $terminal/links/links.ts 's#/^https?:#/^(https?|file):#;s#address.hostname !== .. \&\& ##' vt $terminal/links $terminal/TerminalSessions.test.ts
 control "page lets the host's own server through" $terminal/links/links.ts 's/  return bare(address.hostname) === bare(own.hostname) || isLoopback(address.hostname);/  return false;/' vt $terminal/links $terminal/TerminalSessions.test.ts
-control "page leaves the target out of the tooltip" $terminal/links/useTerminalLinks.tsx '/<span className={styles.target}>{target}<\/span>/d' vt $terminal/links
+control "page leaves the target out of the tooltip" $terminal/links/useTerminalLinks.tsx 's#{secondary === undefined ? null : <span className={styles.target}>{secondary}</span>}#{null}#' vt $terminal/links
 control "page opens a window for the click" $terminal/TerminalSessions.ts 's/          await external(uri);/          window.open(uri);\n          await external(uri);/' vt $terminal/TerminalSessions.test.ts
 control "emulator hands over any scheme" $terminal/xtermEngine.ts 's/allowNonHttpProtocols: false,/allowNonHttpProtocols: true,/' vt $terminal/xtermEngine.test.ts -t "the links of a real emulator"
 control "emulator lists a script in Open link" $terminal/links/scan.ts 's#/\^https?:\\/\\/\[^\\s\\p{Cc}\\\\\]+\$/iu.test(uri)#true#' vt $terminal/xtermEngine.test.ts -t "the links in view"
