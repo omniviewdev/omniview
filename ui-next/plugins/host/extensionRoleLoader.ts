@@ -188,16 +188,10 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
     throw new Withdrawn();
   };
 
-  /** What a failure of the role is to the demands waiting for it: a withdrawal is not the contributor's fault, and neither is anything that happens once nobody waits. */
+  /** What a failure of the role is to the demands waiting for it: a withdrawal is not the contributor's fault. */
   const failure = (error: unknown): Error => {
     if (error instanceof Withdrawn) {
       return error;
-    }
-
-    try {
-      check();
-    } catch {
-      return unavailable();
     }
 
     if (error instanceof LoadFailure) {

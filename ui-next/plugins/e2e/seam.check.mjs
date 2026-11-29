@@ -496,6 +496,7 @@ const EXTENSIONS_CONTROLS = {
   'stale-contract': /its stale offer draws no card/,
   edges: /the contributor's tab draws its body with the owner's fact/,
   broken: /a view of the contributor that throws is contained by its boundary/,
+  'problems-listed': /Problems lists the contributor's view that threw as an error naming its offer and the offer built against another definition as a warning/,
   'menu-info': /the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text/,
   'menu-own': /before the contributor is installed the owner's page header has its own two menu items and nothing else/,
   'header-keyboard': /the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
@@ -14914,6 +14915,28 @@ async function checkExtensions(browser, engine, binary, work) {
       boundary.undo,
       async () => assert.deepEqual([await notice().count(), await strip.getByRole('tab').allTextContents()], [1, shown('one').tabs], `${engine}: a view of the contributor that throws is contained by its boundary: its tab says View unavailable and the owner's tabs and the contributor's other tab are there`),
     );
+    // The failure is attributed (EX4): the boundary of the tab names the contributor, its offer and the owner's point, and the Problems tool lists the view that threw as an error and the offer built against another definition as a warning, each with its sentence.
+    await page.getByRole('region', { name: 'Extension view' }).getByText(/^.+ › Broken failed in Seam Extension Owner › .+: This view fails on purpose$/).waitFor({ timeout: 30_000 });
+    const panelTools = page.getByRole('tablist', { name: 'Panel tools' });
+    const panelWasOpen = await panelTools.isVisible();
+    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await panelTools.locator('[data-tab-id="problems"]').click();
+    const problemRows = async () => page.getByRole('region', { name: 'Problems', exact: true }).first().locator('tbody tr[data-ov-index]').allInnerTexts();
+    await waitUntil('Problems to list the view that threw', async () => (await problemRows()).some((row) => row.includes('Extension failed')), 30_000);
+    const problems = hiding(page.locator('[role="region"][aria-label="Problems"]').first());
+    await asserting(
+      'problems-listed',
+      problems.perturb,
+      problems.undo,
+      async () => {
+        const rows = await problemRows();
+        const failedRow = rows.find((row) => row.includes('Extension failed'));
+        const refusedRow = rows.find((row) => row.includes('Extension incompatible'));
+        assert.ok(failedRow !== undefined && /failed in Seam Extension Owner › .+: This view fails on purpose/.test(failedRow) && /Broken/.test(failedRow), `${engine}: Problems lists the contributor's view that threw as an error naming its offer and the offer built against another definition as a warning (the error row: ${JSON.stringify(failedRow)})`);
+        assert.ok(refusedRow !== undefined && /Stale was built for a different definition of .+ than Seam Extension Owner declares\. Rebuild/.test(refusedRow), `${engine}: Problems lists the contributor's view that threw as an error naming its offer and the offer built against another definition as a warning (the warning row: ${JSON.stringify(refusedRow)})`);
+      },
+    );
+    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
     // The owner's header menu offers the contributor's two items after its own, behind a separator, and its information item is told as the contributor's notice with its text.
     await toOverview();
     const items = await headerMenu();
