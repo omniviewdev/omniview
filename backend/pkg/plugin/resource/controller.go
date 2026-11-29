@@ -107,6 +107,7 @@ type pluginState struct {
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
 	borrowableStarts         map[string]uint64
+	startCalls               map[string]uint64 // Provider StartConnection dispatches in this generation, guarded by pluginsMu.
 	connectionLifecycleEpoch map[string]uint64
 	catalogBindings          map[string]catalogBindingState
 	crashOnce                sync.Once
@@ -568,8 +569,11 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 		return types.ConnectionStatus{}, err
 	}
 	defer call.end()
-	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
-		defer release()
+	retry, saved := ctx.Value(savedProfileRetryKey{}).(savedProfileRetry)
+	if !saved {
+		if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
+			defer release()
+		}
 	}
 	ctx, span := tracer.Start(ctx, "resource.StartConnection")
 	defer span.End()
@@ -589,12 +593,29 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 		return types.ConnectionStatus{}, err
 	}
+	if saved {
+		if !retry.claim(ctx, c, pluginID, connectionID, startGeneration, startEpoch) {
+			return types.ConnectionStatus{}, errSavedRetrySuperseded
+		}
+		// An abandoned retry must not reset metric streams on a healthy connection.
+		if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
+			defer release()
+		}
+		// A provider callback may use this context to start another connection.
+		ctx = context.WithValue(ctx, savedProfileRetryKey{}, nil)
+	}
 	// Both plugin calls, the start below and the catalog admission after it, run
 	// without profilesMu. A profile transaction of this plugin waits for call.end.
 	// ctx is marked with this call, so a provider that issues such a transaction
 	// with it gets an error instead of a wait for the very call it is inside.
 	call.releaseProfiles()
 
+	c.pluginsMu.Lock()
+	if startGeneration.startCalls == nil {
+		startGeneration.startCalls = make(map[string]uint64)
+	}
+	startGeneration.startCalls[connectionID]++
+	c.pluginsMu.Unlock()
 	conn, err := provider.StartConnection(ctx, connectionID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)

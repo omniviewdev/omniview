@@ -1013,6 +1013,16 @@ lane before mutation and unblocks it only after the transaction, without calling
 external hooks under the plugin-state lock.
 Rollback never restores a retired authority or old source epoch.
 
+Saving an active profile can retry a failed auto-connect only under `ON_CHANGE`
+and only for an endpoint or data change that retires the client. A rename,
+label change, or lifecycle-only edit does not trigger a retry. The save requires
+an earlier automatic attempt, a standing start failure, and a public configuration
+different from the last one attempted. The host drops the retry if the connection
+is stopped, if any start of that connection reached the provider after the save,
+or if the saved configuration is no longer current. It marks the configuration
+attempted only when it calls the provider. Independent SDK triggers such as
+discovery still treat any public signature change, including a rename, as a change.
+
 Code that runs inside a provider's start or stop of a connection, such as a
 callback into the host made while the start is in flight, may use reads and
 plain-lock paths only. These return while the call is in flight: the connection

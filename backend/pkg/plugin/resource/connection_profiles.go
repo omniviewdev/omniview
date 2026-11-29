@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -544,7 +545,13 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
 		return ConnectionProfileResult{}, err
 	}
-	defer c.profilesMu.Unlock()
+	var retry func()
+	defer func() {
+		c.profilesMu.Unlock()
+		if retry != nil {
+			go retry()
+		}
+	}()
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{Connection: id})
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -668,6 +675,13 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	routes, retire := profileConnectionChanges(current, native, next)
+	// Retirement clears the failure; display, label, and lifecycle edits keep the client.
+	var failed bool
+	if operation == "save" && slices.Contains(retire, id) {
+		c.connsMu.RLock()
+		failed = c.startFailures[pluginID][id] != nil
+		c.connsMu.RUnlock()
+	}
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -714,7 +728,83 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			break
 		}
 	}
+	if failed && result.Active && result.Connection != nil {
+		retry = c.savedProfileRetry(generation, pluginID, result.Connection)
+	}
 	return ConnectionProfileResult{Applied: true, Profile: result}, nil
+}
+
+type savedProfileRetryKey struct{}
+
+type savedProfileRetry struct {
+	signature  string
+	epoch      uint64
+	startCalls uint64
+}
+
+var errSavedRetrySuperseded = errors.New("saved auto-connect retry superseded")
+
+// The save still holds profilesMu. Remember which configuration to try, but
+// leave its signature unclaimed so an abandoned retry cannot block discovery.
+func (c *controller) savedProfileRetry(generation *pluginState, pluginID string, conn *types.Connection) func() {
+	auto := conn.Lifecycle.AutoConnect
+	if auto == nil || !auto.Enabled || auto.Retry != types.ConnectionAutoConnectRetryOnChange {
+		return nil
+	}
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if c.plugins[pluginID] != generation || generation.ctx.Err() != nil || generation.suppressAutoConnect {
+		return nil
+	}
+	id := conn.ID
+	c.autoConnectMu.Lock()
+	previous, attempted := c.autoConnectAttempts[pluginID+"::"+id]
+	c.autoConnectMu.Unlock()
+	if !attempted {
+		return nil
+	}
+	retry := savedProfileRetry{
+		signature:  autoConnectConnectionSignature(*conn),
+		epoch:      generation.connectionLifecycleEpoch[id],
+		startCalls: generation.startCalls[id],
+	}
+	if retry.signature == previous {
+		return nil
+	}
+	return func() {
+		ctx := context.WithValue(invocation.HostContext(generation.ctx), savedProfileRetryKey{}, retry)
+		status, err := c.StartConnection(ctx, pluginID, id)
+		switch {
+		case errors.Is(err, errSavedRetrySuperseded):
+			c.logger.Infow(ctx, "saved auto-connect retry superseded", "pluginID", pluginID, "connectionID", id)
+		case err != nil || status.Status != types.ConnectionStatusConnected:
+			c.logger.Warnw(ctx, "saved auto-connect retry failed", "pluginID", pluginID, "connectionID", id, "status", status.Status, "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
+}
+
+// StartConnection has registered the call and still holds the profile fence.
+// Only a retry that will make the provider call may claim the signature.
+func (retry savedProfileRetry) claim(ctx context.Context, c *controller, pluginID, id string, generation *pluginState, epoch uint64) bool {
+	if retry.epoch != epoch {
+		return false
+	}
+	for _, conn := range c.getConnections(pluginID) {
+		if conn.ID != id {
+			continue
+		}
+		auto := conn.Lifecycle.AutoConnect
+		if auto == nil || !auto.Enabled || auto.Retry != types.ConnectionAutoConnectRetryOnChange || autoConnectConnectionSignature(conn) != retry.signature {
+			return false
+		}
+		c.pluginsMu.RLock()
+		defer c.pluginsMu.RUnlock()
+		if retry.startCalls != generation.startCalls[id] || c.checkBorrowableStartLocked(ctx, pluginID, id, generation, epoch) != nil {
+			return false
+		}
+		return c.shouldAttemptAutoConnect(pluginID, id, retry.signature, auto.Retry)
+	}
+	return false
 }
 
 func (c *controller) SaveConnectionProfile(ctx context.Context, pluginID string, connection types.Connection, credentials *ConnectionProfileCredentials) (_result ConnectionProfileResult, retErr error) {
