@@ -202,11 +202,6 @@ For an extension owner, ordinary page admission also names the active installati
 
 ### Form one binding's projection
 
-- **Consent:** the host records consent per profile, qualified point, qualified offer, exact
-  contract and **both installed pins**. Show placement, purpose, packages/pins, requested fields,
-  whether code renders/runs, and any separate related read. No self-grants, wildcard or
-  transitive grants. A changed digest requires reapproval. A restart with the same pins still
-  starts new lifetimes. An explicit empty grant may allow unconditional `{}`; no grant never does.
 - **Fields:** intersect *owner-declared ∩ offer-requested ∩ operator-granted*. An ungranted
   key is absent, not `undefined`, null or a made-up value. Never inspect or measure a denied
   descriptor. Read only own enumerable data properties of finite numbers/bounded strings.
@@ -223,22 +218,6 @@ For an extension owner, ordinary page admission also names the active installati
 
 For example, a Pod-type predicate and an optional `managedBy` test both have to pass. One
 missing label suppresses that offer; it cannot hide an unconditional sibling.
-
-### Change policy without leaking old output
-
-Store policy outside plugin assets. Only host operator controls write it. Use a private,
-bounded, atomically replaced snapshot and fence stale reads. Unknown, malformed, duplicate,
-unreadable, insecure or unwatchable policy fails closed, never “last known good.” An unknown
-target or stale pin in an otherwise valid policy does not disable an unrelated valid binding.
-Subscribe all windows, invalidate immediately, and resubscribe/reread on reconnect; notifications
-confer no authority.
-
-While uncertain, stop new reads, code, navigation, hints and publication of **success or failure**.
-Remove sensitive output. Fence even revoke → regrant to the same field list. Reuse an unaffected
-row only when grant continuity is proven; irrelevant keys/reordering do not invalidate it.
-Withdrawal cannot recall previously disclosed data from trusted code.
-
-**Operator control:** see the [private profile policy format](../../../backend/extensionpolicy/README.md). Only a native, profile-scoped snapshot supplies grants. No Wails mutation method exists. Losing the event transport withdraws window authority until a fresh inventory and policy arrive; the ordinary shell remains available.
 
 ## Rendering the four placements
 
