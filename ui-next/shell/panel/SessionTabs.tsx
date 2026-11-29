@@ -67,7 +67,7 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
   const stateGlyph = item.state === 'running' ? undefined : STATE_GLYPHS[item.state];
   const toolGlyph = tool !== undefined && isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
-    <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab" tabIndex={-1} data-ov-menu-label={`Actions for ${item.name}`} {...menuTrigger(menu, id, 'context')} {...hoverCardAnchor()}>
+    <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab" data-ov-menu-label={`Actions for ${item.name}`} {...menuTrigger(menu, id, 'context')} {...hoverCardAnchor()}>
       <button
         type="button"
         role="tab"
