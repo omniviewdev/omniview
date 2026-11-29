@@ -53,7 +53,8 @@ echo "PATH=\"${out#:}\"; export PATH;"
 
 func TestUserPathEntriesAreTheLaunchPathsThatAreNotTheSystems(t *testing.T) {
 	fakeSystem(t)
-	assert.Equal(t, "/u/one:/u/two", userPathEntries("/u/one:/sys/bin::/u/two:/sys/extra:/u/one:/u/two"), "in launch order, once, none of /etc/paths or /etc/paths.d")
+	assert.Equal(t, "/u/one:/u/two", userPathEntries("/u/one::/u/two:/u/one:/sys/bin:/u/fallback:."), "the entries before the first system one, in launch order, once")
+	assert.Empty(t, userPathEntries("/sys/bin:/u/appended:."), "an entry the user placed behind the system's stays behind")
 	assert.Empty(t, userPathEntries("/sys/bin:/sys/extra"))
 	assert.Empty(t, userPathEntries("/u/bad\nline"), "an entry with a line break cannot be carried")
 	systemRoot = t.TempDir()
@@ -120,4 +121,43 @@ func TestZshAUsersOwnPathStillWinsOverWhatTheIntegrationPutBack(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("eval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("PATH=/rc/first:$PATH\necho \"$PATH\" > $HOME/path.seen\n"), 0o600))
 	assert.True(t, strings.HasPrefix(startedPath(t, f), "/rc/first:/u/one:/u/two:"))
+}
+
+func TestBashAnEntryTheUserPlacedBehindTheSystemsStaysBehindAndDotNeverShadowsIt(t *testing.T) {
+	realPath := fakeSystem(t)
+	for name, tail := range map[string]string{"appended": ":/u/fallback", "dot": ":/u/fallback:.", "relative": ":/u/fallback:bin:./rel"} {
+		t.Run(name, func(t *testing.T) {
+			f := bashFixture(t, "", "PATH=/u/one:"+realPath+tail)
+			got := startedPath(t, f)
+			assert.True(t, strings.HasPrefix(got, "/u/one:"), got)
+			assert.True(t, strings.HasSuffix(got, tail), "behind the system's, as path_helper left it: %s", got)
+		})
+	}
+}
+
+func TestBashARepeatedEntryAfterThePathHelperIsInFrontOnce(t *testing.T) {
+	realPath := fakeSystem(t)
+	require.NoError(t, os.WriteFile(filepath.Join(systemRoot, "etc", "profile"),
+		[]byte("eval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\nPATH=$PATH:/u/one:/u/two:/u/one\n"), 0o600))
+	f := bashFixture(t, "", "PATH=/u/one:/u/two:"+realPath)
+	got := startedPath(t, f)
+	assert.True(t, strings.HasPrefix(got, "/u/one:/u/two:"), got)
+	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/one:"), "once: %s", got)
+	assert.Equal(t, 1, strings.Count(":"+got+":", ":/u/two:"), "once: %s", got)
+}
+
+func TestZshTheUserPathVariableIsNotLeftInTheShell(t *testing.T) {
+	realPath := fakeSystem(t)
+	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:"+realPath)
+	info := f.started()
+	f.run(info.ID, "echo \"${OMNIVIEW_USER_PATH-unset}\" > $HOME/var.seen")
+	assert.Equal(t, "unset\n", f.fileOf("var.seen"))
+}
+
+func TestZshTheOrderTheUsersZshenvGaveIsKept(t *testing.T) {
+	realPath := fakeSystem(t)
+	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"), "PATH=/u/one:/u/two:"+realPath)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshenv"), []byte("path=(/u/two $path)\neval \"$(ROOT="+systemRoot+" "+systemRoot+"/usr/libexec/path_helper -s)\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zprofile"), []byte("echo \"$PATH\" > $HOME/path.seen\n"), 0o600))
+	assert.True(t, strings.HasPrefix(startedPath(t, f), "/u/two:/u/one:"))
 }

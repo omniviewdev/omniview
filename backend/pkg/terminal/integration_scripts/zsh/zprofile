@@ -3,7 +3,7 @@ if [[ -n ${__omniview_shim-} ]]; then
   # path_helper (macOS, run by /etc/zprofile, which zsh sources before this file) puts /etc/paths first and every other entry
   # behind it, which moves the user's directories, those of the PATH the host was launched with, behind the system's. They are
   # put back in front here: once, before the user's own .zprofile, so that what that does to the PATH stands. Only an entry
-  # that the profile left in the PATH is put back, in its launch order.
+  # that the profile left in the PATH is put back, in the order the PATH had after the user's .zshenv (the shim's .zshenv).
   __omniview_list=${__omniview_user_path-}:
   __omniview_front=
   __omniview_rest=:$PATH:

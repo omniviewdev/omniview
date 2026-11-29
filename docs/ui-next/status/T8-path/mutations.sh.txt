@@ -35,3 +35,11 @@ run bash-put-back-dropped integration_scripts/bash/bashrc 's/^    \*":\$__omnivi
   '^TestBashAnEntryTheProfileDropped'
 # The variable is left in the shell.
 run bash-var-left integration_scripts/bash/bashrc 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestTheUserPathVariableIsNotLeftInTheShell'
+# zsh leaves the variable in the shell.
+run zsh-var-left integration_scripts/zsh/zshenv 's/^unset OMNIVIEW_USER_PATH$/:/' '^TestZshTheUserPathVariableIsNotLeftInTheShell'
+# bash removes only the first occurrence of an entry: a repeat after path_helper stays behind.
+run bash-no-dedupe integration_scripts/bash/bashrc 's/^      while case/      if case/; s/^      done$/      fi/' '^TestBashARepeatedEntryAfterThePathHelper'
+# zsh takes the order from the launch PATH, not from the PATH after the user'"'"'s .zshenv.
+run zsh-launch-order integration_scripts/zsh/zshenv 's/^  __omniview_user_path=\$__omniview_rest$/  :/' '^TestZshTheOrderTheUsersZshenvGaveIsKept'
+# The entries are every one the launch PATH has that is not the system'"'"'s, behind the system'"'"'s or not.
+run all-user-entries path_order.go 's/^\t\tif slices.Contains(system, entry) {$/\t\tif false \&\& slices.Contains(system, entry) {/' '^TestUserPathEntriesAre|^TestBashAnEntryTheUserPlacedBehind'

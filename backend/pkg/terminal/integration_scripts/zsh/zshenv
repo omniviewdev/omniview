@@ -33,6 +33,22 @@ if [[ -z $__omniview_nonce ]]; then
 else
   if (( __omniview_zd_set )); then ZDOTDIR=$__omniview_zd_val; else unset ZDOTDIR; fi
   [[ -r ${ZDOTDIR:-$HOME}/.zshenv ]] && builtin source ${ZDOTDIR:-$HOME}/.zshenv
+  # The user's .zshenv may have ordered the PATH: the entries to put back keep the order the PATH has now (see .zprofile).
+  __omniview_list=$PATH: __omniview_rest=
+  while [[ -n $__omniview_list ]]; do
+    __omniview_entry=${__omniview_list%%:*}
+    __omniview_list=${__omniview_list#*:}
+    case ":$__omniview_user_path:" in
+      *":$__omniview_entry:"*)
+        case ":$__omniview_rest:" in
+          *":$__omniview_entry:"*) ;;
+          *) __omniview_rest=${__omniview_rest:+$__omniview_rest:}$__omniview_entry ;;
+        esac
+        ;;
+    esac
+  done
+  __omniview_user_path=$__omniview_rest
+  unset __omniview_list __omniview_rest __omniview_entry
   __omniview_zd_set=${+ZDOTDIR} __omniview_zd_val=${ZDOTDIR-}
   export ZDOTDIR=$__omniview_shim
 fi
