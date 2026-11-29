@@ -260,6 +260,8 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
   /** What of the person's settings the emulator was last given as behaviour (`behaviourOf`), and the behaviours asked so far (an answer that comes after a later ask is not applied). */
   let appliedBehaviour = behaviourOf(preferences.getSnapshot());
   let behaviours = 0;
+  /** The renderer setting the emulator was made in or last told. */
+  let appliedGpu = preferences.getSnapshot().gpuAcceleration;
   /** Option as Meta as it was resolved for the emulator that is being made. */
   let metaAtStart = false;
   /** What of the settings Option as Meta was resolved from (`behaviourOf`): the emulator is made in it, and what changed since is applied once it is made. */
@@ -1003,6 +1005,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       });
     }
 
+    // The renderer the person chose: hidden or shown, once for each change (the emulator makes or lets go of its addon by it).
+    if (person.gpuAcceleration !== appliedGpu) {
+      appliedGpu = person.gpuAcceleration;
+      engine?.setGpuPolicy(appliedGpu);
+    }
+
     const now = lookOf(person);
     if (now === appliedLook) {
       return;
@@ -1057,10 +1065,11 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     readerMode = deps.screenReader.getSnapshot();
     const person = preferences.getSnapshot();
     const look = deps.appearance(host);
-    const made = factory({ cols: INITIAL.cols, rows: INITIAL.rows, scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback, appearance: look, screenReaderMode: readerMode, cursorBlink: person.cursorBlink, optionIsMeta: metaAtStart });
+    const made = factory({ cols: INITIAL.cols, rows: INITIAL.rows, scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback, appearance: look, screenReaderMode: readerMode, cursorBlink: person.cursorBlink, optionIsMeta: metaAtStart, gpu: person.gpuAcceleration });
     engine = made;
     appliedLook = lookOf(person);
     appliedBehaviour = startBehaviour;
+    appliedGpu = person.gpuAcceleration;
     appliedFamily = look.fontFamily;
     stops.push(preferences.subscribe(preferencesChanged));
     // What changed while the font loaded and the layout was read: nobody listened then.

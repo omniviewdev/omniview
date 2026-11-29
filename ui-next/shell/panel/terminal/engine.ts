@@ -50,6 +50,8 @@ export type EngineOptions = {
    * parses, and it puts a second copy of the visible rows in the document.
    */
   readonly screenReaderMode: boolean;
+  /** The renderer the person chose. Default: `auto`. */
+  readonly gpu?: GpuPolicy | undefined;
   /** Whether the cursor blinks while the emulator has the focus. Default: it does not (idle is zero timers). */
   readonly cursorBlink?: boolean | undefined;
   /** Option is the Meta key. Default: it is not. */
@@ -63,6 +65,12 @@ export type EngineOptions = {
 
 /** The renderer: the DOM's own (`dom`) or the GPU's (`gpu`), which falls back to the first by itself when its context is lost. */
 export type EngineRenderer = 'dom' | 'gpu';
+
+/**
+ * The renderer the person chose (`gpuAcceleration`, #697 step 4). `auto`: the GPU's while the terminal is shown, the DOM's for good after two failures (a lost context, an addon that could not be made). `on`: the GPU's without
+ * that fall back: a failure is tried again at the next showing. `off`: the kill switch: the DOM's renderer for the life of the terminal, and no GPU addon made.
+ */
+export type GpuPolicy = 'auto' | 'on' | 'off';
 
 /** The three switches of a find bar: how the query is read. */
 export type FindOptions = {
@@ -215,6 +223,10 @@ export type Engine = {
    * whoever asked measures the host again then.
    */
   readonly setRenderer: (renderer: EngineRenderer) => Promise<void>;
+  /** Applies the renderer the person chose to the emulator that is there: `off` lets go of the GPU's addon at once and makes none again; `auto` or `on` makes it when the terminal is shown (now, if it is). No new emulator. */
+  readonly setGpuPolicy: (policy: GpuPolicy) => void;
+  /** What the emulator draws with now, and the failures it counted (lost contexts and addons that could not be made): `sticky` is the DOM's renderer for good after two of them with `auto`. */
+  readonly rendererState: () => { readonly renderer: EngineRenderer; readonly failures: number; readonly sticky: boolean };
   /** The name of the input and what it says to a person who cannot see the screen. */
   readonly describe: (label: string, descriptionId: string) => void;
   readonly focus: () => void;
