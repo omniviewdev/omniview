@@ -669,7 +669,7 @@ const defaultDefer = (task) => {
 // ---- the host ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /**
- * @param {{ reveal?: string, tree?: Record<string, string[]>, leaseMs?: number, ringBytes?: number, shell?: string, fail?: 'shell-unavailable' | 'start', busy?: 'unknown' | 'hang', defer?: (task: () => void) => void, faults?: Record<string, boolean> }} [options]
+ * @param {{ reveal?: string, tree?: Record<string, string[]>, leaseMs?: number, ringBytes?: number, shell?: string, fail?: 'shell-unavailable' | 'start', busy?: 'unknown' | 'hang' | 'stopped' | 'jobs' | 'mixed', defer?: (task: () => void) => void, faults?: Record<string, boolean> }} [options]
  *   `leaseMs` is the lease a terminal gets when its page does not say (the probe makes it short where it waits for one to run out); `ringBytes` is `channel_ring_bytes`; `fail` makes the create call fail as the host does (`shell-unavailable` is its
  *   typed 422, `start` its plain start failure); `busy` is what `ChannelTerminalBusy` answers while the shell runs (`unknown`, or no answer at all); `defer` is how a flood yields between two batches.
  */
@@ -1958,19 +1958,23 @@ export function createHost(options = {}) {
   };
 
   const busyOf = (pty) => {
-    if (faults.busyIdle) return { state: 'idle' };
-    if (busyMode === 'unknown') return faults.unknownIdle ? { state: 'idle' } : { state: 'unknown', reason: 'query-failed' };
-    if (faults.busyAlways) return { state: 'busy', pgid: 4242, name: 'sleep' };
-    if (pty.program !== undefined) return { state: 'busy', pgid: 4242, name: pty.program.name };
+    if (faults.busyIdle) return { state: 'idle', cause: 'idle' };
+    if (busyMode === 'unknown') return faults.unknownIdle ? { state: 'idle', cause: 'idle' } : { state: 'unknown', reason: 'query-failed' };
+    // The shell holds the foreground and has jobs below it (`?busy=stopped`: vim after `:stop`; `?busy=jobs`: two in the background; `?busy=mixed`: three, one of them stopped): the host counts them and says so.
+    if (busyMode === 'stopped') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', name: 'vim', jobs: 1, stopped: 1 };
+    if (busyMode === 'jobs') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', jobs: 2, stopped: 0 };
+    if (busyMode === 'mixed') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', jobs: 3, stopped: 1 };
+    if (faults.busyAlways) return { state: 'busy', cause: 'foreground', pgid: 4242, name: 'sleep' };
+    if (pty.program !== undefined) return { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.program.name };
     if (pty.job === undefined) {
       // The shell holds the foreground: a command that it said it started and has not ended is running all the same (a builtin loop), on the shell's word and only with the nonce's proof of its line.
       const running = pty.ring.markScanner?.running();
-      if (running === undefined) return { state: 'idle' };
+      if (running === undefined) return { state: 'idle', cause: 'idle' };
       // Marks add busy and nothing else: the name is the pull fact's.
-      return { state: 'busy' };
+      return { state: 'busy', cause: 'command' };
     }
 
-    return faults.busyNameless ? { state: 'busy', pgid: 4242 } : { state: 'busy', pgid: 4242, name: pty.job.name };
+    return faults.busyNameless ? { state: 'busy', cause: 'foreground', pgid: 4242 } : { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.job.name };
   };
 
   /** The record of the commands the shell's integration told of (`terminal.Commands`): newest 512, oldest first, with the offsets of their output. A terminal with no integration has none. */

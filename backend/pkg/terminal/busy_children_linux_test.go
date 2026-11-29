@@ -48,6 +48,12 @@ func busyWhen(t *testing.T, m *Manager, id string, ok func(Foreground) bool, why
 	}
 }
 
+// requireEnded waits for the process to have ended: gone, or a zombie that its parent (a shell that reaps at its next prompt) has not waited for.
+func requireEnded(t *testing.T, pid int, what string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return ended(pid) }, 10*time.Second, 5*time.Millisecond, "%s (pid %d) is still alive", what, pid)
+}
+
 func idleNow(f Foreground) bool { return f.State == StateIdle }
 
 // holdingChildren is the answer for a shell that holds the foreground and has jobs below it.
@@ -66,13 +72,13 @@ func TestABackgroundJobIsALiveChildThatMakesTheTerminalBusyUntilItEnds(t *testin
 
 	send(t, m, info.ID, "sleep 61001 & echo $! > "+pidFile)
 	job := pidIn(t, pidFile)
-	got := busyWhen(t, m, info.ID, holdingChildren(1, 0), "a background job is a child that a close would end")
-	assert.Equal(t, "sleep", got.Name, "the one job is named")
+	// The job is named for the program once it has executed it: between the fork and the exec it is the shell's copy.
+	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return holdingChildren(1, 0)(f) && f.Name == "sleep" }, "a background job is a child that a close would end, and the one job is named")
 	assert.Zero(t, got.PGID, "no foreground group holds the terminal: the shell does")
 	assert.Empty(t, got.Reason)
 
 	send(t, m, info.ID, "kill %1")
-	requireGone(t, job, "the job that was killed")
+	requireEnded(t, job, "the job that was killed")
 	got = busyWhen(t, m, info.ID, idleNow, "with the job gone the terminal has nothing to lose")
 	assert.Equal(t, CauseIdle, got.Cause)
 	assert.Zero(t, got.Jobs)
@@ -90,11 +96,10 @@ func TestAStoppedProgramIsALiveChildCountedAsStopped(t *testing.T) {
 	}, "the program holds the foreground first")
 	require.NoError(t, m.Write(info.ID, 0, []byte{0x1a})) // Ctrl+Z
 
-	got := busyWhen(t, m, info.ID, holdingChildren(1, 1), "a stopped program is a child that a close would end")
-	assert.Equal(t, "sleep", got.Name)
+	busyWhen(t, m, info.ID, func(f Foreground) bool { return holdingChildren(1, 1)(f) && f.Name == "sleep" }, "a stopped program is a child that a close would end, and it is named")
 
 	send(t, m, info.ID, "kill -KILL %1")
-	requireGone(t, job, "the stopped program that was killed")
+	requireEnded(t, job, "the stopped program that was killed")
 	busyWhen(t, m, info.ID, idleNow, "with the stopped program gone the terminal has nothing to lose")
 }
 
@@ -108,8 +113,7 @@ func TestAVimThatWasStoppedIsAStoppedChildNamedVim(t *testing.T) {
 	busyWhen(t, m, info.ID, func(f Foreground) bool { return f.State == StateBusy && f.Name == "vim" }, "vim holds the foreground")
 	require.NoError(t, m.Write(info.ID, 0, []byte(":stop\r")))
 
-	got := busyWhen(t, m, info.ID, holdingChildren(1, 1), "a vim that was stopped is a child that a close would end")
-	assert.Equal(t, "vim", got.Name)
+	busyWhen(t, m, info.ID, func(f Foreground) bool { return holdingChildren(1, 1)(f) && f.Name == "vim" }, "a vim that was stopped is a child that a close would end, and it is named")
 
 	send(t, m, info.ID, "kill -KILL %1")
 	busyWhen(t, m, info.ID, idleNow, "with vim gone the terminal has nothing to lose")
@@ -155,9 +159,8 @@ func TestABuiltinLoopIsTheShellItselfAndHasNoChildren(t *testing.T) {
 func TestAShellReplacedByExecIsAProgramThatHoldsTheForeground(t *testing.T) {
 	m, info := busyManager(t)
 	send(t, m, info.ID, "exec sleep 61006")
-	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.State == StateBusy }, "the program that took the shell's place holds the terminal")
-	assert.Equal(t, CauseForeground, got.Cause)
-	assert.Equal(t, "sleep", got.Name)
+	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.Cause == CauseForeground && f.Name == "sleep" }, "the program that took the shell's place holds the terminal, and it is named")
+	assert.Equal(t, StateBusy, got.State)
 	assert.Zero(t, got.Jobs)
 }
 
@@ -237,6 +240,39 @@ func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
 	})
 }
 
+// What is said when the rows could not be read whole: an idle answer needs a table that was read, and a child that is seen is a child whatever else was not.
+func TestTheFactAboutChildrenSaysUnknownWhereItCouldNotLookAndNeverIdle(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
+	job := procInfo{pid: 101, ppid: 100, pgid: 101, session: 100, start: 9, tty: 0, state: 'T'}
+	idle := Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
+	name := func(pgid int) string { return "job" + strconv.Itoa(pgid) }
+	t.Run("a table that could not be read at all is not nothing", func(t *testing.T) {
+		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: false}, false, 100, name)
+		assert.Equal(t, UnknownForeground(ReasonQueryFailed), got)
+	})
+	t.Run("a table with a row of the user's own that could not be read is not whole: no children seen are not no children", func(t *testing.T) {
+		got := childrenFact(idle, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: false}, true, 100, name)
+		assert.Equal(t, UnknownForeground(ReasonQueryFailed), got)
+	})
+	t.Run("a table without the shell that is whole says the shell has nothing below it", func(t *testing.T) {
+		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: true}, true, 100, name)
+		assert.Equal(t, idle, got)
+	})
+	t.Run("a child that was seen is a child, whatever was not", func(t *testing.T) {
+		got := childrenFact(idle, snapshot{members: []procInfo{shell, job}, session: 100, tty: 0, complete: false}, true, 100, name)
+		assert.Equal(t, Foreground{State: StateBusy, Cause: CauseChildren, Name: "job101", PGID: 0, Jobs: 1, Stopped: 1, Reason: ""}, got)
+	})
+	t.Run("what is already unknown stays so, and what is already busy is not asked", func(t *testing.T) {
+		unknown := UnknownForeground(ReasonQueryFailed)
+		assert.Equal(t, unknown, childrenFact(unknown, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: true}, true, 100, name))
+	})
+	t.Run("a process that is the shell's pid and not the shell that was started is not looked below", func(t *testing.T) {
+		other := procInfo{pid: 555, ppid: 1, pgid: 555, session: 555, start: 1, tty: 0, state: 'S'}
+		got := childrenFact(idle, snapshot{members: []procInfo{other, job}, session: 100, tty: 0, complete: true}, true, 100, name)
+		assert.Equal(t, idle, got, "the rows of a process that is not the shell are not the shell's children")
+	})
+}
+
 // The end state: a hundred terminals with a job, a stopped job and a close leave no process, no pty and no goroutine more than the first left.
 func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testing.T) {
 	quietHome(t)
@@ -259,8 +295,8 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 		return info.PID, job
 	}
 	warmShell, warmJob := cycle(t.TempDir())
-	requireGone(t, warmShell, "the warm-up shell")
-	requireGone(t, warmJob, "the warm-up job")
+	requireEnded(t, warmShell, "the warm-up shell")
+	requireEnded(t, warmJob, "the warm-up job")
 	startPtys, startGoroutines := ptyDescriptors(t), settleGoroutines()
 	cycles := 100
 	if testing.Short() {
@@ -273,7 +309,7 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 		pids = append(pids, shellPid, job)
 	}
 	for _, pid := range pids {
-		requireGone(t, pid, "a process of a terminal that was closed")
+		requireEnded(t, pid, "a process of a terminal that was closed")
 	}
 	assert.Empty(t, m.running(), "no session is left")
 	assert.Equal(t, startPtys, ptyDescriptors(t), "no pty descriptor is left")

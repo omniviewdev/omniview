@@ -1002,8 +1002,8 @@ describe('the calls that name a terminal', () => {
 
   it('busy answers what the host answers', async () => {
     const r = rig({ saved: { t1: CAP } });
-    r.answers.busy = { state: 'busy', name: 'sleep' };
-    await expect(r.channels.busy('t1')).resolves.toEqual({ state: 'busy', name: 'sleep' });
+    r.answers.busy = { state: 'busy', cause: 'foreground', name: 'sleep' };
+    await expect(r.channels.busy('t1')).resolves.toEqual({ state: 'busy', cause: 'foreground', name: 'sleep' });
     expect(r.calls).toEqual([['ChannelTerminalBusy', CAP]]);
   });
 

@@ -702,7 +702,7 @@ describe('the file links', () => {
     });
 
     it.each<[string, TerminalBusy]>([
-      ['a program holds the foreground (ssh, a container exec)', { state: 'busy', name: 'ssh' }],
+      ['a program holds the foreground (ssh, a container exec)', { state: 'busy', cause: 'foreground', name: 'ssh' }],
       ['the host cannot say what runs', { state: 'unknown' }],
     ])('asks the host nothing while %s: the answer would be about this machine\'s disk, and there are no links', async (_what, state) => {
       const rig = mountFiles({ state, table: { 'a.go:1': SRC } });
@@ -827,7 +827,7 @@ describe('the file links', () => {
     });
 
     it('lists nothing while a program holds the foreground, and asks the host nothing about the lines', async () => {
-      const rig = mountFiles({ state: { state: 'busy', name: 'ssh' }, candidates: [{ row: 0, texts: ['a.go:1'] }], table: { 'a.go:1': SRC } });
+      const rig = mountFiles({ state: { state: 'busy', cause: 'foreground', name: 'ssh' }, candidates: [{ row: 0, texts: ['a.go:1'] }], table: { 'a.go:1': SRC } });
       await act(async () => {
         await rig.links().files?.warm();
       });

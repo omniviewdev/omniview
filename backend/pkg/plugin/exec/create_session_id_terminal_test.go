@@ -46,9 +46,16 @@ func (fx *terminalFixture) requireStillTheLocalTerminal(id string, plugin *aKeep
 	require.True(fx.t, found, "the host still has a record for the terminal")
 	require.True(fx.t, record.local, "and it is the record of a local shell")
 
-	busy, err := fx.wrapper.IsBusy(id)
-	require.NoError(fx.t, err)
-	require.Equal(fx.t, terminal.StateIdle, busy.State, "the host asks the shell, and is not told 'unknown: remote'")
+	// The host asks the shell, and is not told 'unknown: remote'. A shell that has just started is still running its startup: what it forks
+	// there (a pipeline in a profile, the first fork before the exec) makes the answer busy for a moment, so it is awaited to be idle.
+	var busy terminal.Foreground
+	require.Eventually(fx.t, func() bool {
+		var err error
+		busy, err = fx.wrapper.IsBusy(id)
+		require.NoError(fx.t, err)
+		require.NotEqual(fx.t, terminal.StateUnknown, busy.State, "the host asks the shell, and is not told 'unknown' (the answer was %+v)", busy)
+		return busy.State == terminal.StateIdle
+	}, 20*time.Second, 5*time.Millisecond, "the shell is idle once it has started")
 
 	require.NoError(fx.t, fx.wrapper.WriteTerminal(id, 0, []byte("echo alive-$((40+2))\n")))
 	require.Eventually(fx.t, func() bool { return strings.Contains(fx.output(id), "alive-42") }, 20*time.Second, 5*time.Millisecond)

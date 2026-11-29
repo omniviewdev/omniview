@@ -1093,23 +1093,20 @@ func (m *Manager) DeliveryCredit(sessionID string) Credit {
 	return Credit{flow: s.flow}
 }
 
-// Busy says whether a program other than the shell holds the terminal's foreground: the foreground
-// process group of the pty (TIOCGPGRP on its master) against the shell's own. A background job does
-// not hold it. Nothing polls: the answer is read when it is asked for.
+// Busy says whether the terminal holds something a close would end, and why (holding): a program in the foreground process group of
+// the pty (TIOCGPGRP on its master, against the shell's own), a command the shell said is running, or a live child of the shell in a
+// group of its own (a job that is stopped or in the background). Nothing polls: the answer is read when it is asked for.
 func (m *Manager) Busy(sessionID string) (Foreground, error) {
 	s, err := m.live(sessionID)
 	if err != nil {
 		return Foreground{}, err
 	}
-	shell, group, known := s.groups()
+	fg := s.holding()
 	if s.ending.Load() {
 		// The session ended while it was asked: the descriptor is closed, or about to be.
 		return Foreground{}, apperror.SessionNotFound(sessionID)
 	}
-	if !known {
-		return s.withMarks(UnknownForeground(ReasonQueryFailed)), nil
-	}
-	return s.withMarks(foregroundOf(shell, group)), nil
+	return fg, nil
 }
 
 // groups reads the shell's process group and the pty's foreground group. It reports false when the
@@ -1123,9 +1120,9 @@ func (s *session) groups() (int, int, bool) {
 // foregroundOf compares the foreground group with the shell's.
 func foregroundOf(shellGroup, foreground int) Foreground {
 	if foreground == shellGroup {
-		return Foreground{State: StateIdle, Name: "", PGID: 0, Reason: ""}
+		return Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
-	return Foreground{State: StateBusy, Name: processName(foreground), PGID: foreground, Reason: ""}
+	return Foreground{State: StateBusy, Cause: CauseForeground, Name: processName(foreground), PGID: foreground, Jobs: 0, Stopped: 0, Reason: ""}
 }
 
 // Cwd says which directory the shell is in now: its own current working directory, read from the system

@@ -389,6 +389,7 @@ func TestACommandRunsFromItsStartMarkToItsEndMark(t *testing.T) {
 		busy, busyErr := k.f.m.ChannelBusy(k.info.Cap)
 		require.NoError(t, busyErr)
 		assert.Equal(t, StateBusy, busy.State, "the shell holds the foreground and a command runs: the shell said so")
+		assert.Equal(t, CauseCommand, busy.Cause)
 		assert.Empty(t, busy.Name, "marks add busy, never a name that the pull fact has not: the first word of a line can be an assignment")
 		record, recordErr := k.f.m.ChannelCommands(k.info.Cap)
 		require.NoError(t, recordErr)
@@ -577,13 +578,14 @@ func TestMarksNeverRemoveWhatTheForegroundFactKnows(t *testing.T) {
 	k := newMarked(t)
 	s := k.f.m.chanOf(t, k.info)
 	k.print(osc("133;A") + osc("133;B") + "make\r\n" + osc("633;E;FOO\\x3d1\\x20make;"+k.nonce) + osc("133;C"))
-	pull := Foreground{State: StateBusy, Name: "sleep", PGID: 4242, Reason: ""}
+	pull := Foreground{State: StateBusy, Cause: CauseForeground, Name: "sleep", PGID: 4242, Jobs: 0, Stopped: 0, Reason: ""}
 	guarded(t, "marks-keep-pull-fact", func() {
 		assert.Equal(t, pull, s.withMarks(pull))
 	})
 	guarded(t, "busy-from-marks", func() {
-		idle := s.withMarks(Foreground{State: StateIdle, Name: "", PGID: 0, Reason: ""})
+		idle := s.withMarks(Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""})
 		assert.Equal(t, StateBusy, idle.State)
+		assert.Equal(t, CauseCommand, idle.Cause, "the shell said so")
 		assert.Empty(t, idle.Name)
 	})
 }

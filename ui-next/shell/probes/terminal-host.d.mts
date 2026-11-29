@@ -60,7 +60,7 @@ export type HostOptions = {
   /** The synthetic shell has the shell integration: it prints marks with a nonce (`nonceOf`), and the terminals carry the marks frame to a page that asks. */
   integration?: boolean;
   fail?: 'shell-unavailable' | 'start';
-  busy?: 'unknown' | 'hang';
+  busy?: 'unknown' | 'hang' | 'stopped' | 'jobs' | 'mixed';
   defer?: (task: () => void) => void;
   faults?: Record<string, boolean>;
 };

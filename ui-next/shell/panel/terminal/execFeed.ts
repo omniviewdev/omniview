@@ -332,7 +332,13 @@ function endOf(data: unknown): TerminalFeedSnapshot {
   return exit === undefined ? { state: 'ended' } : { state: 'ended', exit };
 }
 
-/** What runs in the session, from the host's answer (`terminal.Foreground`, docs/ui-next/status/T1-go.md 2.3): anything the page cannot read is `unknown`, which a close treats as "ask". */
+/** A count the host made: a whole number of at least `least`, or nothing. */
+const counted = (value: unknown, least: number): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value >= least ? value : undefined);
+
+/**
+ * What runs in the session, from the host's answer (`terminal.Foreground`, docs/ui-next/status/T1-go.md 2.3): the state and why. Anything the page cannot read, a busy with no cause it knows or with a count that is no count, is
+ * `unknown`, which a close treats as "ask". The page infers nothing: the host says a program holds the foreground (`foreground`), the shell said a command runs (`command`), or the shell has jobs below it (`children`, counted).
+ */
 function busyOf(answer: unknown): TerminalBusy {
   if (typeof answer !== 'object' || answer === null) {
     return UNKNOWN;
@@ -343,9 +349,28 @@ function busyOf(answer: unknown): TerminalBusy {
     return IDLE;
   }
 
-  if (state === 'busy') {
-    const name = worded(Reflect.get(answer, 'name'));
-    return name === undefined ? { state: 'busy' } : { state: 'busy', name };
+  if (state !== 'busy') {
+    return UNKNOWN;
+  }
+
+  const cause: unknown = Reflect.get(answer, 'cause');
+  const name = worded(Reflect.get(answer, 'name'));
+  if (cause === 'foreground') {
+    return name === undefined ? { state: 'busy', cause } : { state: 'busy', cause, name };
+  }
+
+  if (cause === 'command') {
+    return { state: 'busy', cause };
+  }
+
+  if (cause === 'children') {
+    const jobs = counted(Reflect.get(answer, 'jobs'), 1);
+    const stopped = counted(Reflect.get(answer, 'stopped') ?? 0, 0);
+    if (jobs === undefined || stopped === undefined || stopped > jobs) {
+      return UNKNOWN;
+    }
+
+    return name === undefined ? { state: 'busy', cause, jobs, stopped } : { state: 'busy', cause, jobs, stopped, name };
   }
 
   return UNKNOWN;
@@ -660,12 +685,11 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   /** A stream was ever opened for this feed: from then on another stream may have taken the terminal, and only the stream (or the lease) may end it. */
   let everConnected = false;
   let retry: Timer | undefined;
-  /** The marks of the shell's integration taken so far, oldest first, the end offset of the last one, what a command start said runs (the producer's word), and the list the feed hands out until a mark comes. */
+  /** The marks of the shell's integration taken so far, oldest first, the end offset of the last one, and the list the feed hands out until a mark comes. */
   let marks: TerminalMark[] = [];
   let markedEnd = -1;
   let historicalFrom = 0;
   let historicalEnd = 0;
-  let running = false;
   let markList: readonly TerminalMark[] | undefined;
   /** What the host said of the shell integration; whether a mark the nonce vouched for has come (the shell proved itself: it stays so, the screen being brought afresh does not undo it); the last command that finished live; and the start whose line the shell proved, for the command the next end mark belongs to. */
   let integration: TerminalIntegration | undefined;
@@ -1241,8 +1265,8 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
 
   /**
    * The marks of the shell's integration, in the order of the output. A mark is taken once: the host sends again the one that ends at the offset a stream came back from (it may have cut after the bytes and before the frame), so a mark
-   * that ends at or before the last one taken is one the feed has. What runs is the host's word: a command start whose line the shell proved (`nonce`) is a command running until an end mark comes; a start that anything could have
-   * printed is not (the host holds the nonce, the page never decides trust).
+   * that ends at or before the last one taken is one the feed has. What runs is the host's word, asked for when the person closes (`busy`): a command start the page saw makes nothing busy here (the
+   * host holds the nonce, the page never decides trust).
    */
   const onMarks = (frame: unknown) => {
     if (!streaming) {
@@ -1282,12 +1306,6 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
 
       if (mark.kind === 'command-start') {
         lastStart = mark.id === undefined ? undefined : { id: mark.id, command: mark.trust === 'nonce' ? mark.command : undefined };
-      }
-
-      if (mark.kind === 'command-start' && mark.trust === 'nonce') {
-        running = true;
-      } else if (mark.kind === 'command-end' || mark.kind === 'prompt-start') {
-        running = false;
       }
 
       // A command finished LIVE is news: the marks of a replay (a reload, a reconnect that lost bytes) are of commands that finished before the page came.
@@ -1352,7 +1370,6 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   const forgetMarks = (from: number) => {
     marks = [];
     markedEnd = from;
-    running = false;
     lastStart = undefined;
     markList = undefined;
   };
@@ -1721,18 +1738,6 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     busy: async () => {
       if (closed() || left || status.state !== 'running') {
         return IDLE;
-      }
-
-      // The shell said a command is running: busy, even when the host's pull fact says idle (the shell itself holds the foreground while a builtin loops). The host's fact is asked all the same and wins when it is busy: it
-      // knows the program's name, which the marks do not (the first word of a line can be an assignment).
-      if (running) {
-        try {
-          const pulled = busyOf(await channels.busy(id));
-          return pulled.state === 'busy' ? pulled : { state: 'busy' };
-        } catch (error) {
-          // A terminal the host says is gone has nothing running in it, whatever a mark said; any other failure of the question keeps what the shell said.
-          return channels.isGone(error) ? IDLE : { state: 'busy' };
-        }
       }
 
       try {

@@ -105,7 +105,7 @@ func (s *session) withMarks(fg Foreground) Foreground {
 	}
 	// Marks add busy and nothing else: the name and the process group are the pull fact's, which knows none here. The first word of a line can be an
 	// assignment (`FOO=1 make`), so it is not made a name.
-	return Foreground{State: StateBusy, Name: "", PGID: 0, Reason: ""}
+	return Foreground{State: StateBusy, Cause: CauseCommand, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 }
 
 // commands is the record of the terminal, read in one step with the output's length.

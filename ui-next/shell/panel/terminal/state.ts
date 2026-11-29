@@ -277,7 +277,7 @@ export type CloseQuestion = { readonly title: string; readonly body: string; rea
 /**
  * The question a close of this session asks, or nothing, given what the producer says runs in it (`busy`, asked when the person closes: the host's `IsBusy`). It asks for a session that RUNS unless the producer says
  * that nothing runs in it but the shell at its prompt (`idle`): the shell itself is a running process, so a producer that cannot say (no answer, or `unknown`) gets the truthful general question. A producer that
- * names the program gets it named. A session that has not started, has ended or has failed has nothing to end.
+ * names the program, or says that jobs are stopped or run in the background, and how many, gets it worded as it said. A session that has not started, has ended or has failed has nothing to end.
  */
 export function closeQuestionOf(snapshot: TerminalFeedSnapshot | undefined, busy?: TerminalBusy  ): CloseQuestion | undefined {
   if (snapshot?.state !== 'running' || busy?.state === 'idle') {
@@ -290,6 +290,21 @@ export function closeQuestionOf(snapshot: TerminalFeedSnapshot | undefined, busy
     return { title, body: 'This ends the terminal session. Programs it left running in the background may keep running.', confirm };
   }
 
-  const who = busy.name === undefined || busy.name.trim() === '' ? 'A program' : busy.name.trim();
-  return { title, body: `${who} is running in this terminal. This ends the terminal session and stops it.`, confirm };
+  if (busy.cause === 'command') {
+    return { title, body: 'A command is running in this terminal. This ends the terminal session and stops it.', confirm };
+  }
+
+  const name = busy.name === undefined || busy.name.trim() === '' ? undefined : busy.name.trim();
+  if (busy.cause === 'foreground') {
+    return { title, body: `${name ?? 'A program'} is running in this terminal. This ends the terminal session and stops it.`, confirm };
+  }
+
+  // The shell holds the foreground and has jobs below it: the producer counted them, and told how many are stopped.
+  if (busy.jobs === 1) {
+    const state = busy.stopped === 1 ? 'is stopped' : 'is running in the background';
+    return { title, body: `${name ?? 'A job'} ${state} in this terminal. This ends the terminal session and stops it.`, confirm };
+  }
+
+  const state = busy.stopped === 0 ? 'are running' : busy.stopped === busy.jobs ? 'are stopped' : 'are running or stopped';
+  return { title, body: `${busy.jobs} jobs ${state} in this terminal. This ends the terminal session and stops them.`, confirm };
 }

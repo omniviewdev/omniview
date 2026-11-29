@@ -30,6 +30,20 @@ const listingSupported = true
 // sessionKeyIsStable: see lineage.stableSession.
 const sessionKeyIsStable = false
 
+// sstop is the P_stat of a process that a signal stopped.
+const sstop = 4
+
+// exited says that a process is one that has exited and is only waiting to be reaped: the table leaves those out, and no row says so.
+func exited(byte) bool { return false }
+
+// stateOf is the system's letter for what a process is doing, as far as the host reads it: a stop is 'T', the same letter Linux gives it.
+func stateOf(p *unix.KinfoProc) byte {
+	if p.Proc.P_stat == sstop {
+		return 'T'
+	}
+	return 0
+}
+
 // processTable lists the processes with one sysctl.
 func processTable() ([]procInfo, bool) {
 	procs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
@@ -43,7 +57,7 @@ func processTable() ([]procInfo, bool) {
 			continue
 		}
 		table = append(table, procInfo{
-			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(p), start: startOf(p), tty: sessionOf(p), state: 0,
+			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(p), start: startOf(p), tty: sessionOf(p), state: stateOf(p),
 		})
 	}
 	return table, true

@@ -363,20 +363,17 @@ func (m *Manager) CloseChannel(presented string) error {
 	return nil
 }
 
-// ChannelBusy says whether a program other than the shell holds the foreground of a channel terminal.
+// ChannelBusy says whether a channel terminal holds something a close would end, and why (Busy).
 func (m *Manager) ChannelBusy(presented string) (Foreground, error) {
 	s, err := m.liveByCapability(presented)
 	if err != nil {
 		return Foreground{}, err
 	}
-	shell, group, known := s.groups()
+	fg := s.holding()
 	if s.ending.Load() {
 		return Foreground{}, ChannelNotFound()
 	}
-	if !known {
-		return s.withMarks(UnknownForeground(ReasonQueryFailed)), nil
-	}
-	return s.withMarks(foregroundOf(shell, group)), nil
+	return fg, nil
 }
 
 // ChannelCwd says which directory the shell of a channel terminal is in now.
