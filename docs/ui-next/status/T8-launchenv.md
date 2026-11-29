@@ -17,6 +17,19 @@
 - `main_launch_environment_test.go`: an AST pin that the first statement of `main` is `shellenv.RememberLaunchEnvironment()` and `main.go` has no `init`; five faulty sources turn it red.
 - Test setup: terminal managers of tests use `liveEnvironment`; exec has a `TestMain` that records one with a throwaway HOME.
 
+## Review round (ReviewLaunchEnv: MERGE on `946531b2f`)
+
+Red `0cf270ced` (tests only), green `125567a48`.
+
+| Finding | Fix |
+|---|---|
+| P3: the refusal's detail repeated the page's opening clause | Detail is "Restart Omniview."; `state.test.ts` passes the real detail |
+| P3: the pin read only `main.go` | Parses every non-test file of every build tag; rejects an `init` or package variable initializer that sets, unsets or clears the environment; planted holes (in `main.go`, in another file, a variable initializer) are controls; the e2e `init` only reads the environment and is allowed |
+| P3: comment said the MCP token is added after launch | It arrives at launch; the `WAILS_` deny-list keeps it out |
+| In scope: the macOS login probe ran the login shell with the unfiltered launch environment | `Capture` starts the shell from the launch environment minus `HostPrivate`; test runs a real `sh -l` whose profile dumps its environment (not darwin-only; red first) |
+
+`hostPrivate`'s tables moved from `backend/pkg/terminal/env.go` to `internal/shellenv/private.go` as `shellenv.HostPrivate`; the terminal's `hostPrivate` delegates to it, so one list serves the shell and the probe. Host secrets reaching other child processes: #826.
+
 ## Not done
 
 The red test of the page words was not seen red separately. The `e2eapplication` adapter has an `init` (test tag, starts no shell) that the pin does not cover.
