@@ -401,7 +401,16 @@ func cpuTime(t *testing.T, pid int) time.Duration {
 // heapInUse is the live heap after two collections, when nothing allocates while it is read. A goroutine that allocates meanwhile (a
 // pump that reads a flood) is counted for what it allocated during the collections and since: the reading then grows with the time the
 // machine takes to run them, and not with what anything keeps.
+// waitForNoScan waits until no close ladder is reading the process table: a scan holds the table in the heap and a few descriptors of
+// /proc for a moment, and a reading of either taken then would measure the scan and not what the host keeps.
+func waitForNoScan() {
+	for deadline := time.Now().Add(settle); scansRunning.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func heapInUse() uint64 {
+	waitForNoScan()
 	runtime.GC()
 	runtime.GC()
 	var stats runtime.MemStats

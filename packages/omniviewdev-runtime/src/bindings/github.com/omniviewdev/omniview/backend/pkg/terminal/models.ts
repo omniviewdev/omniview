@@ -999,7 +999,7 @@ export class Limits {
 
     /**
      * HangupGraceMs is how long a closing session gets, in milliseconds, between the hangup it is sent
-     * and the kill.
+     * and the kill (the terminate comes at HangupTerm, between them).
      */
     "hangup_grace_ms": number;
 

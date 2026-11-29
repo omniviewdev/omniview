@@ -247,6 +247,7 @@ func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 
 func openDescriptors(t *testing.T) int {
 	t.Helper()
+	waitForNoScan()
 	entries, err := os.ReadDir("/dev/fd")
 	require.NoError(t, err)
 	return len(entries)

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Negative controls of the close ladder (#698 item 3): each puts one fault in a scratch copy of one file and runs the named test
+# with `go test -overlay`; the worktree is never touched. A control passes when the named test is RED, by its own assertion.
+# Run from the worktree root:  bash docs/ui-next/status/T8-ladder/mutations.sh.txt [CONTROL-NAME ...]  (no name: all)
+set -u
+only="$*"
+export GOWORK=off GOTOOLCHAIN=local
+root=$(pwd)
+pkg=./backend/pkg/terminal
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# The script's status is 0 only when every control that ran was detected by a test it names: a missing anchor, a fault that survives
+# and a run that failed without one of the named tests failing (a build error, a timeout) each make it nonzero.
+bad=0
+
+# control NAME FILE PYTHON-REPLACE-OLD PYTHON-REPLACE-NEW TESTREGEX
+control() {
+	local name=$1 file=$2 old=$3 new=$4 tests=$5
+	if { [ -n "${only:-}" ] && [[ " $only " != *" $name "* ]]; }; then return; fi
+	if ! python3 - "$root/backend/pkg/terminal/$file" "$scratch/$file" "$old" "$new" <<'PY'
+import sys
+src, dst, old, new = sys.argv[1:5]
+text = open(src).read()
+assert old in text, "the anchor is gone: " + old
+open(dst, "w").write(text.replace(old, new, 1))
+PY
+	then
+		echo "CONTROL $name: ANCHOR MOVED"
+		bad=1
+		return
+	fi
+	printf '{"Replace":{"%s":"%s"}}' "$root/backend/pkg/terminal/$file" "$scratch/$file" >"$scratch/overlay.json"
+	if go test -overlay "$scratch/overlay.json" -run "$tests" -count=1 "$pkg" >"$scratch/out.txt" 2>&1; then
+		echo "CONTROL $name: NOT DETECTED (the tests passed with the fault)"
+		bad=1
+		return
+	fi
+	local failed
+	failed=$(grep -E '^--- FAIL' "$scratch/out.txt" | sed 's/^--- FAIL: //; s/ (.*//')
+	if [ -n "$failed" ] && grep -Eq "$tests" <<<"$failed"; then
+		echo "CONTROL $name: detected: $(tr '\n' ' ' <<<"$failed")"
+	else
+		echo "CONTROL $name: INCONCLUSIVE (the run failed and none of the named tests did: $(head -c 200 "$scratch/out.txt" | tr '\n' ' '))"
+		bad=1
+	fi
+}
+
+control no-terminate-step ladder.go 'l.clock.AfterFunc(l.term, func() { l.step(syscall.SIGTERM) }),' 'l.clock.AfterFunc(l.term, func() {}),' 'TestTheLadderSends|TestTheCloseLadderHangsUp'
+control kill-at-the-term-instant ladder.go 'l.clock.AfterFunc(l.grace, func() { l.step(syscall.SIGKILL) })' 'l.clock.AfterFunc(l.term, func() { l.step(syscall.SIGKILL) })' 'TestTheLadderSends'
+control ladder-stops-with-the-shell ladder.go '		if l.empty() {
+			l.stop()
+		}' '		l.stop()' 'TestALadderWhoseShellEnded|TestTheCloseLadderKillsAChild'
+control no-session-scan ladder.go 'inSession := sessionOpen && l.session != 0' 'inSession := !sessionOpen && false && l.session != 0' 'TestALineage'
+control reused-pid-trusted ladder.go '(wasSeen && kept.start == p.start)' '(wasSeen && kept.start == kept.start)' 'TestALineage'
+control shell-start-ignored ladder.go '(l.shellStart == 0 || p.start == l.shellStart)' 'true' 'TestALineageDoesNotTakeAProcessThatHasTheShellsPid'
+control signalled-twice ladder.go '		if _, covered := groups[p.pgid]; covered && l.owned(p) {
+			continue
+		}' '		_ = groups' 'TestALineageSignalsTheSession'
+control no-identity-recheck ladder.go '	if l.startOf == nil {' '	if true {' 'TestALineageDoesNotSignalAProcessThatWasReplaced'
+control session-trusted-when-empty ladder.go '	if len(members.byPid) == 0 {' '	if false {' 'TestALineageForgetsItsSession'
+control no-holder-scan ladder.go '	if l.holders == nil {' '	if true {' 'TestALineageTakesAProcess|TestTheCloseLadderKillsADaemon'
+control shutdown-does-not-wait manager.go '	m.awaitLadders()
+}' '}' 'TestShutdownWaitsForTheLadder'
+control no-descendants ladder.go '			if _, parent := m.byPid[p.ppid]; parent && m.add(p) {
+				grown = true
+			}' '			_ = p' 'TestTheCloseLadderKillsAChildThatLeftTheSession'
+control no-group-kill ladder.go '			l.deliver(-group, sig, cont)' '			_ = group' 'TestALineage'
+control master-never-closed manager.go '	_ = s.master.Close()
+	// What a page that comes back needs' '	// What a page that comes back needs' 'TestAThousandOpenAndCloseCycles'
+control holders-by-device-number-only proctable_linux.go 'found && got == want {' 'found && got.rdev == want.rdev {' 'TestScanHoldersComparesTheDevice|TestTheCloseLadderLeavesAProcessThatHoldsTheSameNumber'
+control holder-of-another-terminal-taken ladder.go 'isHolder := held && (p.tty == 0 || p.tty == tty)' 'isHolder := held && (p.tty == 0 || p.tty == tty || p.tty != 0)' 'TestALineageTakesAHolder|TestTheCloseLadderNeverEndsAnotherTerminals'
+control session-key-kept-after-the-shell ladder.go 'sessionOpen := shellLives || (l.stableSession && l.sessionHeld(table))' 'sessionOpen := true' 'TestALineageNeverSignalsATerminalThatTookTheSessionKey'
+control term-at-1400ms types.go 'HangupTerm = 500 * time.Millisecond' 'HangupTerm = 1400 * time.Millisecond' 'TestTheCloseLadderIsDue'
+control grace-at-1s types.go 'HangupGrace = 1500 * time.Millisecond' 'HangupGrace = 1000 * time.Millisecond' 'TestTheCloseLadderIsDue'
+control kill-at-the-term-instant-in-hangup manager.go 'go s.hangup(HangupTerm, HangupGrace)' 'go s.hangup(HangupTerm, HangupTerm)' 'TestTheCloseLadderIsDue'
+control rungs-not-ordered ladder.go 'func (l *ladder) step(sig syscall.Signal) {
+	l.delivery.Lock()
+	defer l.delivery.Unlock()' 'func (l *ladder) step(sig syscall.Signal) {' 'TestALadderDeliversTheTerminateOnlyAfter'
+control unreadable-table-is-empty ladder.go 'return ok && len(members) == 0' 'return (ok || true) && len(members) == 0' 'TestALineageThatCannotReadTheTable'
+control group-of-a-holder-signalled ladder.go 'if l.owned(p) && p.pgid > 1 && p.pgid != own {' 'if p.pgid > 1 && p.pgid != own {' 'TestALineageDoesNotSignalTheGroupOfAHolder|TestALineageTakesAProcessThatHolds|TestALineageSignalsTheSession'
+control identity-looked-at-once ladder.go '		if l.same(p) {
+			l.deliver(p.pid, sig, cont)
+		}' '		{
+			l.deliver(p.pid, sig, cont)
+		}' 'TestALineageLooksAtEachProcessRightBeforeItsOwnSignal'
+control stable-session-ignored ladder.go 'sessionOpen := shellLives || (l.stableSession && l.sessionHeld(table))' 'sessionOpen := shellLives' 'TestALineageOnAStableSessionKey'
+control ladder-book-not-read manager.go 'running := m.ladders.pending()' 'running := []chan struct{}(nil)' 'TestShutdownWaitsForALadderWhoseSession'
+control negative-tty-row-dropped proctable_linux.go 'e4 != nil || e5 != nil {' 'e4 != nil || e5 != nil || ttySigned < 0 {' 'TestAStatRowWhoseTtyNumber'
+
+exit $bad

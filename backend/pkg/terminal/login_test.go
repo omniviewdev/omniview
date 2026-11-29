@@ -275,7 +275,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 		send(t, m, info.ID, "echo ready-$((40+2))")
 		sink.waitFor(t, info.ID, "ready-42")
 		s := m.session(t, info.ID)
-		go s.hangup(time.Hour)
+		go s.hangup(time.Hour, time.Hour)
 		select {
 		case <-s.exited:
 		case <-time.After(30 * time.Second):
@@ -324,7 +324,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 		// The hangup, and a grace that does not come: what ignores it lives. The wait for what the program printed
 		// is for an event; the one after it, that nothing ended, can only get weaker on a busy machine.
 		s := m.session(t, info.ID)
-		go s.hangup(time.Hour)
+		go s.hangup(time.Hour, time.Hour)
 		sink.waitFor(t, info.ID, "got-hup-42")
 		select {
 		case <-s.exited:

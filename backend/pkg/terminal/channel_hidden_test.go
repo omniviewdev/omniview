@@ -101,6 +101,13 @@ func TestAChildNeverBlocksWhenNoReaderTakesAFrame(t *testing.T) {
 	// long the machine took to run the collections and the reading, and not what the host keeps (a loaded CI runner measured 1.8 MB
 	// for the 0.4 MB that is kept). CloseChannel returns when the pump has finished and the child is gone.
 	require.NoError(t, m.CloseChannel(info.Cap))
+	// The close ladder looks once more for what is left of the terminal after its shell has ended (a table of the system's processes,
+	// alive for a moment): the reading is taken once it has finished, so that it measures what the host keeps and not that scan.
+	select {
+	case <-s.ladderDone:
+	case <-time.After(settle):
+		require.FailNow(t, "the close ladder never finished after the shell had ended")
+	}
 	after := heapInUse()
 	bound := ring + 5*chunkBytes
 	grew := int64(after) - int64(before)
