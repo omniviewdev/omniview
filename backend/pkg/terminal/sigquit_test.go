@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -21,10 +22,41 @@ import (
 // hung host; Ctrl+\ typed into a terminal still reaches the program in front as SIGQUIT, because the pty's line discipline sends it,
 // not the host; SIGTERM and SIGINT sent to the host are still forwarded to the shells.
 
-// recordingScript is a bash script that records the signals it is sent in the file `record` and says it is ready in `ready`. Its sleep
-// ignores them, so that only the script's own traps are seen. bash, because dash defers a trap until its wait ends.
-func recordingScript(record, ready string) string {
-	return `trap "echo QUIT >> ` + record + `" QUIT; trap "echo TERM >> ` + record + `; exit 0" TERM; (trap "" QUIT TERM; exec sleep 60030) & echo up > ` + ready + `; while :; do wait; done`
+// recordingScript is a bash script that records the signals it is sent (QUIT, INT, TERM) in the file `record` and says it is ready in
+// `ready`. Its job, a sleep, ignores QUIT and TERM, so that only the script's own traps are seen; the TERM trap kills the job and ends
+// the script. The pids of the script and of the job are in `shell` and `job`, for a test to clean up with. bash, because dash defers
+// a trap until its wait ends.
+func recordingScript(record, ready, shell, job string) string {
+	return `echo $$ > ` + shell + `; trap "echo QUIT >> ` + record + `" QUIT; trap "echo INT >> ` + record + `" INT; ` +
+		`trap "echo TERM >> ` + record + `; kill -KILL \$(cat ` + job + `); exit 0" TERM; ` +
+		`(trap "" QUIT TERM; exec sleep 60030) & echo $! > ` + job + `; echo up > ` + ready + `; while :; do wait; done`
+}
+
+// scriptFiles are the files a recording script writes in a directory.
+type scriptFiles struct{ record, ready, shell, job string }
+
+func filesIn(dir string) scriptFiles {
+	return scriptFiles{record: filepath.Join(dir, "signals"), ready: filepath.Join(dir, "ready"), shell: filepath.Join(dir, "shell"), job: filepath.Join(dir, "job")}
+}
+
+func (f scriptFiles) script() string { return recordingScript(f.record, f.ready, f.shell, f.job) }
+
+// killScript ends what a recording script left, by the pids it wrote: whatever a failed assertion or a host that died left behind. A pid is
+// signalled only while it is still a bash or a sleep.
+func (f scriptFiles) killScript(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, file := range []string{f.job, f.shell} {
+			pid, err := strconv.Atoi(strings.TrimSpace(strings.Join(fileLines(file), "")))
+			if err != nil || pid <= 1 {
+				continue
+			}
+			if cmdline, readErr := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); readErr == nil &&
+				(strings.HasPrefix(string(cmdline), "sleep") || strings.Contains(string(cmdline), "bash")) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
 }
 
 func bashPath(t *testing.T) string {
@@ -58,14 +90,15 @@ func waitFile(t *testing.T, path string) {
 func TestControlBackslashTypedIntoATerminalReachesTheForegroundProgramAsSigquit(t *testing.T) {
 	m, _ := newTestManager(t)
 	dir := t.TempDir()
-	record, ready := filepath.Join(dir, "signals"), filepath.Join(dir, "ready")
+	files := filesIn(dir)
+	files.killScript(t)
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
-	send(t, m, info.ID, bashPath(t)+" -c '"+recordingScript(record, ready)+"'")
-	waitFile(t, ready)
+	send(t, m, info.ID, bashPath(t)+" -c '"+files.script()+"'")
+	waitFile(t, files.ready)
 
 	require.NoError(t, m.Write(info.ID, 1, []byte{0x1c}))
-	waitFileLines(t, record, "QUIT")
+	waitFileLines(t, files.record, "QUIT")
 }
 
 const signalHostEnv = "OMNIVIEW_TERMINAL_SIGNAL_HOST"
@@ -78,9 +111,10 @@ func TestAHostProcessForTheSignalTests(t *testing.T) {
 		t.Skip("the host of the signal tests: run by them, with " + signalHostEnv)
 	}
 	m, _ := newTestManager(t)
-	_, err := m.Start(Options{Command: []string{bashPath(t), "-c", recordingScript(filepath.Join(dir, "signals"), filepath.Join(dir, "ready"))}}, nil)
+	files := filesIn(dir)
+	_, err := m.Start(Options{Command: []string{bashPath(t), "-c", files.script()}}, nil)
 	require.NoError(t, err)
-	waitFile(t, filepath.Join(dir, "ready"))
+	waitFile(t, files.ready)
 	_, _ = os.Stdout.WriteString("HOST-READY\n")
 	select {}
 }
@@ -114,30 +148,42 @@ func startSignalHost(t *testing.T, dir string) (*exec.Cmd, *bytes.Buffer, <-chan
 }
 
 // A host that is sent SIGQUIT writes the goroutine dump and exits with status 2, which is Go's answer when no one has asked for the signal.
+// It is not forwarded to the shells: a script that records QUIT would show it, and the test fails at once on that.
 func TestAHostSentSigquitWritesAGoroutineDumpAndExits(t *testing.T) {
 	dir := t.TempDir()
+	files := filesIn(dir)
+	files.killScript(t)
 	cmd, stderr, done := startSignalHost(t, dir)
-	// The manager registers its signals on a goroutine of its own: a SIGTERM that is forwarded to the shell says that it has, and
-	// the signals are registered together, so no SIGQUIT is sent before the manager would have asked for it.
-	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
-	waitFileLines(t, filepath.Join(dir, "signals"), "TERM")
+	// The manager registers its signals on a goroutine of its own, together: a SIGINT that is forwarded to the shell (it records it and
+	// stays) says that it has, so no SIGQUIT is sent before the manager would have asked for it.
+	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
+	waitFileLines(t, files.record, "INT")
 	require.NoError(t, cmd.Process.Signal(syscall.SIGQUIT))
-	select {
-	case err := <-done:
-		var exit *exec.ExitError
-		require.ErrorAs(t, err, &exit)
-		assert.Equal(t, 2, exit.ExitCode(), "Go's exit status for SIGQUIT")
-	case <-time.After(20 * time.Second):
-		require.FailNow(t, "the host did not exit on SIGQUIT: something has registered the signal")
+	deadline := time.Now().Add(20 * time.Second)
+	for exited := false; !exited; {
+		select {
+		case err := <-done:
+			var exit *exec.ExitError
+			require.ErrorAs(t, err, &exit)
+			assert.Equal(t, 2, exit.ExitCode(), "Go's exit status for SIGQUIT")
+			exited = true
+		case <-time.After(5 * time.Millisecond):
+			require.NotContains(t, fileLines(files.record), "QUIT", "the host forwarded SIGQUIT to the shell: it has registered the signal")
+			require.True(t, time.Now().Before(deadline), "the host did not exit on SIGQUIT: something has registered the signal")
+		}
 	}
 	assert.Contains(t, stderr.String(), "SIGQUIT: quit")
 	assert.Regexp(t, `goroutine \d+ gp=`, stderr.String(), "the dump of the goroutines")
 }
 
-// SIGTERM sent to the host still goes on to the shells (SIGINT is the same path).
-func TestAHostSentSigtermStillForwardsItToTheShells(t *testing.T) {
+// SIGTERM and SIGINT sent to the host still go on to the shells.
+func TestAHostSentSigtermOrSigintStillForwardsThemToTheShells(t *testing.T) {
 	dir := t.TempDir()
+	files := filesIn(dir)
+	files.killScript(t)
 	cmd, _, _ := startSignalHost(t, dir)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
+	waitFileLines(t, files.record, "INT")
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
-	waitFileLines(t, filepath.Join(dir, "signals"), "TERM")
+	waitFileLines(t, files.record, "INT", "TERM")
 }

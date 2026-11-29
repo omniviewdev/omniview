@@ -23,3 +23,4 @@ PY
 control sigquit-registered manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT)' 'TestAHostSentSigquit'
 control sigterm-not-forwarded manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGINT)' 'TestAHostSentSigterm|TestAHostSentSigquit'
 control host-swallows-the-keystroke pty.go 'func (d ptyDevice) Write(p []byte) (int, error) { return d.master.Write(p) }' 'func (d ptyDevice) Write(p []byte) (int, error) { return d.master.Write(p[:0]) }' 'TestControlBackslash'
+control sigint-not-forwarded manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGTERM)' 'TestAHostSentSigterm'

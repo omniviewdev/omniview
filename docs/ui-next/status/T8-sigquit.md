@@ -9,9 +9,13 @@ Worktree `~/omniview/wt/t698-sigquit`, branch `fix/host-sigquit-dumps`, from `or
 ## What changed
 
 - `backend/pkg/terminal/manager.go`: `signal.Notify(ch, SIGTERM, SIGINT)`; the comment says why.
-- `backend/pkg/terminal/sigquit_test.go` (new): `TestControlBackslashTypedIntoATerminalReachesTheForegroundProgramAsSigquit` (a real `sh` terminal, a bash program with `trap QUIT`, the byte 0x1c written through `Manager.Write`; the program records one QUIT); `TestAHostSentSigquitWritesAGoroutineDumpAndExits` (the test binary re-executed as a host that runs the manager and a terminal; SIGQUIT gives exit status 2 and "SIGQUIT: quit" plus the goroutine dump on stderr); `TestAHostSentSigtermStillForwardsItToTheShells`.
+- `backend/pkg/terminal/sigquit_test.go` (new): `TestControlBackslashTypedIntoATerminalReachesTheForegroundProgramAsSigquit` (a real `sh` terminal, a bash program with `trap QUIT`, the byte 0x1c written through `Manager.Write`; the program records one QUIT); `TestAHostSentSigquitWritesAGoroutineDumpAndExits` (the test binary re-executed as a host that runs the manager and a terminal; SIGQUIT gives exit status 2 and "SIGQUIT: quit" plus the goroutine dump on stderr); `TestAHostSentSigtermOrSigintStillForwardsThemToTheShells`.
   The host test sends SIGTERM first and waits until the shell records it: that proves the manager has registered its signals, so SIGQUIT is never sent before the manager could have asked for it (a first version raced and "passed" on a host that had not registered yet).
 - Docs: B-90 rows in `backend-catalog-terminal.md` closed, README row removed.
+
+## Review round
+
+ReviewSigquit: FIX FIRST, fixed: leaked sleeps (trap kills the job; Cleanup by recorded pids), a planted SIGQUIT fails at once (SIGINT is the registration probe), SIGINT test added. See `/tmp/pr-sigquit.md`.
 
 ## Limits
 
