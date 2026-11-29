@@ -98,7 +98,7 @@ run processes-counted-not-groups busy.go '		all, seen := live[p.pgid]
 		live[p.pgid] = (all || !seen) && stoppedState(p.state)' '		all, seen := live[p.pid]
 		live[p.pid] = (all || !seen) && stoppedState(p.state)' 'TestJobsAreCountedByGroup' '^(TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn)$'
 run own-group-counted busy.go 'p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state)' 'p.pid == shell.pid || exited(p.state)' 'TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn' '^(TestABuiltinLoopIsTheShellItselfAndHasNoChildren|TestACommandRunsFromItsStartMarkToItsEndMark|TestATerminalWithoutIntegrationIsSentNoMarks)$'
-run shell-replaced-is-idle busy.go '	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) {' '	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) || true {' 'TestAShellReplacedByExecIsAProgramThatHoldsTheForeground'
+run shell-replaced-is-idle busy.go '	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) || knownShell(got) {' '	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) || true {' 'TestAShellReplacedByExecIsAProgramThatHoldsTheForeground'
 run unreadable-table-is-idle busy.go '	if fg.State == StateIdle {
 		return UnknownForeground(ReasonQueryFailed)
 	}
@@ -109,7 +109,7 @@ run children-ignored busy.go '	if !ok {
 	shell, found' '	if true {
 		return fg
 	}
-	shell, found' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestJobsAreCountedByGroup|TestAZombieInAGroupOfItsOwnIsNotAJob|TestTheFactAboutChildren' '^(TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine|TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob)$'
+	shell, found' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestJobsAreCountedByGroup|TestAZombieInAGroupOfItsOwnIsNotAJob|TestTheFactAboutChildren' '^(TestARealSessionLeaderWorkerAndASetsidChildAreNotJobsButARealJobIs|TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine|TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob)$'
 run job-name-lost busy.go '		out.Name = nameOf(groups[0].pgid)' '		_ = nameOf' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestTheFactAboutChildren'
 run command-not-busy channel_marks.go 'return Foreground{State: StateBusy, Cause: CauseCommand, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}' 'return fg' 'TestACommandRunsFromItsStartMarkToItsEndMark|TestMarksNeverRemoveWhatTheForegroundFactKnows' '^(TestOnlyOurNextPromptEndsACommandWhoseEndNeverCame)$'
 
