@@ -13,7 +13,7 @@ export type InstalledPlugin = {
   readonly phase: string;
   readonly hasPage?: boolean | null;
   readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
-  readonly metadata: { readonly name: string };
+  readonly metadata: { readonly name: string; readonly version?: string };
   readonly incompatible?: unknown;
 };
 

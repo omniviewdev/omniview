@@ -156,7 +156,12 @@ class SelectedRead {
 
       const binding = { point: b.point, offer: b.offer, ownerGeneration: b.ownerGeneration, contributorGeneration: b.contributorGeneration, read: original.read };
       const generation = { owner: original.proof.owner, generation: b.ownerGeneration };
+      const failedRead = (message: string) => {
+        authority.diagnostics.failed(b, 'read', undefined, message);
+      };
+
       let expired = false;
+      const began = performance.now();
       try {
         const request = { binding, root: original.proof };
         if (typeof weigh(request, 16 * 1024) !== 'number' || !current()) {
@@ -182,6 +187,7 @@ class SelectedRead {
           expired = true;
           stalled.set(authority, generation);
           this.value = { revision, related: failed };
+          failedRead('The related read did not answer within 5 s.');
           cancel?.();
           notify();
         }, 5000);
@@ -207,6 +213,12 @@ class SelectedRead {
             return;
           }
 
+          if (related === failed) {
+            failedRead('The related read failed.');
+          } else if (related.state === 'ready') {
+            authority.diagnostics.timed(b, 'read', performance.now() - began);
+          }
+
           this.value = { revision, related };
           notify();
         };
@@ -217,6 +229,7 @@ class SelectedRead {
       } catch {
         if (current()) {
           this.value = { revision, related: failed };
+          failedRead('The related read failed.');
           notify();
         }
       }

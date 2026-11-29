@@ -1517,7 +1517,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     [windows, host],
   );
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
-  useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve }), [plugins, host]);
+  useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined }), [plugins, host, authority]);
   // Command K clears a terminal that has the focus (VS Code and JetBrains agree) and is also the palette's chord: a layout effect runs before every passive one, so this listener is the window's first and sees the key first.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(

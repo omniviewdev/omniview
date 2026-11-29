@@ -150,31 +150,33 @@ describe('stable ordered, point-local authority', () => {
     expect(a.current(d)).toBe(true);
   });
 
-  it('takes the first 32 statically eligible bindings in ASCII order before predicates, then applies the actual surface cap', async () => {
+  it('applies the surface cap to what is eligible, and withdraws a live selection that a returning earlier sibling pushes beyond it', async () => {
     const match = [{ field: 'kind', equals: 'match' }];
     const kind = { ...detail, requests: ['kind'] } as const satisfies ExtensionOffer;
-    // Two earlier siblings live in their own sources, so each can leave and return without rebuilding the 31 others.
+    // Three siblings live in their own sources, so each can leave and return without rebuilding the others.
     const first = source('a-first', [], [{ ...kind, id: 'x' }], [{ target: point, offer: 'x', when: match }]);
     const second = source('a-second', [], [{ ...kind, id: 'x' }], [{ target: point, offer: 'x', when: match }]);
+    const last = source('zzz', [], [{ ...kind, id: 'x' }], [{ target: point, offer: 'x', when: match }]);
     const offers = Array.from({ length: 31 }, (_, i) => ({ ...kind, id: `a${String(i + 2).padStart(2, '0')}` }));
     const edges = offers.map((o, i) => ({ target: point, offer: o.id, ...(i === 30 ? {} : { when: match }) }));
     const rest = source('peer', [], [...offers].reverse(), [...edges].reverse());
-    const names = ['a-first/x', 'a-second/x', ...offers.map(o => `peer/${o.id}`)];
+    const names = ['a-first/x', 'a-second/x', ...offers.map(o => `peer/${o.id}`), 'zzz/x'];
     const a = new ExtensionAuthority();
-    await a.replaceSources([rest, owner, second, first]);
-    expect(a.point(point).map(b => b.offer)).toEqual(names.slice(0, 32));
+    await a.replaceSources([rest, owner, last, second, first]);
+    expect(a.point(point).map(b => b.offer)).toEqual(names);
     const holder = {};
     const l = a.setPlacement(holder, outlet())!;
-    expect(a.eligible(l)).toEqual([]); // Do not visit the unconditional 33rd offer on 32 nonmatches.
-    await a.replaceSources([rest, owner, second]);
-    expect(a.eligible(l).map(b => b.offer)).toEqual([names[32]]);
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['peer/a32']); // Only the unconditional offer applies to this object.
+    await a.replaceSources([rest, owner, last, second]);
     a.setPlacement(holder, outlet({ context: { kind: 'match' } }));
-    expect(a.eligible(l)).toEqual(a.point(point).slice(0, 4));
-    expect(a.beginDemand(l, a.point(point)[4])).toBeUndefined();
-    await a.replaceSources([rest, owner]);
+    // Everything applies. The contributor with 31 offers shows three of them, and the surface is full at four.
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['a-second/x', 'peer/a02', 'peer/a03', 'peer/a04']);
+    expect(a.beginDemand(l, a.point(point).at(-1)!)).toBeUndefined();
+    await a.replaceSources([rest, owner, last]);
     const fourth = a.eligible(l)[3];
+    expect(fourth.offer).toBe('zzz/x');
     const active = a.beginDemand(l, fourth)!;
-    await a.replaceSources([rest, owner, second]);
+    await a.replaceSources([rest, owner, last, second]);
     expect(a.point(point)).toContain(fourth);
     expect(active.signal.aborted).toBe(true); // Still statically admitted, but no longer visible.
   });
@@ -199,14 +201,14 @@ describe('stable ordered, point-local authority', () => {
     const rows = a.point(target);
     const last = rows.at(-1)!;
     const screen = (b: ExtensionBinding) => b.declaration.kind === 'menu' && (b.declaration.action.kind === 'info' || mounted);
-    expect(a.eligible(placement)).toEqual(rows.slice(0, 12));
+    expect(a.eligible(placement)).toEqual(rows.slice(0, 3)); // The three of a contributor that one placement shows.
     expect(a.eligible(placement, screen)).toEqual([last]);
     expect(a.beginDemand(placement, rows[0], screen)).toBeUndefined();
     expect(read).not.toHaveBeenCalled();
     const active = a.beginDemand(placement, last, screen)!;
     expect(active.input).toEqual({ kind: 'item' });
-    mounted = true; // The destination appears: all twelve earlier rows are actionable.
-    expect(a.eligible(placement, screen)).toEqual(rows.slice(0, 12));
+    mounted = true; // The destination appears: the earlier rows are actionable and take the contributor's three places.
+    expect(a.eligible(placement, screen)).toEqual(rows.slice(0, 3));
     expect(a.current(active)).toBe(false);
     expect(active.signal.aborted).toBe(true);
     read.mockClear();
@@ -384,5 +386,65 @@ describe('placement and demand lifetimes', () => {
     expect(a.beginDemand(placement, binding)).toBeUndefined();
     expect(read).toEqual(['kind']);
     expect(a.point(point)[0]).not.toBe(binding);
+  });
+});
+
+describe('what one contributor can place at one point', () => {
+  const kind = { ...detail, requests: ['kind'] } as const satisfies ExtensionOffer;
+  /** A contributor binding each offer of `offers` to the point; an offer applies while the kind of the object is the value, and always when the value is absent. */
+  function crowd(id: string, offers: Readonly<Record<string, string | undefined>>, generation = 'one'): ExtensionSource {
+    const ids = Object.keys(offers);
+    return { ...source(id, [], ids.map(offerId => ({ ...kind, id: offerId })), ids.map(offerId => {
+      const applies = offers[offerId];
+      return { target: point, offer: offerId, ...(applies === undefined ? {} : { when: [{ field: 'kind', equals: applies }] }) };
+    })), generation };
+  }
+
+  const numbered = (count: number, applies?: string) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`x${String(i).padStart(2, '0')}`, applies]));
+
+  it('does not let one contributor’s offers that never apply hide another’s', async () => {
+    // `aaa` sorts first and binds 32 offers whose condition never holds. Under one window of 32 for the whole point they filled it and `zzz` had no tab.
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, crowd('aaa', numbered(32, 'never')), crowd('zzz', { x00: undefined })]);
+    const l = a.setPlacement({}, outlet())!;
+    expect(a.point(point)).toHaveLength(33);
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['zzz/x00']);
+    a.dispose();
+  });
+
+  it('considers the first 32 bindings of a contributor, in ASCII order of the qualified offer ID', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, crowd('zzz', { x00: undefined }), crowd('aaa', numbered(40))]);
+    expect(a.point(point).map(b => b.offer)).toEqual([...Object.keys(numbered(32)).map(id => `aaa/${id}`), 'zzz/x00']);
+    a.dispose();
+  });
+
+  it('shows at most three offers of a contributor, counted after the conditions, and leaves a place for the next contributor', async () => {
+    // `aaa` has seven offers: `n1` and `n2` do not apply to this object and take no place; `m1` to `m5` apply, and the fourth and fifth are over the limit.
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, crowd('zzz', { x00: undefined }),
+      crowd('aaa', { n1: 'never', n2: 'never', m1: 'match', m2: 'match', m3: 'match', m4: 'match', m5: 'match' })]);
+    const holder = {};
+    const l = a.setPlacement(holder, outlet({ context: { kind: 'match' } }))!;
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['aaa/m1', 'aaa/m2', 'aaa/m3', 'zzz/x00']);
+    a.setPlacement(holder, outlet({ context: { kind: 'never' } }));
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['aaa/n1', 'aaa/n2', 'zzz/x00']);
+    a.dispose();
+  });
+
+  it('withdraws a live selection that an earlier offer of the same contributor now pushes over the limit', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, crowd('peer', { x00: 'early', x01: undefined, x02: undefined, x03: undefined })]);
+    const holder = {};
+    const l = a.setPlacement(holder, outlet())!;
+    const third = a.eligible(l)[2];
+    expect(third.offer).toBe('peer/x03');
+    const active = a.beginDemand(l, third)!;
+    a.setPlacement(holder, outlet({ context: { kind: 'early' } })); // `x00` applies now, and takes the first of the three places.
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['peer/x00', 'peer/x01', 'peer/x02']);
+    expect(a.current(active)).toBe(false);
+    expect(active.signal.aborted).toBe(true);
+    expect(a.beginDemand(l, third)).toBeUndefined();
+    a.dispose();
   });
 });

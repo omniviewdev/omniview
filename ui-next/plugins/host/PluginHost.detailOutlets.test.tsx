@@ -293,6 +293,20 @@ it('adds the contributor\'s items to the owner\'s header menu after its own, nam
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
+it('shows at most three items of one contributor in the owner’s header menu, so that another contributor’s are never hidden behind them', async () => {
+  // `aaa` sorts first and offers five information items. The limit is the authority's: the shared menu helper asks `eligible` and adds no cap of its own.
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const crowd: ExtensionSource = { id: 'aaa', generation: 'aaa-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [],
+    offers: ids.map(id => ({ ...mp, id, label: `Item ${id}`, requests: [], action: { kind: 'info' } })), bindings: ids.map(id => ({ target: 'owner/actions', offer: id })) }) };
+  const { authority } = await mount();
+  await act(async () => {
+    await authority.replaceSources([crowd, peer, owner]);
+  });
+  const user = userEvent.setup();
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', 'Item a', 'Item b', 'Item c', 'Describe item', 'Show inspection']);
+});
+
 it('opens an independent destination from the header menu, and leaves out an item whose destination is not there', async () => {
   const { set } = await mount();
   const user = userEvent.setup();

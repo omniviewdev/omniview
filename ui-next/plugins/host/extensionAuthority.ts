@@ -3,6 +3,8 @@ import {
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
+import { line } from '../../shell/core/notices/text';
+import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 
@@ -54,6 +56,8 @@ type Source = {
   readonly row: ExtensionSource;
   ordinaryReady: boolean;
   refused: boolean;
+  /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
+  refusal?: string;
   pending?: Promise<void>;
   prepared?: PreparedSource;
 };
@@ -70,6 +74,8 @@ type PointSnapshot = {
   readonly owner: Published | undefined;
   readonly bindings: readonly ExtensionBinding[];
   readonly rows: ReadonlyMap<string, Row>;
+  /** The edges that fit the owner's protocol and lie beyond their contributor's window (`EDGE_WINDOW`): no row of theirs can ever be eligible. */
+  readonly limited: ReadonlySet<string>;
 };
 type Lease = {
   readonly token: ExtensionPlacement;
@@ -90,9 +96,57 @@ type Demand = {
   token?: ExtensionDemand;
 };
 
+/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (`EDGE_WINDOW`, `SOURCE_LIMIT`). */
+export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
+export type CatalogueEntry = {
+  readonly point: string;
+  readonly offer: string;
+  readonly label: string;
+  readonly version?: string;
+  readonly state: ExtensionState;
+  /** Why it is not active; empty when it is. */
+  readonly sentence: string;
+};
+export type CataloguePoint = {
+  readonly point: string;
+  readonly owner: string;
+  readonly version?: string;
+  readonly label: string;
+  readonly placement: string;
+  readonly protocol: string;
+  readonly fields: readonly string[];
+  readonly read?: string;
+  /** Every offer bound to the point, in the order the host takes them. */
+  readonly entries: readonly CatalogueEntry[];
+};
+export type ExtensionCatalogue = {
+  /** Every point a running plugin declares. */
+  readonly points: readonly CataloguePoint[];
+  /** The offers bound to a point that no running plugin declares. */
+  readonly waiting: readonly CatalogueEntry[];
+  /** The plugins whose manifest could not be used, with the host's sentence. */
+  readonly refusedSources: ReadonlyMap<string, string>;
+};
+/** What is wrong with what plugins offer, from the static index alone: the cheap part of the catalogue, which the Problems tool reads. */
+export type ExtensionRefusals = {
+  /** The plugins whose manifest could not be used, with the host's sentence. */
+  readonly refusedSources: ReadonlyMap<string, string>;
+  /** The offers built against another definition than their owner's, in the order of the catalogue. */
+  readonly refusedOffers: readonly CatalogueEntry[];
+};
+
 const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
-const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map() };
+const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), limited: new Set() };
 const SURFACE_LIMIT = { 'overview-section': 4, 'detail-tab': 4, 'context-menu': 12, sidebar: 16 } as const;
+/**
+ * What one contributor can place at one point, so that no plugin hides another's offers behind its own or fills a surface (RT, "Visible fan-out"): its first `EDGE_WINDOW` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions
+ * hold, and that a menu's destination screen allows, a placement shows at most `SOURCE_LIMIT` of its kind. The limit comes after the conditions, so an offer that does not apply to what the person is looking at takes no place.
+ */
+export const SOURCE_LIMIT = { 'overview-section': 3, 'detail-tab': 3, 'context-menu': 3, sidebar: 8 } as const;
+const EDGE_WINDOW = 32;
+/** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
+const said = (text: string): string => line(text, 256);
+const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
 
 function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): boolean {
   if (!screen) {
@@ -108,6 +162,9 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
 
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
 export class ExtensionAuthority {
+  /** What this window's contributions did: the failures, the slow loads and renders, attributed to `<plugin>/<offer>`. The authority answers the names of a binding it still admits. */
+  readonly diagnostics = new ExtensionDiagnostics(binding => this.#describe(binding));
+
   #disposed = false;
   #serial = 0;
   readonly #sources = new Map<string, Source>();
@@ -124,6 +181,22 @@ export class ExtensionAuthority {
   #viewVisit = 0;
   readonly #updatedViews = new WeakMap<ExtensionDemand, { readonly visit: number; readonly committed: boolean }>();
 
+  readonly #watchers = new Set<() => void>();
+  #refusals?: { readonly revision: number; readonly value: ExtensionRefusals };
+  #catalogue?: { readonly revision: number; readonly value: ExtensionCatalogue };
+  #revision = 0;
+  #announced = 0;
+  #failures = 0;
+  #scheduled = false;
+
+  readonly #stopDiagnostics = this.diagnostics.subscribe(() => {
+    const { failures } = this.diagnostics.getSnapshot();
+    if (failures !== this.#failures) {
+      this.#failures = failures;
+      this.#changed();
+    }
+  });
+
   /** Replace the complete Running set. A source with another generation, or none, is withdrawn with everything bound to it before anything is awaited, and so is one whose replacement does not decode. */
   async replaceSources(rows: readonly ExtensionSource[]): Promise<void> {
     if (this.#disposed) {
@@ -139,16 +212,20 @@ export class ExtensionAuthority {
 
     const dirty = new Set<string>();
     const reads: Array<Promise<void>> = [];
+    let changed = false;
     for (const [id, source] of this.#sources) {
       const next = inventory.get(id);
       if (next?.generation !== source.row.generation) {
         // A reload, an update or a rebuild is another load of the plugin: everything bound to the old one goes with it.
         this.#withdraw(source, dirty);
         this.#sources.delete(id);
+        changed = true;
       } else if (next.manifest !== source.row.manifest) {
         // Other bytes under the same generation can never become a new authority.
         this.#withdraw(source, dirty);
         source.refused = true;
+        source.refusal = 'Its extension manifest changed without a reload.';
+        changed = true;
       }
     }
 
@@ -168,7 +245,13 @@ export class ExtensionAuthority {
       } else {
         source = { row: { ...row }, ordinaryReady: row.ordinaryReady, refused: false };
         this.#sources.set(row.id, source);
-        source.pending = this.#prepare(source);
+        if (row.error === undefined) {
+          source.pending = this.#prepare(source);
+        } else {
+          source.refused = true;
+          source.refusal = row.error;
+          changed = true;
+        }
       }
 
       if (source.pending) {
@@ -177,6 +260,10 @@ export class ExtensionAuthority {
     }
 
     this.#refresh(dirty);
+    if (changed) {
+      this.#changed();
+    }
+
     await Promise.all(reads);
   }
 
@@ -190,6 +277,7 @@ export class ExtensionAuthority {
     this.#withdraw(source, dirty);
     this.#sources.delete(id);
     this.#refresh(dirty);
+    this.#changed();
   }
 
   clearSources(): void {
@@ -200,6 +288,7 @@ export class ExtensionAuthority {
 
     this.#sources.clear();
     this.#refresh(dirty);
+    this.#changed();
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -268,6 +357,46 @@ export class ExtensionAuthority {
           this.#cache.delete(point);
         }
       }
+    };
+  }
+
+  /**
+   * Every point a running plugin declares and every offer bound to it, in the order the host takes them (ASCII order of the qualified IDs), each with the state it is in and, when it is not active, the sentence that says why; the offers bound to a point nobody
+   * declares; and the plugins whose manifest was refused. It is made from the static index and the window's failures, runs, reads and imports nothing of a plugin, and is made when it is asked for (by the Extensions page) and never for a subscriber that does not ask.
+   * The same object comes back until something in it changes (a time is nothing in it), so `subscribeCatalogue` and this are a store for `useSyncExternalStore`.
+   */
+  catalogue(): ExtensionCatalogue {
+    if (this.#catalogue?.revision !== this.#revision) {
+      this.#catalogue = { revision: this.#revision, value: this.#build() };
+    }
+
+    return this.#catalogue.value;
+  }
+
+  /** What is wrong with what plugins offer, from the index of sources and edges alone: no point is materialized and no placement is read. The Problems tool reads this, so that it costs nothing while nobody opens the Extensions page. */
+  refusals(): ExtensionRefusals {
+    if (this.#refusals?.revision !== this.#revision) {
+      this.#refusals = { revision: this.#revision, value: { refusedSources: this.#refusedSources(), refusedOffers: this.#refusedOffers() } };
+    }
+
+    return this.#refusals.value;
+  }
+
+  /** What a person calls an installed plugin that publishes extensions, as the inventory names it. Nothing for one that was given no name: its other name is the plugin list's. */
+  sourceName(id: string): string | undefined {
+    const name = this.#sources.get(id)?.row.name;
+    return name === undefined ? undefined : said(name);
+  }
+
+  /** Called once, in a microtask, after anything that `catalogue()` or `refusals()` show may have changed, and by no read. It builds nothing: read what you need then. */
+  subscribeCatalogue(listener: () => void): () => void {
+    if (this.#disposed) {
+      return () => undefined;
+    }
+
+    this.#watchers.add(listener);
+    return () => {
+      this.#watchers.delete(listener);
     };
   }
 
@@ -343,22 +472,8 @@ export class ExtensionAuthority {
     const snapshot = this.#snapshot(token.point);
     const version = lease.version;
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
-    const bindings: ExtensionBinding[] = [];
-    for (const row of snapshot.rows.values()) {
-      if (matchesExtension(row.rule, lease.outlet.context, current) && accepted(row.binding, menuScreen)) {
-        bindings.push(row.binding);
-      }
-
-      if (!current()) {
-        return NO_BINDINGS;
-      }
-
-      if (bindings.length === SURFACE_LIMIT[lease.outlet.placement]) {
-        break;
-      }
-    }
-
-    return bindings.length ? Object.freeze(bindings) : NO_BINDINGS;
+    const shown = this.#select(lease, snapshot, menuScreen, current);
+    return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
   }
 
   /** A menu rechecks its host destination screen at dispatch and settlement. Only a previously withdrawn view may request a projection refresh. */
@@ -465,6 +580,8 @@ export class ExtensionAuthority {
     this.clearSources();
     this.#listeners.clear();
     this.#cache.clear();
+    this.#stopDiagnostics();
+    this.#watchers.clear();
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -494,9 +611,11 @@ export class ExtensionAuthority {
     let prepared: PreparedSource;
     try {
       prepared = await prepareExtensionSource(source.row);
-    } catch {
+    } catch (error) {
       source.refused = true;
+      source.refusal = error instanceof Error ? error.message : 'Its extension manifest could not be read.';
       source.pending = undefined;
+      this.#changed();
       return;
     }
 
@@ -567,8 +686,10 @@ export class ExtensionAuthority {
     const owner = declared?.source.ordinaryReady ? declared : undefined;
     const byOffer = this.#edges.get(point);
     const rows = new Map<string, Row>();
+    const taken = new Map<Source, number>();
+    const limited = new Set<string>();
     if (owner && byOffer) {
-      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, at most 32. No predicate is evaluated here.
+      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, up to `EDGE_WINDOW` for each contributor. No predicate is evaluated here.
       for (const name of [...byOffer.keys()].sort()) {
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
@@ -582,6 +703,15 @@ export class ExtensionAuthority {
         if (edge.when?.some(({ field }) => !effective.includes(field))) {
           continue;
         }
+
+        // A contributor cannot fill the point: past its window an edge is never considered, whatever the others offer.
+        const count = taken.get(peer.source) ?? 0;
+        if (count === EDGE_WINDOW) {
+          limited.add(name);
+          continue;
+        }
+
+        taken.set(peer.source, count + 1);
 
         const previous = before.rows.get(name);
         if (previous?.owner === owner && previous.peer === peer) {
@@ -597,10 +727,6 @@ export class ExtensionAuthority {
           rows.set(name, { binding, owner, peer,
             rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } });
         }
-
-        if (rows.size === 32) {
-          break;
-        }
       }
     }
 
@@ -610,13 +736,14 @@ export class ExtensionAuthority {
     }
 
     const bindings = rows.size ? Object.freeze([...rows.values()].map(row => row.binding)) : NO_BINDINGS;
-    return { declared, owner, rows, bindings };
+    return { declared, owner, rows, bindings, limited };
   }
 
   #refresh(dirty: ReadonlySet<string>): void {
     const abort: AbortController[] = [];
     const checkVisibility: Demand[] = [];
     const notify = new Set<() => void>();
+    const forgotten: ExtensionBinding[] = [];
     for (const point of dirty) {
       const before = this.#cache.get(point);
       if (!before) {
@@ -629,6 +756,12 @@ export class ExtensionAuthority {
       }
 
       this.#cache.set(point, next);
+      for (const [offer, row] of before.rows) {
+        if (next.rows.get(offer) !== row) {
+          forgotten.push(row.binding);
+        }
+      }
+
       for (const lease of this.#placements.get(point) ?? []) {
         if (lease.owner !== next.owner) {
           this.#close(lease, abort);
@@ -668,6 +801,15 @@ export class ExtensionAuthority {
       controller.abort();
     }
 
+    // What was recorded of a binding that is gone is dropped once every demand is fenced: a listener of the records must never come before the fence.
+    for (const binding of forgotten) {
+      this.diagnostics.forget(binding);
+    }
+
+    if (dirty.size) {
+      this.#changed();
+    }
+
     for (const listener of notify) {
       listener();
     }
@@ -701,27 +843,214 @@ export class ExtensionAuthority {
       return undefined;
     }
 
-    // Do not inspect a sibling's predicates unless they could put this selection beyond the visible cap.
-    const limit = SURFACE_LIMIT[lease.outlet.placement];
-    if (snapshot.bindings.indexOf(row.binding) >= limit) {
-      let count = 0;
-      for (const other of snapshot.rows.values()) {
-        if (other === row) {
-          break;
-        }
-
-        if (matchesExtension(other.rule, lease.outlet.context, current) && accepted(other.binding, demand.menuScreen) && ++count === limit) {
-          return undefined;
-        }
-
-        if (!current()) {
-          return undefined;
-        }
+    // Do not inspect a sibling's predicates unless they could put this selection beyond a cap.
+    const { placement } = lease.outlet;
+    if (snapshot.bindings.indexOf(row.binding) >= SURFACE_LIMIT[placement] || this.#sourceRank(snapshot, row) >= SOURCE_LIMIT[placement]) {
+      if (!this.#select(lease, snapshot, demand.menuScreen, current, row)?.includes(row)) {
+        return undefined;
       }
     }
 
     const { menuScreen } = demand;
     return projectExtension(row.rule, lease.outlet.context, current, menuScreen && (() => accepted(row.binding, menuScreen)));
+  }
+
+  /**
+   * The rows a placement shows, in the order the host takes them: those whose conditions hold and that the menu's screen allows, at most `SOURCE_LIMIT` of each contributor and the surface's limit in all. It stops after `stop` when only its fate is wanted,
+   * and answers nothing once the placement is not current.
+   */
+  #select(lease: Lease, snapshot: PointSnapshot, menuScreen: MenuScreen | undefined, current: () => boolean, stop?: Row): Row[] | undefined {
+    const { placement } = lease.outlet;
+    const shown: Row[] = [];
+    const taken = new Map<Source, number>();
+    for (const row of snapshot.rows.values()) {
+      if (matchesExtension(row.rule, lease.outlet.context, current) && accepted(row.binding, menuScreen)) {
+        const count = taken.get(row.peer.source) ?? 0;
+        if (count < SOURCE_LIMIT[placement]) {
+          taken.set(row.peer.source, count + 1);
+          shown.push(row);
+        }
+      }
+
+      if (!current()) {
+        return undefined;
+      }
+
+      if (shown.length === SURFACE_LIMIT[placement] || row === stop) {
+        break;
+      }
+    }
+
+    return shown;
+  }
+
+  /** How many rows of the same contributor come before this one. */
+  #sourceRank(snapshot: PointSnapshot, row: Row): number {
+    let rank = 0;
+    for (const other of snapshot.rows.values()) {
+      if (other === row) {
+        break;
+      }
+
+      if (other.peer.source === row.peer.source) {
+        rank++;
+      }
+    }
+
+    return rank;
+  }
+
+  /** The names of a binding that is still admitted, and nothing for one that is not: the late answer of a replaced load is nobody's. */
+  #describe(binding: ExtensionBinding): ExtensionNames | undefined {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    return row?.binding === binding
+      ? { contributor: nameOf(row.peer.source), offer: said(binding.declaration.label), owner: nameOf(row.owner.source), point: said(row.owner.point.info.declaration.label) }
+      : undefined;
+  }
+
+  /** What the catalogue or the refusals show has changed: whoever watches is told once, in a microtask, whatever was read meanwhile. */
+  #changed(): void {
+    this.#revision++;
+    this.#schedule();
+  }
+
+  #schedule(): void {
+    if (this.#scheduled || !this.#watchers.size) {
+      return;
+    }
+
+    this.#scheduled = true;
+    queueMicrotask(() => {
+      this.#scheduled = false;
+      if (!this.#disposed && this.#announced !== this.#revision) {
+        this.#announced = this.#revision;
+        tell(this.#watchers);
+      }
+    });
+  }
+
+  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string): CatalogueEntry {
+    const { version } = peer.source.row;
+    return { point, offer, label: said(peer.edge.offer.label), ...(version ? { version } : {}), state, sentence };
+  }
+
+  /** Why an offer cannot be used at a point whose owner declares another definition of its protocol, in the names of the plugins; nothing when it fits. */
+  #mismatch(peer: Offered, published: Published): string | undefined {
+    const { offer } = peer.edge;
+    const { declaration } = published.point.info;
+    if (peer.edge.protocol.key === published.point.protocol.key) {
+      return undefined;
+    }
+
+    const contributor = nameOf(peer.source);
+    const owner = nameOf(published.source);
+    return offer.protocol === declaration.protocol
+      ? `${contributor} › ${said(offer.label)} was built for a different definition of ${offer.protocol} than ${owner} declares. Rebuild ${contributor} against ${owner}'s current contract.`
+      : `${contributor} › ${said(offer.label)} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`;
+  }
+
+  #refusedSources(): ReadonlyMap<string, string> {
+    const refused = new Map<string, string>();
+    for (const id of [...this.#sources.keys()].sort()) {
+      const { refusal } = this.#sources.get(id)!;
+      if (refusal !== undefined) {
+        refused.set(id, refusal);
+      }
+    }
+
+    return refused;
+  }
+
+  #refusedOffers(): readonly CatalogueEntry[] {
+    const refused: CatalogueEntry[] = [];
+    for (const point of [...this.#points.keys()].sort()) {
+      const published = this.#points.get(point)!;
+      const edges = this.#edges.get(point) ?? new Map<string, Offered>();
+      for (const name of [...edges.keys()].sort()) {
+        const peer = edges.get(name)!;
+        const sentence = this.#mismatch(peer, published);
+        if (sentence !== undefined) {
+          refused.push(this.#entry(point, name, peer, 'refused', sentence));
+        }
+      }
+    }
+
+    return refused;
+  }
+
+  #build(): ExtensionCatalogue {
+    const failures = this.diagnostics.getSnapshot().records;
+    const points: CataloguePoint[] = [];
+    for (const point of [...this.#points.keys()].sort()) {
+      const published = this.#points.get(point)!;
+      const { info, protocol } = published.point;
+      const { declaration } = info;
+      const snapshot = this.#snapshot(point);
+      const owner = nameOf(published.source);
+      const where = `${owner} › ${said(declaration.label)}`;
+      const edges = this.#edges.get(point) ?? new Map<string, Offered>();
+      const sure = new Map<Source, number>();
+      const entries: CatalogueEntry[] = [];
+      for (const name of [...edges.keys()].sort()) {
+        const peer = edges.get(name)!;
+        const contributor = nameOf(peer.source);
+        const who = `${contributor} › ${said(peer.edge.offer.label)}`;
+        const row = snapshot.rows.get(name);
+        let state: ExtensionState = 'active';
+        let sentence = this.#mismatch(peer, published) ?? '';
+        if (sentence !== '') {
+          state = 'refused';
+        } else if (!snapshot.owner) {
+          state = 'waiting';
+          sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
+        } else if (snapshot.limited.has(name)) {
+          state = 'over';
+          sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.`;
+        } else if (row === undefined) {
+          continue; // The owner's own rules left it out: nothing is said of it.
+        } else {
+          // An offer with no condition applies to everything, so those past the contributor's limit are never shown. A menu's destination screen can drop an offer at an opening, so a menu has no sure count.
+          const counted = row.rule.when === undefined && declaration.placement !== 'context-menu';
+          const before = sure.get(peer.source) ?? 0;
+          if (counted) {
+            sure.set(peer.source, before + 1);
+          }
+
+          const failure = failures.get(recordKey({ point, offer: name }))?.failure;
+          if (counted && before >= SOURCE_LIMIT[declaration.placement]) {
+            state = 'over';
+            sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.`;
+          } else if (failure) {
+            state = 'failed';
+            sentence = failure.sentence;
+          }
+        }
+
+        entries.push(this.#entry(point, name, peer, state, sentence));
+      }
+
+      points.push({ point, owner: published.source.row.id, ...(published.source.row.version ? { version: published.source.row.version } : {}),
+        label: said(declaration.label), placement: declaration.placement, protocol: declaration.protocol, fields: Object.keys(protocol.fields).sort(),
+        ...(info.read === undefined ? {} : { read: info.read }), entries });
+    }
+
+    const waiting: CatalogueEntry[] = [];
+    for (const point of [...this.#edges.keys()].sort()) {
+      if (this.#points.has(point)) {
+        continue;
+      }
+
+      const ownerId = point.slice(0, point.indexOf('/'));
+      const owner = this.#sources.get(ownerId);
+      const edges = this.#edges.get(point)!;
+      for (const name of [...edges.keys()].sort()) {
+        const peer = edges.get(name)!;
+        waiting.push(this.#entry(point, name, peer, 'waiting',
+          `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`));
+      }
+    }
+
+    return { points, waiting, refusedSources: this.#refusedSources() };
   }
 
   #retire(demand: Demand, abort: AbortController[]): void {

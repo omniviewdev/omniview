@@ -2,6 +2,8 @@ import { subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceR
 import type { Condition, Severity } from '../../shell/panel/problems';
 import { failureWords } from '../loader/failure';
 import { faceOf, type ConnectionState, type ConnectionsState } from './connections';
+import type { ExtensionRefusals } from './extensionAuthority';
+import type { ExtensionDiagnosticsSnapshot } from './extensionDiagnostics';
 import type { PluginEntry } from './pluginStore';
 
 // The producers of the Problems tool that exist today, as the conditions they state (ch16 S74, S94, S121; docs/ui-next/status/PT1.md, section 3). Each is a pure function of what the window already holds: the host calls it
@@ -148,4 +150,39 @@ export function activityConditions(error: string | undefined, resolve: SourceRes
       subject: undefined,
     },
   ];
+}
+
+/**
+ * The extensions that cannot do what they declare (EX4), as the conditions that say so, each worded with the names of `<plugin>/<offer>` and its `<owner>/<point>` and each about the plugin that offers it, which is where choosing the row goes: a plugin whose manifest the host
+ * refused (an error); an offer built against another definition than its owner's (a warning, one row for each such offer; the authority holds a point only while its owner runs, so an owner that stopped is not a reason to be told); an offer whose last step failed (an error,
+ * until a later one completes); and one that was slow to load or to render (a warning, until a later one is not). Waiting, turned off and over the limit are states of the Extensions page and not problems. The keys name the binding and not its generation, so a rebuilt offer that
+ * still fails is the same row, and one that works is gone. It reads the authority's refusals, the cheap part of its catalogue, and its diagnostics, and takes the sentences as they are: nothing of a plugin is worded here but the names `name` gives.
+ */
+export function extensionConditions(refusals: ExtensionRefusals, d: ExtensionDiagnosticsSnapshot, name: (id: string) => string): readonly Condition[] {
+  const about = (id: string): Pick<Condition, 'source' | 'target' | 'subject'> => {
+    const plugin = name(id);
+    return { source: { id, name: plugin }, target: plugin, subject: { kind: 'plugin', plugin: id } };
+  };
+
+  const contributor = (offer: string): string => offer.slice(0, offer.indexOf('/'));
+  const conditions: Condition[] = [];
+  for (const [id, sentence] of refusals.refusedSources) {
+    conditions.push({ key: `extension:source:${id}`, severity: 'error', label: 'Extensions refused', title: `${name(id)}'s extensions were refused: ${sentence}`, ...about(id) });
+  }
+
+  for (const entry of refusals.refusedOffers) {
+    conditions.push({ key: `extension:edge:${entry.point}|${entry.offer}`, severity: 'warning', label: 'Extension incompatible', title: entry.sentence, ...about(contributor(entry.offer)) });
+  }
+
+  for (const record of d.records.values()) {
+    if (record.failure) {
+      conditions.push({ key: `extension:failed:${record.key}`, severity: 'error', label: 'Extension failed', title: record.failure.sentence, ...about(contributor(record.offer)) });
+    }
+
+    if (record.slow) {
+      conditions.push({ key: `extension:slow:${record.key}`, severity: 'warning', label: 'Slow extension', title: record.slow.sentence, ...about(contributor(record.offer)) });
+    }
+  }
+
+  return conditions;
 }

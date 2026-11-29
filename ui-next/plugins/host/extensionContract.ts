@@ -10,6 +10,11 @@ export type ExtensionSource = {
   readonly generation: string;
   readonly manifest: string;
   readonly ordinaryReady: boolean;
+  /** What a person calls the plugin and the version it reports: the words of every sentence about its extensions. */
+  readonly name?: string;
+  readonly version?: string;
+  /** The host could not read the manifest of this load (`extension.error`): the source is refused with this sentence and `manifest` is not decoded. */
+  readonly error?: string;
 };
 
 export type DeclaredExtensionPoint = {

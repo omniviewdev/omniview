@@ -466,8 +466,8 @@ that cannot establish trusted code and an authorized subject/scope must leave th
 
 Keep owner content and ready siblings live. A fault in the owner's projection/adapter belongs
 to the point; a missing export, throw or invalid result belongs to the offer; a failed
-authorized read belongs to its read stage. Use host-authored local messages, never inspect or
-format a thrown value (including `message`/`cause`). Fence obsolete errors just like successes.
+authorized read belongs to its read stage. Say it in a host-authored sentence that names the offer and the point (`<plugin>/<offer>` at `<owner>/<point>`); of a thrown Error the sentence carries
+its own `message` only, as one line of at most 200 characters, read as a data property (never a getter, `cause` or stack), and any other thrown value is called a non-Error value. Every word of a plugin that a sentence repeats (a name, a label, that message) goes through the host's text gate (escapes, bidirectional overrides, zero-width and private-use characters gone). Fence obsolete errors just like successes.
 An explicit Retry/selection can retry under new authority. No page-wide Suspense, automatic
 selection, retry loop or replay of a menu press. Dropping references does not unload JS from
 the realm or revoke facts it already saw.
@@ -481,7 +481,7 @@ declarations, execute over-budget work or displace an owner action.
 |---|---|
 | Package | Metadata ≤256 KiB; feature and view JS ≤1 MiB **each**. At most 1,024 per source per declaration list. |
 | Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
-| Visible fan-out | First 32 statically eligible bindings per point in ASCII order, **before** predicates. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. |
+| Visible fan-out | Each contributor's first 32 bindings per point in ASCII order of the qualified offer ID are considered, **before** predicates; of those whose conditions hold (and that a menu's destination screen allows) a placement shows at most 3 of one contributor (a sidebar group 8), so one plugin cannot hide another's offers. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. An offer that no placement can show (beyond its contributor's first 32, or with no condition past its contributor's limit) is `over` in the catalogue. |
 | Scheduling | Two automatic section calls and one foreground selection lane per window. Reserve before I/O. Queue only current visible cards; a slow section cannot occupy the foreground lane. Mark slow at 1 s; cancel asynchronous demands at 5 s. Suppress new calls to a timed-out generation until it settles or is explicitly reloaded. |
 
 Index bindings per point and edges per source. Materialize stable ordered snapshots on demand;
@@ -547,7 +547,7 @@ the gate after measuring.
   asset load/evaluation, projection, render/read, stale/abort, timeout and recovery. Attribute
   by qualified point/offer, generation and stage. Keep latest per binding plus at most 128
   deduplicated recent Problems/window. Expected absence/cancellation/nonmatch are not failures.
-  No raw errors/stacks, field values, predicate literals, terminal metadata/output, read
+  No raw errors/stacks (an Error's own `message` is said, one line), field values, predicate literals, terminal metadata/output, read
   evidence/rows, locators, scope keys, credentials or per-object match traces in diagnostics.
 - **Operator recovery:** persist host-owned disables for one binding or one qualified offer
   across targets. Deny beats allow. Apply across windows and fence pending work. A profile-wide
@@ -572,7 +572,7 @@ fail its named assertion rather than dying earlier on an unrelated import.
 | Two same-labelled Pod sessions; B right-clicked with A active | Each menu uses B's live origin, including when A's document shows another cluster. Verify separate header/body grants, native items first, mouse reporting and keyboard/Escape. Listing makes no contributor call and reads no terminal data **for an offer**. Close, reopen, take over or reattach B while menu open; stale click cannot operate on A, B or a replacement. |
 | Native fallback and menu destination | Local shell, restored/held session without proof, stale attributes or ungranted fields: native actions only. Select one `info`, then another: only current result is announced. `openView` cannot smuggle a URL, foreign page, wrong object, denied destination, command, clipboard operation or terminal access. |
 | Admission and ordering | Page-only and route-less packages work. Reverse install order, reuse a protocol at two points, duplicate labels and collide with an owner key. Bad shape, surplus export, incompatible major or a reload race never publish; the healthy sibling retains its DOM, focus and subscription. |
-| Reentrancy, stale work and failure | Use getters/proxies, wrong types and oversized results; never inspect denied fields or raw throws. Delay success **and failure** past A → B → A, hide, revoke/regrant, unload or window teardown. Shared import may finish for another live mount but cannot resurrect the retired one. |
+| Reentrancy, stale work and failure | Use getters/proxies, wrong types and oversized results; never inspect denied fields or a throw beyond its `message`. Delay success **and failure** past A → B → A, hide, revoke/regrant, unload or window teardown. Shared import may finish for another live mount but cannot resurrect the retired one. |
 | Budgets, inspection, kill switch | Exercise N and N+1, read and code timeouts, hint expiry, noisy terminal output and cold catalogue. Disable one binding, then all. No hidden work, duplicate activation or owner displacement; blocked code cannot overwrite healthy output. Run the paired native measures above. |
 
 **Prior evidence, not conformance.** The experimental catalogue, private policy file, scalar

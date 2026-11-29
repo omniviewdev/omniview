@@ -17,6 +17,8 @@ const view = { kind: 'view', protocol: 'owner/view@1', fields: {} };
 const points = [
   { ...fact, id: 'facts', label: 'Facts', placement: 'overview-section' }, { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu' },
   { ...view, id: 'views', label: 'Views', placement: 'detail-tab' },
+  // A contributor shows at most three offers at one point, so the four cards of an Overview come from two points.
+  { ...fact, id: 'more', label: 'More facts', placement: 'overview-section' },
 ].map(p => ({ ...p, contract: { package: '@unit/points', version: '1.0.0', export: p.id } }));
 const offers = [
   ...facts.map(id => ({ ...fact, id, label: 'Number', requests: ['number'] })),
@@ -24,7 +26,7 @@ const offers = [
   { ...menu, id: 'jump', label: 'Open view', action: { kind: 'openView', point: 'owner/views', offer: 'panel' }, requests: [] },
   { ...view, id: 'panel', label: 'Panel', requests: [] },
 ];
-const bindings = offers.map(o => ({ offer: o.id, target: `owner/${o.kind === 'section' ? 'facts' : o.kind === 'menu' ? 'actions' : 'views'}`,
+const bindings = offers.map(o => ({ offer: o.id, target: `owner/${o.kind === 'section' ? (o.id === 'second' || o.id === 'third' ? 'more' : 'facts') : o.kind === 'menu' ? 'actions' : 'views'}`,
   ...(o.id === 'describe' ? { when: [{ field: 'fact', equals: 'yes' }] } : {}) }));
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
@@ -318,6 +320,84 @@ describe('foreground scalar execution', () => {
     bytes.resolve(code);
     await bytes.promise;
     expect(invoke).not.toHaveBeenCalled();
+    h.a.dispose();
+  });
+});
+
+describe('what the contributor’s function did, said of its offer', () => {
+  const recordOf = (a: ExtensionAuthority, offer: string) => [...a.diagnostics.getSnapshot().records.values()].find(record => record.offer === `peer/${offer}`);
+
+  it.each([
+    ['throws', 'describe', () => {
+      throw new Error('sync boom');
+    }, 'peer › Describe failed in owner › Actions: sync boom'],
+    ['rejects', 'describe', async () => Promise.reject(new Error('async boom')), 'peer › Describe failed in owner › Actions: async boom'],
+    ['rejects with a value that is no Error', 'describe', async () => {
+      const { promise, reject } = Promise.withResolvers<unknown>();
+      reject('plain');
+      return promise;
+    }, 'peer › Describe failed in owner › Actions: It threw a non-Error value.'],
+    ['answers a text that is no text', 'describe', () => ({ text: 5 }), 'peer › Describe failed in owner › Actions: Its answer was not a valid text.'],
+    ['answers no value for a card', 'first', () => ({ label: 'only a label' }), 'peer › Number failed in owner › Facts: Its answer was not a valid label and value.'],
+  ])('says the failure of a function that %s, in the words of the plugins and without a word of what it threw but its message', async (_what, offer, answer, sentence) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = await host();
+    invoke.mockImplementationOnce(answer);
+    await expect(evaluateExtensionFeature(h.a, h.demand(offer))).rejects.toThrow('Feature unavailable');
+    expect(recordOf(h.a, offer)?.failure).toMatchObject({ stage: 'evaluate', sentence });
+    h.a.dispose();
+  });
+
+  it('says that a function did not answer within five seconds, and clears the failure when a later call answers', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = await host();
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<unknown>();
+    invoke.mockImplementationOnce((): PromiseLike<unknown> => {
+      started.resolve();
+      return pending.promise;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const expired = expect(evaluateExtensionFeature(h.a, h.demand('describe'))).rejects.toThrow('Feature unavailable');
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS);
+    await expired;
+    expect(recordOf(h.a, 'describe')?.failure?.sentence).toBe('peer › Describe failed in owner › Actions: It did not answer within 5 s.');
+    pending.resolve({ text: 'stale' });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(evaluateExtensionFeature(h.a, h.demand('describe'))).resolves.toEqual({ text: 'yes' });
+    expect(recordOf(h.a, 'describe')?.failure).toBeUndefined();
+    expect(recordOf(h.a, 'describe')?.timings.evaluate).toBe(0);
+    h.a.dispose();
+  });
+
+  it('says nothing of a call that was withdrawn: nobody failed', async () => {
+    const h = await host();
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<unknown>();
+    invoke.mockImplementationOnce((): PromiseLike<unknown> => {
+      started.resolve();
+      return pending.promise;
+    });
+    const token = h.demand('describe');
+    const withdrawn = expect(evaluateExtensionFeature(h.a, token)).rejects.toThrow('Feature unavailable');
+    await started.promise;
+    h.a.endDemand(token);
+    await withdrawn;
+    pending.reject(new Error('after the fact'));
+    await Promise.resolve();
+    expect([...h.a.diagnostics.getSnapshot().records.values()].filter(record => record.failure)).toEqual([]);
+    h.a.dispose();
+  });
+
+  it('says a role that did not load once, as its load, and not again as a failure of the call', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = await host();
+    native.mockReturnValueOnce(response('void 0'));
+    await expect(evaluateExtensionFeature(h.a, h.demand('first'))).rejects.toThrow('Feature unavailable');
+    expect([...h.a.diagnostics.getSnapshot().records.values()].map(record => [record.offer, record.failure?.stage, record.failure?.sentence])).toEqual([
+      ['peer/first', 'load', 'peer › Number failed in owner › Facts: Its features module is not valid.'],
+    ]);
     h.a.dispose();
   });
 });
