@@ -43,8 +43,8 @@ func TestDeclaredReadsIndex(t *testing.T) {
 		"no points":      {`{"schemaVersion":1}`, 0},
 		"unknown member": {strings.Replace(readTestOwner, `"offers":[]`, `"offers":[],"extra":{"a":[1,2]}`, 1), 1},
 	} {
-		got, err := declaredReads([]byte(ok.manifest))
-		require.NoError(t, err, name)
+		got, decodeErr := declaredReads([]byte(ok.manifest))
+		require.NoError(t, decodeErr, name)
 		require.Len(t, got, ok.reads, name)
 	}
 	for name, bad := range map[string]string{
@@ -62,8 +62,8 @@ func TestDeclaredReadsIndex(t *testing.T) {
 		"empty":             ``,
 		"over the limit":    readTestOwner + strings.Repeat(" ", extensionManifestLimit),
 	} {
-		_, err := declaredReads([]byte(bad))
-		require.ErrorIs(t, err, errExtensionUnavailable, name)
+		_, refusal := declaredReads([]byte(bad))
+		require.ErrorIs(t, refusal, errExtensionUnavailable, name)
 	}
 }
 
