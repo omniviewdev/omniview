@@ -37,6 +37,15 @@ Worktree `~/omniview/wt/t698-xterm61`, branch `chore/terminal-xterm-6-1-beta`, f
 - Seam `terminal-core,terminal-find,terminal-integration,terminal-restart` (`SEAM_SHELL=/bin/bash`), after the rebase: exit 0, PASS in webkit and chromium (fish not on the machine: its pass and control NOT RUN).
 - Probe `renderer`: PASS 20. Controls scripts of renderer, apply, bfcache, copy ran whole before the rebase (every control seen); filelinks, settings, urls and the new accessible one were NOT re-run.
 
+## Final results (head after the rebase onto `a977a6dfd`)
+
+- Seam `terminal-core,terminal-find,terminal-integration,terminal-restart`: exit 0, PASS in webkit and chromium (load 15). The earlier failures were load flakes: chromium `terminal` paste (2 of 2 at load 20 to 30 with probes running); passes 3 of 3 at load 3 and 5 of 5 on the branch against 5 of 5 on main, alternating, at load 15 to 21 (the shell received both lines each time). No double bracket and no byte change: the real-emulator tests show one ESC[200~ ... ESC[201~. Webkit `terminal-integration` zsh marks failed once under load and passes alone and in the final run.
+- `resize.messages`: passes on the branch and on main at load 3 to 6; it failed once at load 13 to 37. Not caused by the move. `close.focus` and `bundle.entry` fail identically on both trees at that load.
+- `terminal-data`, branch then main, load 16 and 21: both fail `hidden.work` and `hidden.longtask` (branch also 17/2 MB webkit and chromium; main also `flood.frames`, `flood.longtask`). Load-bound on both.
+- `panes` probe 96 assertions; all 20 `panes` controls seen on the branch.
+- Controls scripts whole: renderer, filelinks, settings, accessible: every control seen. urls: `page leaves the target out of the tooltip` is WRONG (its sed expression matches nothing in `useTerminalLinks.tsx`, a file this branch does not touch: stale on main); `full reset keeps the links` was not detected because 6.1 disposes the markers on ESC c itself: the engine's disposal and the control are removed (a marker's `onDispose` already takes a link out of the list).
+- Lint 0 errors. Kit verify: only 5000 ms timeouts at load 15 to 30; all kit tests pass with `--testTimeout=120000`. Stable build 0; ui-flavour and react-compiler tests 20 of 20.
+
 ## Update after the rebase onto `875f4da2a`
 
 - `panes.cols` is fixed at its cause, in the probe: 6.1 has no `.xterm-char-measure-element`, so `panes.cell()` returned 0 and the probe fell back to a width with no padding in it (cell 7.433 and offset 0; on main with 6.0.0 the cell was 7.2 and the offset 43.56). The columns are the same on both (88 and 88 in two panes). The cell is now the emulator's `.xterm-screen` width over its columns; the assertion and its tolerance are unchanged. Probe `panes`: PASS 96 assertions in both engines at both viewports. The single-terminal `size` assertion of the `terminal` probe passes (carried [9,193], shell {9,193}).
