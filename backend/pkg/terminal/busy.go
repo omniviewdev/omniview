@@ -144,18 +144,7 @@ func stoppedState(state byte) bool { return state == 'T' || state == 't' }
 // shell forks for a command substitution, a subshell or a prompt hook, and it ends with the line that made it. A process that has exited and is not
 // reaped is not alive. A group is stopped when every live process of it is.
 func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
-	below := map[int]struct{}{shell.pid: {}}
-	for grown := true; grown; {
-		grown = false
-		for _, p := range rows {
-			if _, parent := below[p.ppid]; parent && p.pid != shell.pid {
-				if _, seen := below[p.pid]; !seen {
-					below[p.pid] = struct{}{}
-					grown = true
-				}
-			}
-		}
-	}
+	below := descendantsOf(shell.pid, rows)
 	live := map[int]bool{} // group -> every live process of it so far is stopped
 	for _, p := range rows {
 		if _, isBelow := below[p.pid]; !isBelow || p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state) {
@@ -175,4 +164,22 @@ func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
 	}
 	slices.SortFunc(groups, func(a, b jobGroup) int { return a.pgid - b.pgid })
 	return groups
+}
+
+// descendantsOf is the pids of the process and everything that descends from it in the rows.
+func descendantsOf(root int, rows []procInfo) map[int]struct{} {
+	below := map[int]struct{}{root: {}}
+	for grown := true; grown; {
+		grown = false
+		for _, p := range rows {
+			if _, parent := below[p.ppid]; !parent || p.pid == root {
+				continue
+			}
+			if _, seen := below[p.pid]; !seen {
+				below[p.pid] = struct{}{}
+				grown = true
+			}
+		}
+	}
+	return below
 }
