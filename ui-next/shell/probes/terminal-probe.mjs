@@ -103,9 +103,9 @@ const CONTROLS = {
   'lane-border': { assertion: 'geometry.lane', section: 'geometry', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalLane"]{border-block-start-color:rgb(255, 0, 0) !important}' }) },
   'button-size': { assertion: 'geometry.button', section: 'geometry', after: (page) => page.addStyleTag({ content: '[data-terminal-tool]{inline-size:32px !important;block-size:32px !important}' }) },
   'ring-back': { assertion: 'paint.ring', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:focus-within{outline:2px solid rgb(56, 113, 225) !important;outline-offset:-2px !important}' }) },
-  'scrollbar-block': { assertion: 'scrollbar.rest', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:not([data-scrollable]) .xterm-scrollable-element > .scrollbar.vertical{display:block !important;opacity:1 !important}' }) },
+  'scrollbar-block': { assertion: 'scrollbar.rest', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:not([data-scrollable]) .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical{display:block !important;opacity:1 !important}' }) },
   // A scrollbar that stays once there is scrollback: it is forced only after the screen has something to scroll to, so the screen that does not scroll still passes `scrollbar.rest` and the thumb still passes `scrollbar.thin`.
-  'scrollbar-stuck': { assertion: 'scrollbar.hides', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"][data-scrollable] .xterm-scrollable-element > .scrollbar.vertical{opacity:1 !important;transition:none !important}' }) },
+  'scrollbar-stuck': { assertion: 'scrollbar.hides', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"][data-scrollable] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical{opacity:1 !important;transition:none !important}' }) },
   'f6-trap': { assertion: 'keys.f6', section: 'keys', init: () => document.addEventListener('keydown', (event) => { if (event.key === 'F6') { event.stopImmediatePropagation(); } }, true) },
   'escape-leaves': { assertion: 'keys.escape', section: 'keys', init: () => document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { document.activeElement?.blur(); } }, true) },
   // A dialog that is open and not modal (what `show()` makes): Escape still says no (the browser's own cancel is told by hand), so only the modal assertion can see it.
@@ -1696,7 +1696,7 @@ async function paint(ctx) {
   await page.mouse.wheel(0, -400);
   await sleep(250);
   const thumb = await page.evaluate(() => {
-    const slider = document.querySelector('[data-shell-part="terminalScreen"] .xterm-scrollable-element > .scrollbar.vertical > .slider');
+    const slider = document.querySelector('[data-shell-part="terminalScreen"] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider');
     const track = slider?.parentElement;
     return slider === null || slider === undefined ? null : { width: slider.getBoundingClientRect().width, opacity: getComputedStyle(track).opacity, scrollable: document.querySelector('[data-shell-part="terminalScreen"]').hasAttribute('data-scrollable') };
   });

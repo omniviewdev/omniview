@@ -6,6 +6,7 @@ import { createScreenReaderChoice } from './screenReader';
 import { fakeTerminalFeed } from './testing';
 import type { GutterEvent } from './gutter/commandGutter';
 import { createXtermEngine } from './xtermEngine';
+import './canvasStandIn';
 
 // A HELD REVEAL ON A REAL EMULATOR (issue #694 step 6, review). The screen holds Show until it has read what the feed holds AND the emulator has parsed it and run the writes that make the markers; a reveal done before that
 // would read a gutter with no command in it. This runs the real xterm.js (the marker writes are the emulator's own, in its own order), not a fake that parses at once: only here does the wait for the marker writes matter.

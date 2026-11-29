@@ -2,6 +2,7 @@ import { type Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, EngineAppearance } from './engine';
 import { createXtermEngine } from './xtermEngine';
+import './canvasStandIn';
 
 // THE MARKERS OF A REAL EMULATOR (issue #694 step 5). The gutter stands on what xterm.js does with a marker, and the fake emulator of the other tests keeps its own buffer, so it cannot prove any of it: that a marker made in the callback
 // of a write is on the line the parse left the cursor on (and one made before the parse is not: xterm.js #5214), that it moves with the text, that the scrollback and a clear take it, that the alternate screen has none, and that the

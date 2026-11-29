@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, EngineAppearance, EngineDecoration, EngineMarker } from '../engine';
 import type { TerminalMark } from '../feed';
+import '../canvasStandIn';
 import { createXtermEngine } from '../xtermEngine';
 import { createCommandGutter, MAX_COMMANDS, type CommandGutter, type GutterEvent } from './commandGutter';
 

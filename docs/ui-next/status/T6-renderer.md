@@ -11,7 +11,7 @@ Worktree: `~/omniview/wt/t697-renderer`. Branch: `feat/terminal-renderer-setting
 - `off`: the kill switch. No addon is made for the life of the terminal, and the one a terminal has is let go of at once (`addon.dispose()`: its canvas leaves the page and the DOM's renderer draws the same screen). The setting wins over a showing that was asked for before it: a chunk that arrives after the switch is not used.
 - `Engine.rendererState()` says what the emulator draws with, the failures it counted, and whether the fall back is sticky: the failure counter is a number a test and a probe read, not a guess.
 
-Decision, the context a kill switch cannot free: `dispose()` does not release the GL context in 0.19.0, so turning the GPU off while it is drawing leaves ONE lost-for-use context (its canvas is gone) until the page goes, and turning it back on makes a new one. Bounded by what the person does; the probe counts it: off, on, off, on makes one context for each turn on. The fix is the addon's (#6069 in the 6.1 beta line, `status/T698-paste.md` item 16), not this slice's.
+Decision, the context a kill switch cannot free (SUPERSEDED by the 6.1 beta line: see "Update, #698 item 16" at the end): `dispose()` does not release the GL context in 0.19.0, so turning the GPU off while it is drawing leaves ONE lost-for-use context (its canvas is gone) until the page goes, and turning it back on makes a new one. Bounded by what the person does; the probe counts it: off, on, off, on makes one context for each turn on. The fix is the addon's (#6069 in the 6.1 beta line, `status/T698-paste.md` item 16), not this slice's.
 
 ## Tests, first and seen red, and the emulator of each
 
@@ -60,4 +60,10 @@ On the final tree, rebased onto `origin/main` `615d17f67` (commits red tests, im
 
 - A real GPU: the engines here draw WebGL in software. A real context loss under memory pressure, and WebKit's 16-context cap in a page with many terminals, are not exercised (the probe loses contexts with `WEBGL_lose_context`).
 - The native window (Wails) and a Mac's Metal: only the probe's fixture.
-- The kill switch leaves one unreleased context per turn (above).
+- The kill switch leaves one unreleased context per turn (above). Gone on the 6.1 beta line: see the update below.
+
+## Update, #698 item 16 (the 6.1 beta line, `status/T8-xterm61.md`)
+
+The known limit "dispose does not release the GL context" is gone. `@xterm/addon-webgl` `0.20.0-beta.333` calls `WEBGL_lose_context.loseContext()` when the addon is disposed (#6069; 1 match in its built `lib/addon-webgl.mjs`, 0 in 0.19.0). The probe `renderer` now counts the contexts the browser still holds (`isContextLost()` is false), `unreleased`, in WebKit and Chromium at both viewports: auto holds 1; after the kill switch 0; after off and on, twice more, 0 after each off and 1 after each on, and each turn on makes exactly one context (assertion `renderer.kill`, 20 assertions in all, unchanged in number). The control `renderer-no-release` (a page with no `WEBGL_lose_context` to give: what 0.19.0 did) is seen by `renderer.kill` and by no other assertion, and passes undetected with that assertion dropped.
+
+What did not change: the addon is still made ONCE for a terminal and kept while the panel is hidden (#717), because a showing must not make a context; the kill switch still lets go of it at once. Only the cost of the kill switch changed: it no longer leaves a context behind.

@@ -47,6 +47,7 @@ probe() { # name assertion
 probe renderer-off-context renderer.off
 probe renderer-kill-not-live renderer.kill
 probe renderer-context-per-show renderer.kill
+probe renderer-no-release renderer.kill
 probe renderer-not-sticky renderer.sticky
 
 # ------------------------------------------------------------------------------------------------ source and go

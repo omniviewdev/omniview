@@ -1,7 +1,7 @@
 // The renderer the person chose (issue #697 step 4, `gpuAcceleration`), in real browsers, in both engines at both viewports, over the REAL emulator and its REAL WebGL addon. The far end is the probe's own host (terminal-host.mjs);
 // the settings are the fixture's (`?prefs=1`); the page is NOT told `?renderer=dom`, so the GPU renderer is what a terminal that is shown asks for, as in the product. A page that has the contexts counted: every canvas that asked for
-// a WebGL context is kept (a wrapper of `getContext`, installed before the page's scripts), `made` is how many contexts were ever asked for (the addon's `dispose()` does not release its context in 0.19.0 and WebKit allows 16 live
-// ones in a page, so what counts is how many were made) and `live` is how many of those canvases are still in the document (the addon removes its canvas when it lets go).
+// a WebGL context is kept (a wrapper of `getContext`, installed before the page's scripts), `made` is how many contexts were ever asked for (WebKit allows 16 live ones in a page), `live` is how many of those canvases are still in the
+// document (the addon removes its canvas when it lets go) and `unreleased` is how many of those contexts the browser still holds (`isContextLost()` is false): addon-webgl 0.19.0 left its context held on `dispose()`, the 0.20 betas call `loseContext` (#6069), so off must leave none and on exactly one.
 //   renderer-off   with the setting off from the start, ten hidings and showings of the terminal make NO WebGL context, and the terminal is drawn by the DOM's renderer: its rows are text (renderer.off)
 //   renderer-live  with auto the terminal that is shown has one context (where the engine has WebGL); turned OFF while it is open the addon is let go of at once (no canvas of it in the page) and the DOM's rows are drawn
 //                  (renderer.kill); ten hidings and showings make no context; turned back to auto while shown it makes one, and ten more make no more than that (renderer.back)
@@ -18,13 +18,14 @@ const LINUX = () => {
 
 /** What the sections read of the page, in the page, in one task. */
 const HELPERS = () => {
-  const gl = (window.__gl = { made: 0, canvases: new Set() });
+  const gl = (window.__gl = { made: 0, canvases: new Set(), contexts: new Set() });
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
     const context = getContext.call(this, kind, ...rest);
     if (context !== null && (kind === 'webgl' || kind === 'webgl2')) {
       gl.made += 1;
       gl.canvases.add(this);
+      gl.contexts.add(context);
     }
 
     return context;
@@ -37,6 +38,8 @@ const HELPERS = () => {
     }
   };
   gl.live = () => [...gl.canvases].filter((canvas) => canvas.isConnected).length;
+  /** The contexts the page made that the browser still holds: a context the addon let go of on `dispose()` is lost (`WEBGL_lose_context`, addon-webgl #6069; 0.19.0 left it live). */
+  gl.unreleased = () => [...gl.contexts].filter((context) => !context.isContextLost()).length;
   gl.shown = () => [...document.querySelectorAll('.xterm')].find((element) => element.getClientRects().length > 0);
   /** The DOM's renderer draws the rows as text; the GPU's leaves them empty. */
   gl.rowsAreText = () => /user@synthetic/.test(gl.shown()?.querySelector('.xterm-rows')?.textContent ?? '');
@@ -78,6 +81,21 @@ export const RENDERER_CONTROLS = {
     section: 'renderer-live',
     stage: 'killed',
     after: (page) => page.evaluate(() => document.createElement('canvas').getContext('webgl2')),
+  },
+  // The addon's dispose() lets go of its canvas and not of its context, as addon-webgl 0.19.0 did: the page has no `WEBGL_lose_context` to give it.
+  'renderer-no-release': {
+    assertion: 'renderer.kill',
+    section: 'renderer-live',
+    stage: 'ready',
+    after: (page) => page.evaluate(() => {
+      for (const prototype of [window.WebGL2RenderingContext?.prototype, window.WebGLRenderingContext?.prototype]) {
+        if (prototype === undefined) continue;
+        const getExtension = prototype.getExtension;
+        prototype.getExtension = function (name) {
+          return name === 'WEBGL_lose_context' ? null : getExtension.call(this, name);
+        };
+      }
+    }),
   },
   // A third context is made after two were lost with auto.
   'renderer-not-sticky': {
@@ -160,7 +178,7 @@ export function createRendererSections({ check, note, report }) {
     }
   }
 
-  const state = (page) => page.evaluate(() => ({ made: window.__gl.made, live: window.__gl.live(), text: window.__gl.rowsAreText(), supported: window.__gl.supported() }));
+  const state = (page) => page.evaluate(() => ({ made: window.__gl.made, live: window.__gl.live(), unreleased: window.__gl.unreleased(), text: window.__gl.rowsAreText(), supported: window.__gl.supported() }));
 
   /** The number of contexts the page made, once it has settled (the same twice, 10 frames apart): the addon is made in a task after the screen was shown. */
   async function settled(page) {
@@ -216,6 +234,7 @@ export function createRendererSections({ check, note, report }) {
       // With auto the shown terminal has the GPU: one context, one canvas in the page.
       const problems = [];
       if (first.made !== 1 || first.live !== 1) problems.push(`with auto and WebGL the terminal made ${String(first.made)} contexts and has ${String(first.live)} canvases, not 1 and 1`);
+      if (first.unreleased !== 1) problems.push(`with auto and WebGL ${String(first.unreleased)} contexts are held, not 1`);
 
       // Off, while the terminal is open: the addon is let go of at once and the DOM draws.
       await change(page, { gpuAcceleration: 'off' });
@@ -225,8 +244,8 @@ export function createRendererSections({ check, note, report }) {
       const killed = await settled(page).then(() => state(page));
       if (killed.live !== 0) problems.push(`after the kill switch ${String(killed.live)} WebGL canvases are in the page`);
       if (killed.made !== first.made) problems.push(`${String(killed.made - first.made)} contexts were made after the kill switch, in ten hidings and showings`);
+      if (killed.unreleased !== 0) problems.push(`after the kill switch ${String(killed.unreleased)} contexts are still held by the browser: dispose() did not release the context`);
       if (!killed.text) problems.push('after the kill switch the rows are not text: the DOM\'s renderer does not draw');
-      check('renderer.kill', problems.length === 0, `${tag}: auto, then off while the terminal is open, then ten hidings and showings: ${problems.length === 0 ? `1 context and 1 canvas, then 0 canvases and no new context (${String(killed.made)} made), the rows are text` : problems.join('; ')}`);
 
       // Back to auto while it is shown: one context again, and ten more showings make no more.
       const back = [];
@@ -239,6 +258,21 @@ export function createRendererSections({ check, note, report }) {
       if (flat.made !== again.made) back.push(`${String(flat.made - again.made)} contexts were made in ten hidings and showings after turning auto back on`);
       if (again.made > killed.made + 1) back.push(`turning auto back on made ${String(again.made - killed.made)} contexts, not 1`);
       check('renderer.back', back.length === 0, `${tag}: back to auto while shown: ${back.length === 0 ? `one canvas again (${String(again.made)} contexts made in all) and ten more showings make none` : back.join('; ')}`);
+
+      // Off and on twice more: each turn off releases the context at once (addon-webgl 0.20 betas, #6069: `loseContext` on dispose), so the browser holds none after it and exactly one after the turn on, and each turn on makes one context.
+      for (let turn = 1; turn <= 2; turn += 1) {
+        await change(page, { gpuAcceleration: 'off' });
+        await page.waitForFunction(() => window.__gl.live() === 0, null, { timeout: 10_000 }).catch(() => undefined);
+        const off = await state(page);
+        if (off.unreleased !== 0) problems.push(`turn ${String(turn)}: ${String(off.unreleased)} contexts held after off, not 0`);
+        await change(page, { gpuAcceleration: 'auto' });
+        await page.waitForFunction(() => window.__gl.live() === 1, null, { timeout: 10_000 }).catch(() => undefined);
+        const on = await settled(page).then(() => state(page));
+        if (on.unreleased !== 1) problems.push(`turn ${String(turn)}: ${String(on.unreleased)} contexts held after on, not 1`);
+        if (on.made !== off.made + 1) problems.push(`turn ${String(turn)}: turning on made ${String(on.made - off.made)} contexts, not 1`);
+      }
+
+      check('renderer.kill', problems.length === 0, `${tag}: auto, then off while the terminal is open, then ten hidings and showings, then off and on twice more: ${problems.length === 0 ? '1 context held and 1 canvas, then 0 held, 0 canvases and no new context after each off (the context is released), 1 held and one made after each on, the rows are text' : problems.join('; ')}`);
       report.numbers[`renderer-live ${tag}`] = { first, killed, again, flat };
     } finally {
       await session.close();
