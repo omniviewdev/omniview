@@ -92,7 +92,8 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		cached := c.connections[pluginID]
 		for i := range cached {
 			if cached[i].ID == connection {
-				cached = append(cached[:i], cached[i+1:]...)
+				// Cap the prefix so append cannot shift entries in a published snapshot.
+				cached = append(cached[:i:i], cached[i+1:]...)
 				break
 			}
 		}

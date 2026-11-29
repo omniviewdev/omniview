@@ -1072,16 +1072,11 @@ func (c *controller) lastKnownOf(pluginID string) *lastKnownPlugin {
 }
 
 // retainLastKnownMetadata drops what the host kept for a connection that a plugin that supports metadata no longer lists: it was
-// removed while the plugin was not running, and no tombstone told the host. It is given the plugin's complete list, once the load
-// that produced it holds no lock. That list is the slice the controller published as its own, which a start or a stop of a
-// connection writes in place under connsMu, so its IDs are read under connsMu; a plugin that keeps nothing never reads it.
+// removed while the plugin was not running, and no tombstone told the host. The published list is a stable snapshot.
 func (c *controller) retainLastKnownMetadata(pluginID string, listed []types.Connection) {
 	known := c.lastKnownOf(pluginID)
 	if known == nil {
 		return
 	}
-	c.connsMu.RLock()
-	ids := connectionIDs(listed)
-	c.connsMu.RUnlock()
-	known.retain(ids)
+	known.retain(connectionIDs(listed))
 }
