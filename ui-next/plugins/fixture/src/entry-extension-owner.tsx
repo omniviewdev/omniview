@@ -1,0 +1,108 @@
+import { Link, Text, type DataTableColumn } from '@omniviewdev/kit';
+import { useMemo } from 'react';
+import type { ContextV1, ContributionV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource } from '../../contract/v1';
+import { laneOf } from './lane';
+
+// The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
+// turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
+// that has a section outlet for each of two points and a menu outlet, and a sidebar outlet. Its process is the connections fixture's (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
+
+type Thing = { readonly name: string; readonly manager: string; readonly used: number };
+
+const THINGS: readonly Thing[] = [
+  { name: 'alpha', manager: 'tools', used: 3 },
+  { name: 'beta', manager: 'other', used: 5 },
+  { name: 'gamma', manager: 'tools', used: 7 },
+];
+
+const PLUGIN_NAME = 'Seam Extension Owner';
+const refreshNothing = async (): Promise<void> => undefined;
+
+const COLUMNS: ReadonlyArray<DataTableColumn<Thing>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'flex',
+    width: 160,
+    text: (row) => row.name,
+    cell: (row) => <Link to={{ page: 'thing', params: { name: row.name } }}>{row.name}</Link>,
+    sortKey: (row) => row.name,
+  },
+  { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
+];
+
+function useThings({ route }: ContextV1): ListPageViewV1<Thing> {
+  const source = useMemo<ListSource<Thing>>(() => ({ state: { kind: 'ready' }, rows: THINGS, complete: true, refreshing: false, refresh: refreshNothing }), []);
+  return { frame: { tab: { title: 'Things', icon: 'box' }, path: [PLUGIN_NAME, 'Things'], scope: laneOf(route.connection) }, source };
+}
+
+const thingsPage = {
+  kind: 'list',
+  definition: {
+    title: 'Things',
+    nouns: { one: 'Thing', other: 'Things' },
+    columns: COLUMNS,
+    lines: 1,
+    getRowKey: (row) => row.name,
+    searchText: (row) => `${row.name} ${row.manager}`.toLowerCase(),
+  },
+  usePage: useThings,
+} satisfies ListPageV1<Thing>;
+
+/** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, and `used` over a capacity for the utilization section. */
+function viewOf({ name, manager, used }: Thing): DetailView {
+  const facts = { kind: 'Thing', manager };
+  return {
+    extensionScopeKey: name,
+    tabOutlet: { point: 'tabs', context: facts },
+    tabs: {
+      overview: {
+        kind: 'overview',
+        sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Manager', value: manager }] }],
+        outlets: [
+          { point: 'cpu', context: { used, capacity: 10 } },
+          { point: 'legacy', context: { used, unit: 'GiB' } },
+        ],
+        menuOutlet: { point: 'actions', context: facts },
+      },
+      activity: { kind: 'custom', content: <Text tone="muted">Nothing happened lately.</Text> },
+    },
+  };
+}
+
+function useThing({ route }: ContextV1): DetailPageViewV1 {
+  const thing = THINGS.find((candidate) => candidate.name === route.params.name);
+  const source = useMemo<DetailSource>(
+    () => (thing === undefined ? { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh: refreshNothing } : { state: { kind: 'ready' }, view: viewOf(thing), refreshing: false, refresh: refreshNothing }),
+    [thing],
+  );
+  return { scope: laneOf(route.connection), source };
+}
+
+const thingPage = {
+  kind: 'detail',
+  definition: {
+    kind: 'Thing',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    list: { page: 'things', label: 'Things' },
+    tabs: [
+      { id: 'overview', label: 'Overview' },
+      { id: 'activity', label: 'Activity' },
+    ],
+  },
+  usePage: useThing,
+} satisfies DetailPageV1;
+
+export const contributionV1 = {
+  plugin: { name: PLUGIN_NAME, accent: 'teal' },
+  rail: { icon: 'layers', label: PLUGIN_NAME, order: 50 },
+  sidebar: {
+    label: 'Seam Extension Owner navigation',
+    title: 'Owner',
+    outlet: 'sidebar',
+    nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
+  },
+  pages: { things: thingsPage, thing: thingPage },
+  home: 'things',
+} satisfies ContributionV1;

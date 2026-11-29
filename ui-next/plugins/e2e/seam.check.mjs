@@ -195,6 +195,13 @@
 //      engine's own error), and the page raises no error but the one a reload makes of a call it cuts (only while the page is being replaced, and only a message that says a call was cut). SEAM_ONLY=ports runs w alone; SEAM_CONTROL=ports runs it alone with every perturbation of its controls (PORTS_CONTROLS) made in turn just before the assertion each must trip (one run serves them all: the host finds a killed process
 //      on its next health check, up to 30 s); SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
+//   x  extension points on the real host (EX3, `checkExtensions`), on a host of its own with the extension pair (`writeExtensionPair`): an owner, `fixture-x-owner`, installed as a directory, with the connections fixture's process (its points are placed in a connected connection), and a route-less
+//      contributor, `fixture-y-peer`, installed from a LOCAL ARCHIVE (`InstallPluginFromPath`) while the window is on the owner's page of one of its three things: no registry, signature, grant or pin, and the contributions are drawn at the owner's points, live, one of each kind (the contributor's tabs
+//      after the owner's, a card of the Overview with its value, the owner's menu with its two items and the text of its information item, a group of the sidebar whose tool mounts in the window's one tab and Back returns from). A view that throws is contained by its boundary (`View unavailable`); the offer bound to the point whose definition
+//      moved with the owner's next minor is refused and draws nothing, and draws its card when built against the owner's own contract. The host wrote no grant, policy or receipt file. Each contribution is fenced by the generation of its load: an update with a tool of the old generation mounted withdraws that mount and the card says the new build in place (the host refuses the
+//      old generation's module and reads the new one's), a reload withdraws a mounted tab, an uninstall takes every contribution away, and the same archive installed again is drawn under another generation. The owner turned off takes them away while the contributor runs; turned on again they are drawn again with nothing asked of the contributor.
+//      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
+//
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
 //   is expected in). SEAM_CONTROL=runtime-4xx plants one 422 in a clean page and passes when the phase's assertion saw it; SEAM_REMOVE=runtime-4xx leaves that assertion out, and the planted 422 must then pass undetected
 //
@@ -212,7 +219,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
-import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, CONNECTIONS_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writePlugin, writePortsPlugin } from '../fixture/build.mjs';
+import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, CONNECTIONS_ID, EXTENSION_OWNER_ID, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin } from '../fixture/build.mjs';
 import { ASKED, LAPSE_MS, LAPSE_WORDS, LAPSED_LABEL, LONG_ID_LABEL, MANY_LABEL, STOP_ALL_LABEL } from '../fixture/src/ports.ts';
 import { startWithPortRetry } from './hostStart.mjs';
 import { uninstallWords } from '../../shell/plugins-page/core/words.ts';
@@ -480,6 +487,26 @@ const PORTS_CONTROLS = {
   'page-clean': /the whole scenario wrote no page error/,
   'listener-left': /no forward of the scenario listens after the host has gone/,
 };
+// The negative controls of scenario x, the extension pair on the real host (EX3). As in n to w each is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. A perturbation is a fault planted in what the assertion reads, never in the product: a decoy
+// in the page (`data-decoy`), one element put out of the accessibility tree (`aria-hidden`), a file in the host's state root that the host did not write, or the record of the generation the check keeps. One is a fact of the host and not a fault of the page: `stale-contract` installs the contributor built against the owner's own contract in the place of
+// the one whose offer was refused, and that offer then draws its card. One run serves them all (SEAM_CONTROL=extensions); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out, and the perturbation must then pass undetected.
+const EXTENSIONS_CONTROLS = {
+  'none-first': /before the contributor is installed the page draws none of its contributions/,
+  appears: /the contributor installed from a local archive is drawn at the owner's points/,
+  'stale-contract': /its stale offer draws no card/,
+  edges: /the contributor's tab draws its body with the owner's fact/,
+  broken: /a view of the contributor that throws is contained by its boundary/,
+  'menu-info': /the owner's menu lists the contributor's items and its information item says its text/,
+  'sidebar-mounts': /the sidebar tool mounts in the window's one tab/,
+  'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
+  'update-fence': /after the update the old generation's module is refused and the new one's is read/,
+  'update-swaps': /the update swapped the contributions in place/,
+  'reload-fence': /after the reload a tab mounted from the old generation is withdrawn/,
+  'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
+  'no-grant-files': /the host wrote no grant, policy or receipt file/,
+  'owner-off': /with the owner turned off the window draws none of the contributions/,
+  'owner-back': /with the owner back the contributions are drawn again/,
+};
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -581,6 +608,7 @@ const ISOLATION_PAGES = new WeakSet();
 const ENDED_BY_CALL_PAGES = new WeakSet();
 const PT_GROUP = 'problems-operations';
 const PORTS_GROUP = 'ports';
+const EXTENSIONS_GROUP = 'extensions';
 const CONTROL = process.env.SEAM_CONTROL ?? '';
 const REMOVE = process.env.SEAM_REMOVE ?? '';
 // SEAM_ONLY=plugins-page runs scenario t alone, SEAM_ONLY=connections scenario u alone, SEAM_ONLY=problems-operations scenario v alone and SEAM_ONLY=ports scenario w alone, with no perturbation, held to the allow-list of failed requests as in a full run. SEAM_ONLY=settings-slots runs the slots part of
@@ -590,11 +618,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -613,9 +641,10 @@ for (const [table, names] of [
   ['ISOLATION_CONTROLS', Object.keys(ISOLATION_CONTROLS)],
   ['PT_CONTROLS', Object.keys(PT_CONTROLS)],
   ['PORTS_CONTROLS', Object.keys(PORTS_CONTROLS)],
+  ['EXTENSIONS_CONTROLS', Object.keys(EXTENSIONS_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP]],
+  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -660,6 +689,7 @@ const PHASE_IDS = [
   'connections',
   'problems-operations',
   'ports',
+  'extensions',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -682,6 +712,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: CONNECTIONS_GROUP, proves: Object.keys(CONNECTIONS_CONTROLS) },
     { run: PT_GROUP, proves: Object.keys(PT_CONTROLS) },
     { run: PORTS_GROUP, proves: Object.keys(PORTS_CONTROLS) },
+    { run: EXTENSIONS_GROUP, proves: Object.keys(EXTENSIONS_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -14696,6 +14727,289 @@ async function checkPorts(browser, engine, binary, work) {
   }
 }
 
+/**
+ * x. Extension points on the real host (EX3), on a host of its own with the extension pair (`writeExtensionPair`): an owner, `fixture-x-owner`, installed as a directory, whose process (the connections fixture's) gives it the connection its points are placed in, and a route-less
+ * contributor, `fixture-y-peer`, which is not installed when the window is opened on the owner's page of `alpha` and is installed from a LOCAL ARCHIVE (`InstallPluginFromPath`: no registry, no signature) while the window is on it. No grant, pin or approval is asked, and the contributions
+ * appear at the points the owner declares, one of each kind: the contributor's tabs after the owner's (its body draws the owner's fact), a card in the Overview with its value, the owner's menu with the contributor's two items and the text of its information item, and a group of the sidebar
+ * whose tool mounts in the window's one tab, where Back returns from it. A view of the contributor that throws is contained by its boundary (`View unavailable`, the owner's tabs stay). The offer bound to the point whose definition moved with the next minor of the owner's contract (`stale`:
+ * the protocol ID of the owner's point and one field less) is refused and draws nothing, where the same offer built against the owner's own contract draws its card (`stale-contract`). The host wrote no grant, policy or receipt file (`no-grant-files`).
+ * Every contribution is fenced by the generation of the load that issued it. An UPDATE (the second archive) with a tool of the old generation mounted withdraws that mount (`View unavailable`: a mounted view is never given the new code, only a Retry reads it), the card says the new build in place with
+ * no word of the old one, and the host refuses the old generation's module and reads the new one's. A RELOAD of the contributor with its tab on screen withdraws the tab and draws the same contributions under a third generation; an UNINSTALL takes every one away (the host lists no contributor and
+ * reads no module of its last generation); the same archive installed again is drawn again under a fourth, because no generation is issued twice. The OWNER going takes them too: turned off, the window draws none of them while the contributor still runs and its module is still read; turned on and
+ * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
+ */
+async function checkExtensions(browser, engine, binary, work) {
+  const dir = await mkdtemp(path.join(work, `extensions-${engine}-`));
+  let pair;
+  const host = await startHost(dir, await freePort(), undefined, async (plugins) => {
+    pair = await writeExtensionPair(plugins, binary, path.join(dir, 'pair'));
+    return [pair.owner];
+  });
+  const exited = new Promise((resolve) => host.child.once('exit', resolve));
+  const { asserting, verdict } = withControls(EXTENSIONS_GROUP, EXTENSIONS_CONTROLS);
+  const [OWNER, PEER] = [EXTENSION_OWNER_ID, EXTENSION_PEER_ID];
+  let page;
+  try {
+    page = await freshPage(browser, host.base);
+    PAGE_LABELS.set(page, "the window of scenario x, opened at the extension owner's list");
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const strip = page.getByRole('tablist', { name: 'Thing sections' });
+    const overview = page.getByRole('tabpanel', { name: 'Overview', exact: true });
+    const sidebar = page.getByRole('navigation', { name: 'Seam Extension Owner navigation' });
+    const windowTabs = async () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label')));
+    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, the owner's menu, and the groups of the sidebar. */
+    const drawn = async () => ({
+      tabs: await strip.getByRole('tab').allTextContents(),
+      headings: await overview.getByRole('heading', { level: 2 }).allTextContents(),
+      used: await overview.getByRole('group', { name: 'Used', exact: true }).getByRole('definition').allTextContents(),
+      menu: await overview.getByRole('button', { name: 'Context actions' }).count(),
+      sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
+    });
+    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], menu: 0, sidebar: ['Browse'] };
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges'], headings: ['Facts', 'Used'], used: [`3 (${build})`], menu: 1, sidebar: ['Browse', 'Sidebar tools'] });
+    const OFF = { tabs: [], headings: [], used: [], menu: 0, sidebar: [] };
+    const reaches = async (shape, what) => waitUntil(what, async () => JSON.stringify(await drawn()) === JSON.stringify(shape), 30_000);
+    /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
+    const drawnAs = async (build, what) => {
+      const seen = await drawn();
+      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value, the owner's menu and its group of the sidebar`);
+      assert.deepEqual(seen.headings, ['Facts', 'Used'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
+    };
+    /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
+    const plant = async (selector, html) => page.locator(selector).first().evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), html);
+    const unplant = async () => page.evaluate(() => document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()));
+    const DECOY_TABS = '<div role="tablist" aria-label="Thing sections" data-decoy><div role="tab">Edges</div></div>';
+    /** A perturbation that puts one element of the page out of the accessibility tree (`aria-hidden`), and its undo, which puts the attribute back as the control found it. */
+    const hiding = (locator) => {
+      let was = null;
+      const set = async (next) => locator.evaluate((element, to) => (to === null ? element.removeAttribute('aria-hidden') : element.setAttribute('aria-hidden', to)), next);
+      return {
+        perturb: async () => {
+          was = await locator.getAttribute('aria-hidden');
+          await set('true');
+        },
+        undo: async () => set(was),
+      };
+    };
+    /** What the host says of a plugin: its record, or nothing for one it does not have, which it says in its own words (a 422 that names the plugin as not found): any other answer fails the check. `generation` is the one of its current load, which is all a source of extension points is to the window besides its manifest. */
+    const listed = async (id) => {
+      const { status, text } = await tryBound(host.base, PLUGIN_SERVICE, 'GetPlugin', id);
+      if (status === 200) return JSON.parse(text);
+      assert.ok(status === 422 && text.includes('not found'), `${engine}: the host answers a plugin it does not have with its own refusal, a 422 that says not found, and not ${String(status)}: ${text.slice(0, 200)}`);
+      return undefined;
+    };
+    const generationOf = async (id) => (await listed(id))?.extension?.generation;
+    /** Whether the host reads the module of `generation`: it does (200) or refuses in its own words (a 422 that says the asset is unavailable); any other answer fails the check. */
+    const readable = async (generation) => {
+      const { status, text } = await tryBound(host.base, PLUGIN_SERVICE, 'ReadExtensionAsset', PEER, generation, 'views');
+      if (status === 200) return true;
+      assert.ok(status === 422 && text.includes('extension asset unavailable'), `${engine}: the host refuses a module it does not read in its own words, a 422 that says the asset is unavailable, and not ${String(status)}: ${text.slice(0, 200)}`);
+      return false;
+    };
+    const issued = new Set();
+    /** The generation of the plugin's current load, which no earlier load of the run had. */
+    const issue = async (id, what) => {
+      const generation = await generationOf(id);
+      assert.ok(typeof generation === 'string' && generation !== '', `${engine}: ${what} gives ${id} a generation`);
+      assert.ok(!issued.has(generation), `${engine}: ${what} gives ${id} a generation that no load of the run had`);
+      issued.add(generation);
+      return generation;
+    };
+    const install = async (archive, what) => {
+      const meta = await callBound(host.base, PLUGIN_SERVICE, 'InstallPluginFromPath', archive);
+      assert.equal(meta.id, PEER, `${engine}: ${what} installed the contributor`);
+    };
+    const toOverview = async () => strip.getByRole('tab', { name: 'Overview' }).click();
+    const tool = (build) => page.getByRole('heading', { level: 2, name: `Tools (${build})` });
+    const edgesBody = () => page.getByRole('region', { name: 'Edges', exact: true });
+
+    // 0. THE WINDOW is opened at the owner's list before its connection is started; the owner's three things are listed, and alpha opens its page, which draws none of the contributor's contributions: it is not installed.
+    await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
+    await page.getByRole('link', { name: 'gamma', exact: true }).waitFor({ timeout: 30_000 });
+    assert.deepEqual(await page.getByRole('table').getByRole('link').allTextContents(), ['alpha', 'beta', 'gamma'], `${engine}: the owner's list shows its three things`);
+    const started = await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, NORTH_KEY);
+    assert.equal(started.status, 'CONNECTED', `${engine}: the host's operator started the owner's connection`);
+    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await reaches(BASELINE, "the window to draw the owner's page of alpha with nothing of the contributor");
+    const ownerBefore = await issue(OWNER, 'its load');
+    assert.equal(await listed(PEER), undefined, `${engine}: the host lists no contributor yet`);
+    await asserting(
+      'none-first',
+      async () => plant('main', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual(await drawn(), BASELINE, `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card, no menu and no sidebar group of the contributor`),
+    );
+
+    // 1. THE INSTALL from a local archive: the contributions are drawn at the owner's points, live, with no page reload, and the host published only a generation and a manifest for the source.
+    await install(pair.archives.first, 'the first archive, a local file');
+    await issue(PEER, 'the install from a local archive');
+    const record = await listed(PEER);
+    assert.deepEqual([record.hasPage, Object.keys(record.extension).sort()], [false, ['generation', 'manifest']], `${engine}: the host publishes the contributor, which has no page, as a source with a generation and a manifest and no pin, digest or receipt`);
+    await reaches(shown('one'), "the window to draw the contributor's contributions at the owner's points");
+    const edgesTab = hiding(strip.locator('[role="tab"]', { hasText: 'Edges' }));
+    await asserting('appears', edgesTab.perturb, edgesTab.undo, async () => drawnAs('one', "the contributor installed from a local archive is drawn at the owner's points"));
+    await asserting(
+      'stale-contract',
+      async () => {
+        await install(pair.archives.compatible, "the archive built against the owner's own contract");
+        await reaches({ ...shown('one'), headings: ['Facts', 'Used', 'Stale'] }, "the window to draw the stale offer of a contributor built against the owner's contract");
+      },
+      async () => {
+        await install(pair.archives.first, 'the first archive again');
+        await reaches(shown('one'), "the window to draw the first build's contributions again");
+      },
+      async () => drawnAs('one', "the contributor installed from a local archive is drawn at the owner's points"),
+    );
+
+    // The tab of the contributor draws its body with what the owner gave it: the kind of its thing, and no related read (nothing of the owner's native root was given to it).
+    await strip.getByRole('tab', { name: 'Edges' }).click();
+    await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
+    const edges = hiding(page.locator('section[aria-label="Edges"]'));
+    await asserting(
+      'edges',
+      edges.perturb,
+      edges.undo,
+      async () => assert.deepEqual(await edgesBody().getByRole('paragraph').allTextContents(), ['Thing unavailable (one)'], `${engine}: the contributor's tab draws its body with the owner's fact: the kind of the thing, and no read of the owner's data`),
+    );
+    // A view of the contributor that throws is contained by the boundary of its tab: the owner's chrome and the other tabs are as they were.
+    await strip.getByRole('tab', { name: 'Broken' }).click();
+    const notice = () => page.getByRole('region', { name: 'Extension view' }).getByText('View unavailable');
+    await notice().waitFor({ timeout: 30_000 });
+    const boundary = hiding(page.locator('section[aria-label="Extension view"]'));
+    await asserting(
+      'broken',
+      boundary.perturb,
+      boundary.undo,
+      async () => assert.deepEqual([await notice().count(), await strip.getByRole('tab').allTextContents()], [1, shown('one').tabs], `${engine}: a view of the contributor that throws is contained by its boundary: its tab says View unavailable and the owner's tabs and the contributor's other tab are there`),
+    );
+    // The owner's menu offers the contributor's two items, and its information item says its text.
+    await toOverview();
+    await overview.getByRole('button', { name: 'Context actions' }).click();
+    await page.getByRole('menuitem', { name: 'Describe' }).waitFor({ timeout: 30_000 });
+    const items = await page.getByRole('menuitem').allTextContents();
+    await page.getByRole('menuitem', { name: 'Describe' }).click();
+    await overview.getByRole('status', { name: 'Describe' }).filter({ hasText: 'tools' }).waitFor({ timeout: 30_000 });
+    const described = hiding(page.locator('[role="status"][aria-label="Describe"]'));
+    await asserting(
+      'menu-info',
+      described.perturb,
+      described.undo,
+      async () => assert.deepEqual([items, await overview.getByRole('status', { name: 'Describe' }).allTextContents()], [['Describe', 'Open'], ['tools (one)']], `${engine}: the owner's menu lists the contributor's items and its information item says its text`),
+    );
+    // The sidebar group opens the tool in the window's one tab, as a page of the owner's workspace.
+    await sidebar.getByRole('treeitem', { name: 'Sidebar tools' }).click();
+    await sidebar.getByRole('treeitem', { name: 'Tools', exact: true }).click();
+    await tool('one').waitFor({ timeout: 30_000 });
+    const mounted = hiding(page.locator('main h2', { hasText: 'Tools (one)' }));
+    await asserting(
+      'sidebar-mounts',
+      mounted.perturb,
+      mounted.undo,
+      async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
+    );
+
+    // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn and never given the new code; the host refuses the old generation's module and reads the new one's.
+    const before = await generationOf(PEER);
+    await install(pair.archives.second, 'the second archive, an update');
+    const second = await issue(PEER, 'the update');
+    await notice().waitFor({ timeout: 30_000 });
+    await asserting(
+      'update-withdraws',
+      async () => plant('main', '<h2 data-decoy>Tools (two)</h2>'),
+      unplant,
+      async () => assert.deepEqual([await notice().count(), await tool('one').count(), await tool('two').count()], [1, 0, 0], `${engine}: a view mounted from the old generation is withdrawn by the update: it says View unavailable and runs no code of the new generation`),
+    );
+    const evidence = { old: before };
+    await asserting(
+      'update-fence',
+      async () => {
+        evidence.old = second;
+      },
+      async () => {
+        evidence.old = before;
+      },
+      async () => assert.deepEqual([await readable(evidence.old), await readable(second)], [false, true], `${engine}: after the update the old generation's module is refused and the new one's is read`),
+    );
+    await page.getByRole('region', { name: 'Extension view' }).getByRole('button', { name: 'Retry' }).click();
+    await tool('two').waitFor({ timeout: 30_000 });
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await reaches(shown('two'), 'the window to draw the contributions of the update where it was, after Back');
+    assert.deepEqual(await windowTabs(), ['alpha · Thing, north'], `${engine}: Back returned from the sidebar tool to the owner's page in the same tab`);
+    await asserting(
+      'update-swaps',
+      async () => plant('main', '<p data-decoy>3 (one)</p>'),
+      unplant,
+      async () => assert.deepEqual([await drawn(), (await page.locator('main').innerText()).includes('(one)')], [shown('two'), false], `${engine}: the update swapped the contributions in place: the contributor's card says the new build and nothing on the page says the old one`),
+    );
+
+    // 3. THE RELOAD of the contributor, with its tab on screen: the tab is withdrawn and the same contributions are drawn under a new generation.
+    await strip.getByRole('tab', { name: 'Edges' }).click();
+    await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    const third = await issue(PEER, 'the reload');
+    await waitUntil('the reload to withdraw the tab that was mounted', async () => (await edgesBody().count()) === 0, 30_000);
+    await asserting(
+      'reload-fence',
+      async () => plant('main', '<section aria-label="Edges" data-decoy><p>Thing unavailable (two)</p></section>'),
+      unplant,
+      async () => assert.deepEqual([await edgesBody().count(), await readable(second), await readable(third)], [0, false, true], `${engine}: after the reload a tab mounted from the old generation is withdrawn, and the second generation's module is refused and the third's is read`),
+    );
+    await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
+    await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
+
+    // 4. THE UNINSTALL takes every contribution away, and the host reads no module of the last generation. The same archive installed again is drawn again, under a generation of its own.
+    await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
+    await reaches(BASELINE, 'the window to draw none of the contributions of the contributor that was uninstalled');
+    await asserting(
+      'uninstall-withdraws',
+      async () => plant('main', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual([await drawn(), (await listed(PEER)) === undefined, await readable(third)], [BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, the host lists no contributor and reads no module of its last generation`),
+    );
+    await install(pair.archives.first, 'the first archive again');
+    const fourth = await issue(PEER, 'the same archive installed again');
+    await reaches(shown('one'), 'the window to draw the contributions of the contributor installed again');
+    const grants = async () => (await readdir(stateRoot(dir))).filter((name) => name === 'ui-extensions' || name.startsWith('.ui-archive-'));
+    await asserting(
+      'no-grant-files',
+      async () => mkdir(path.join(stateRoot(dir), 'ui-extensions')),
+      async () => rm(path.join(stateRoot(dir), 'ui-extensions'), { recursive: true, force: true }),
+      async () => assert.deepEqual(await grants(), [], `${engine}: the host wrote no grant, policy or receipt file for any of the installs, the update, the reload and the uninstall`),
+    );
+
+    // 5. THE OWNER going takes the contributions with it, and its coming back brings them back with nothing asked of the contributor.
+    await callBound(host.base, PLUGIN_SERVICE, 'SetPluginEnabled', OWNER, false);
+    await reaches(OFF, "the window to say the owner is off and draw nothing of the contributor's");
+    const said = async () => (await page.getByRole('alert').allTextContents()).some((text) => text.includes('Seam Extension Owner') && text.includes('turned off'));
+    await waitUntil("the window to say that the owner is turned off in the place of its page", said, 30_000);
+    await asserting(
+      'owner-off',
+      async () => plant('main', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual([await drawn(), await said(), (await listed(PEER)).phase, await readable(fourth)], [OFF, true, 'Running', true], `${engine}: with the owner turned off the window draws none of the contributions, and says why in the place of the owner's page, while the contributor still runs and its module is still read`),
+    );
+    await callBound(host.base, PLUGIN_SERVICE, 'SetPluginEnabled', OWNER, true);
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', OWNER);
+    await waitUntil("the owner's connection to start again", async () => (await tryBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, NORTH_KEY)).status === 200, 30_000);
+    await reaches(shown('one'), 'the window to draw the contributions again, with the owner back');
+    const ownerAfter = await issue(OWNER, 'its second load');
+    await asserting(
+      'owner-back',
+      edgesTab.perturb,
+      edgesTab.undo,
+      async () => assert.deepEqual([await drawn(), await generationOf(PEER), ownerAfter !== ownerBefore], [shown('one'), fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
+    );
+    assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
+    console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
+    verdict(engine);
+  } finally {
+    if (page !== undefined && !page.isClosed()) await page.close();
+    host.child.kill();
+    await untilExited(exited);
+  }
+}
+
 let host;
 try {
   host = await startHost(work, await freePort());
@@ -14878,6 +15192,18 @@ try {
         continue;
       }
 
+      if (CONTROL === EXTENSIONS_GROUP || EXTENSIONS_CONTROLS[CONTROL] !== undefined) {
+        // Scenario x alone with the perturbations of the controls asked for, saying for each whether its own assertion saw it (`checkExtensions`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(EXTENSIONS_GROUP, name, async () => checkExtensions(browser, name, await connectionsFixture(), work));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
       // SEAM_TERMINAL_REPEAT=<n> runs the terminal scenarios (r, r2, r3, r4, r5, r6 the cuts of the page's sockets, r7 the isolation of two pages, r8 find, the menu and the links) alone, n times in a row (once when only SEAM_TERMINAL_ONLY is set), for a developer who works on the Terminal tool (each run starts several shells of this
       // machine and ends them). SEAM_TERMINAL_ONLY=r3,r5 narrows it to the scenarios it names.
       if (process.env.SEAM_TERMINAL_REPEAT !== undefined || process.env.SEAM_TERMINAL_ONLY !== undefined) {
@@ -14998,6 +15324,7 @@ try {
         [CONNECTIONS_GROUP]: async () => checkConnectionsAndHome(browser, name, await connectionsFixture(), work),
         [PT_GROUP]: async () => checkProblemsOperations(browser, name, { fixture: await processFixture(), connections: await connectionsFixture() }, work),
         [PORTS_GROUP]: async () => checkPorts(browser, name, await portsFixture(), work),
+        [EXTENSIONS_GROUP]: async () => checkExtensions(browser, name, await connectionsFixture(), work),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);
