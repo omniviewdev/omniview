@@ -1,6 +1,8 @@
 import { createElement, type ReactElement } from 'react';
 import { platformOf } from '../../core/chords';
 import type { NoticesStore } from '../../core/notices';
+import { copyToClipboard } from '../logs/clipboard';
+import { createOpenFile, type OpenFile } from './openFile';
 import { roomForPane, type PanelStore, type Session, type SessionId } from '../../core/panel';
 import type { PanelCard, PanelEmpty, PanelNewSession } from '../host';
 import { focusTab } from '../focus';
@@ -107,6 +109,13 @@ export type TerminalsOptions = {
    */
   readonly openExternal?: ((url: string) => void | Promise<void>) | undefined;
   /**
+   * What following a file link does (#696 step 5): `(file, origin)`, the file as the host resolved it and the session and directory of the click. The window's default reveals the file in the OS file manager and copies `path:line:col`
+   * (the owner's decision), and tells the notices what the host refused. A host with an editor registers its own here and the terminal calls it and nothing else. Absent: the default.
+   */
+  readonly openFile?: OpenFile | undefined;
+  /** Puts text on the clipboard (the default of `openFile` copies the path with it). Default: the window's clipboard. */
+  readonly copy?: ((text: string) => Promise<boolean>) | undefined;
+  /**
    * The window's notices (the shell's `core/notices` store): the tool tells them of a command that ran long in a terminal that is not in front (`finishedNotice.ts`), once for each command, with a Show that brings the terminal forward and moves
    * its view to the command. Absent: the window says nothing of a finished command.
    */
@@ -200,7 +209,9 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         },
         nameOf: (session) => store.selectors.sessionItem(store.getSnapshot(), session)?.name,
       });
-  const sessions = createTerminalSessions(store, { reattach, restart, openExternal, finished: finishedNotices?.finished });
+  // What following a file link does: the host's own, or the window's default (reveal in the file manager through the session's feed, copy the path, say what was refused). `sessions` is read when a link is followed, not now.
+  const openFile = options.openFile ?? createOpenFile({ feedOf: (session) => sessions.feedOf(session), copy: options.copy ?? copyToClipboard, notices: options.notices });
+  const sessions = createTerminalSessions(store, { reattach, restart, openExternal, openFile, finished: finishedNotices?.finished });
   const screenReader = createScreenReaderChoice(restored.screenReader);
   // What the host said of the terminals left for this window, until a window that is attached opens them; whether it was asked (once for the life of the window: a development build attaches, stops and attaches again);
   // and how many attaches are on.

@@ -25,8 +25,8 @@ export type TerminalMenuActions = {
   readonly find: () => void;
   /** Opens the link of this target, outside the app. Absent: the menu has no Open link item (a window that cannot open an address). */
   readonly openLink?: ((uri: string) => void) | undefined;
-  /** Copies a file link's path (with its position): what a file link does until an editor registers `openFile` (#696 step 5). Absent: the menu lists no file links. */
-  readonly copyPath?: ((text: string) => void) | undefined;
+  /** Follows a file link: the host's `openFile` (reveal in the file manager and copy the path, until an editor registers its own). Absent: the menu lists no file links. */
+  readonly openFile?: ((file: ResolvedFile) => void) | undefined;
   /** Opens a new terminal in the directory of this one, as the host says it is. Absent: the menu has no such item (a window that cannot open a terminal). */
   readonly newHere?: (() => void) | undefined;
   /** What the commands of the shell's marks offer (issue #694 step 5): go to the previous and the next command, select and copy a command's output, type a command again. Absent: the menu has no such items. */
@@ -51,8 +51,10 @@ export type TerminalMenuState = {
   readonly here?: boolean | undefined;
   /** The targets of the links in view, read only when the menu has an `openLink` action. */
   readonly links?: readonly string[] | undefined;
-  /** The file links in view that the host resolved, read only when the menu has a `copyPath` action. */
+  /** The file links in view that the host resolved, read only when the menu has an `openFile` action. */
   readonly files?: readonly ResolvedFile[] | undefined;
+  /** The name of the platform's file manager, for the words of a file's item. */
+  readonly fileManager?: string | undefined;
   /** What the screen holds of commands now, read only when the menu has `commands` actions: how many there are, whether the one the actions are for printed output, and why it cannot be typed again (`undefined`: it can). */
   readonly commands?: { readonly count: number; readonly output: boolean; readonly rerun: string | undefined } | undefined;
 };
@@ -62,7 +64,7 @@ export type TerminalMenuState = {
  * does Paste when the terminal takes no input, and New terminal here when the terminal cannot say where it is. Paste and Select all have no glyph yet: the kit has none for either, and an item with none keeps its label on the same track
  * as the ones that have.
  */
-export function terminalMenu(actions: TerminalMenuActions, { selected, input, here, commands, links, files }: TerminalMenuState): readonly MenuItem[] {
+export function terminalMenu(actions: TerminalMenuActions, { selected, input, here, commands, links, files, fileManager }: TerminalMenuState): readonly MenuItem[] {
   // No item passes a `shortcut`, the hint the kit draws at the end of a row, though the terminal takes the chords (`keys.ts`). The kit's `MenuPanel` (packages/kit/src/components/Menu/MenuPanel.tsx) names an item with
   // `aria-label={entry.label}` and leaves the drawn shortcut out of that name, so an item that draws one fails Label in Name (WCAG 2.5.3, axe `label-content-name-mismatch`): the terminal's probe measured it, and found that hiding the
   // shortcut from the accessibility tree does not help where not drawing it does. Add the hints back, written with `chordText` as the Find button's tip is, when the kit names an item together with its shortcut.
@@ -78,9 +80,9 @@ export function terminalMenu(actions: TerminalMenuActions, { selected, input, he
   if (openLink !== undefined) {
     // VS Code's "Open Detected Link", as the keyboard's way to a link (#696 step 1): the menu opens from the keyboard and the submenu with its arrow. Each item is named by the TARGET (what it opens), never by the text on the screen.
     const targets = links ?? [];
-    // The file links the host resolved, after the web addresses: until an editor registers `openFile` (#696 step 5) the action is Copy path, and the item says so, and names what it copies.
-    const copy = actions.copyPath;
-    const resolved = copy === undefined ? [] : (files ?? []);
+    // The file links the host resolved, after the web addresses: until an editor registers `openFile` (#696 step 5) the action is the host's `openFile` (reveal in the file manager and copy the path), and the item says both and names what it copies.
+    const follow = actions.openFile;
+    const resolved = follow === undefined ? [] : (files ?? []);
     items.push({
       kind: 'submenu',
       id: 'open-link',
@@ -98,9 +100,9 @@ export function terminalMenu(actions: TerminalMenuActions, { selected, input, he
         ...resolved.map((file, index): MenuItem => ({
           kind: 'action',
           id: `file-${String(index)}`,
-          label: `Copy path ${copiedText(file)}`,
+          label: `Reveal in ${fileManager ?? 'file manager'} and copy path ${copiedText(file)}`,
           onSelect: () => {
-            copy?.(copiedText(file));
+            follow?.(file);
           },
         })),
       ],

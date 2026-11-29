@@ -580,6 +580,7 @@ const client: ChannelClient = {
   ChannelTerminalBusy: async (cap) => callHost('ChannelTerminalBusy', [cap]),
   ChannelTerminalCwd: async (cap) => callHost('ChannelTerminalCwd', [cap]),
   ChannelTerminalResolveLink: async (cap, rowDirectory, text) => callHost('ChannelTerminalResolveLink', [cap, rowDirectory, text]),
+  ChannelTerminalRevealFile: async (cap, rowDirectory, path) => callHost('ChannelTerminalRevealFile', [cap, rowDirectory, path]),
   ListChannelTerminals: async (caps) => {
     link.started += 1;
     try {
@@ -850,6 +851,8 @@ function checkOrder(data: Uint8Array): void {
 
 /** Every address the window was asked to open outside itself, in order (`window.__opened`). */
 const opened: string[] = [];
+/** Every file the window's registered `openFile` was given (`?openFile=editor`), in order. */
+const openedFiles: Array<{ readonly file: unknown; readonly origin: unknown }> = [];
 /** Burns the main thread for `ms` milliseconds: what a janky renderer or a slow handler does, for the probe's negative controls. */
 const burn = (ms: number): void => {
   const until = performance.now() + ms;
@@ -1180,6 +1183,7 @@ Object.assign(window, {
   __known: [...KNOWN],
   __urls: [...URLS],
   __opened: opened,
+  __openedFiles: openedFiles,
 });
 
 /**
@@ -1229,6 +1233,12 @@ const openExternal = async (url: string): Promise<void> => {
 };
 
 const givesOpenExternal = params.get('openExternal') !== 'off' || control === 'open-given';
+
+/**
+ * `?openFile=editor`: the window registers its own `openFile` (#696 step 5: the seam an editor takes over), which records every file it was given in `window.__openedFiles` and does nothing else: no reveal, no copy. Without it the window's
+ * default runs (reveal in the file manager through the session's feed, copy the path).
+ */
+const registersOpenFile = params.get('openFile') === 'editor';
 
 /**
  * `?shells=bash=/bin/bash*,zsh=/usr/bin/zsh`: the shells the host says it found (`name=path`, a `*` after the path marks the default), which the `+`'s menu lists. Without it the page asks the runtime, as in the app (which this page has none of).
@@ -1344,7 +1354,7 @@ async function mount(): Promise<void> {
             onRetry={() => undefined}
             onRetryInventory={() => undefined}
             session={session}
-            terminals={{ target: () => localShellTarget(channels), load, restore: async () => restoreLocalTerminals(channels), reattach: (id: string) => attachLocalTerminal(id, undefined, channels), restart: (made, tab: string) => localRestartTarget(made, tab, channels), here: (where) => localHereTarget(where, channels), ...(givesOpenExternal ? { openExternal } : {}), ...(shells === undefined ? {} : { shells }), ...(preferences === undefined ? {} : { preferences }) }}
+            terminals={{ target: () => localShellTarget(channels), load, restore: async () => restoreLocalTerminals(channels), reattach: (id: string) => attachLocalTerminal(id, undefined, channels), restart: (made, tab: string) => localRestartTarget(made, tab, channels), here: (where) => localHereTarget(where, channels), ...(givesOpenExternal ? { openExternal } : {}), ...(registersOpenFile ? { openFile: (file: unknown, origin: unknown) => { openedFiles.push({ file, origin }); } } : {}), ...(shells === undefined ? {} : { shells }), ...(preferences === undefined ? {} : { preferences }) }}
           />
         </Profiler>
       </MenuHost>

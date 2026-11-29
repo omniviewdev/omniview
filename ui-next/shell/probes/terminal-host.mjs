@@ -669,7 +669,7 @@ const defaultDefer = (task) => {
 // ---- the host ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /**
- * @param {{ tree?: Record<string, string[]>, leaseMs?: number, ringBytes?: number, shell?: string, fail?: 'shell-unavailable' | 'start', busy?: 'unknown' | 'hang', defer?: (task: () => void) => void, faults?: Record<string, boolean> }} [options]
+ * @param {{ reveal?: string, tree?: Record<string, string[]>, leaseMs?: number, ringBytes?: number, shell?: string, fail?: 'shell-unavailable' | 'start', busy?: 'unknown' | 'hang', defer?: (task: () => void) => void, faults?: Record<string, boolean> }} [options]
  *   `leaseMs` is the lease a terminal gets when its page does not say (the probe makes it short where it waits for one to run out); `ringBytes` is `channel_ring_bytes`; `fail` makes the create call fail as the host does (`shell-unavailable` is its
  *   typed 422, `start` its plain start failure); `busy` is what `ChannelTerminalBusy` answers while the shell runs (`unknown`, or no answer at all); `defer` is how a flood yields between two batches.
  */
@@ -693,6 +693,8 @@ export function createHost(options = {}) {
     cwds: [],
     /** Every `ChannelTerminalResolveLink` call, in order: the directory the page named (empty: where the shell is now) and the text. The probe counts what the page asks. */
     resolves: [],
+    /** Every `ChannelTerminalRevealFile` call, in order: the directory and the path the page named. */
+    reveals: [],
     refused: [],
     closed: [],
     dismissed: [],
@@ -2076,6 +2078,15 @@ export function createHost(options = {}) {
 
       case 'ChannelTerminalResolveLink':
         return resolveLink(find(args[0]), String(args[1]), String(args[2]));
+
+      case 'ChannelTerminalRevealFile': {
+        // The host shows a file in the file manager only for a path it resolves itself for THIS terminal (the real path of a resolution in a directory it vouches for): the fixture tree's files, or the refusal its option names.
+        const pty = find(args[0]);
+        log.reveals.push({ rowDirectory: String(args[1]), path: String(args[2]) });
+        if (pty === undefined) throw gone();
+        if (options.reveal !== undefined) return { revealed: false, reason: options.reveal };
+        return { revealed: true };
+      }
 
       case 'ListChannelTerminals': {
         const answer = list(args[0]);

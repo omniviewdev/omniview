@@ -77,6 +77,7 @@ export type ChannelClient = {
   ChannelTerminalBusy(capability: string): PromiseLike<unknown>;
   ChannelTerminalCwd(capability: string): PromiseLike<unknown>;
   ChannelTerminalResolveLink(capability: string, rowDirectory: string, text: string): PromiseLike<unknown>;
+  ChannelTerminalRevealFile(capability: string, rowDirectory: string, path: string): PromiseLike<unknown>;
   ListChannelTerminals(capabilities: string[]): PromiseLike<unknown>;
 };
 
@@ -316,6 +317,7 @@ function createCore(deps: ChannelDeps): Core {
     busy: async (id) => named(id, async (cap) => client.ChannelTerminalBusy(cap)),
     cwd: async (id) => named(id, async (cap) => client.ChannelTerminalCwd(cap)),
     resolveLink: async (id, rowDirectory, text) => named(id, async (cap) => client.ChannelTerminalResolveLink(cap, rowDirectory, text)),
+    revealFile: async (id, rowDirectory, path) => named(id, async (cap) => client.ChannelTerminalRevealFile(cap, rowDirectory, path)),
 
     list: async () => {
       const held = [...caps];

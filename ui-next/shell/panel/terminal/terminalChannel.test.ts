@@ -116,6 +116,7 @@ type Answers = {
   busy: unknown;
   cwd: unknown;
   resolve: unknown;
+  reveal: unknown;
 };
 
 type Rig = {
@@ -150,6 +151,7 @@ function rig(options: RigOptions = {}): Rig {
     busy: { state: 'idle' },
     cwd: { path: '/home/u' },
     resolve: { kind: 'unknown', reason: 'not-found' },
+    reveal: { revealed: true },
   };
   const call = async (name: string, ...args: unknown[]): Promise<unknown> => {
     calls.push([name, ...args]);
@@ -158,7 +160,7 @@ function rig(options: RigOptions = {}): Rig {
     }
 
     return Promise.resolve(
-      name === 'CreateTerminal' ? answers.create() : name === 'ListChannelTerminals' ? answers.list(args[0] as string[]) : name === 'ChannelTerminalBusy' ? answers.busy : name === 'ChannelTerminalCwd' ? answers.cwd : name === 'ChannelTerminalResolveLink' ? answers.resolve : undefined,
+      name === 'CreateTerminal' ? answers.create() : name === 'ListChannelTerminals' ? answers.list(args[0] as string[]) : name === 'ChannelTerminalBusy' ? answers.busy : name === 'ChannelTerminalCwd' ? answers.cwd : name === 'ChannelTerminalResolveLink' ? answers.resolve : name === 'ChannelTerminalRevealFile' ? answers.reveal : undefined,
     );
   };
 
@@ -169,6 +171,7 @@ function rig(options: RigOptions = {}): Rig {
     ChannelTerminalBusy: async (cap) => call('ChannelTerminalBusy', cap),
     ChannelTerminalCwd: async (cap) => call('ChannelTerminalCwd', cap),
     ChannelTerminalResolveLink: async (cap, rowDirectory, text) => call('ChannelTerminalResolveLink', cap, rowDirectory, text),
+    ChannelTerminalRevealFile: async (cap, rowDirectory, path) => call('ChannelTerminalRevealFile', cap, rowDirectory, path),
     ListChannelTerminals: async (caps) => call('ListChannelTerminals', caps),
   };
   const storage: CapabilityStorage = {
@@ -1043,6 +1046,24 @@ describe('resolving a link (#696 step 4)', () => {
     await expect(r.channels.resolveLink('t1', '', 'a.go')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
     r.calls.length = 0;
     await expect(r.channels.resolveLink('t9', '', 'a.go')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    expect(r.calls).toEqual([]);
+  });
+});
+
+describe('revealing a file (#696 step 5)', () => {
+  it('asks the host with the capability, the row\'s directory and the path, and answers what the host answers', async () => {
+    const r = rig({ saved: { t1: CAP } });
+    r.answers.reveal = { revealed: false, reason: 'server-mode' };
+    await expect(r.channels.revealFile('t1', '/work', '/work/src/a.go')).resolves.toEqual({ revealed: false, reason: 'server-mode' });
+    expect(r.calls).toEqual([['ChannelTerminalRevealFile', CAP, '/work', '/work/src/a.go']]);
+  });
+
+  it('forgets a capability the host refuses, as every call does, and names none for an id it holds none for', async () => {
+    const r = rig({ saved: { t1: CAP } });
+    r.answers.fails.ChannelTerminalRevealFile = notFound();
+    await expect(r.channels.revealFile('t1', '', '/a')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    r.calls.length = 0;
+    await expect(r.channels.revealFile('t9', '', '/a')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
     expect(r.calls).toEqual([]);
   });
 });

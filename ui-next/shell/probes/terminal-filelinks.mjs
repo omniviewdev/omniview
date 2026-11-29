@@ -9,7 +9,9 @@
 // candidates of the hovered line and about no other line; nothing is asked while a program holds the foreground; a megabyte of `a:1` makes no link and the page stays responsive; a click copies the path until an editor opens files.
 //   files-link        under the modifier a path in the tree is a link whose tooltip says the resolved path and position, a missing path and a path inside a web address are none, and the pointer is not on a link for them (files.link)
 //   files-modifier    without the modifier the host is asked nothing; the key pressed while the pointer rests on the line asks, once (files.modifier)
-//   files-click       a click with the modifier copies the path with its line and column, once; a plain click copies nothing (files.click)
+//   files-click       a click with the modifier reveals the file through the host (its real path, with the directory the link was asked with) and copies the path with its line and column, once each; a plain click does neither (files.click)
+//   files-open        a window that registers its own openFile is called with the file and where the click was, once, and the terminal reveals and copies nothing (files.open)
+//   files-refused     the host refuses the reveal: the path is copied all the same and a notice says why in words, with no path (files.refused)
 //   files-directory   after `cd`, the new rows resolve against the new directory and the old rows against the directory of their own command (files.directory)
 //   files-counts      thirty candidates on a line: at most 10 questions, all about that line; three other lines hovered by nobody: no question about them (files.counts)
 //   files-big         a megabyte of `a:1` makes no link and no question, and the page answers a key within a count of frames (files.big)
@@ -92,7 +94,7 @@ const HELPERS = () => {
 };
 
 export const FILELINKS_PARTS = {
-  filelinks: ['files-link', 'files-modifier', 'files-click', 'files-directory', 'files-counts', 'files-big', 'files-foreign', 'files-keys', 'files-axe'],
+  filelinks: ['files-link', 'files-modifier', 'files-click', 'files-open', 'files-refused', 'files-directory', 'files-counts', 'files-big', 'files-foreign', 'files-keys', 'files-axe'],
 };
 
 /**
@@ -154,6 +156,30 @@ export const FILELINKS_CONTROLS = {
       Object.defineProperty(MouseEvent.prototype, 'ctrlKey', { get: () => true, configurable: true });
       Object.defineProperty(MouseEvent.prototype, 'metaKey', { get: () => true, configurable: true });
     },
+  },
+  // The page never asks the host to reveal: the call is swallowed on its way (the page believes it was shown).
+  'files-reveal-dropped': {
+    assertion: 'files.click',
+    section: 'files-click',
+    engines: ['chromium'],
+    init: () => {
+      const real = window.__host;
+      if (typeof real !== 'function') return;
+      window.__host = async (windowId, method, args) => (method === 'ChannelTerminalRevealFile' ? { revealed: true } : real(windowId, method, args));
+    },
+  },
+  // The notice leaks the path: a refusal that names the file.
+  'files-refused-leaks': {
+    assertion: 'files.refused',
+    section: 'files-refused',
+    engines: ['chromium'],
+    stage: 'refused',
+    after: (page) =>
+      page.evaluate(() => {
+        for (const element of document.querySelectorAll('body *')) {
+          if (element.children.length === 0 && /not available in the browser/.test(element.textContent ?? '')) element.textContent += ' (/home/user/src/a.go)';
+        }
+      }),
   },
   // A click copies nothing: a clipboard that keeps nothing it is given.
   'files-clipboard-dropped': {
@@ -242,9 +268,9 @@ export function createFilelinksSections({ check, note, runAxe }) {
     );
 
   /** A page of the fixture against the probe's host (the shell's integration on, the fixture tree): the panel is opened on the Terminal tool, a shell starts and its first prompt is on the screen. */
-  async function open(ctx, { integration = true } = {}) {
+  async function open(ctx, { integration = true, query: extra = '', options = {} } = {}) {
     const { browser, origin, viewport, control } = ctx;
-    const host = createHost({ integration, tree: TREE, ...control?.host?.options, faults: { ...control?.host?.faults } });
+    const host = createHost({ integration, tree: TREE, ...options, ...control?.host?.options, faults: { ...control?.host?.faults } });
     const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC' });
     const served = await serveContext(context, host);
     if (ctx.engine === 'chromium') await context.addInitScript(LINUX);
@@ -252,7 +278,7 @@ export function createFilelinksSections({ check, note, runAxe }) {
     await context.addInitScript(HELPERS);
     if (control?.init !== undefined) await context.addInitScript(control.init);
     const page = await context.newPage();
-    const query = ['host=shared', 'renderer=dom', control?.query].filter((part) => part !== undefined && part !== '').join('&');
+    const query = ['host=shared', 'renderer=dom', extra, control?.query].filter((part) => part !== undefined && part !== '').join('&');
     await page.goto(`${origin}/shell/probes/terminal-fixture.html?${query}`, { waitUntil: 'load' });
     await page.waitForSelector('[data-shell-part="window"]');
     await page.click('[data-shell-part="panelToggle"]');
@@ -289,7 +315,9 @@ export function createFilelinksSections({ check, note, runAxe }) {
 
   const isMac = async (page) => page.evaluate(() => /Mac/.test(navigator.platform));
   const modifierOf = (mac) => (mac ? 'Meta' : 'Control');
-  const wantWords = (mac) => `Copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
+  /** The name the page gives the platform's file manager: Finder on a Mac, Explorer on Windows, the file manager elsewhere. */
+  const managerOf = async (page) => page.evaluate(() => (/^Mac/i.test(navigator.platform) ? 'Finder' : /^Win/i.test(navigator.platform) ? 'Explorer' : 'file manager'));
+  const wantWords = (mac, manager) => `Reveal in ${manager} and copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
   const tips = async (page) => page.evaluate(() => window.__fl.tips());
 
   /** The pointer is on the text, as a person moves it. Answers where it is, or null when the text is not on the screen. */
@@ -309,6 +337,7 @@ export function createFilelinksSections({ check, note, runAxe }) {
     try {
       await ran(page, host, 'files');
       const mac = await isMac(page);
+      const manager = await managerOf(page);
       const key = modifierOf(mac);
       const rowsNow = await page.evaluate(() => window.__fl.rows());
       await page.keyboard.down(key);
@@ -331,8 +360,8 @@ export function createFilelinksSections({ check, note, runAxe }) {
       await page.keyboard.up(key);
       check(
         'files.link',
-        point !== null && shown && tip?.words === wantWords(mac) && tip?.path === `${HERE}/src/a.go` && tip?.position === 'line 12, column 3' && pointing && missing !== null && askedMissing && none.length === 0 && !pointingMissing && url !== null && !asked.some((text) => text.includes('example.com') || text === 'src/a.go:12'),
-        `${tag}: under the modifier the path in the tree${point === null ? ' (NOT found on the screen: the rows are ${JSON.stringify(rowsNow)})' : ''} has the tooltip ${JSON.stringify(tip)} (the words ${JSON.stringify(wantWords(mac))}, the path ${HERE}/src/a.go and "line 12, column 3") and the pointer is ${pointing ? '' : 'NOT '}on a link; the path that is not in the tree was ${askedMissing ? 'asked' : 'NOT asked'} and left ${JSON.stringify(none)} tooltips (none) and the pointer ${pointingMissing ? 'ON' : 'not on'} a link; the path inside a web address was asked as ${JSON.stringify(asked)} (nothing)`,
+        point !== null && shown && tip?.words === wantWords(mac, manager) && tip?.path === `${HERE}/src/a.go` && tip?.position === 'line 12, column 3' && pointing && missing !== null && askedMissing && none.length === 0 && !pointingMissing && url !== null && !asked.some((text) => text.includes('example.com') || text === 'src/a.go:12'),
+        `${tag}: under the modifier the path in the tree${point === null ? ' (NOT found on the screen: the rows are ${JSON.stringify(rowsNow)})' : ''} has the tooltip ${JSON.stringify(tip)} (the words ${JSON.stringify(wantWords(mac, manager))}, the path ${HERE}/src/a.go and "line 12, column 3") and the pointer is ${pointing ? '' : 'NOT '}on a link; the path that is not in the tree was ${askedMissing ? 'asked' : 'NOT asked'} and left ${JSON.stringify(none)} tooltips (none) and the pointer ${pointingMissing ? 'ON' : 'not on'} a link; the path inside a web address was asked as ${JSON.stringify(asked)} (nothing)`,
       );
       note(`files link ${tag}: ${JSON.stringify(tip)}, missing: ${String(none.length)} tooltips, the questions: ${JSON.stringify(host.log.resolves.map((one) => one.text))}`);
     } finally {
@@ -389,6 +418,7 @@ export function createFilelinksSections({ check, note, runAxe }) {
       await page.mouse.up();
       await frames(page, 6);
       const plain = await page.evaluate(() => [...window.__clip.writes]);
+      const plainReveals = host.log.reveals.length;
       await page.keyboard.down(key);
       await page.mouse.move((point?.x ?? 0) + 1, point?.y ?? 0);
       await page.mouse.down();
@@ -398,12 +428,80 @@ export function createFilelinksSections({ check, note, runAxe }) {
       await frames(page, 6);
       await perturb(ctx, page, 'click');
       const writes = await page.evaluate(() => [...window.__clip.writes]);
+      // The reveal is asked of the host too: the file's real path with the directory the link was resolved against, once; a plain click asked nothing.
+      const revealed = await until(() => host.log.reveals.length > 0, 3000);
+      await frames(page, 4);
+      const reveals = host.log.reveals.map((one) => [one.rowDirectory, one.path]);
       check(
         'files.click',
-        point !== null && plain.length === 0 && JSON.stringify(writes) === JSON.stringify([`${HERE}/src/a.go:12:3`]),
-        `${tag}: a plain click on the link copied ${JSON.stringify(plain)} (nothing); ${key} and a click copied ${JSON.stringify(writes)} (${HERE}/src/a.go:12:3, once)`,
+        point !== null && plain.length === 0 && plainReveals === 0 && JSON.stringify(writes) === JSON.stringify([`${HERE}/src/a.go:12:3`]) && JSON.stringify(reveals) === JSON.stringify([[HERE, `${HERE}/src/a.go`]]),
+        `${tag}: a plain click on the link copied ${JSON.stringify(plain)} and asked ${String(plainReveals)} reveals (nothing); ${key} and a click copied ${JSON.stringify(writes)} (${HERE}/src/a.go:12:3, once) and ${revealed ? 'asked' : 'did NOT ask'} the host to reveal ${JSON.stringify(reveals)} ([${HERE}, ${HERE}/src/a.go], once)`,
       );
-      note(`files click ${tag}: plain ${JSON.stringify(plain)}, ${key} click ${JSON.stringify(writes)}`);
+      note(`files click ${tag}: plain ${JSON.stringify(plain)}, ${key} click ${JSON.stringify(writes)}, reveals ${JSON.stringify(reveals)}`);
+    } finally {
+      await session.close();
+    }
+  };
+
+  // THE SEAM (#696 step 5): a window that registers its own `openFile` (an editor, one day) is called with the file and where the click was, once, and the terminal does nothing else: no reveal, no copy.
+  sections['files-open'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const tag = `${engine} ${vp}`;
+    const session = await open(ctx, { query: 'openFile=editor' });
+    const { page, host } = session;
+    try {
+      await ran(page, host, 'files');
+      const mac = await isMac(page);
+      const key = modifierOf(mac);
+      await page.keyboard.down(key);
+      const point = await hoverAt(page, 'src/a.go:12:3');
+      await waitFor(page, () => window.__fl.tips().length > 0);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up(key);
+      const called = await waitFor(page, () => window.__openedFiles.length > 0, null, 5000);
+      await frames(page, 8);
+      const files = await page.evaluate(() => window.__openedFiles.map((one) => ({ path: one.file.path, line: one.file.line, col: one.file.col, rowDirectory: one.origin.rowDirectory })));
+      const writes = await page.evaluate(() => [...window.__clip.writes]);
+      check(
+        'files.open',
+        point !== null && called && JSON.stringify(files) === JSON.stringify([{ path: `${HERE}/src/a.go`, line: 12, col: 3, rowDirectory: HERE }]) && host.log.reveals.length === 0 && writes.length === 0,
+        `${tag}: with a window that registered its own openFile, ${key} and a click called it ${JSON.stringify(files)} (once, with ${HERE}/src/a.go, 12, 3 and the directory ${HERE}) and the terminal asked the host to reveal ${String(host.log.reveals.length)} files and copied ${JSON.stringify(writes)} (nothing of either)`,
+      );
+      note(`files open ${tag}: ${JSON.stringify(files)}, reveals ${String(host.log.reveals.length)}, copies ${String(writes.length)}`);
+    } finally {
+      await session.close();
+    }
+  };
+
+  // A REFUSAL (#696 step 5): the host says it cannot reveal (a server has no desktop): the path is on the clipboard all the same, and a notice says so in words, with no path in it.
+  sections['files-refused'] = async (ctx) => {
+    const { engine, vp } = ctx;
+    const tag = `${engine} ${vp}`;
+    const session = await open(ctx, { options: { reveal: 'server-mode' } });
+    const { page, host } = session;
+    try {
+      await ran(page, host, 'files');
+      const mac = await isMac(page);
+      const key = modifierOf(mac);
+      await page.keyboard.down(key);
+      const point = await hoverAt(page, 'src/a.go:12:3');
+      await waitFor(page, () => window.__fl.tips().length > 0);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up(key);
+      const said = await waitFor(page, () => /Copied path/.test(document.body.textContent ?? '') && /not available in the browser/.test(document.body.textContent ?? ''), null, 8000);
+      await perturb(ctx, page, 'refused');
+      const writes = await page.evaluate(() => [...window.__clip.writes]);
+      // What the notice says, whole: the parent of the leaf that holds the words, which holds its title and its sentence.
+      const notice = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((element) => element.children.length === 0 && /not available in the browser/.test(element.textContent ?? '')).map((element) => element.parentElement?.textContent ?? '').join(' | '));
+      const leaked = notice.includes('/home/user') || notice.includes('src/a.go');
+      check(
+        'files.refused',
+        point !== null && said && JSON.stringify(writes) === JSON.stringify([`${HERE}/src/a.go:12:3`]) && host.log.reveals.length === 1 && notice !== '' && !leaked,
+        `${tag}: the host refused the reveal (server-mode): the path was copied ${JSON.stringify(writes)} (${HERE}/src/a.go:12:3), a notice ${said ? 'said' : 'did NOT say'} "Copied path" and that revealing files is not available in the browser, the host was asked ${String(host.log.reveals.length)} times (once), and the path ${leaked ? 'IS' : 'is not'} in the notice (${JSON.stringify(notice.slice(0, 160))})`,
+      );
+      note(`files refused ${tag}: copied ${JSON.stringify(writes)}, notice said: ${String(said)}`);
     } finally {
       await session.close();
     }
@@ -592,7 +690,8 @@ export function createFilelinksSections({ check, note, runAxe }) {
       const sub = reached && (await waitFor(page, () => window.__fl.menus().length > 1, null, 8000));
       await perturb(ctx, page, 'submenu');
       const labels = ((await page.evaluate(() => window.__fl.menus()))[1]?.items ?? []).map((item) => item.label);
-      const want = `Copy path ${HERE}/src/a.go:12:3`;
+      const manager = await managerOf(page);
+      const want = `Reveal in ${manager} and copy path ${HERE}/src/a.go:12:3`;
       let chosen = false;
       for (let step = 0; step < 8 && sub; step += 1) {
         if ((await page.evaluate(() => window.__fl.active()))?.label === want) {
@@ -607,11 +706,12 @@ export function createFilelinksSections({ check, note, runAxe }) {
       const done = await waitFor(page, () => window.__clip.writes.length > 0 && window.__fl.menus().length === 0, null, 8000);
       await frames(page, 4);
       const writes = await page.evaluate(() => [...window.__clip.writes]);
+      const reveals = host.log.reveals.map((one) => [one.rowDirectory, one.path]);
       const back = await page.evaluate(() => window.__fl.active());
       check(
         'files.keys',
-        warmed && menu && reached && sub && labels.includes(want) && !labels.some((label) => /missing/.test(label ?? '')) && chosen && done && JSON.stringify(writes) === JSON.stringify([`${HERE}/src/a.go:12:3`]) && back?.terminal === true,
-        `${tag}: the keyboard coming in ${warmed ? 'asked' : 'did NOT ask'} about the lines in view; Shift+F10 ${menu ? 'opened' : 'did NOT open'} the menu; ArrowDown ${reached ? 'reached' : 'did NOT reach'} Open link, whose items are ${JSON.stringify(labels)} (${JSON.stringify(want)} among them, and none for a file that is not there; the web address in the output is listed too); Enter on it copied ${JSON.stringify(writes)} (${HERE}/src/a.go:12:3, once) and the keyboard is on ${JSON.stringify(back)} (the terminal)`,
+        warmed && menu && reached && sub && labels.includes(want) && !labels.some((label) => /missing/.test(label ?? '')) && chosen && done && JSON.stringify(writes) === JSON.stringify([`${HERE}/src/a.go:12:3`]) && JSON.stringify(reveals) === JSON.stringify([[HERE, `${HERE}/src/a.go`]]) && back?.terminal === true,
+        `${tag}: the keyboard coming in ${warmed ? 'asked' : 'did NOT ask'} about the lines in view; Shift+F10 ${menu ? 'opened' : 'did NOT open'} the menu; ArrowDown ${reached ? 'reached' : 'did NOT reach'} Open link, whose items are ${JSON.stringify(labels)} (${JSON.stringify(want)} among them, and none for a file that is not there; the web address in the output is listed too); Enter on it copied ${JSON.stringify(writes)} (${HERE}/src/a.go:12:3, once) and asked the host to reveal ${JSON.stringify(reveals)} and the keyboard is on ${JSON.stringify(back)} (the terminal)`,
       );
       note(`files keys ${tag}: Open link lists ${JSON.stringify(labels)}, Enter copied ${JSON.stringify(writes)}`);
     } finally {

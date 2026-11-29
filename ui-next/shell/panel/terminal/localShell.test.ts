@@ -27,6 +27,7 @@ function channels(listed: readonly unknown[] = []): TerminalChannels & { readonl
     busy: refuse,
     cwd: refuse,
     resolveLink: refuse,
+    revealFile: refuse,
     list: vi.fn(async () => Promise.resolve(listed)),
     listed: refuse,
     describe: () => '',

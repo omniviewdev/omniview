@@ -3600,3 +3600,51 @@ describe('what a candidate link names (`resolveLink`)', () => {
     expect(r.channels.of('resolve')).toEqual([]);
   });
 });
+
+// SHOWING A FILE IN THE FILE MANAGER (#696 step 5): the host's answer for a path it resolved, asked when a person follows a file link; never kept, never thrown.
+describe('showing a file in the file manager (`revealFile`)', () => {
+  it('asks the host with the row\'s directory and the path, and answers that it showed it', async () => {
+    const r = await running({}, { channels: { revealFile: () => ({ revealed: true }) } });
+    expect(await r.feed.revealFile?.('/work', '/work/src/a.go')).toEqual({ revealed: true });
+    expect(r.channels.of('reveal')).toEqual([{ kind: 'reveal', id: 'term-1', rowDirectory: '/work', path: '/work/src/a.go' }]);
+  });
+
+  it('asks nothing until it is called, and keeps nothing', async () => {
+    const r = await running({}, { channels: { revealFile: () => ({ revealed: true }) } });
+    vi.advanceTimersByTime(600_000);
+    expect(r.channels.of('reveal')).toEqual([]);
+    await r.feed.revealFile?.('', '/a');
+    await r.feed.revealFile?.('', '/a');
+    expect(r.channels.of('reveal')).toHaveLength(2);
+  });
+
+  it.each(['server-mode', 'file-manager-timeout', 'outside', 'mismatch', 'not-found', 'unvouched', 'invalid', 'failed', 'unsupported'])('answers the host\'s refusal %s as it said it', async (reason) => {
+    const r = await running({}, { channels: { revealFile: () => ({ revealed: false, reason }) } });
+    expect(await r.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason });
+  });
+
+  it('says it was not shown, with a reason of its own, when the answer cannot be read', async () => {
+    for (const answer of [undefined, null, 'yes', {}, { revealed: 'true' }, { revealed: false }, { revealed: false, reason: 7 }]) {
+      const r = await running({}, { channels: { revealFile: () => answer } });
+      expect(await r.feed.revealFile?.('', '/a'), JSON.stringify(answer)).toEqual({ revealed: false, reason: 'unreadable' });
+    }
+  });
+
+  it('says it was not shown, and never throws, when the question fails or the host says the terminal is gone', async () => {
+    const failed = await running({}, { channels: { revealFile: () => {
+      throw new Error('the host is not there'); 
+    } } });
+    expect(await failed.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'unanswered' });
+    const gone = await running({}, { channels: { revealFile: () => {
+      throw goneError(); 
+    } } });
+    expect(await gone.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'gone' });
+  });
+
+  it('asks nothing of a terminal that has ended', async () => {
+    const r = await running({}, { channels: { revealFile: () => ({ revealed: true }) } });
+    r.stream().ended({ reason: 'exited', exit_code: 0 });
+    expect(await r.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'ended' });
+    expect(r.channels.of('reveal')).toEqual([]);
+  });
+});

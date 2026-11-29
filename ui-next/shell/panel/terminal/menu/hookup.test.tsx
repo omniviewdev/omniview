@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen as page } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { EngineLoader } from '../engine';
-import type { TerminalBusy, TerminalDirectory, TerminalFeedSnapshot, TerminalLink, TerminalTarget } from '../feed';
+import { copyToClipboard } from '../../logs/clipboard';
+import type { TerminalBusy, TerminalDirectory, TerminalFeedSnapshot, TerminalLink, TerminalReveal, TerminalTarget } from '../feed';
+import { createOpenFile, type OpenFile } from '../openFile';
 import { createScreenReaderChoice } from '../screenReader';
 import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTerminalFeed } from '../testing';
 import { TerminalBody } from '../TerminalBody';
-import { createTerminalSessions } from '../TerminalSessions';
+import { createTerminalSessions, type TerminalSessions } from '../TerminalSessions';
 import { TERMINAL_TOOL } from '../tool';
 import { createXtermEngine } from '../xtermEngine';
 
@@ -37,18 +39,24 @@ let counter = 0;
 let shown: HTMLStyleElement;
 
 function mount(
-  options: { readonly platform?: string; readonly links?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly real?: boolean; readonly here?: { readonly directory: boolean }; readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink> } = {},
+  options: { readonly platform?: string; readonly links?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly real?: boolean; readonly here?: { readonly directory: boolean }; readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink>; readonly revealFile?: (rowDirectory: string, path: string) => Promise<TerminalReveal>; readonly openFile?: OpenFile } = {},
 ): Mounted {
   counter = 0;
   const openExternal = vi.fn<(url: string) => void>();
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => Promise.resolve()), readText: vi.fn(async () => Promise.resolve('echo hi')) }, platform: options.platform ?? MAC });
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
-  const sessions = createTerminalSessions(store, { newId: () => `term-${String(++counter)}`, ...(options.links === false ? {} : { openExternal }) });
+  // The window's default of `openFile` (`terminals.ts` makes it for a window): reveal through the session's feed and copy.
+  const sessions: TerminalSessions = createTerminalSessions(store, {
+    newId: () => `term-${String(++counter)}`,
+    ...(options.links === false ? {} : { openExternal }),
+    openFile: options.openFile ?? createOpenFile({ feedOf: (id) => sessions.feedOf(id), copy: copyToClipboard }),
+  });
   sessions.attach();
   const feed = fakeTerminalFeed({
     state: options.state ?? 'running',
     ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink, busy: async () => Promise.resolve<TerminalBusy>({ state: 'idle' }) }),
+    ...(options.revealFile === undefined ? {} : { revealFile: options.revealFile }),
     ...(options.here?.directory === true ? { directory: async () => Promise.resolve<TerminalDirectory>({ state: 'known', path: '/usr', source: 'shell' }) } : {}),
   });
   const loader = fakeEngineLoader();
@@ -359,16 +367,23 @@ describe('the links in the body', () => {
 
 // THE FILE LINKS IN THE BODY (#696 step 4): the body gives the screen a handler only when the session's feed can resolve a link, and the handler asks that feed.
 describe('the file links in the body', () => {
-  it('asks the session\'s own feed to resolve a candidate, with an empty directory for a row no command owns, and copies the path with the platform\'s click', async () => {
+  it('asks the session\'s own feed to resolve a candidate, with an empty directory for a row no command owns, and reveals the file and copies the path with the platform\'s click', async () => {
     const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }));
-    const { loader } = mount({ platform: OTHER, resolveLink });
+    const revealFile = vi.fn(async (_directory: string, _path: string) => Promise.resolve<TerminalReveal>({ revealed: true }));
+    const { loader } = mount({ platform: OTHER, resolveLink, revealFile });
     await flush();
     const handler = loader.engines[0]?.fileLinks();
     expect(handler).toBeDefined();
-    expect(await handler?.resolve(0, ['src/a.go:12:3'])).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }]);
+    const [resolved] = (await handler?.resolve(0, ['src/a.go:12:3'])) ?? [];
+    expect(resolved).toEqual({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' });
     expect(resolveLink).toHaveBeenCalledExactlyOnceWith('', 'src/a.go:12:3');
-    handler?.activate({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }, new MouseEvent('click', { ctrlKey: true }));
+    if (resolved !== undefined) {
+      handler?.activate(resolved, new MouseEvent('click', { ctrlKey: true }));
+    }
+
     await flush();
+    // The click is the host's `openFile`: the file is revealed through the session's own feed with the directory the link was asked with, and the path is copied.
+    expect(revealFile).toHaveBeenCalledExactlyOnceWith('', '/work/src/a.go');
     expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledExactlyOnceWith('/work/src/a.go:12:3');
   });
 
@@ -384,7 +399,25 @@ describe('the file links in the body', () => {
     expect(resolveLink).toHaveBeenCalledExactlyOnceWith('', 'src/a.go:12:3');
     rightClick(screen());
     fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
-    expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toContain('Copy path /work/src/a.go:12:3');
+    expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toContain('Reveal in file manager and copy path /work/src/a.go:12:3');
+  });
+
+  it('gives the click to the host\'s registered `openFile` and to nothing else: the terminal never calls the reveal itself, nor copies', async () => {
+    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }));
+    const revealFile = vi.fn(async (_directory: string, _path: string) => Promise.resolve<TerminalReveal>({ revealed: true }));
+    const openFile = vi.fn<OpenFile>();
+    const { loader, sessionId } = mount({ platform: OTHER, resolveLink, revealFile, openFile });
+    await flush();
+    const handler = loader.engines[0]?.fileLinks();
+    const [resolved] = (await handler?.resolve(0, ['src/a.go:12:3'])) ?? [];
+    if (resolved !== undefined) {
+      handler?.activate(resolved, new MouseEvent('click', { ctrlKey: true }));
+    }
+
+    await flush();
+    expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/src/a.go', line: 12, col: 3 }, { session: sessionId, rowDirectory: '' });
+    expect(revealFile).not.toHaveBeenCalled();
+    expect(vi.mocked(navigator.clipboard.writeText)).not.toHaveBeenCalled();
   });
 
   it('makes no file links for a session whose feed has no disk to look at', async () => {

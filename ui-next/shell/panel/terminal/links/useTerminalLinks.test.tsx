@@ -2,7 +2,7 @@ import { act, cleanup, render, screen as page } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Platform } from '../../../core/chords';
-import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHandler, LinkHover } from '../engine';
+import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHandler, LinkHover, ResolvedFile } from '../engine';
 import type { RowDirectory } from '../gutter/commandGutter';
 import type { TerminalBusy, TerminalLink } from '../feed';
 import { isWebAddress } from './links';
@@ -583,7 +583,7 @@ describe('the host', () => {
 });
 
 // THE FILE LINKS (#696 step 4): the host resolves, the page asks only what is worth asking, and a link shows the resolved path before it is followed. What a click does until the editor registers `openFile` (step 5) is
-// "Copy path", through the clipboard.
+// "Reveal in the file manager and copy the path" (the owner's decision), through the host's `openFile`.
 describe('the file links', () => {
   const SRC = { kind: 'file', path: '/work/src/a.go', line: 12, col: 3 } as const satisfies TerminalLink;
 
@@ -591,7 +591,7 @@ describe('the file links', () => {
     readonly setFileLinks: Mock<NonNullable<TerminalLinksScreen['setFileLinks']>>;
     readonly resolveLink: Mock<(rowDirectory: string, text: string) => Promise<TerminalLink>>;
     readonly busy: Mock<() => Promise<TerminalBusy>>;
-    readonly copyPath: Mock<(text: string) => Promise<boolean>>;
+    readonly openFile: Mock<(file: ResolvedFile) => void>;
     readonly directoryAt: Mock<(row: number) => RowDirectory>;
     readonly handler: () => FileLinkHandler;
     readonly hover: (hover: FileLinkHover | undefined) => void;
@@ -601,12 +601,12 @@ describe('the file links', () => {
   };
 
   function mountFiles(
-    options: { readonly platform?: Platform; readonly table?: Record<string, TerminalLink>; readonly state?: TerminalBusy; readonly candidates?: readonly FileCandidates[]; readonly where?: RowDirectory; readonly noResolver?: boolean; readonly noFiles?: boolean } = {},
+    options: { readonly platform?: Platform; readonly table?: Record<string, TerminalLink>; readonly state?: TerminalBusy; readonly candidates?: readonly FileCandidates[]; readonly where?: RowDirectory; readonly fileManager?: string; readonly noResolver?: boolean; readonly noFiles?: boolean } = {},
   ): FileRig {
     const setFileLinks = vi.fn<NonNullable<TerminalLinksScreen['setFileLinks']>>();
     const resolveLink = vi.fn<(rowDirectory: string, text: string) => Promise<TerminalLink>>(async (_directory, text) => Promise.resolve(options.table?.[text] ?? { kind: 'unknown', reason: 'not-found' }));
     const busy = vi.fn<() => Promise<TerminalBusy>>(async () => Promise.resolve(options.state ?? { state: 'idle' }));
-    const copyPath = vi.fn<(text: string) => Promise<boolean>>(async () => Promise.resolve(true));
+    const openFile = vi.fn<(file: ResolvedFile) => void>();
     const directoryAt = vi.fn<(row: number) => RowDirectory>(() => options.where ?? { kind: 'shell' });
     const screen: TerminalLinksScreen = { setLinks: vi.fn(), setFileLinks, directoryAt, fileCandidatesInView: () => options.candidates ?? [] };
     const sessions = { canOpenExternal: () => true, canFollow: isWebAddress, openExternal: vi.fn() };
@@ -620,7 +620,7 @@ describe('the file links', () => {
       screen,
       sessions,
       platform: options.platform ?? 'mac',
-      ...(options.noFiles === true ? {} : { files: { feed: options.noResolver === true ? { busy } : { resolveLink, busy }, copyPath } }),
+      ...(options.noFiles === true ? {} : { files: { feed: options.noResolver === true ? { busy } : { resolveLink, busy }, openFile, fileManager: options.fileManager ?? 'file manager' } }),
       ...more,
     });
     const view = render(<Probe {...props()} />);
@@ -637,7 +637,7 @@ describe('the file links', () => {
       setFileLinks,
       resolveLink,
       busy,
-      copyPath,
+      openFile,
       directoryAt,
       handler,
       hover: (hover) => {
@@ -686,7 +686,7 @@ describe('the file links', () => {
       const answers = await rig.handler().resolve(7, ['a.go:1', 'dir/', 'gone.go:2', 'nowhere.go:3']);
       expect(rig.directoryAt).toHaveBeenCalledWith(7);
       expect(rig.resolveLink.mock.calls).toEqual([['/srv', 'a.go:1'], ['/srv', 'dir/'], ['/srv', 'gone.go:2'], ['/srv', 'nowhere.go:3']]);
-      expect(answers).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }, { path: '/work/dir', kind: 'dir' }, undefined, undefined]);
+      expect(answers).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '/srv' }, { path: '/work/dir', kind: 'dir', rowDirectory: '/srv' }, undefined, undefined]);
     });
 
     it('asks with an empty directory for a terminal with no integration: the documented fallback is where the shell is now', async () => {
@@ -733,7 +733,7 @@ describe('the file links', () => {
     it('makes no link for a candidate whose question failed, and keeps the others', async () => {
       const rig = mountFiles({ table: { 'b.go:2': SRC } });
       rig.resolveLink.mockImplementationOnce(async () => Promise.reject(new Error('timeout')));
-      expect(await rig.handler().resolve(0, ['a.go:1', 'b.go:2'])).toEqual([undefined, { path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }]);
+      expect(await rig.handler().resolve(0, ['a.go:1', 'b.go:2'])).toEqual([undefined, { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' }]);
     });
 
     it('never shows a path the host did not give: an answer with no path is no link', async () => {
@@ -743,13 +743,23 @@ describe('the file links', () => {
   });
 
   describe('the tooltip', () => {
-    const words = (mac: boolean) => `Copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
+    const words = (mac: boolean, manager = 'file manager') => `Reveal in ${manager} and copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
 
     it('says the resolved path first and whole, then where in it, after the words that say what the click does', () => {
       const rig = mountFiles({ platform: 'mac' });
       rig.hover({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, x: 120, y: 80 });
       const tip = page.getByRole('tooltip');
       expect(Array.from(tip.children).map((child) => child.textContent)).toEqual([words(true), '/work/src/a.go', 'line 12, column 3']);
+    });
+
+    it('names the platform\'s own file manager in the words: Finder on a Mac, Explorer on Windows, the file manager elsewhere', () => {
+      const rig = mountFiles({ platform: 'mac', fileManager: 'Finder' });
+      rig.hover({ path: '/work/src/a.go', kind: 'file', x: 1, y: 1 });
+      expect(page.getByRole('tooltip').children[0]).toHaveTextContent(words(true, 'Finder'));
+      cleanup();
+      const windows = mountFiles({ platform: 'other', fileManager: 'Explorer' });
+      windows.hover({ path: '/work/src/a.go', kind: 'file', x: 1, y: 1 });
+      expect(page.getByRole('tooltip').children[0]).toHaveTextContent(words(false, 'Explorer'));
     });
 
     it('says the words of the platform: control elsewhere', () => {
@@ -784,34 +794,24 @@ describe('the file links', () => {
   });
 
   describe('following a file link', () => {
-    it('copies the path with the line and the column, with the platform\'s click, once: the editor that opens a file is step 5', async () => {
+    it('gives the file to the host\'s `openFile` with the platform\'s click, once, as the host resolved it: what it does is the host\'s (reveal and copy by default)', () => {
       const rig = mountFiles({ platform: 'mac' });
-      rig.handler().activate({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }, new MouseEvent('click', { metaKey: true }));
-      expect(rig.copyPath).toHaveBeenCalledExactlyOnceWith('/work/src/a.go:12:3');
+      const file = { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '/work' } as const;
+      rig.handler().activate(file, new MouseEvent('click', { metaKey: true }));
+      expect(rig.openFile).toHaveBeenCalledExactlyOnceWith(file);
     });
 
-    it('copies the path alone when the text gave no position, and a directory\'s path', () => {
+    it('gives a directory the same way', () => {
       const rig = mountFiles({ platform: 'mac' });
-      rig.handler().activate({ path: '/work/src', kind: 'dir' }, new MouseEvent('click', { metaKey: true }));
-      rig.handler().activate({ path: '/work/a.go', kind: 'file', line: 7 }, new MouseEvent('click', { metaKey: true }));
-      expect(rig.copyPath.mock.calls).toEqual([['/work/src'], ['/work/a.go:7']]);
+      rig.handler().activate({ path: '/work/src', kind: 'dir', rowDirectory: '' }, new MouseEvent('click', { metaKey: true }));
+      expect(rig.openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/src', kind: 'dir', rowDirectory: '' });
     });
 
     it('does nothing for a click without the platform\'s modifier: a plain click selects', () => {
       const rig = mountFiles({ platform: 'other' });
       rig.handler().activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click'));
       rig.handler().activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click', { metaKey: true }));
-      expect(rig.copyPath).not.toHaveBeenCalled();
-    });
-
-    it('says once on the console when the clipboard refuses, and does not throw', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      const rig = mountFiles({ platform: 'mac' });
-      rig.copyPath.mockResolvedValueOnce(false);
-      rig.handler().activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click', { metaKey: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(rig.openFile).not.toHaveBeenCalled();
     });
   });
 
@@ -822,7 +822,7 @@ describe('the file links', () => {
       await act(async () => {
         await rig.links().files?.warm();
       });
-      expect(rig.links().files?.inView()).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3 }, { path: '/work/b.go', kind: 'file', line: 2 }]);
+      expect(rig.links().files?.inView()).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' }, { path: '/work/b.go', kind: 'file', line: 2, rowDirectory: '' }]);
       expect(rig.resolveLink).toHaveBeenCalledTimes(4);
     });
 

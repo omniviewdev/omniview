@@ -285,12 +285,12 @@ describe('Open link names the address as the browser reads it', () => {
 });
 
 // FILE LINKS IN OPEN LINK (#696 step 4): the files the host resolved in the lines in view, after the web addresses, each named by what it would copy: the absolute path with its line and column. Until an editor registers `openFile`
-// (step 5) the action is Copy path, and the item says so.
+// (step 5) the action is the host's `openFile`, which reveals the file in the file manager and copies the path, and the item says both.
 describe('Open link lists the file links in view', () => {
   const FILE = { path: '/work/src/a.go', kind: 'file', line: 12, col: 3 } as const;
   const withFiles = (files: ReadonlyArray<typeof FILE | { readonly path: string; readonly kind: 'dir' | 'file'; readonly line?: number }>, links: readonly string[] = []) => {
-    const actions = { ...fakes(), openLink: vi.fn(), copyPath: vi.fn() };
-    const items = terminalMenu(actions, { selected: true, input: true, links, files });
+    const actions = { ...fakes(), openLink: vi.fn(), openFile: vi.fn() };
+    const items = terminalMenu(actions, { selected: true, input: true, links, files, fileManager: 'Finder' });
     const found = items.find((item) => item.id === 'open-link');
     if (found?.kind !== 'submenu') {
       throw new Error('no submenu');
@@ -303,9 +303,9 @@ describe('Open link lists the file links in view', () => {
     const { submenu } = withFiles([FILE, { path: '/work/src', kind: 'dir' }, { path: '/work/b.go', kind: 'file', line: 7 }], ['https://example.com/docs']);
     expect(submenu.items.map((item) => ('label' in item ? item.label : undefined))).toEqual([
       'https://example.com/docs',
-      'Copy path /work/src/a.go:12:3',
-      'Copy path /work/src',
-      'Copy path /work/b.go:7',
+      'Reveal in Finder and copy path /work/src/a.go:12:3',
+      'Reveal in Finder and copy path /work/src',
+      'Reveal in Finder and copy path /work/b.go:7',
     ]);
   });
 
@@ -314,7 +314,7 @@ describe('Open link lists the file links in view', () => {
     expect(withFiles([]).submenu.disabled).toBe(NO_LINKS);
   });
 
-  it('copies the path of the item chosen, once, and opens no address', () => {
+  it('gives the file of the item chosen to the host\'s `openFile`, once, as it was resolved, and opens no address', () => {
     const { actions, submenu } = withFiles([FILE, { path: '/work/b.go', kind: 'file', line: 7 }]);
     const [, second] = submenu.items;
     if (second?.kind !== 'action') {
@@ -322,11 +322,11 @@ describe('Open link lists the file links in view', () => {
     }
 
     second.onSelect();
-    expect(actions.copyPath).toHaveBeenCalledExactlyOnceWith('/work/b.go:7');
+    expect(actions.openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/b.go', kind: 'file', line: 7 });
     expect(actions.openLink).not.toHaveBeenCalled();
   });
 
-  it('has no file items for a menu with no copy action', () => {
+  it('has no file items for a menu with no open action', () => {
     const actions = { ...fakes(), openLink: vi.fn() };
     const items = terminalMenu(actions, { selected: true, input: true, links: [], files: [FILE] });
     const found = items.find((item) => item.id === 'open-link');
