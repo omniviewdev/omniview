@@ -29,7 +29,7 @@ The copies (`prior-art.md`, `T-terminal-channel.md`, `exec-lane.md`, `exec-lane-
 
 ### 1.1 What a person gets
 
-On `main` the new UI's bottom panel has a Terminal tool (`ui-next/shell/panel/terminal/`). It runs the user's login shell on a pty owned by the host (`backend/pkg/terminal/`) and draws it with xterm.js 6.0.0.
+On `main` the new UI's bottom panel has a Terminal tool (`ui-next/shell/panel/terminal/`). It runs the user's login shell on a pty owned by the host (`backend/pkg/terminal/`) and draws it with xterm.js 6.1.0-beta.340.
 
 - **A real terminal.** Programs of the machine work: `less`, `vim` (with the mouse), `top`, `tmux`; resizing while a program holds the alternate screen; bracketed paste; 24-bit colour; Unicode 11 widths; wide characters and emoji (the cursor column is measured against the shell's own count); copy and paste with the platform's chords; select all; Cmd+K clears. Scrollback is 5,000 lines. The renderer is the GPU's (WebGL) while the panel is shown and the DOM's while hidden or after a context loss.
 - **It starts as the shell the user means.** The login shell as the account has it, from the environment the host was launched with (so the user's PATH order survives: a macOS Dock launch behaves like Terminal.app), at the size the person sees (the pty opens at that size, no resize follows), in the home directory, with `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=Omniview`. No host variable (`WAILS_*`, `OMNIVIEW_*`, `PLUGIN_*`) reaches it. The tab is named after the shell the host resolved. A shell that cannot start shows the paths tried.
@@ -279,7 +279,7 @@ env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.ch
 - Terminal events go to every window by id; the page key is not a secret against code in the page (B-111). Do not build a feature that assumes either is a boundary until #693 lands, and even then only against other windows and callers that guess a session id: #693 does not hide anything from plugin code that runs in the same page (B-112).
 - A server-mode reconnect of the page's events socket is a new window; a native reload keeps its window identity. Anything keyed on a window identity fails on a reconnect.
 - The host consumes only released SDK tags. `feature/exec-v2` is not tagged: nothing in the host may pin it.
-- xterm.js is `6.0.0` and `@xterm/addon-webgl` `0.19.0`; fixes the study cites as "master only" are not in them (`prior-art.md` section 5, pitfall 3).
+- xterm.js is the 6.1 beta line, pinned exact in the root `package.json` (`@xterm/xterm` `6.1.0-beta.340`, `@xterm/addon-webgl` `0.20.0-beta.333`, and the fit, search, unicode11 and web-links betas of the same set; owner decision, #698 item 16, `docs/ui-next/status/T8-xterm61.md`). It carries the paste sanitising (#5716), the IME fix (#6200) and the WebGL context release (#6069). The kitty keyboard protocol stays OFF (`vtExtensions.kittyKeyboard: false`, pinned by a test).
 - `ui-next/shell/panel/terminal/xtermEngine.ts` is the only file that imports `@xterm/*`; the rest is written against `engine.ts` and tested with a fake. Keep it so.
 - Read `docs/ui-next/optimisations.md` section 4 before rewriting any part of the terminal (AGENTS 14).
 - A terminal does not survive restarting the app: after a restart every saved terminal tab comes back ended and the UI never offers Reattach (owner decision, section 4).

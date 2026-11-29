@@ -678,6 +678,7 @@
       "renderer-off-context",
       "renderer-kill-not-live",
       "renderer-context-per-show",
+      "renderer-no-release",
       "renderer-not-sticky",
       "accessible-editable",
       "accessible-escape-swallowed",

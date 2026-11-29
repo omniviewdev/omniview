@@ -569,10 +569,10 @@ export const units = [
 
   {
     id: 'terminal-controls-renderer',
-    name: 'Probe that the renderer probe sees a context made with the GPU off, a kill switch that is never heard, a context for each showing, and a third context after two were lost',
+    name: 'Probe that the renderer probe sees a context made with the GPU off, a kill switch that is never heard, a context for each showing, a context the addon does not release, and a third context after two were lost',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['renderer-off-context', 'renderer-kill-not-live', 'renderer-context-per-show', 'renderer-not-sticky'],
+    controls: ['renderer-off-context', 'renderer-kill-not-live', 'renderer-context-per-show', 'renderer-no-release', 'renderer-not-sticky'],
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
     seconds: 150,

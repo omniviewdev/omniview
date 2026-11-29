@@ -170,7 +170,7 @@ You merge only when all of this is true; the lead's script checks it the same wa
 - A search of `docs/**` for the symptom first (AGENTS 33): "the host stops answering" was the 64-window limit of server mode, already written down.
 - A native window reload keeps its window identity and a server-mode reload does not; a server-mode socket reconnect is a new window and is not a reload (B-79, B-87, B-114). Anything keyed on a window identity fails on a reconnect.
 - A macOS process cannot finish exiting while its tty holds output nobody reads: a close must give the paused session credit or close the master. Linux does not wait. Test both.
-- xterm.js 6.0.0 has paste, IME and WebGL gaps that are fixed only on its master branch (`prior-art.md`, section 5, pitfall 3). Read it before you touch `xtermEngine.ts`.
+- xterm.js 6.0.0 had paste, IME and WebGL gaps that are fixed in the 6.1 beta line the terminal now runs (`prior-art.md`, section 5, pitfall 3 is the study that found them; `status/T8-xterm61.md` is the move). A bump of the pinned beta is its own change: re-run every terminal probe unit and the seam units, and check the three fixes in the built bundle again.
 
 ## 15. What CI runs on a pull request, and what you run before you push
 

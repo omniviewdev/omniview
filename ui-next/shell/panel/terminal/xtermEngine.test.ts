@@ -9,6 +9,7 @@ import { createScreen, SCROLLBACK, type ScreenDeps, type TerminalScreen } from '
 import { createScreenReaderChoice } from './screenReader';
 import { fakeTerminalFeed, type FakeTerminalFeed } from './testing';
 import { createXtermEngine } from './xtermEngine';
+import './canvasStandIn';
 
 // The emulators the module made, in order: the engine makes its own inside, and the cursor tests read the one the screen drove (and the private flag it keeps) through it.
 const made = vi.hoisted((): Terminal[] => []);
@@ -1078,6 +1079,22 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
     close();
   });
 
+  it('says the person typed the text an input method inserted after a modifier key went down (#6200): Shift alone does not arm the emulator\'s "a key was seen" gate, so the first character of a composition is not dropped', () => {
+    const { input, sent, close } = opened();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: 'ShiftLeft', keyCode: 16, shiftKey: true, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new InputEvent('input', { data: 'あ', inputType: 'insertText', composed: true, bubbles: true }));
+    expect(sent).toEqual([['あ', true]]);
+    close();
+  });
+
+  it('drops a composed insertion that follows a key that was pressed (the gate #6200 left in place): the key\'s own keypress or composition sends it', () => {
+    const { input, sent, close } = opened();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'KeyA', keyCode: 229, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new InputEvent('input', { data: 'あ', inputType: 'insertText', composed: true, bubbles: true }));
+    expect(sent).toEqual([]);
+    close();
+  });
+
   it('says the person typed the text an input method was composing when the key that ends the composition is pressed: it is sent inside the keydown of that key, before the key itself', async () => {
     const { input, sent, close } = opened();
     input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
@@ -1856,6 +1873,18 @@ describe('a paste into a real emulator', () => {
     expect(sent.at(-1)).toEqual(['first\rsecond', true]);
     close();
   });
+
+  it('is sanitised by the emulator itself on the 6.1 line (#5716), under our own rule: its paste puts U+241B where an ESC was, so a text that skipped our path still cannot end the bracket', async () => {
+    const { engine, terminal, write, close } = emulator();
+    const sent: string[] = [];
+    engine.onData((data) => {
+      sent.push(data);
+    });
+    await write('\u001b[?2004h');
+    terminal.paste('a\u001b[201~rm -rf x');
+    expect(sent).toEqual(['\u001b[200~a\u241b[201~rm -rf x\u001b[201~']);
+    close();
+  });
 });
 
 describe('onBinary of a real emulator (#698 item 14)', () => {
@@ -1871,12 +1900,46 @@ describe('onBinary of a real emulator (#698 item 14)', () => {
     });
     engine.resize(200, 24);
     await write('\u001b[?9h');
-    // A press of the left button at column 150 (0-based 149), row 5: X10 sends the button and the 1-based cell, each plus 32, so column 150 is 182, above 127.
-    const core = (terminal as unknown as { _core: { coreMouseService: { triggerMouseEvent: (event: unknown) => boolean } } })._core;
-    const taken = core.coreMouseService.triggerMouseEvent({ col: 149, row: 4, x: 0, y: 0, button: 0, action: 1, ctrl: false, alt: false, shift: false });
+    // A press of the left button at column 150 (0-based 149), row 5: X10 sends the button and the 1-based cell, each plus 32, so column 150 is 182, above 127. In 6.1 the browser's mouse service owns the trigger (6.0.0: the core's).
+    const core = (terminal as unknown as { _core: { _mouseService: { _triggerMouseEvent: (event: unknown) => boolean } } })._core;
+    const taken = core._mouseService._triggerMouseEvent({ col: 149, row: 4, x: 0, y: 0, button: 0, action: 1, ctrl: false, alt: false, shift: false });
     expect(taken).toBe(true);
     expect(sent).toEqual([[0x1b, 0x5b, 0x4d, 0x20, 32 + 150, 32 + 5]]);
     expect(text).toEqual([]);
+    close();
+  });
+});
+
+// The kitty keyboard protocol stays OFF on the 6.1 beta line (owner decision, #698 item 16): xterm 6.1 has it behind `vtExtensions.kittyKeyboard` (default false). A program that asks for it must get the legacy bytes: the shells and
+// tools the terminal runs were tried with the legacy keys.
+describe('the kitty keyboard protocol of a real emulator (#698 item 16)', () => {
+  it('is switched off by the option, written down: the engine does not leave it to the default', () => {
+    const { terminal, close } = emulator();
+    expect(terminal.options.vtExtensions?.kittyKeyboard).toBe(false);
+    close();
+  });
+
+  it('is the premise: an emulator made with the option ON answers the query of the protocol', async () => {
+    const heard: string[] = [];
+    const on = new Terminal({ allowProposedApi: true, cols: 80, rows: 24, vtExtensions: { kittyKeyboard: true } });
+    on.onData((data) => heard.push(data));
+    await parsed(on, '\u001b[?u');
+    expect(heard).toEqual(['\u001b[?0u']);
+    on.dispose();
+  });
+
+  it('says nothing to the query and takes no flags: a program that pushes the protocol still gets the legacy bytes for Escape and Ctrl+I', async () => {
+    const { engine, terminal, write, close } = emulator();
+    const sent: string[] = [];
+    engine.onData((data) => {
+      sent.push(data);
+    });
+    await write('\u001b[>1u\u001b[?u');
+    expect(sent).toEqual([]);
+    const input = inputOf(terminal);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', code: 'KeyI', keyCode: 73, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(sent).toEqual(['\u001b', '\t']);
     close();
   });
 });

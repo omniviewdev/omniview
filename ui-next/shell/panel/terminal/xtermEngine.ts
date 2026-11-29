@@ -120,6 +120,8 @@ export function createXtermEngine(options: EngineOptions): Engine {
     // Option is the key that types characters on a Mac unless the person's setting makes it Meta (`macOptionIsMeta`, resolved by the screen: `auto` is a US layout).
     macOptionIsMeta: options.optionIsMeta === true,
     scrollOnUserInput: true,
+    // The kitty keyboard protocol is OFF (owner decision, #698 item 16): xterm 6.1 has it behind this option and its default is false; it is written down so that a change of the default is not ours. Programs that ask for it get the legacy keys.
+    vtExtensions: { kittyKeyboard: false },
     smoothScrollDuration: 0,
     // The printed lines are in the accessibility tree only in this mode: the emulator's rows (and the GPU's canvas) are hidden from it. Off unless the person chose it, and changed at run time by `setScreenReaderMode`.
     screenReaderMode: options.screenReaderMode,
@@ -173,8 +175,8 @@ export function createXtermEngine(options: EngineOptions): Engine {
   const stickyDom = (): boolean => policy === 'auto' && gpuFailures >= GPU_FAILURES;
 
   /**
-   * Brings the renderer to what the person chose and the screen asked for. The addon is made ONCE for a terminal and kept while the screen is hidden: in addon-webgl 0.19.0 `dispose()` does not release the GL context (WebKit allows 16
-   * live ones in a page), so a hiding that disposed it would leak one context for every showing. A hidden terminal is not on screen, and the emulator's own render service pauses what is not intersecting, so it draws nothing there. The
+   * Brings the renderer to what the person chose and the screen asked for. The addon is made ONCE for a terminal and kept while the screen is hidden (#717): WebKit allows 16 live GL contexts in a page, and in addon-webgl 0.19.0
+   * `dispose()` did not release its context, so a hiding that disposed it leaked one for every showing. The 0.20 betas release it on dispose (`loseContext`, #6069), so that leak is gone; the rule is kept, so that a showing never makes a context. A hidden terminal is not on screen, and the emulator's own render service pauses what is not intersecting, so it draws nothing there. The
    * addon goes on a lost context, with the terminal, and when the person turns the GPU off (the kill switch: the one case that lets go of it on purpose). A terminal that lost two, or could not make one twice, stays on the DOM's renderer
    * for its life with `auto`. Called again for every change of what was asked, and a call that finds the state it wants does nothing.
    */
@@ -243,8 +245,8 @@ export function createXtermEngine(options: EngineOptions): Engine {
   let appliedAttributes: readonly string[] = [];
 
   /**
-   * The ONE paste path (#698 item 13): the platform's chord (the browser's paste event, taken in `open`) and the context menu's Paste both end here. xterm 6.0.0 wraps a pasted text in the markers of bracketed paste without
-   * sanitising it, so a pasted `ESC [ 201 ~` would end the bracket and what follows would run as typed commands. While the program has bracketed paste on, ESC, ETX and the C1 control CSI (0x9b) are dropped before the wrap
+   * The ONE paste path (#698 item 13): the platform's chord (the browser's paste event, taken in `open`) and the context menu's Paste both end here. xterm 6.0.0 wrapped a pasted text in the markers of bracketed paste without
+   * sanitising it, so a pasted `ESC [ 201 ~` would end the bracket and what follows would run as typed commands; 6.1 replaces ESC with U+241B inside the bracket (#5716), and this path still drops it first (`xtermEngine.test.ts` runs both through the real emulator). While the program has bracketed paste on, ESC, ETX and the C1 control CSI (0x9b) are dropped before the wrap
    * (VS Code's and xterm master's sanitising); with it off there is no bracket to end, and the text is the person's. Line endings are the emulator's own (`terminal.paste` makes them carriage returns). One trailing newline is
    * KEPT, as VS Code keeps it in bracketed mode: the program between the markers tells a paste from typing and decides, and a newline cut off silently changes what a pasted line means.
    */
