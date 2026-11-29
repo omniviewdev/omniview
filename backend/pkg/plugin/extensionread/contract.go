@@ -2,7 +2,7 @@ package extensionread
 
 import "context"
 
-// Binding identifies the exact read decision and both running installations.
+// Binding identifies the exact declared read and both running installations.
 // It carries no operation, row schema, provider or root authority.
 type Binding struct {
 	Point                 string `json:"point"`
@@ -12,7 +12,6 @@ type Binding struct {
 	ContributorPin        string `json:"contributorPin"`
 	ContributorGeneration string `json:"contributorGeneration"`
 	Read                  string `json:"read"`
-	Continuity            string `json:"continuity"`
 }
 
 // Contract is native metadata from the verified point owner. Row is read-only;

@@ -9,7 +9,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/extensionpolicy"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -45,28 +44,26 @@ type ExtensionReadPage struct {
 	Truncated bool             `json:"truncated"`
 }
 
-// Neither a renderer locator nor a scalar grant is a read capability. Resolve the
-// signed declarations and the independent profile decision inside the host.
+// A renderer locator is not a read capability. Resolve the owner's declared
+// read inside the host.
 type extensionReadRequest struct {
 	Binding extensionread.Binding `json:"binding"`
 	Root    ExtensionRootProof    `json:"root"`
 }
 
-type readConsent func(extensionread.Binding) (extensionread.Contract, bool)
+type readResolver func(extensionread.Binding) (extensionread.Contract, bool)
 
 type ExtensionReadService struct {
 	ctrl     *controller
 	realm    *invocation.WindowRealm
 	boundary *invocation.Boundary
-	resolve  readConsent
+	resolve  readResolver
 
 	mu      sync.Mutex
 	windows map[invocation.WindowIdentity]*extensionReadLane
 }
 
-// The invalidator is native-only. Register it before opening the policy store.
-// It never reads the store or runs provider code under its lock.
-func NewExtensionReadService(ctrl Controller, realm *invocation.WindowRealm, boundary *invocation.Boundary, resolve func(extensionread.Binding) (extensionread.Contract, bool)) (*ExtensionReadService, func(extensionpolicy.Change)) {
+func NewExtensionReadService(ctrl Controller, realm *invocation.WindowRealm, boundary *invocation.Boundary, resolve func(extensionread.Binding) (extensionread.Contract, bool)) *ExtensionReadService {
 	implementation, _ := ctrl.(*controller)
 	s := &ExtensionReadService{
 		ctrl: implementation, realm: realm, boundary: boundary, resolve: resolve,
@@ -75,7 +72,7 @@ func NewExtensionReadService(ctrl Controller, realm *invocation.WindowRealm, bou
 	if realm != nil {
 		realm.OnScopeRetire(s.retireWindow)
 	}
-	return s, s.invalidatePolicy
+	return s
 }
 
 func (s *ExtensionReadService) retireWindow(key invocation.WindowIdentity, scope *invocation.Scope) {
@@ -103,7 +100,7 @@ func (s *ExtensionReadService) ReadRelatedV1(ctx context.Context, encoded string
 		return unavailable
 	}
 	owner, _, ok := strings.Cut(req.Binding.Point, "/")
-	if !ok || owner == "" || owner != req.Root.Owner || req.Binding.Read == "" || req.Binding.Continuity == "" {
+	if !ok || owner == "" || owner != req.Root.Owner || req.Binding.Read == "" {
 		return unavailable
 	}
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
@@ -136,32 +133,6 @@ type extensionReadTask struct {
 type extensionReadLane struct {
 	active  *extensionReadTask
 	waiting *extensionReadTask
-}
-
-func (l *extensionReadLane) invalidate(affected *[]extensionpolicy.AffectedBinding) {
-	for _, t := range [2]*extensionReadTask{l.active, l.waiting} {
-		if t == nil {
-			continue
-		}
-		if affected == nil {
-			t.cancel()
-			continue
-		}
-		for _, b := range *affected {
-			if b.Point == t.binding.Point && b.Offer == t.binding.Offer {
-				t.cancel()
-				break
-			}
-		}
-	}
-}
-
-func (s *ExtensionReadService) invalidatePolicy(change extensionpolicy.Change) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, lane := range s.windows {
-		lane.invalidate(change.Affected)
-	}
 }
 
 func readStopped(ctx context.Context) ExtensionReadResult {
@@ -226,7 +197,7 @@ func (s *ExtensionReadService) awaitLane(window invocation.WindowIdentity, lane 
 
 // One physical demand and at most one superseding selection per window. A
 // noncooperative handler holds its slot until settlement, not just until abort.
-// No queued request starts after deselection, policy loss or its own deadline.
+// No queued request starts after deselection, window retirement or its own deadline.
 func (s *ExtensionReadService) inLane(parent context.Context, window application.Window, scope *invocation.Scope, binding extensionread.Binding, work func(context.Context) ExtensionReadResult) ExtensionReadResult {
 	ctx, cancel := context.WithTimeout(parent, extensionReadTimeout)
 	defer cancel()
@@ -343,8 +314,8 @@ type relatedReadAdmission struct {
 	guard      func(context.Context) error
 }
 
-// A changed or revoked binding is never promoted to its replacement, even if
-// both versions authorize the same read and have identical scalar fields.
+// A changed or retired binding is never promoted to its replacement, even if
+// both versions declare the same read and have identical scalar fields.
 func (a *relatedReadAdmission) current(ctx context.Context) bool {
 	if ctx.Err() != nil || a.contract.OwnerLife.Err() != nil || a.contract.ContributorLife.Err() != nil ||
 		a.service.ctrl.currentGeneration(ctx, a.owner, a.generation) != nil {
@@ -356,7 +327,7 @@ func (a *relatedReadAdmission) current(ctx context.Context) bool {
 
 func (a *relatedReadAdmission) disclose(ctx context.Context, result ExtensionReadResult, proof *relatedEvidence) ExtensionReadResult {
 	// Failed replies also disclose a state. A revoked root, replaced source or
-	// changed grant cannot publish an old failure either.
+	// retired binding cannot publish an old failure either.
 	if result.State != readStateUnavailable && (ctx.Err() != nil || a.guard(ctx) != nil || (proof != nil && !proof.current()) || !a.current(ctx)) {
 		return unavailableRead()
 	}

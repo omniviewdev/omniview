@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/extensionpolicy"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -137,7 +136,7 @@ func TestExtensionReadCoverageAndRowBudget(t *testing.T) {
 func newTestReadLane(t *testing.T) (*ExtensionReadService, *graphPageWindow, *invocation.Scope) {
 	t.Helper()
 	realm := invocation.NewWindowRealm(nil)
-	s, _ := NewExtensionReadService(nil, realm, nil, nil)
+	s := NewExtensionReadService(nil, realm, nil, nil)
 	window := &graphPageWindow{id: 1}
 	scope, err := realm.AdmitWindow(window)
 	require.NoError(t, err)
@@ -152,7 +151,7 @@ func TestExtensionReadReusedWindowDoesNotInheritRetirementOrSupersession(t *test
 		connected.Store(true)
 		realm := invocation.NewWindowRealm(func(string) { retiring <- struct{}{}; <-resume },
 			invocation.WithPageSweep(func(client string) bool { return client == "new" && connected.Load() }, time.Second))
-		s, _ := NewExtensionReadService(nil, realm, nil, nil)
+		s := NewExtensionReadService(nil, realm, nil, nil)
 		old := &graphPageWindow{id: 1, client: "old"}
 		oldScope, err := realm.AdmitWindow(old)
 		require.NoError(t, err)
@@ -209,13 +208,15 @@ func TestExtensionReadLaneAbortsLateSuccessAndFailure(t *testing.T) {
 			}()
 			ctx := <-entered
 			second := make(chan ExtensionReadResult, 1)
+			secondCtx, cancelSecond := context.WithCancel(context.Background())
+			defer cancelSecond()
 			go func() {
-				second <- s.inLane(context.Background(), window, scope, binding, func(context.Context) ExtensionReadResult { return ExtensionReadResult{State: "failed"} })
+				second <- s.inLane(secondCtx, window, scope, binding, func(context.Context) ExtensionReadResult { return ExtensionReadResult{State: "failed"} })
 			}()
 			synctest.Wait()
 			require.ErrorIs(t, ctx.Err(), context.Canceled)
 			require.Equal(t, "unavailable", (<-first).State)
-			s.invalidatePolicy(extensionpolicy.Change{})
+			cancelSecond() // The queued caller goes away: its read must never start.
 			require.Equal(t, "unavailable", (<-second).State)
 			close(release)
 			synctest.Wait()

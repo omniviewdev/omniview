@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/extensionpolicy"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 )
 
@@ -120,13 +119,13 @@ func (pm *pluginManager) readManifestFor(s *extensionInstall) *admittedReadManif
 	return index
 }
 
-// ResolveExtensionRead joins current native inventory to the current profile's
-// two decisions. The caller proves the selected mount, actual comparison
-// values, authenticated root and citations separately at dispatch and delivery.
-func (pm *pluginManager) ResolveExtensionRead(store *extensionpolicy.Store, key extensionread.Binding) (extensionread.Contract, bool) {
+// ResolveExtensionRead joins current native inventory to the owner's declared
+// read. The caller proves the selected mount, actual comparison values,
+// authenticated root and citations separately at dispatch and delivery.
+func (pm *pluginManager) ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool) {
 	var denied extensionread.Contract
 	ownerID, pointID, ok := readEndpoint(key.Point)
-	if !ok || store == nil || len(key.Read) != 2*sha256.Size || key.Continuity == "" {
+	if !ok || len(key.Read) != 2*sha256.Size {
 		return denied, false
 	}
 	peerID, offerID, ok := readEndpoint(key.Offer)
@@ -154,13 +153,10 @@ func (pm *pluginManager) ResolveExtensionRead(store *extensionpolicy.Store, key 
 		return denied, false
 	}
 	edge, ok := peerIndex.edges[readTarget{point: key.Point, localOffer: offerID}]
-	if !ok || edge.contract != point.contract || !store.AllowsRead(extensionpolicy.Grant{
-		Point: key.Point, Offer: key.Offer, OwnerPin: owner.receipt.Pin, ContributorPin: peer.receipt.Pin,
-		Contract: point.contract, Read: point.read, Continuity: key.Continuity, Fields: edge.conditions,
-	}) {
+	if !ok || edge.contract != point.contract {
 		return denied, false
 	}
-	// Never hold recordsMu during manifest/policy I/O or event delivery. Both
+	// Never hold recordsMu during manifest I/O or event delivery. Both
 	// slots must still name these exact lifetimes after the independent checks.
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
