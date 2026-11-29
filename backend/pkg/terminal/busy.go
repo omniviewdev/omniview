@@ -163,8 +163,9 @@ func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
 }
 
 // jobsBelow counts the jobs of jobGroups and says how many of them are stopped.
-func jobsBelow(shell procInfo, rows []procInfo) (jobs, stopped int) {
+func jobsBelow(shell procInfo, rows []procInfo) (int, int) {
 	groups := jobGroups(shell, rows)
+	stopped := 0
 	for _, g := range groups {
 		if g.stopped {
 			stopped++

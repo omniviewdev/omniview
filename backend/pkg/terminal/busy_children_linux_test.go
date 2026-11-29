@@ -282,12 +282,12 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 		runtime.GC()
 		return runtime.NumGoroutine()
 	}
-	cycle := func(dir string) (shellPid, job int) {
+	cycle := func(dir string) (int, int) {
 		info, err := m.Start(Options{Command: []string{shell}}, nil)
 		require.NoError(t, err)
 		pidFile := filepath.Join(dir, "job"+strconv.Itoa(info.PID))
 		send(t, m, info.ID, "sleep 61007 & echo $! > "+pidFile)
-		job = pidIn(t, pidFile)
+		job := pidIn(t, pidFile)
 		busyWhen(t, m, info.ID, holdingChildren(1, 0), "the job")
 		send(t, m, info.ID, "kill -STOP %1")
 		busyWhen(t, m, info.ID, holdingChildren(1, 1), "the job, stopped")

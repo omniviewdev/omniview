@@ -527,10 +527,10 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildre
 	t.Cleanup(func() { _ = syscall.Kill(background, syscall.SIGKILL) }) // it outlives its shell: stop it by its pid
 	// A background job does not hold the foreground, and it is a live child of the shell: a close would end it.
 	for range 10 {
-		got := busyState(m, info.ID)
-		assert.Equal(t, StateBusy, got.State, "a background job is something a close ends")
-		assert.Equal(t, CauseChildren, got.Cause)
-		assert.Zero(t, got.PGID, "and it does not hold the foreground")
+		held := busyState(m, info.ID)
+		assert.Equal(t, StateBusy, held.State, "a background job is something a close ends")
+		assert.Equal(t, CauseChildren, held.Cause)
+		assert.Zero(t, held.PGID, "and it does not hold the foreground")
 		time.Sleep(20 * time.Millisecond)
 	}
 }
