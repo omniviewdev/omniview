@@ -283,8 +283,15 @@ func TestARealExecOfAProgramNamedForTheShellIsAProgramThatHoldsTheTerminal(t *te
 	worker := filepath.Join(dir, filepath.Base(sh(t))+"-worker")
 	require.NoError(t, os.Symlink("/bin/sleep", worker))
 	send(t, m, info.ID, "exec "+worker+" 61020")
-	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.Cause == CauseForeground }, "a program that took the shell's place holds the terminal")
-	assert.Equal(t, filepath.Base(worker)[:min(15, len(filepath.Base(worker)))], got.Name[:min(15, len(got.Name))])
+	// The exec has happened when the kernel names the shell's pid for the file it executed (comm is cut at 15 bytes): until then it is the shell, or
+	// what the shell's startup runs.
+	comm := filepath.Base(worker)
+	comm = comm[:min(15, len(comm))]
+	var seen string
+	require.Eventually(t, func() bool { seen = processName(info.PID); return seen == comm }, 20*time.Second, 2*time.Millisecond,
+		"the shell's pid is named %q once it has exec'd the worker; it was last named %q", comm, seen)
+	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.Cause == CauseForeground && f.Name == comm }, "a program that took the shell's place holds the terminal, and it is named")
+	assert.Equal(t, StateBusy, got.State)
 }
 
 // The rows of a table, by hand: the shell, its jobs and what is not a job. The fact is a function of the rows and of nothing else.
