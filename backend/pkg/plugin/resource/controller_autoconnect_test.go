@@ -2,14 +2,120 @@ package resource
 
 import (
 	"context"
+	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+func autoConnectList(count int) []types.Connection {
+	conns := make([]types.Connection, count)
+	for i := range conns {
+		conns[i] = types.Connection{ID: strconv.Itoa(i), Lifecycle: types.ConnectionLifecycle{
+			AutoConnect: &types.ConnectionAutoConnect{Enabled: true, Triggers: []types.ConnectionAutoConnectTrigger{
+				types.ConnectionAutoConnectTriggerPluginStart, types.ConnectionAutoConnectTriggerConnectionDiscovered,
+			}},
+		}}
+	}
+	return conns
+}
+
+func blockingAutoConnectProvider(started chan<- string, release <-chan struct{}) *mockProvider {
+	return &mockProvider{
+		StartConnectionFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			started <- id
+			<-release
+			return types.ConnectionStatus{Status: types.ConnectionStatusPending}, nil
+		},
+	}
+}
+
+func TestScheduleAutoConnect_BoundedStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		conns := autoConnectList(10)
+		started := make(chan string, len(conns))
+		release := make(chan struct{})
+		defer func() {
+			close(release)
+			synctest.Wait()
+			require.Empty(t, started, "no extra starts after draining the batch")
+		}()
+		registerMockPlugin(ctrl, "p1", blockingAutoConnectProvider(started, release))
+		ctrl.scheduleAutoConnect("p1", conns, types.ConnectionAutoConnectTriggerPluginStart)
+		synctest.Wait()
+		require.Len(t, started, 4)
+		require.ElementsMatch(t, []string{"0", "1", "2", "3"}, []string{<-started, <-started, <-started, <-started})
+		for _, conn := range conns[4:] {
+			release <- struct{}{}
+			synctest.Wait()
+			require.Len(t, started, 1)
+			require.Equal(t, conn.ID, <-started)
+		}
+	})
+}
+
+func TestScheduleAutoConnect_IndependentStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		conns := autoConnectList(10)
+		started := make(chan string, len(conns)+1)
+		other := make(chan string, 1)
+		release := make(chan struct{})
+		defer func() {
+			close(release)
+			synctest.Wait() // Let the manual call finish before the fixture retires its generation.
+		}()
+		registerMockPlugin(ctrl, "p1", blockingAutoConnectProvider(started, release))
+		registerMockPlugin(ctrl, "p2", blockingAutoConnectProvider(other, release))
+		ctrl.scheduleAutoConnect("p1", conns[:4], types.ConnectionAutoConnectTriggerPluginStart)
+		synctest.Wait()
+		require.Len(t, started, 4)
+		for range 4 {
+			<-started
+		}
+
+		ctrl.scheduleAutoConnect("p1", conns[4:], types.ConnectionAutoConnectTriggerConnectionDiscovered)
+		ctrl.scheduleAutoConnect("p2", conns[:1], types.ConnectionAutoConnectTriggerPluginStart)
+		go func() {
+			_, err := ctrl.StartConnection(testInvocationContext(), "p1", "manual")
+			if err != nil {
+				t.Errorf("manual start: %v", err)
+			}
+		}()
+		synctest.Wait()
+		require.Len(t, started, 1)
+		require.Equal(t, "manual", <-started)
+		require.Len(t, other, 1)
+		require.Equal(t, conns[0].ID, <-other)
+	})
+}
+
+func TestScheduleAutoConnect_StopReleasesWaiters(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	conns := autoConnectList(10)
+	started := make(chan string, len(conns))
+	release := make(chan struct{})
+	defer close(release)
+	registerMockPlugin(ctrl, "p1", blockingAutoConnectProvider(started, release))
+	ctrl.scheduleAutoConnect("p1", conns[:4], types.ConnectionAutoConnectTriggerPluginStart)
+	for range 4 {
+		<-started
+	}
+
+	// The bubble owns only the six waiting starts. It cannot return until all
+	// its goroutines exit, and none of the four occupied slots is released.
+	synctest.Test(t, func(t *testing.T) {
+		ctrl.scheduleAutoConnect("p1", conns[4:], types.ConnectionAutoConnectTriggerConnectionDiscovered)
+		require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta()))
+	})
+	require.Empty(t, started)
+}
 
 func TestScheduleAutoConnect_StartsEligibleConnection(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)

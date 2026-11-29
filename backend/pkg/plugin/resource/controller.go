@@ -94,6 +94,10 @@ type Controller interface {
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
 }
 
+// Limit simultaneous sign-in prompts or credential helpers to four per plugin,
+// while still connecting healthy clusters in parallel.
+const maxAutoConnectStarts = 4
+
 // pluginState holds per-plugin runtime state.
 type pluginState struct {
 	provider                 ResourceProvider
@@ -116,6 +120,7 @@ type pluginState struct {
 	metadataAvailable        bool
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
+	autoConnectSlots         chan struct{}
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {
@@ -310,6 +315,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	state := &pluginState{
 		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: uuid.NewString(),
 		suppressAutoConnect: !autoConnect,
+		autoConnectSlots:    make(chan struct{}, maxAutoConnectStarts),
 	}
 	c.pluginsMu.RLock()
 	existing := c.plugins[pluginID]
@@ -1117,8 +1123,8 @@ func (c *controller) scheduleAutoConnect(
 	if suppressed {
 		return
 	}
+	var pending []string
 	for _, conn := range conns {
-		conn := conn
 		auto := conn.Lifecycle.AutoConnect
 		if auto == nil {
 			continue
@@ -1135,42 +1141,67 @@ func (c *controller) scheduleAutoConnect(
 			continue
 		}
 
-		go func() {
-			c.logger.Infow(context.Background(), "auto-connect attempt starting",
-				"pluginID", pluginID,
-				"connectionID", conn.ID,
-				"trigger", string(trigger),
-			)
-
-			status, err := c.StartConnection(invocation.HostContext(context.Background()), pluginID, conn.ID)
-			if err != nil {
-				c.logger.Warnw(context.Background(), "auto-connect attempt failed",
-					"pluginID", pluginID,
-					"connectionID", conn.ID,
-					"trigger", string(trigger),
-					"error", err,
-				)
-				return
-			}
-			if status.Status != types.ConnectionStatusConnected {
-				c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
-					"pluginID", pluginID,
-					"connectionID", conn.ID,
-					"trigger", string(trigger),
-					"status", string(status.Status),
-					"details", status.Details,
-					"error", status.Error,
-				)
-				return
-			}
-			c.logger.Infow(context.Background(), "auto-connect attempt succeeded",
-				"pluginID", pluginID,
-				"connectionID", conn.ID,
-				"trigger", string(trigger),
-			)
-
-		}()
+		pending = append(pending, conn.ID)
 	}
+	if len(pending) == 0 || state == nil {
+		return
+	}
+
+	// One dispatcher per batch admits IDs in list order. Once admitted, starts
+	// may enter the provider in any order, and concurrent batches can interleave.
+	go func() {
+		for _, id := range pending {
+			select {
+			case <-state.ctx.Done():
+				return
+			case state.autoConnectSlots <- struct{}{}:
+			}
+			// Both cases can be ready when a slot opens during retirement.
+			if state.ctx.Err() != nil {
+				<-state.autoConnectSlots
+				return
+			}
+			go func() {
+				defer func() { <-state.autoConnectSlots }()
+				c.startAutoConnection(pluginID, id, trigger)
+			}()
+		}
+	}()
+}
+
+func (c *controller) startAutoConnection(pluginID, id string, trigger types.ConnectionAutoConnectTrigger) {
+	c.logger.Infow(context.Background(), "auto-connect attempt starting",
+		"pluginID", pluginID,
+		"connectionID", id,
+		"trigger", string(trigger),
+	)
+
+	status, err := c.StartConnection(invocation.HostContext(context.Background()), pluginID, id)
+	if err != nil {
+		c.logger.Warnw(context.Background(), "auto-connect attempt failed",
+			"pluginID", pluginID,
+			"connectionID", id,
+			"trigger", string(trigger),
+			"error", err,
+		)
+		return
+	}
+	if status.Status != types.ConnectionStatusConnected {
+		c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
+			"pluginID", pluginID,
+			"connectionID", id,
+			"trigger", string(trigger),
+			"status", string(status.Status),
+			"details", status.Details,
+			"error", status.Error,
+		)
+		return
+	}
+	c.logger.Infow(context.Background(), "auto-connect attempt succeeded",
+		"pluginID", pluginID,
+		"connectionID", id,
+		"trigger", string(trigger),
+	)
 }
 
 func (c *controller) shouldAttemptAutoConnect(

@@ -685,11 +685,12 @@ func registerMockPlugin(ctrl *controller, pluginID string, provider resource.Pro
 		existing.cancel()
 	}
 	ctrl.plugins[pluginID] = &pluginState{
-		provider:     provider,
-		version:      1,
-		cancel:       cancel,
-		ctx:          ctx,
-		generationID: uuid.NewString(),
+		provider:         provider,
+		version:          1,
+		cancel:           cancel,
+		ctx:              ctx,
+		generationID:     uuid.NewString(),
+		autoConnectSlots: make(chan struct{}, maxAutoConnectStarts),
 	}
 	ctrl.pluginsMu.Unlock()
 	ctrl.connsMu.Lock()
