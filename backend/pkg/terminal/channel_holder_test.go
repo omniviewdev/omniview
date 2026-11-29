@@ -372,6 +372,12 @@ func TestATerminalWhoseEndIsDecidedByItsLeaseCannotBeClaimed(t *testing.T) {
 		assert.Nil(t, late.state().ready)
 		assert.False(t, s.channelStats().held)
 	})
+	// The shell ignores the hangup: the ladder's kill is on the manager's clock, which is moved past it (the ladder is armed on its
+	// own goroutine, so a move before it is armed is repeated).
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		return ended(info.PID)
+	}, settle, time.Millisecond, "the shell that ignored the hangup was not killed at the grace")
 }
 
 // The end that a terminal left and the attach of it at once: the capability that holds the end dismisses it, or a stream attaches

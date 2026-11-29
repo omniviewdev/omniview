@@ -466,7 +466,9 @@ func TestAWindowRetiredWhileItsTerminalStartsLeavesNoShell(t *testing.T) {
 		left, ok := children(t)
 		return !ok || len(left) == 0
 	}, 30*time.Second, 20*time.Millisecond, "the system lists no child of this process: no shell was left behind by a race")
-	assert.Zero(t, fx.indexed())
+	// The CLOSE of a session follows the reaping of its shell (a listing leaves out a session that is ending): the index is empty once the
+	// last CLOSE has been delivered, which is waited for and not assumed.
+	require.Eventually(t, func() bool { return fx.indexed() == 0 }, 30*time.Second, 10*time.Millisecond, "every CLOSE was delivered, so no session is left in the index")
 }
 
 // The local terminal is the exec lane's, and only CreateTerminal makes one: a shell cannot be started

@@ -124,6 +124,10 @@ type Manager struct {
 	// clock is the time that the leases and the tombstones are kept in: the wall clock, unless a test sets another
 	// before it starts a terminal (clock.go).
 	clock clock
+	// ladders are the close ladders that run.
+	ladders *ladderBook
+	// onLadderWait, when set, is called each time Shutdown begins to wait for the ladders that run (the tests' view of it).
+	onLadderWait func()
 }
 
 // endedMemory is how many ended sessions' ids the manager remembers.
@@ -152,7 +156,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
 		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
-		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{},
+		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil,
 	}
 	go m.forwardSignals()
 	go m.shutdownWhenDone()
@@ -198,6 +202,13 @@ type session struct {
 	cmd    *exec.Cmd
 	master *os.File
 	cancel context.CancelFunc
+	// shellStart is the shell's start time as the system tells it, taken at the spawn (0 where the host cannot tell): with its pid it names
+	// the shell for good, which the ladder needs when the pid may have been reused.
+	shellStart uint64
+	// ladderDone is closed when the close ladder has nothing more to do; ladders is the manager's book of the ladders that run.
+	ladderOnce sync.Once
+	ladderDone chan struct{}
+	ladders    *ladderBook
 	// outMu orders the output: the offset of a read, the replay ring and the credit counted for the read are one
 	// step under it, and an attach takes its snapshot under it, so the snapshot and the events that follow it
 	// meet at one offset.
@@ -296,62 +307,105 @@ func (s *session) startClose() {
 	// to finish exiting (on macOS a process cannot exit while the pty it holds has output nobody reads, and
 	// the host closes the master only after the shell has exited), so the pacing stops for good.
 	s.flow.release()
-	go s.hangup(HangupGrace)
+	s.ladders.add(s.ladderDone)
+	go s.hangup(HangupTerm, HangupGrace)
 }
 
-// hangup ends the shell the way closing a real terminal does. The foreground program and the shell get
-// SIGHUP (the kernel sends it to both when the master of a pty closes; the host sends it itself so that
-// the shell's own jobs are hung up too: an interactive bash or zsh that gets SIGHUP sends it on to its
-// background jobs before it exits, so a job the user did not nohup or disown ends with its terminal, as in
-// VS Code and in a terminal window that is closed). What ignored the hangup is killed once the grace has
-// passed: the shell, and the foreground group THAT IS THERE THEN: a shell that ignores the hangup may have
-// started something since, and the group the hangup found is gone.
-func (s *session) hangup(grace time.Duration) {
-	s.signalForeground(syscall.SIGHUP)
-	_ = s.cmd.Process.Signal(syscall.SIGHUP)
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
-	select {
-	case <-s.exited:
-		return
-	case <-timer.C:
+// hangup ends the shell the way closing a real terminal does, and what it started with it: the ladder of ladder.go. Every process of
+// the terminal gets SIGHUP (the kernel sends it to the foreground program and the shell when the master of a pty closes; the host
+// sends it itself, to the jobs too, so that a job the user did not nohup or disown ends with its terminal, as in VS Code and in a
+// terminal window that is closed), SIGTERM at HangupTerm to what ignored it and SIGKILL at HangupGrace to what ignored both. A process
+// of the terminal is a member of its session, or a descendant of one: a process that called setsid or setpgid is still found. What
+// was not found when the shell started a process of its own after the hangup began is found at the next step.
+func (s *session) hangup(term, grace time.Duration) {
+	// The closures hold what the ladder needs and not the session: its ring is not kept in memory while the ladder looks for survivors.
+	cmd, master, exited, cancel := s.cmd, s.master, s.exited, s.cancel
+	ladderDone, once, book := s.ladderDone, &s.ladderOnce, s.ladders
+	l := newLineage(cmd.Process.Pid, s.shellStart, master)
+	shellLives := func() bool {
+		select {
+		case <-exited:
+			return false
+		default:
+			return true
+		}
 	}
-	s.signalForeground(syscall.SIGKILL)
-	s.cancel()
-}
-
-// foreground is the pty's foreground process group, and whether the system said.
-func (s *session) foreground() (int, bool) {
-	group, err := foregroundGroup(s.master)
-	return group, err == nil && group > 0
-}
-
-// signalForeground sends sig to the pty's foreground process group, read now, when that is a group of this
-// session other than the shell's own (the shell is signalled through its handle).
-func (s *session) signalForeground(sig syscall.Signal) {
-	group, ok := s.foreground()
-	if !ok {
-		return
+	lad := &ladder{
+		clock: s.clock, term: term, grace: grace,
+		signal: func(sig syscall.Signal, skipGroup int) bool {
+			// What holds the pts is looked for from the terminate on, and at the hangup only once the shell is gone: while it lives the
+			// session is what holds the terminal, and the pass over every descriptor of the user's processes is the dear half.
+			return l.signalWith(sig, shellLives(), sig != syscall.SIGKILL, sig != syscall.SIGHUP || !shellLives(), sig == syscall.SIGHUP, skipGroup)
+		},
+		fallback: func(sig syscall.Signal) int {
+			return fallbackGroupAndShell(cmd, master, sig, sig != syscall.SIGKILL)
+		},
+		prime:   func() { _, _ = l.scanWith(shellLives(), false, true) },
+		empty:   func() bool { return l.empty(shellLives()) },
+		kill:    cancel,
+		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
+		arrived: nil, terminate: newTermGate(), delivery: sync.Mutex{}, mu: sync.Mutex{},
+		timers:  nil,
+		stopped: false,
 	}
-	shellGroup, err := syscall.Getpgid(s.cmd.Process.Pid)
-	if err != nil || group == shellGroup || !s.owns(group) {
-		return
-	}
-	_ = syscall.Kill(-group, sig)
+	lad.run(exited)
 }
 
-// owns reports whether a process group belongs to this session. The foreground group of the session's pty
-// always does (the kernel lets only a session's own groups be the foreground of its terminal); this asks
-// again, through the session id of the group's leader when the leader is still there, so that a group the
-// session does not own is never signalled. The host's own group, and the groups 0 and 1, never are.
-func (s *session) owns(group int) bool {
+// fallbackGroupAndShell signals the pty's foreground process group, read now, when that is a group of the shell's session other than the
+// shell's own, and the shell (through its handle, which knows when it has been reaped). A stopped process handles neither the hangup nor
+// the terminate until it continues, so cont, true for those two steps and not for the kill, continues them after, as the listing path does.
+// It says which group it signalled (zero: none).
+func fallbackGroupAndShell(cmd *exec.Cmd, master *os.File, sig syscall.Signal, cont bool) int {
+	send := func(target int, signal syscall.Signal) {
+		if target == cmd.Process.Pid {
+			_ = cmd.Process.Signal(signal)
+			return
+		}
+		_ = syscall.Kill(target, signal)
+	}
+	group := ownForegroundOf(cmd, master)
+	fallbackSignals(cmd.Process.Pid, group, sig, cont, send)
+	return group
+}
+
+// ownForegroundOf is the foreground group of the pty when it is a group of the shell's session other than the shell's own, or zero.
+func ownForegroundOf(cmd *exec.Cmd, master *os.File) int {
+	group, err := foregroundGroup(master)
+	if err != nil || group <= 0 {
+		return 0
+	}
+	shellGroup, err := syscall.Getpgid(cmd.Process.Pid)
+	if err != nil || group == shellGroup || !owns(cmd.Process.Pid, group) {
+		return 0
+	}
+	return group
+}
+
+// fallbackSignals sends sig to the group (when there is one, as a negative target) and to the shell, each followed by a continue when cont.
+func fallbackSignals(shell, group int, sig syscall.Signal, cont bool, send func(target int, sig syscall.Signal)) {
+	for _, target := range []int{-group, shell} {
+		if target == 0 {
+			continue
+		}
+		send(target, sig)
+		if cont {
+			send(target, syscall.SIGCONT)
+		}
+	}
+}
+
+// owns reports whether a process group belongs to the session of the shell with this pid. The foreground group of the session's pty
+// always does (the kernel lets only a session's own groups be the foreground of its terminal); this asks again, through the session
+// id of the group's leader when the leader is still there, so that a group the session does not own is never signalled. The host's
+// own group, and the groups 0 and 1, never are.
+func owns(shell, group int) bool {
 	if group <= 1 || group == syscall.Getpgrp() {
 		return false
 	}
 	sid, err := unix.Getsid(group)
 	switch {
 	case err == nil:
-		return sid == s.cmd.Process.Pid
+		return sid == shell
 	case errors.Is(err, syscall.ESRCH):
 		// The leader is gone and the group lives on: it is the pty's foreground group.
 		return true
@@ -565,8 +619,9 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	if absErr != nil {
 		abs = path
 	}
+	shellStart, _ := processStart(cmd.Process.Pid)
 	s := &session{
-		id: id, command: slices.Clone(opts.Command), labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
+		id: id, shellStart: shellStart, command: slices.Clone(opts.Command), labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
 		pageKey: opts.PageKey, lease: lease, clock: m.clock,
 		info: Session{
 			ID: id, CreatedAt: time.Now(), PID: cmd.Process.Pid, Shell: Shell{Path: abs, Name: shellenv.Name(path), Requested: requested},
@@ -574,7 +629,7 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 			Integration: started.fact, LeaseMs: int(lease / time.Millisecond), Cap: "",
 		},
 		nonce: started.nonce, injection: started.pending, reaped: started.reaped,
-		cmd: cmd, master: polled, cancel: started.cancel, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
+		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
 		ring:  newReplayRing(m.ringLimit(opts), Size{Cols: int(cols), Rows: int(rows)}),
 		queue: nil, flow: m.newCredit(id),
 		ending: atomic.Bool{}, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
@@ -1222,6 +1277,32 @@ func (m *Manager) Shutdown() {
 		s.beginClose(ClosedByShutdown)
 	}
 	m.awaitGone(sessions)
+	m.awaitLadders()
+}
+
+// awaitLadders waits, for at most closeWait in all, for every close ladder that runs: a process that ignored the hangup and outlived its
+// shell is killed at the end of the grace, and a host that is gone by then never kills it. The ladders are the book's, not the
+// sessions': a session whose output has been read to the end is not in the table while its ladder still waits for its kill.
+func (m *Manager) awaitLadders() {
+	deadline := time.NewTimer(m.closeWait)
+	defer deadline.Stop()
+	for {
+		running := m.ladders.pending()
+		if len(running) == 0 {
+			return
+		}
+		if m.onLadderWait != nil {
+			m.onLadderWait()
+		}
+		for _, done := range running {
+			select {
+			case <-done:
+			case <-deadline.C:
+				m.log.Warnw(m.ctx, "a terminal's close ladder was still running when the host stopped waiting")
+				return
+			}
+		}
+	}
 }
 
 // admitLaunch counts a start in progress, unless the host is shutting down: Shutdown waits for the starts it

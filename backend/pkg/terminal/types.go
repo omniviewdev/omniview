@@ -122,7 +122,7 @@ type Limits struct {
 	FlowHighBytes int `json:"flow_high_bytes"`
 	FlowLowBytes  int `json:"flow_low_bytes"`
 	// HangupGraceMs is how long a closing session gets, in milliseconds, between the hangup it is sent
-	// and the kill.
+	// and the kill (the terminate comes at HangupTerm, between them).
 	HangupGraceMs int `json:"hangup_grace_ms"`
 	// DrainCapMs is the most the host reads from the pty once the shell has exited, in milliseconds: a
 	// process of the shell's session that keeps the pty open and writing does not keep the session alive.
@@ -450,9 +450,12 @@ const (
 	FlowStepBytes         = FlowLowBytes
 	FlowStallCeilingBytes = 8 << 20
 
-	// HangupGrace is how long a closing session gets between the hangup its foreground program and
-	// shell are sent and the kill of what ignored it.
+	// HangupGrace is how long a closing session gets between the hangup its processes are sent and the kill
+	// of what ignored both the hangup and the terminate.
 	HangupGrace = 1500 * time.Millisecond
+
+	// HangupTerm is when the terminate is sent to what ignored the hangup.
+	HangupTerm = 500 * time.Millisecond
 
 	// drainCap is the most the host reads from the pty once the shell has exited, counted from the exit and
 	// not per read: a process that keeps the pty open and writing (a background job) cannot keep the session

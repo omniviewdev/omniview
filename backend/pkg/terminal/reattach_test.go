@@ -348,6 +348,12 @@ func TestALeaseThatRunsOutEndsTheTerminalTheWayACloseDoes(t *testing.T) {
 	assert.False(t, m.session(t, polite.ID).ending.Load(), "not before the lease")
 	assert.False(t, m.session(t, stubborn.ID).ending.Load(), "not before the lease")
 	clock.Advance(time.Millisecond)
+	// What ignored the hangup is ended by the ladder's kill, which is on the manager's clock: the clock is moved past it until the
+	// shell is gone (the ladder is armed on its own goroutine, so a move before it is armed is repeated).
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		return ended(stubborn.PID)
+	}, 20*time.Second, 5*time.Millisecond, "the shell that ignored the hangup was not killed at the grace")
 
 	for _, info := range []Session{polite, stubborn} {
 		end := sink.waitEnd(t, info.ID)
