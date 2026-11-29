@@ -171,17 +171,19 @@ test('a failed build of the page is the answer, with its message, until the next
   write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => {\n');
   const failed = await eventually('the failed build', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
   assert.deepEqual(failed.assets, good.assets, 'the extension files are not the page build\'s business');
-  const refusal = await page(url);
-  assert.equal(refusal.status, 500);
-  const error = await refusalOf(refusal);
+  // Both the page build and the compile of the extension files fail for this edit, and a request names the one it finds first: the page's sentence is the one that stays.
+  const error = await eventually('the failure of the page build', async () => {
+    const refusal = await page(url);
+    return refusal.status === 500 ? refusalOf(refusal) : '';
+  }, text => text.startsWith('The page failed to build: '));
   assert.match(error, /^The page failed to build: [^[].*helper\.ts/, 'it says what failed and where, without the plugin that raised it');
   assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
 
   write(path.join(root, 'src/helper.ts'), helper('fixed'));
   const fixed = await eventually('the next good build', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
   assert.notEqual(fixed.pageVersion, good.pageVersion);
-  const entry = await page(url);
-  assert.equal(entry.status, 200);
+  // The compile of the extension files follows the same edit through another watcher: the page is served once it has too.
+  const entry = await eventually('the page again', async () => page(url), response => response.status === 200);
   assert.ok((await entry.text()).includes('fixed'));
 });
 
@@ -288,17 +290,19 @@ test('extension files that do not compile are a failure of the page, with the co
 
   // esbuild accepts a type error: the page builds, and the compile of the extension files, which checks the project, does not.
   write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => 1;\n');
-  const failed = await eventually('the failed compile', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
-  assert.deepEqual(failed.assets, good.assets, 'the last good files stand');
-  const refusal = await page(url);
-  assert.equal(refusal.status, 500);
-  const error = await refusalOf(refusal);
+  // The page builds at once, and the compile of the extension files follows the same edit through another watcher: the failure is what the page then says.
+  const error = await eventually('the failed compile', async () => {
+    const refusal = await page(url);
+    return refusal.status === 500 ? refusalOf(refusal) : '';
+  }, text => text.startsWith('The extension files failed to build: '));
   assert.match(error, /^The extension files failed to build: .*helper\.ts/);
   assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
+  const failed = await snapshot(url);
+  assert.deepEqual(failed.assets, good.assets, 'the last good files stand');
 
   write(path.join(root, 'src/helper.ts'), helper('fixed'));
   await eventually('the compile after the fix', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
-  assert.equal((await page(url)).status, 200);
+  await eventually('the page again', async () => page(url), response => response.status === 200);
 });
 
 test('the preset configures builds and leaves the configuration of a dev server as the project wrote it', async () => {
