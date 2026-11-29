@@ -1239,6 +1239,9 @@ const givesOpenExternal = params.get('openExternal') !== 'off' || control === 'o
  * default runs (reveal in the file manager through the session's feed, copy the path).
  */
 const registersOpenFile = params.get('openFile') === 'editor';
+const recordOpenedFile = (file: unknown, origin: unknown) => {
+  openedFiles.push({ file, origin });
+};
 
 /**
  * `?shells=bash=/bin/bash*,zsh=/usr/bin/zsh`: the shells the host says it found (`name=path`, a `*` after the path marks the default), which the `+`'s menu lists. Without it the page asks the runtime, as in the app (which this page has none of).
@@ -1354,7 +1357,7 @@ async function mount(): Promise<void> {
             onRetry={() => undefined}
             onRetryInventory={() => undefined}
             session={session}
-            terminals={{ target: () => localShellTarget(channels), load, restore: async () => restoreLocalTerminals(channels), reattach: (id: string) => attachLocalTerminal(id, undefined, channels), restart: (made, tab: string) => localRestartTarget(made, tab, channels), here: (where) => localHereTarget(where, channels), ...(givesOpenExternal ? { openExternal } : {}), ...(registersOpenFile ? { openFile: (file: unknown, origin: unknown) => { openedFiles.push({ file, origin }); } } : {}), ...(shells === undefined ? {} : { shells }), ...(preferences === undefined ? {} : { preferences }) }}
+            terminals={{ target: () => localShellTarget(channels), load, restore: async () => restoreLocalTerminals(channels), reattach: (id: string) => attachLocalTerminal(id, undefined, channels), restart: (made, tab: string) => localRestartTarget(made, tab, channels), here: (where) => localHereTarget(where, channels), ...(givesOpenExternal ? { openExternal } : {}), ...(registersOpenFile ? { openFile: recordOpenedFile } : {}), ...(shells === undefined ? {} : { shells }), ...(preferences === undefined ? {} : { preferences }) }}
           />
         </Profiler>
       </MenuHost>

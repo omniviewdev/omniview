@@ -566,10 +566,11 @@ test('NEGATIVE report: a shard whose logs are missing, or whose control run was 
 
   const slow = mkdtempSync(path.join(tmpdir(), 'seam-slow-'));
   const phaseUnit = UNITS.find((unit) => unit.id === 'terminal-find');
-  writeFileSync(path.join(slow, 'seam-webkit.log'), 'SEAM-PHASE webkit terminal-find 96\n');
+  const took = phaseUnit.seconds * 3;
+  writeFileSync(path.join(slow, 'seam-webkit.log'), `SEAM-PHASE webkit terminal-find ${String(took)}\n`);
   const over = capture();
   assert.equal(await main(['report', '--engine', 'webkit', '--shard', '2', '--units', 'terminal-find', '--dir', slow], { env: {}, ...over.io }), 0);
-  assert.match(over.lines.out, new RegExp(`::warning title=Seam unit seconds webkit shard 2::terminal-find took 96 s on this runner, ${String(phaseUnit.seconds)} s in scripts/ci/seam-units\\.mjs .*put \`seconds: 96\` there`));
+  assert.match(over.lines.out, new RegExp(`::warning title=Seam unit seconds webkit shard 2::terminal-find took ${String(took)} s on this runner, ${String(phaseUnit.seconds)} s in scripts/ci/seam-units\\.mjs .*put \`seconds: ${String(took)}\` there`));
   const unknown = capture();
   assert.equal(await main(['report', '--engine', 'webkit', '--shard', '1', '--units', 'nope', '--dir', slow], { env: {}, ...unknown.io }), 2);
   assert.equal((await main(['report', '--engine', 'firefox', '--shard', '1', '--units', ids, '--dir', slow], { env: {}, ...capture().io })), 2);
