@@ -228,7 +228,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
     const withdrawn = new Promise<never>((_, reject) => {
       cancel = () => {
         flight.users.delete(current);
-        // Hand off only an uninterrupted admission. A revoke followed immediately by regrant/Retry cannot adopt its old read.
+        // Hand off only an uninterrupted admission. A withdrawal followed immediately by a reload/Retry cannot adopt its old read.
         if (signal.reason !== EXTENSION_TIMEOUT && authority.point(binding.point).includes(binding)) {
           queueMicrotask(abandon);
         } else {

@@ -11,9 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/extensionpolicy"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
-	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
 const readTestOwner = `{"schemaVersion":1,"id":"owner","points":[{"id":"slot","label":"Inspect","kind":"view","placement":"detail-tab","protocol":"owner/view@1","fields":{"rank":"number","kind":"string","flavor":"string"},"optional":["kind","flavor"],"read":{"id":"owner/near@2","row":{"num":"number","name":"string"}},"contract":{"package":"@example/points","version":"1.4.0-rc.1+dev.003","export":"slot"}}],"offers":[],"bindings":[]}`
@@ -29,7 +27,7 @@ func goldenReadHash(tuple string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func installConsentSource(t *testing.T, pm *pluginManager, id, manifest string, page bool) string {
+func installReadSource(t *testing.T, pm *pluginManager, id, manifest string, page bool) string {
 	t.Helper()
 	entries := []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: "+id, 1)},
@@ -43,37 +41,40 @@ func installConsentSource(t *testing.T, pm *pluginManager, id, manifest string, 
 	return installSignedExtensionAs(t, pm, id, writeTestTarball(t, entries))
 }
 
-func consentFixture(t *testing.T, peer string) (*pluginManager, *extensionpolicy.Store, extensionread.Binding, []byte) {
+func readFixture(t *testing.T, peer string) (*pluginManager, extensionread.Binding) {
 	t.Helper()
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
 	pm := newTestManager(t)
-	ownerPin := installConsentSource(t, pm, "owner", readTestOwner, true)
-	peerPin := installConsentSource(t, pm, "peer", peer, false)
+	ownerPin := installReadSource(t, pm, "owner", readTestOwner, true)
+	peerPin := installReadSource(t, pm, "peer", peer, false)
 	owner, err := pm.GetPlugin("owner")
 	require.NoError(t, err)
 	contributor, err := pm.GetPlugin("peer")
 	require.NoError(t, err)
 	require.NotNil(t, owner.Extension)
 	require.NotNil(t, contributor.Extension)
-	root, err := devsession.EnsurePrivateDirectory(t.TempDir())
-	require.NoError(t, err)
-	store, err := extensionpolicy.Open(root, func(extensionpolicy.Change) {})
-	require.NoError(t, err)
-	t.Cleanup(store.Close)
-	read := goldenReadHash(goldenReadTuple)
-	policy := fmt.Appendf(nil, `{"schemaVersion":1,"grants":[{"point":"owner/slot","offer":"peer/peer-view","ownerPin":%q,"contributorPin":%q,"contract":%q,"read":%q,"fields":["kind","rank"]}]}`,
-		ownerPin, peerPin, goldenReadHash(goldenPointTuple), read)
-	require.NoError(t, store.Replace(policy))
-	return pm, store, extensionread.Binding{Point: "owner/slot", Offer: "peer/peer-view", OwnerPin: ownerPin, ContributorPin: peerPin,
+	return pm, extensionread.Binding{Point: "owner/slot", Offer: "peer/peer-view", OwnerPin: ownerPin, ContributorPin: peerPin,
 		OwnerGeneration: owner.Extension.Generation, ContributorGeneration: contributor.Extension.Generation,
-		Read: read, Continuity: store.Snapshot().Grants[0].Continuity}, policy
+		Read: goldenReadHash(goldenReadTuple)}
 }
 
-func TestResolveExtensionReadSignedConsent(t *testing.T) {
-	pm, store, key, policy := consentFixture(t, readTestPeer)
+func TestResolveExtensionReadNeedsNoPolicy(t *testing.T) {
+	pm, key := readFixture(t, readTestPeer)
+	c, ok := pm.ResolveExtensionRead(key)
+	require.True(t, ok, "a running owner and peer with a declared read need no grant")
+	require.Equal(t, "owner/near@2", c.Operation)
+	require.Equal(t, map[string]string{"name": "string", "num": "number"}, c.Row)
+	pm.retireExtension("owner")
+	require.ErrorIs(t, c.OwnerLife.Err(), context.Canceled)
+	_, ok = pm.ResolveExtensionRead(key)
+	require.False(t, ok, "a retired owner no longer resolves")
+}
+
+func TestResolveExtensionReadFencesStaleAndForgedBindings(t *testing.T) {
+	pm, key := readFixture(t, readTestPeer)
 	resolve := func(key extensionread.Binding) extensionread.Contract {
 		t.Helper()
-		c, ok := pm.ResolveExtensionRead(store, key)
+		c, ok := pm.ResolveExtensionRead(key)
 		require.True(t, ok)
 		require.Equal(t, "owner/near@2", c.Operation)
 		require.Equal(t, map[string]string{"name": "string", "num": "number"}, c.Row)
@@ -83,11 +84,11 @@ func TestResolveExtensionReadSignedConsent(t *testing.T) {
 	}
 	deny := func(key extensionread.Binding) {
 		t.Helper()
-		c, ok := pm.ResolveExtensionRead(store, key)
+		c, ok := pm.ResolveExtensionRead(key)
 		require.False(t, ok)
 		require.Equal(t, extensionread.Contract{}, c)
 	}
-	before := resolve(key) // both comparisons granted; unrelated request "flavor" need not be granted
+	before := resolve(key)
 	ownerCache := pm.pinnedInstall("owner", key.OwnerPin, key.OwnerGeneration).reads
 	index := ownerCache.index
 	resolve(key)
@@ -105,20 +106,12 @@ func TestResolveExtensionReadSignedConsent(t *testing.T) {
 		func(k *extensionread.Binding) { k.OwnerPin = k.ContributorPin }, func(k *extensionread.Binding) { k.ContributorPin = k.OwnerPin },
 		func(k *extensionread.Binding) { k.OwnerGeneration = k.ContributorGeneration }, func(k *extensionread.Binding) { k.ContributorGeneration = k.OwnerGeneration },
 		func(k *extensionread.Binding) { k.Point = "owner/other" }, func(k *extensionread.Binding) { k.Offer = "owner/peer-view" },
-		func(k *extensionread.Binding) { k.Continuity = "" },
 	} {
 		forged := key
 		forge(&forged)
 		deny(forged)
 	}
 
-	require.NoError(t, store.Replace([]byte(strings.Replace(string(policy), `"fields":["kind","rank"]`, `"fields":["rank"]`, 1))))
-	key.Continuity = store.Snapshot().Grants[0].Continuity
-	deny(key) // not even a current issuance for a partial match grant
-	require.NoError(t, store.Replace(policy))
-	deny(key) // reissuing the same signed pair cannot revive old work
-	key.Continuity = store.Snapshot().Grants[0].Continuity
-	resolve(key)
 	_, err := pm.ReloadPlugin("peer")
 	require.NoError(t, err)
 	require.ErrorIs(t, before.ContributorLife.Err(), context.Canceled, "route-less contributor reload cancels blocked reads")
@@ -157,16 +150,16 @@ func TestResolveExtensionReadIndependentSignedShapeMismatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Both installed declarations are valid, target the same point and
 			// request the same operation. Check the complete definition.
-			pm, store, key, _ := consentFixture(t, peer)
-			_, ok := pm.ResolveExtensionRead(store, key)
+			pm, key := readFixture(t, peer)
+			_, ok := pm.ResolveExtensionRead(key)
 			require.False(t, ok)
 		})
 	}
 }
 
 func TestResolveExtensionReadStartupOverrideAndDisable(t *testing.T) {
-	pm, store, key, _ := consentFixture(t, readTestPeer)
-	c, ok := pm.ResolveExtensionRead(store, key)
+	pm, key := readFixture(t, readTestPeer)
+	c, ok := pm.ResolveExtensionRead(key)
 	require.True(t, ok)
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "1")
 	off := newTestManager(t)
@@ -176,14 +169,14 @@ func TestResolveExtensionReadStartupOverrideAndDisable(t *testing.T) {
 		require.NoError(t, err)
 	}
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
-	// Use the disabled manager's *own* two generations and the live policy.
-	// A mismatched nonce from the other manager would not test the switch.
+	// Use the disabled manager's *own* two generations. A mismatched nonce
+	// from the other manager would not test the switch.
 	current := key
 	current.OwnerGeneration = off.extensionInstalls["owner"].generation
 	current.ContributorGeneration = off.extensionInstalls["peer"].generation
 	require.NotEmpty(t, current.OwnerGeneration)
 	require.NotEmpty(t, current.ContributorGeneration)
-	_, ok = off.ResolveExtensionRead(store, current)
+	_, ok = off.ResolveExtensionRead(current)
 	require.False(t, ok)
 
 	notified := false
@@ -197,7 +190,7 @@ func TestResolveExtensionReadStartupOverrideAndDisable(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, notified)
 	require.NoError(t, c.OwnerLife.Err())
-	_, ok = pm.ResolveExtensionRead(store, key)
+	_, ok = pm.ResolveExtensionRead(key)
 	require.False(t, ok)
 }
 

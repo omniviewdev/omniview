@@ -43,7 +43,7 @@ export function DetailOutlets({ strip, ...host }: DetailHost & { readonly strip:
   const faces = tabFaces(strip.tabs, point);
   const [choice, choose] = useState<Selection>();
   const selected = choice?.placement === point?.placement && choice
-    ? faces.find(face => face.binding.offer === choice.offer && face.binding.selectionGeneration === choice.generation) : undefined;
+    ? faces.find(face => face.binding.offer === choice.offer && face.binding.generation === choice.generation) : undefined;
   // Re-admission, replacement and A → B → A must not reselect an obsolete choice.
   if (choice && !selected) {
     choose(undefined);
@@ -65,7 +65,7 @@ export function DetailOutlets({ strip, ...host }: DetailHost & { readonly strip:
         return false;
       }
 
-      choose({ placement: point.placement, offer, generation: row.selectionGeneration, focusPanel: true });
+      choose({ placement: point.placement, offer, generation: row.generation, focusPanel: true });
       return true;
     };
   }, [scope, point, choose]);
@@ -98,7 +98,7 @@ export function DetailOutlets({ strip, ...host }: DetailHost & { readonly strip:
       const peer = faces.find(face => face.id === id);
       if (peer && point && scope) {
         if (scope.current() && scope.authority.eligible(point.placement).includes(peer.binding) && scope.current()) {
-          choose({ placement: point.placement, offer: peer.binding.offer, generation: peer.binding.selectionGeneration, focusPanel: false });
+          choose({ placement: point.placement, offer: peer.binding.offer, generation: peer.binding.generation, focusPanel: false });
         }
       } else if (strip.tabs.some(tab => tab.id === id)) {
         choose(undefined);

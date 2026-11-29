@@ -8,9 +8,6 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as extensionpolicy$0 from "../../../../omniviewdev/omniview/backend/extensionpolicy/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -73,14 +70,13 @@ function configure() {
         "settings/changed": $$createType23,
         "settings/state": $$createType24,
         "source/STATE": $$createType25,
-        "ui-extensions:policy-invalidated": $$createType26,
-        "windows/changed": $$createType27,
-        "windows/closed": $$createType28,
-        "windows/drag/begin": $$createType29,
-        "windows/drag/drop": $$createType30,
-        "windows/drag/end": $$createType31,
-        "windows/drag/hover": $$createType30,
-        "windows/drag/leave": $$createType32,
+        "windows/changed": $$createType26,
+        "windows/closed": $$createType27,
+        "windows/drag/begin": $$createType28,
+        "windows/drag/drop": $$createType29,
+        "windows/drag/end": $$createType30,
+        "windows/drag/hover": $$createType29,
+        "windows/drag/leave": $$createType31,
     }));
 }
 
@@ -111,12 +107,11 @@ const $$createType22 = resource$0.HostConnectionMetadata.createFrom;
 const $$createType23 = settings$0.Scope.createFrom;
 const $$createType24 = window$0.SettingsState.createFrom;
 const $$createType25 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType26 = extensionpolicy$0.Change.createFrom;
-const $$createType27 = window$0.WindowsChangedEvent.createFrom;
-const $$createType28 = window$0.WindowClosedEvent.createFrom;
-const $$createType29 = window$0.DragBeginEvent.createFrom;
-const $$createType30 = window$0.DragPointerEvent.createFrom;
-const $$createType31 = window$0.DragEndEvent.createFrom;
-const $$createType32 = window$0.DragLeaveEvent.createFrom;
+const $$createType26 = window$0.WindowsChangedEvent.createFrom;
+const $$createType27 = window$0.WindowClosedEvent.createFrom;
+const $$createType28 = window$0.DragBeginEvent.createFrom;
+const $$createType29 = window$0.DragPointerEvent.createFrom;
+const $$createType30 = window$0.DragEndEvent.createFrom;
+const $$createType31 = window$0.DragLeaveEvent.createFrom;
 
 configure();

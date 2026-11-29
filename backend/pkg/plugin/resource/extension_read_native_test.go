@@ -145,9 +145,9 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	waitSourceView(t, emitted, view.Topic, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
-	key := extensionread.Binding{Point: brokerOwnerID + "/tabs", Offer: "peer/body", Read: "read-pin", Continuity: "issued"}
+	key := extensionread.Binding{Point: brokerOwnerID + "/tabs", Offer: "peer/body", Read: "read-pin"}
 	proof := ExtensionRootProof{Owner: brokerOwnerID, Connection: route.Connection, ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: snapshot.Records[0].Key, Reference: snapshot.Records[0].Record.Reference}
-	service, _ := NewExtensionReadService(ctrl, realm, ctrl.boundary, func(binding extensionread.Binding) (extensionread.Contract, bool) {
+	service := NewExtensionReadService(ctrl, realm, ctrl.boundary, func(binding extensionread.Binding) (extensionread.Contract, bool) {
 		return extensionread.Contract{Operation: brokerOwnerID + "/links@1", Row: map[string]string{"label": "string"}, OwnerLife: context.Background(), ContributorLife: context.Background()}, binding == key
 	})
 	run := func(ctx context.Context, binding extensionread.Binding, root ExtensionRootProof) ExtensionReadResult {
@@ -158,9 +158,9 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	for _, forged := range []context.Context{context.Background(), caller(2, "other-page"), caller(1, "reconnected-page")} {
 		require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(forged, key, proof))
 	}
-	noGrant := key
-	noGrant.Continuity = "replaced"
-	require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(window, noGrant, proof))
+	unresolved := key
+	unresolved.Read = "replaced-read"
+	require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(window, unresolved, proof))
 	changed := proof
 	changed.Connection = "east"
 	require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(window, key, changed))
@@ -171,7 +171,7 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	deniedRoot.Store(true)
 	require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(window, key, proof))
 	deniedRoot.Store(false)
-	require.Zero(t, provider.calls.Load(), "lookalikes, wrong windows, missing grants and denied root Gets must not reach owner acquisition")
+	require.Zero(t, provider.calls.Load(), "lookalikes, wrong windows, unresolved bindings and denied root Gets must not reach owner acquisition")
 	result := run(window, key, proof)
 	require.Equal(t, "ready", result.State)
 	require.NotNil(t, result.Page)

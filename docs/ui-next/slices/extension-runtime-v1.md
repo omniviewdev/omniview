@@ -196,49 +196,31 @@ ends. An owner supplying an ordinary UI adapter must pass ordinary admission too
 only scalar features or view Bodies needs no home, page hook, placeholder entry, sidebar or rail.
 No contributor can claim the `host` identity, install a dependency or recursively invoke a peer.
 
-**Production trust boundary.** Extension admission starts with a completed, verified registry archive. A development overlay, an unsigned local install, and an older installation without a verified inventory cannot establish an extension source. None acquires trust by declaring a digest or by receiving a grant. Ordinary pages keep their existing admission path.
+**Production trust boundary.** Extension admission starts with a completed, verified registry archive. A development overlay, an unsigned local install, and an older installation without a verified inventory cannot establish an extension source. None acquires trust by declaring a digest. Ordinary pages keep their existing admission path.
 
-For an extension owner, ordinary page admission also names the active installation generation. Its entry and relative chunks resolve under the verified package, not the mutable plugin URL. A route-less contributor has no ordinary page to load. The catalogue can describe a point before consent; that does not make the point eligible.
+For an extension owner, ordinary page admission also names the active installation generation. Its entry and relative chunks resolve under the verified package, not the mutable plugin URL. A route-less contributor has no ordinary page to load. The catalogue can describe a point before its owner page is ready; that does not make the point eligible.
 
 ### Form one binding's projection
 
-- **Consent:** the host records consent per profile, qualified point, qualified offer, exact
-  contract and **both installed pins**. Show placement, purpose, packages/pins, requested fields,
-  whether code renders/runs, and any separate related read. No self-grants, wildcard or
-  transitive grants. A changed digest requires reapproval. A restart with the same pins still
-  starts new lifetimes. An explicit empty grant may allow unconditional `{}`; no grant never does.
-- **Fields:** intersect *owner-declared ∩ offer-requested ∩ operator-granted*. An ungranted
-  key is absent, not `undefined`, null or a made-up value. Never inspect or measure a denied
-  descriptor. Read only own enumerable data properties of finite numbers/bounded strings.
+- **Fields:** intersect *owner-declared ∩ offer-requested*. A key outside that set is
+  absent, not `undefined`, null or a made-up value. Never inspect or measure a descriptor
+  outside it. Read only own enumerable data properties of finite numbers/bounded strings.
   Copy into a frozen null-prototype snapshot. Reject effective getters, inherited values,
   nested records, credentials and excess bytes. An absent declared optional field stays absent;
   a missing required effective field or malformed present value cannot be disclosed.
 - **Match:** for a conditional menu/view binding, `when` is a conjunction of 1–4 distinct
-  `{field, equals}` tests. First establish **all** tested fields are requested and granted.
+  `{field, equals}` tests. First establish **all** tested fields are in that set: declared by
+  the point and requested by the offer.
   Then compare present scalar values with exact type/value equality. No string coercion,
   truthiness, callbacks, selector language or inspecting the remaining projection on nonmatch.
-  A missing/denied test field means **no entry**, not a disabled hint. The entry itself can
+  A missing or non-effective test field means **no entry**, not a disabled hint. The entry itself can
   disclose an attribute. Recheck on selection. Sections and empty-context sidebars do not query
   attributes to decide eligibility.
 
 For example, a Pod-type predicate and an optional `managedBy` test both have to pass. One
 missing label suppresses that offer; it cannot hide an unconditional sibling.
 
-### Change policy without leaking old output
-
-Store policy outside plugin assets. Only host operator controls write it. Use a private,
-bounded, atomically replaced snapshot and fence stale reads. Unknown, malformed, duplicate,
-unreadable, insecure or unwatchable policy fails closed, never “last known good.” An unknown
-target or stale pin in an otherwise valid policy does not disable an unrelated valid binding.
-Subscribe all windows, invalidate immediately, and resubscribe/reread on reconnect; notifications
-confer no authority.
-
-While uncertain, stop new reads, code, navigation, hints and publication of **success or failure**.
-Remove sensitive output. Fence even revoke → regrant to the same field list. Reuse an unaffected
-row only when grant continuity is proven; irrelevant keys/reordering do not invalidate it.
-Withdrawal cannot recall previously disclosed data from trusted code.
-
-**Operator control:** see the [private profile policy format](../../../backend/extensionpolicy/README.md). Only a native, profile-scoped snapshot supplies grants. No Wails mutation method exists. Losing the event transport withdraws window authority until a fresh inventory and policy arrive; the ordinary shell remains available.
+**Lost events transport.** Losing the event transport withdraws window authority until a fresh inventory arrives; the ordinary shell remains available.
 
 ## Rendering the four placements
 
@@ -486,8 +468,8 @@ declarations, execute over-budget work or displace an owner action.
 
 | Boundary | Limit |
 |---|---|
-| Package/policy | Metadata ≤256 KiB; feature and view JS ≤1 MiB **each**; private policy ≤1 MiB. At most 1,024 per source per declaration list and 1,024 grant rows per profile. |
-| Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request/grant. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
+| Package | Metadata ≤256 KiB; feature and view JS ≤1 MiB **each**. At most 1,024 per source per declaration list. |
+| Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
 | Visible fan-out | First 32 statically eligible bindings per point in ASCII order, **before** predicates. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. |
 | Scheduling | Two automatic section calls and one foreground selection lane per window. Reserve before I/O. Queue only current visible cards; a slow section cannot occupy the foreground lane. Mark slow at 1 s; cancel asynchronous demands at 5 s. Suppress new calls to a timed-out generation until it settles or is explicitly reloaded. |
 

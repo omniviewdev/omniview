@@ -22,7 +22,7 @@ const points = [
 ].map(p => ({ ...p, contract: { package: '@unit/points', version: '1.0.0', export: p.id } }));
 const offers = [
   ...facts.map(id => ({ ...fact, id, label: 'Number', requests: ['number'] })),
-  { ...menu, id: 'describe', label: 'Describe', action: { kind: 'info' }, requests: ['fact', 'hidden'] },
+  { ...menu, id: 'describe', label: 'Describe', action: { kind: 'info' }, requests: ['fact'] },
   { ...menu, id: 'jump', label: 'Open view', action: { kind: 'openView', point: 'owner/views', offer: 'panel' }, requests: [] },
   { ...view, id: 'panel', label: 'Panel', requests: [] },
 ];
@@ -39,10 +39,6 @@ function response(source: string | Promise<string>): PromiseLike<string> & { rea
 async function host() {
   const a = new ExtensionAuthority();
   await a.replaceSources([peer, owner]);
-  const policy = { known: true, revision: 'p1', disabled: false, disabledOffers: [], disabledBindings: [],
-    grants: bindings.map(({ offer, target }) => ({ point: target, offer: `peer/${offer}`, ownerPin: owner.pin, contributorPin: peer.pin,
-      contract: a.declaredPoint(target)!.contract, fields: ['number', 'fact'], continuity: 'issued' })) };
-  a.replacePolicy(policy);
   const placements = points.map(point => a.setPlacement({}, { owner: owner.id, point: `owner/${point.id}`, visible: true, ready: true,
     placement: point.placement as 'overview-section' | 'context-menu' | 'detail-tab', visit: {}, connection: 'private', scopeKey: 'opaque', subject: 'object',
     context: { fact: 'yes', number: 7, get hidden() {
@@ -54,7 +50,7 @@ async function host() {
     return a.beginDemand(p, row)!;
   };
 
-  return { a, policy, placements, demand };
+  return { a, placements, demand };
 }
 
 beforeAll(() => {
@@ -130,7 +126,7 @@ describe('foreground scalar execution', () => {
     a.dispose();
   });
 
-  it('closes each scalar call at settlement and rechecks consent after cooperative cleanup', async () => {
+  it('closes each scalar call at settlement and rechecks the binding after cooperative cleanup', async () => {
     const { a, demand } = await host();
     const stop = vi.fn();
     const first = demand('describe');
@@ -143,7 +139,7 @@ describe('foreground scalar execution', () => {
     expect(first.signal.aborted).toBe(false); // The surface, not the completed callable, still owns the result.
     invoke.mockImplementationOnce((_name, _input, signal) => {
       signal.addEventListener('abort', () => {
-        a.clearPolicy();
+        a.retireSource('peer');
       }, { once: true });
       return { text: 'Already withdrawn' };
     });
@@ -183,7 +179,7 @@ describe('foreground scalar execution', () => {
     a.dispose();
   });
 
-  it.each(['success', 'failure'])('fences late %s after reissue without inspecting a rejected object or inspecting a stale result', async outcome => {
+  it.each(['success', 'failure'])('fences late %s after a source reload without inspecting a rejected object or inspecting a stale result', async outcome => {
     const h = await host();
     const started = Promise.withResolvers<void>();
     const delayed = Promise.withResolvers<unknown>();
@@ -197,8 +193,8 @@ describe('foreground scalar execution', () => {
     const d = h.demand('describe');
     const wait = expect(evaluateExtensionFeature(h.a, d)).rejects.toThrow('Feature unavailable');
     await started.promise;
-    h.a.clearPolicy();
-    h.a.replacePolicy(h.policy);
+    h.a.retireSource('peer');
+    await h.a.replaceSources([peer, owner]);
     await wait;
     expect(invoke.mock.calls[0][2].aborted).toBe(true);
     if (outcome === 'success') {
@@ -289,7 +285,7 @@ describe('foreground scalar execution', () => {
     await expect(evaluateExtensionFeature(h.a, h.demand('describe'))).rejects.toThrow('Feature unavailable');
     invoke.mockReturnValueOnce(new Proxy({}, {
       getOwnPropertyDescriptor() {
-        h.a.clearPolicy(); return undefined;
+        h.a.retireSource('peer'); return undefined;
       },
       get: then,
     }));

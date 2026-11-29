@@ -7,9 +7,6 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as extensionpolicy$0 from "../../../../omniviewdev/omniview/backend/extensionpolicy/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -83,7 +80,6 @@ declare module "@wailsio/runtime" {
             "settings/changed": settings$0.Scope;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
-            "ui-extensions:policy-invalidated": extensionpolicy$0.Change;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;

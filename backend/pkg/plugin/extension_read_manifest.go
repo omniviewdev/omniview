@@ -36,8 +36,7 @@ type signedReadPoint struct {
 }
 
 type signedReadEdge struct {
-	contract   string
-	conditions []string
+	contract string
 }
 
 // This is the compiled wire shape, not an API to accept plugin/renderer
@@ -478,21 +477,13 @@ func (w *readManifestWire) indexReads(points map[string]*readWirePoint, offers m
 			if sealed == nil {
 				return nil
 			}
-			index.edges[b] = signedReadEdge{contract: sealed.contract, conditions: e.conditionFields()}
+			index.edges[b] = signedReadEdge{contract: sealed.contract}
 		}
 	}
 	if !allOffersBound(offers, bound, targets) {
 		return nil
 	}
 	return index
-}
-
-func (e *readWireEdge) conditionFields() []string {
-	fields := make([]string, len(e.When))
-	for i, c := range e.When {
-		fields[i] = c.Field
-	}
-	return fields
 }
 
 func allOffersBound(offers map[string]*readWireOffer, bound map[string]bool, targets map[readTarget]bool) bool {

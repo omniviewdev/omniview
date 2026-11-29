@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/extensionpolicy"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -97,7 +96,7 @@ type Manager interface {
 	// ReadPinnedPageFile serves only the native HTTP asset handler, never Wails.
 	ReadPinnedPageFile(id, pin, generation, assetPath string) ([]byte, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
-	ResolveExtensionRead(store *extensionpolicy.Store, key extensionread.Binding) (extensionread.Contract, bool)
+	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
 	GetPluginMeta(id string) (config.PluginMeta, error)
 	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus

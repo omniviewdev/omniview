@@ -137,7 +137,7 @@ export async function evaluateExtensionFeature(
     }
 
     if (authorize) {
-      // A cold role load can outlive the terminal's native resource or grant. Authorize the exact row before disclosing input.
+      // A cold role load can outlive the terminal's native resource or the binding. Authorize the exact row before disclosing input.
       if (!(await authorize())) {
         throw unavailable();
       }
@@ -214,7 +214,7 @@ export async function evaluateExtensionFeature(
     work.abort(); // The scalar was copied or rejected. A completed invocation has no continuing authority.
   }
 
-  // A cooperative abort listener can synchronously revoke this grant. Do not publish even a validated, copied result then.
+  // A cooperative abort listener can synchronously withdraw this binding. Do not publish even a validated, copied result then.
   if (document.hidden || signal.aborted || !authority.current(demand)) {
     throw unavailable();
   }

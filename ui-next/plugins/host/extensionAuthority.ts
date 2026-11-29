@@ -6,26 +6,7 @@ import { matchesExtension, projectExtension, sameInput, type ExtensionInput, typ
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 
-export type ExtensionPair = { readonly point: string; readonly offer: string };
-type PolicyImpact = ExtensionPair & { readonly fields?: readonly string[]; readonly readOnly?: true };
-export type ExtensionGrant = ExtensionPair & {
-  readonly ownerPin: string;
-  readonly contributorPin: string;
-  readonly contract: string;
-  readonly fields: readonly string[];
-  readonly read?: string;
-  readonly continuity: string;
-};
-
-/** A bounded, validated snapshot from the private native profile store. No plugin or event can supply grants. */
-export type ExtensionPolicy = {
-  readonly known: boolean;
-  readonly revision: string;
-  readonly disabled: boolean;
-  readonly grants: readonly ExtensionGrant[];
-  readonly disabledOffers: readonly string[];
-  readonly disabledBindings: readonly ExtensionPair[];
-};
+type ExtensionPair = { readonly point: string; readonly offer: string };
 
 export type ExtensionBinding = ExtensionPair & {
   readonly ownerPin: string;
@@ -37,12 +18,10 @@ export type ExtensionBinding = ExtensionPair & {
   readonly viewExports: readonly string[];
   /** New on every admission, even for the same pins and effective fields. */
   readonly generation: number;
-  /** Survives only proven scalar-grant continuity, including a change solely to the independent read grant. */
-  readonly selectionGeneration: number;
   readonly declaration: ExtensionOffer;
   readonly placement: ExtensionPoint['placement'];
   readonly fields: readonly string[];
-  /** Present only when the offer requested this exact independently granted read. Not native authority to execute it. */
+  /** Present only when the offer requested the owner's declared read. Not native authority to execute it. */
   readonly read?: string;
 };
 
@@ -86,7 +65,6 @@ type Row = {
   readonly binding: ExtensionBinding;
   readonly owner: Published;
   readonly peer: Offered;
-  continuity: string | undefined;
   readonly rule: ProjectionRule;
 };
 type PointSnapshot = {
@@ -95,7 +73,6 @@ type PointSnapshot = {
   readonly bindings: readonly ExtensionBinding[];
   readonly rows: ReadonlyMap<string, Row>;
 };
-type Grants = Map<string, Map<string, ExtensionGrant>>;
 type Lease = {
   readonly token: ExtensionPlacement;
   readonly holder: Record<string, unknown>;
@@ -131,49 +108,6 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
   }
 }
 
-function sameConsent(a: ExtensionGrant, b: ExtensionGrant): boolean {
-  return a.continuity === b.continuity && a.ownerPin === b.ownerPin && a.contributorPin === b.contributorPin &&
-    a.contract === b.contract && a.read === b.read && sameNames(a.fields, b.fields);
-}
-
-/** All three lists are sorted ASCII. Prove that the native reread changed exactly the named fields and no others. */
-function sameFieldEdit(before: readonly string[], after: readonly string[], expected: readonly string[]): boolean {
-  let left = 0, right = 0, changed = 0;
-  while (left < before.length || right < after.length) {
-    const a = before[left], b = after[right];
-    if (a === b) {
-      left++;
-      right++;
-      continue;
-    }
-
-    const field = b === undefined || (a !== undefined && a < b) ? before[left++] : after[right++];
-    if (field !== expected[changed++]) {
-      return false;
-    }
-  }
-
-  return changed === expected.length;
-}
-
-function unrequestedEdit(fields: unknown, requests: readonly string[]): fields is readonly string[] {
-  if (!Array.isArray(fields) || !fields.length || fields.length > 128) {
-    return false;
-  } // Two disjoint 64-field grants.
-
-  let previous = '';
-  for (const field of fields) {
-    if (typeof field !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(field) ||
-        field === 'constructor' || field === 'prototype' || field <= previous || requests.includes(field)) {
-      return false;
-    }
-
-    previous = field;
-  }
-
-  return true;
-}
-
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
 export class ExtensionAuthority {
   #disposed = false;
@@ -181,9 +115,6 @@ export class ExtensionAuthority {
   readonly #sources = new Map<string, Source>();
   readonly #points = new Map<string, Published>();
   readonly #edges = new Map<string, Map<string, Offered>>();
-  #grants: Grants = new Map();
-  readonly #fieldEdits = new Map<Row, { revision: string; fields: readonly string[] }>();
-  readonly #readEdits = new Map<ExtensionGrant, { readonly before: ExtensionGrant; readonly revision: string }>();
   readonly #cache = new Map<string, PointSnapshot>();
   readonly #listeners = new Map<string, Set<() => void>>();
   readonly #holders = new WeakMap<Record<string, unknown>, Lease>();
@@ -285,130 +216,6 @@ export class ExtensionAuthority {
 
     source.ordinaryReady = ready;
     this.#refresh(new Set(source.prepared?.points.map(point => point.info.point)));
-  }
-
-  replacePolicy(snapshot: ExtensionPolicy): void {
-    if (this.#disposed) {
-      return;
-    }
-
-    if (!snapshot.known || snapshot.disabled || !snapshot.revision || snapshot.grants.length > 1024) {
-      this.clearPolicy();
-      return;
-    }
-
-    const disabledOffers = new Set(snapshot.disabledOffers);
-    const disabledPairs = new Set(snapshot.disabledBindings.map(({ point, offer }) => `${point}|${offer}`));
-    const seen = new Set<string>();
-    const next: Grants = new Map();
-    const dirty = new Set<string>();
-    for (const grant of snapshot.grants) {
-      const key = `${grant.point}|${grant.offer}`;
-      if (seen.has(key) || !grant.continuity || grant.fields.length > 64) {
-        this.clearPolicy();
-        return;
-      }
-
-      seen.add(key);
-      if (disabledOffers.has(grant.offer) || disabledPairs.has(key)) {
-        continue;
-      }
-
-      let list = next.get(grant.point);
-      if (!list) {
-        next.set(grant.point, list = new Map());
-      }
-
-      const previous = this.#grants.get(grant.point)?.get(grant.offer);
-      const row = { ...grant, fields: [...grant.fields].sort() };
-      if (previous && sameConsent(previous, row)) {
-        list.set(grant.offer, previous);
-      } else {
-        dirty.add(grant.point);
-        list.set(grant.offer, row);
-      }
-    }
-
-    for (const [point, old] of this.#grants) {
-      if (old.size !== next.get(point)?.size) {
-        dirty.add(point);
-      }
-    }
-
-    for (const [withheld, { before, revision }] of this.#readEdits) {
-      const { point, offer } = withheld;
-      const row = this.#cache.get(point)?.rows.get(offer);
-      if (!row || this.#grants.get(point)?.get(offer) !== withheld) {
-        continue;
-      }
-
-      const after = next.get(point)?.get(offer);
-      // The event could remove a read, not add it. Prove an adjacent change to exactly the read before retaining selection.
-      row.continuity = after && row.continuity === before.continuity && revision === snapshot.revision && revision === after.continuity &&
-        before.ownerPin === after.ownerPin && before.contributorPin === after.contributorPin && before.contract === after.contract &&
-        before.read !== after.read && sameNames(before.fields, after.fields) ? after.continuity : undefined;
-      dirty.add(point);
-    }
-
-    this.#readEdits.clear();
-    for (const [row, edit] of this.#fieldEdits) {
-      const { point, offer } = row.binding;
-      const prior = this.#grants.get(point)?.get(offer);
-      const after = next.get(point)?.get(offer);
-      // The notification could preserve an existing disclosure, never issue a grant. Only this exact linked successor
-      // may carry its lifetime forward. An unexpected revision, even with identical values, must construct a fresh row.
-      row.continuity = prior && after && edit.revision === snapshot.revision && edit.revision === after.continuity &&
-        prior.continuity === row.continuity && prior.ownerPin === after.ownerPin && prior.contributorPin === after.contributorPin &&
-        prior.contract === after.contract && prior.read === after.read && sameFieldEdit(prior.fields, after.fields, edit.fields)
-        ? after.continuity : undefined;
-      dirty.add(point);
-    }
-
-    this.#fieldEdits.clear();
-    this.#grants = next;
-    this.#refresh(dirty);
-  }
-
-  /** Only supply `revision` for an authenticated change linked to the last verified revision. No event can grant access. */
-  retireGrants(affected: readonly PolicyImpact[], revision?: string): void {
-    const dirty = new Set<string>();
-    for (const { point, offer, fields, readOnly } of affected) {
-      const grants = this.#grants.get(point);
-      const row = this.#cache.get(point)?.rows.get(offer);
-      const grant = grants?.get(offer);
-      if (row && grant && grant.continuity === row.continuity && !this.#fieldEdits.has(row) && !this.#readEdits.has(grant) &&
-          typeof revision === 'string' && revision !== '' && revision !== row.continuity) {
-        if (readOnly === true && fields === undefined) {
-          const withheld = { ...grant, read: undefined };
-          grants!.set(offer, withheld);
-          this.#readEdits.set(withheld, { before: grant, revision });
-          dirty.add(point);
-          continue;
-        }
-
-        if (readOnly === undefined && unrequestedEdit(fields, row.binding.declaration.requests)) {
-          this.#fieldEdits.set(row, { revision, fields: [...fields] });
-          continue;
-        }
-      }
-
-      if (grants?.delete(offer)) {
-        dirty.add(point);
-        if (!grants.size) {
-          this.#grants.delete(point);
-        }
-      }
-    }
-
-    this.#refresh(dirty);
-  }
-
-  clearPolicy(): void {
-    const dirty = new Set(this.#grants.keys());
-    this.#fieldEdits.clear();
-    this.#readEdits.clear();
-    this.#grants.clear();
-    this.#refresh(dirty);
   }
 
   /** Static catalogue data only. Absence, a declaration or an empty point is never an activation request. */
@@ -635,20 +442,20 @@ export class ExtensionAuthority {
   }
 
   /** Private native dispatch context. A root, subject string or contributor-provided route cannot stand in for this lease. */
-  readScope(token: ExtensionDemand): { readonly subject: string; readonly connection: string; readonly scopeKey: string; readonly continuity: string } | undefined {
+  readScope(token: ExtensionDemand): { readonly subject: string; readonly connection: string; readonly scopeKey: string } | undefined {
     if (!this.current(token)) {
       return undefined;
     }
 
     const demand = this.#demands.get(token)!;
-    const { binding, continuity } = demand.row;
+    const { binding } = demand.row;
     const { subject, connection, scopeKey } = demand.lease.outlet;
     if (binding.placement !== 'detail-tab' || binding.declaration.kind !== 'view' || !binding.declaration.requestRead ||
-        !binding.read || !continuity || !connection || !scopeKey) {
+        !binding.read || !connection || !scopeKey) {
       return undefined;
     }
 
-    return { subject, connection, scopeKey, continuity };
+    return { subject, connection, scopeKey };
   }
 
   endDemand(token: ExtensionDemand): void {
@@ -661,7 +468,6 @@ export class ExtensionAuthority {
   dispose(): void {
     this.#disposed = true;
     this.clearSources();
-    this.#grants.clear();
     this.#listeners.clear();
     this.#cache.clear();
   }
@@ -679,7 +485,7 @@ export class ExtensionAuthority {
       return true;
     }
 
-    // Only setPlacement published new owner data. A getter/proxy changing at display, role failure, or a stale grant is not a retry.
+    // Only setPlacement published new owner data. A getter/proxy changing at display, role failure, or a withdrawn binding is not a retry.
     const changed = published && input !== undefined && token.binding.declaration.kind !== 'menu';
     if (changed && demand === this.#selectedView) {
       this.#updatedViews.set(token, { visit: this.#viewVisit, committed: demand !== this.#foreground });
@@ -765,43 +571,35 @@ export class ExtensionAuthority {
     const declared = this.#points.get(point);
     const owner = declared?.source.ordinaryReady ? declared : undefined;
     const byOffer = this.#edges.get(point);
-    const grants = this.#grants.get(point);
     const rows = new Map<string, Row>();
-    if (owner && byOffer && grants) {
-      // Only explicit grants can be statically eligible. Never scan all installed packages or evaluate a predicate here.
-      for (const name of [...grants.keys()].sort()) {
-        const peer = byOffer.get(name);
-        if (!peer) {
-          continue;
-        }
-
+    if (owner && byOffer) {
+      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, at most 32. No predicate is evaluated here.
+      for (const name of [...byOffer.keys()].sort()) {
+        const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
-        const grant = grants.get(name)!;
-        if (peer.edge.protocol.key !== protocol.key || (edge.when !== undefined && info.declaration.placement === 'sidebar') ||
-            grant.ownerPin !== info.ownerPin || grant.contributorPin !== peer.source.row.pin || grant.contract !== info.contract) {
+        if (peer.edge.protocol.key !== protocol.key || (edge.when !== undefined && info.declaration.placement === 'sidebar')) {
           continue;
         }
 
-        const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key) && grant.fields.includes(key));
+        // The decoder and the exact protocol match already keep requests within the owner's fields; the filter is defence in depth.
+        const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key));
         if (edge.when?.some(({ field }) => !effective.includes(field))) {
           continue;
         }
 
-        const read = offer.kind === 'view' && offer.requestRead && info.read === grant.read ? info.read : undefined;
         const previous = before.rows.get(name);
-        const sameScalar = previous?.owner === owner && previous.peer === peer && previous.continuity === grant.continuity &&
-          sameNames(previous.rule.effective, effective);
-        if (sameScalar && previous.binding.read === read) {
-          rows.set(name, previous);
+        if (previous?.owner === owner && previous.peer === peer) {
+          rows.set(name, previous); // The same prepared owner and contributor give the same fields and read.
         } else {
+          const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
           const fields = Object.freeze(effective);
           const generation = ++this.#serial;
           const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerPin: info.ownerPin, ownerGeneration: info.sourceGeneration,
             contributorPin: peer.source.row.pin, contributorGeneration: peer.source.row.generation, viewExports: peer.source.row.views,
-            featureExports: peer.source.row.features, generation, selectionGeneration: sameScalar ? previous.binding.selectionGeneration : generation,
+            featureExports: peer.source.row.features, generation,
             declaration: offer, placement: info.declaration.placement, fields, ...(read === undefined ? {} : { read }) });
-          rows.set(name, { binding, owner, peer, continuity: grant.continuity,
+          rows.set(name, { binding, owner, peer,
             rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } });
         }
 
@@ -836,14 +634,6 @@ export class ExtensionAuthority {
       }
 
       this.#cache.set(point, next);
-      if (this.#fieldEdits.size) {
-        for (const [offer, row] of before.rows) {
-          if (next.rows.get(offer) !== row) {
-            this.#fieldEdits.delete(row);
-          }
-        }
-      }
-
       for (const lease of this.#placements.get(point) ?? []) {
         if (lease.owner !== next.owner) {
           this.#close(lease, abort);
