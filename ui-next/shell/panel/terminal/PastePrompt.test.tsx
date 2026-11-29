@@ -42,7 +42,7 @@ describe('the paste question', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(within(dialog).getByRole('heading', { name: 'Paste 5 lines?' })).toBeDefined();
     expect(within(dialog).getByText('zsh')).toBeDefined();
-    const lines = within(dialog).getAllByTestId('paste-line').map((line) => line.textContent);
+    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map((line) => line.textContent);
     expect(lines).toEqual(['one', 'two', 'three']);
     expect(within(dialog).getByText('and 2 more lines')).toBeDefined();
     expect(dialog.getAttribute('aria-labelledby')).not.toBeNull();
@@ -85,7 +85,10 @@ describe('the paste question', () => {
   it('says no for Escape and for a press outside the frame, and Enter on the focused button is no', async () => {
     const user = userEvent.setup();
     const escape = asked();
-    await user.keyboard('{Escape}');
+    // The browser's own `cancel` event is what Escape makes of a modal dialog (jsdom's keyboard makes none).
+    act(() => {
+      escape.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    });
     expect(escape.send).not.toHaveBeenCalled();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     cleanup();
@@ -105,13 +108,13 @@ describe('the paste question', () => {
   it('draws the lines as text, whatever they hold: markup in a pasted line is not markup, and a control character is its picture', () => {
     const { dialog } = asked('<img src=x onerror=alert(1)>\n\u001b[31mred\nc');
     expect(dialog.querySelector('img')).toBeNull();
-    const lines = within(dialog).getAllByTestId('paste-line').map((line) => line.textContent);
+    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map((line) => line.textContent);
     expect(lines).toEqual(['<img src=x onerror=alert(1)>', '␛[31mred', 'c']);
   });
 
   it('is bounded for a megabyte of 20,000 lines: three lines of at most 31 characters in the document', () => {
     const { dialog } = asked(Array.from({ length: 20_000 }, () => 'q'.repeat(50)).join('\n'));
-    const lines = within(dialog).getAllByTestId('paste-line');
+    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]'));
     expect(lines).toHaveLength(3);
     expect(lines.every((line) => (line.textContent ?? '').length <= 31)).toBe(true);
     expect(within(dialog).getByRole('heading', { name: 'Paste 20,000 lines?' })).toBeDefined();

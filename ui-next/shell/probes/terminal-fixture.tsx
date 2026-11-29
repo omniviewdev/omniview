@@ -1104,9 +1104,9 @@ const load: EngineLoader = async () => {
         };
       },
       mouseReporting: () => control !== 'mouse-reporting-lost' && engine.mouseReporting(),
-      paste: (text) => {
+      paste: (text, options) => {
         if (control !== 'paste-lost') {
-          engine.paste(text);
+          engine.paste(text, options);
         }
       },
       decorateInput: (attributes) => {

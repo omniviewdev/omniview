@@ -3257,6 +3257,7 @@ describe('the paste guard and the copy on select of a real emulator', () => {
       const mouse = (target: EventTarget, type: string, x: number, y: number, button = 0) => {
         target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true, cancelable: true }));
       };
+
       return { engine, terminal, write, host, close, copied, mouse };
     }
 
@@ -3309,6 +3310,10 @@ describe('the paste guard and the copy on select of a real emulator', () => {
       mouse(host, 'mousedown', 0, 0, 2);
       mouse(window, 'mouseup', 50, 0, 2);
       expect(copied).toEqual([]);
+      // A press of the main button released as another button (a chord) is no drag of the main button.
+      mouse(host, 'mousedown', 0, 0, 0);
+      mouse(window, 'mouseup', 50, 0, 2);
+      expect(copied).toEqual([]);
       close();
     });
 
@@ -3328,7 +3333,10 @@ describe('the paste guard and the copy on select of a real emulator', () => {
       const stop = engine.onSelectionEnd(() => undefined);
       stop();
       mouse(host, 'mousedown', 0, 0);
+      const removed = vi.spyOn(window, 'removeEventListener');
       close();
+      expect(removed).toHaveBeenCalledWith('mouseup', expect.any(Function), true);
+      removed.mockRestore();
       mouse(window, 'mouseup', 50, 0);
       expect(copied).toEqual([]);
     });

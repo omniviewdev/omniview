@@ -16,6 +16,9 @@ export type EngineTheme = {
   readonly palette: readonly string[];
 };
 
+/** What a paste is asked of: the text, and the mode of the emulator when it came (whether the program asked for bracketed paste). True: send it now. */
+export type PasteGuard = (text: string, state: { readonly bracketed: boolean }) => boolean;
+
 export type EngineAppearance = {
   readonly theme: EngineTheme;
   readonly fontFamily: string;
@@ -231,8 +234,19 @@ export type Engine = {
   readonly find: () => Promise<Finder>;
   /** Whether the program in the terminal has the mouse (mouse reporting is on): a click then goes to the program and not to a selection. */
   readonly mouseReporting: () => boolean;
-  /** Pastes `text` as the person's own input, as a paste into the screen is: line breaks become carriage returns, and a program that asked for bracketed paste gets the text between its markers. */
-  readonly paste: (text: string) => void;
+  /**
+   * Pastes `text` as the person's own input, as a paste into the screen is: line breaks become carriage returns, and a program that asked for bracketed paste gets the text between its markers. This is the ONE paste path: the
+   * browser's paste event and the menu's Paste end here, and so does a text the person confirmed. Unless `ask` is false the paste is first asked of the guard (`setPasteGuard`), which may hold it: a text the page itself
+   * pastes (a command run again from the gutter) and a text the person confirmed are `ask: false`.
+   */
+  readonly paste: (text: string, options?: { readonly ask?: boolean | undefined }) => void;
+  /** Sets what a paste is asked of before it is sent, or takes it away. The guard answers true to send now, and false when it holds the text (it sends it later, through `paste` with `ask: false`). */
+  readonly setPasteGuard: (guard: PasteGuard | undefined) => void;
+  /**
+   * A selection was MADE by a drag that ended in this emulator: the mouse was pressed here with the main button, moved 2 px or more (a click is not a drag: zed#58970), and let go anywhere with text selected. Told with the selected
+   * text. Never for a click, a double click, a selection made by the keyboard or one made by a program with the mouse.
+   */
+  readonly onSelectionEnd: (listener: (text: string) => void) => () => void;
   /**
    * Sets these attributes on the element that takes the keys (and removes those an earlier call set that are not in these): the context menu's host reads its trigger's attributes, and its keyboard path works only when the
    * trigger is that element, because the emulator's input is an editor to it.

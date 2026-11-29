@@ -47,7 +47,7 @@ type Rig = {
   /** How many times the screen said that a bell rang in a terminal that is not shown (`ScreenDeps.onBell`). */
   readonly bells: { readonly count: number };
   /** The questions the screen asked (`ScreenDeps.askPaste`), in order. */
-  readonly asks: ReadonlyArray<{ readonly text: string; readonly send: (text: string) => void }>;
+  readonly pasteAsks: ReadonlyArray<{ readonly text: string; readonly send: (text: string) => void }>;
   /** What the appearance reads from now on (the app's reader gives it from the person's settings and the theme). */
   readonly look: (next: EngineAppearance) => void;
   /** A reattached feed's replay arrives (the attach was still being answered when the screen asked), and the feed tells its listeners. */
@@ -133,7 +133,7 @@ function rig(options: RigOptions = {}): Rig {
   let readerHeard = 0;
   let looking = APPEARANCE;
   const bells = { count: 0 };
-  const asks: Array<{ readonly text: string; readonly send: (text: string) => void }> = [];
+  const pasteAsks: Array<{ readonly text: string; readonly send: (text: string) => void }> = [];
   const screen = createScreen({
     feed,
     load: loader.load,
@@ -141,7 +141,7 @@ function rig(options: RigOptions = {}): Rig {
     preferences: options.preferences,
     layout: options.layout,
     askPaste: options.askPaste === true ? (request) => {
-      asks.push(request);
+      pasteAsks.push(request);
     } : undefined,
     onBell: () => {
       bells.count += 1;
@@ -258,7 +258,7 @@ function rig(options: RigOptions = {}): Rig {
       }); 
     }, asked: () => fontsAsked },
     bells,
-    asks,
+    pasteAsks,
     look: (next) => {
       looking = next;
     },
@@ -3670,63 +3670,63 @@ describe('the paste warning', () => {
     return { ...r, prefs };
   }
 
-  it('asks for three pasted lines when bracketed paste is off (auto), holds the text, and sends it through the engine once the person says so', async () => {
-    const { engine, asks } = await shown({ multiLinePasteWarning: 'auto' });
+  it('pasteAsks for three pasted lines when bracketed paste is off (auto), holds the text, and sends it through the engine once the person says so', async () => {
+    const { engine, pasteAsks } = await shown({ multiLinePasteWarning: 'auto' });
     engine().paste(MULTI);
-    expect(asks.map((ask) => ask.text)).toEqual([MULTI]);
+    expect(pasteAsks.map((ask) => ask.text)).toEqual([MULTI]);
     expect(engine().pastes).toEqual([]);
-    asks[0]?.send(MULTI);
+    pasteAsks[0]?.send(MULTI);
     expect(engine().pastes).toEqual([MULTI]);
-    expect(asks).toHaveLength(1);
+    expect(pasteAsks).toHaveLength(1);
   });
 
   it('does not ask when the program asked for bracketed paste (auto): the text goes at once', async () => {
-    const { engine, asks } = await shown({ multiLinePasteWarning: 'auto' });
+    const { engine, pasteAsks } = await shown({ multiLinePasteWarning: 'auto' });
     engine().bracketedPaste(true);
     engine().paste(MULTI);
-    expect(asks).toEqual([]);
+    expect(pasteAsks).toEqual([]);
     expect(engine().pastes).toEqual([MULTI]);
   });
 
-  it('asks with bracketed paste on when the setting is always, and never when it is never', async () => {
+  it('pasteAsks with bracketed paste on when the setting is always, and never when it is never', async () => {
     const always = await shown({ multiLinePasteWarning: 'always' });
     always.engine().bracketedPaste(true);
     always.engine().paste(MULTI);
-    expect(always.asks).toHaveLength(1);
+    expect(always.pasteAsks).toHaveLength(1);
     const never = await shown({ multiLinePasteWarning: 'never' });
     never.engine().paste(MULTI);
-    expect(never.asks).toEqual([]);
+    expect(never.pasteAsks).toEqual([]);
     expect(never.engine().pastes).toEqual([MULTI]);
   });
 
   it('does not ask for one line, with or without its newline', async () => {
-    const { engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    const { engine, pasteAsks } = await shown({ multiLinePasteWarning: 'always' });
     engine().paste('echo hi');
     engine().paste('echo hi\n');
-    expect(asks).toEqual([]);
+    expect(pasteAsks).toEqual([]);
     expect(engine().pastes).toEqual(['echo hi', 'echo hi\n']);
   });
 
   it('reads the setting at the paste: a change while the terminal is open is what the next paste is asked by', async () => {
-    const { engine, asks, prefs } = await shown({ multiLinePasteWarning: 'never' });
+    const { engine, pasteAsks, prefs } = await shown({ multiLinePasteWarning: 'never' });
     engine().paste(MULTI);
-    expect(asks).toEqual([]);
+    expect(pasteAsks).toEqual([]);
     prefs.change({ multiLinePasteWarning: 'always' });
     engine().paste(MULTI);
-    expect(asks).toHaveLength(1);
+    expect(pasteAsks).toHaveLength(1);
   });
 
   it('is the screen\'s own paste (the context menu\'s) that is asked too: one path', async () => {
-    const { screen, engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    const { screen, engine, pasteAsks } = await shown({ multiLinePasteWarning: 'always' });
     screen.paste(MULTI);
-    expect(asks).toHaveLength(1);
+    expect(pasteAsks).toHaveLength(1);
     expect(engine().pastes).toEqual([]);
   });
 
   it('does not ask for the page\'s own paste (a rerun of a command from the gutter): that text is not the person\'s paste', async () => {
-    const { screen, engine, asks } = await shown({ multiLinePasteWarning: 'always' });
+    const { screen, engine, pasteAsks } = await shown({ multiLinePasteWarning: 'always' });
     engine().paste('a\nb', { ask: false });
-    expect(asks).toEqual([]);
+    expect(pasteAsks).toEqual([]);
     expect(engine().pastes).toEqual(['a\nb']);
     expect(screen).toBeDefined();
   });

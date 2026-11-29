@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from 'react';
+import { createElement, Fragment, type ReactElement } from 'react';
 import { platformOf } from '../../core/chords';
 import type { NoticesStore } from '../../core/notices';
 import { roomForPane, type PanelStore, type Session, type SessionId } from '../../core/panel';
@@ -13,6 +13,8 @@ import { createFinishedNotices } from './finishedNotice';
 import { keyOf } from './keys';
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
 import { createBellMarks, type BellMarks } from './bells';
+import { createPasteGuard } from './pasteGuard';
+import { PastePrompt } from './PastePrompt';
 import { appTerminalPreferences, type PreferencesSource } from './preferences';
 import { appShellList, shellMenu, type ShellChoice, type ShellList, type TerminalProfile } from './profiles';
 import { clearScreenIn } from './screen';
@@ -168,6 +170,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
   const shells = options.shells ?? appShellList();
   const preferences = options.preferences ?? appTerminalPreferences();
   const marks = createBellMarks();
+  const pastes = createPasteGuard();
   const startFrom = (profile: TerminalProfile) => {
     sessions.open(localProfileTarget(profile), { focus: true });
   };
@@ -427,6 +430,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         screenReader,
         preferences,
         bells: marks,
+        pastes,
         name: store.selectors.sessionItem(store.getSnapshot(), session.id)?.name,
         onNewHere: (id) => {
           void openHere(id);
@@ -437,7 +441,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         },
       }),
     cardOf: (session) => terminalCardOf(sessions.recordOf(session.id)),
-    prompt: createElement(ClosePrompt, { guard }),
+    prompt: createElement(Fragment, null, createElement(ClosePrompt, { guard }), createElement(PastePrompt, { guard: pastes })),
     modal: { subscribe: guard.subscribe, open: () => guard.getSnapshot() !== null },
   };
 }

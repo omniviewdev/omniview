@@ -6,7 +6,7 @@ import type { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal, type IMarker, type ITheme, type IViewportRange } from '@xterm/xterm';
 import xtermCss from '@xterm/xterm/css/xterm.css?inline';
 import { PALETTE_ROLES } from './appearance';
-import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type LinkHandler, type LinkHover } from './engine';
+import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type LinkHandler, type LinkHover, type PasteGuard } from './engine';
 import { findDecorations } from './findColours';
 import { createFileLinkProvider, fileCandidatesInView, type FileLinkProvider } from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
@@ -140,6 +140,28 @@ export function createXtermEngine(options: EngineOptions): Engine {
     }
   };
 
+  /** What a paste is asked of before it is sent (`setPasteGuard`), and who is told that a drag ended with a selection. */
+  let pasteGuard: PasteGuard | undefined;
+  const selectionEnds = new Set<(text: string) => void>();
+  /** Where the main button went down in the emulator, until it is let go: the start of a click or of a drag. */
+  let pressed: { readonly x: number; readonly y: number } | undefined;
+  /** A drag is a press and a release 2 px or more apart (a straight line, not the larger side). */
+  const DRAG_PX = 2;
+  const released = (event: MouseEvent): void => {
+    const start = pressed;
+    pressed = undefined;
+    if (start === undefined || event.button !== 0 || Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_PX || !terminal.hasSelection()) {
+      return;
+    }
+
+    const text = terminal.getSelection();
+    if (text !== '') {
+      for (const listener of [...selectionEnds]) {
+        listener(text);
+      }
+    }
+  };
+
   let renderer: EngineRenderer = 'dom';
   let gpu: WebglAddon | undefined;
   /** The contexts lost and the addons that could not be made so far: at `GPU_FAILURES` the terminal stays on the DOM's renderer for its life. */
@@ -173,7 +195,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
    * (VS Code's and xterm master's sanitising); with it off there is no bracket to end, and the text is the person's. Line endings are the emulator's own (`terminal.paste` makes them carriage returns). One trailing newline is
    * KEPT, as VS Code keeps it in bracketed mode: the program between the markers tells a paste from typing and decides, and a newline cut off silently changes what a pasted line means.
    */
-  const pasteText = (text: string): void => {
+  const pasteText = (text: string, ask = true): void => {
+    if (ask && pasteGuard !== undefined && !pasteGuard(text, { bracketed: terminal.modes.bracketedPasteMode })) {
+      return;
+    }
+
     pasting = true;
     try {
       terminal.paste(terminal.modes.bracketedPasteMode ? text.replace(UNSAFE_PASTE, '') : text);
@@ -549,6 +575,15 @@ export function createXtermEngine(options: EngineOptions): Engine {
       markAlternate();
       calibrate();
       applyAttributes();
+      // A selection is MADE by a drag: the press is seen here, the release anywhere (the button may be let go past the edge).
+      host.addEventListener(
+        'mousedown',
+        (event) => {
+          pressed = event.button === 0 ? { x: event.clientX, y: event.clientY } : undefined;
+        },
+        true,
+      );
+      window.addEventListener('mouseup', released, true);
       // The emulator's own paste handler is never reached: this one takes the event first (capture, at the host) and stops it, so a paste is made once, by `pasteText`.
       host.addEventListener(
         'paste',
@@ -744,7 +779,20 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     mouseReporting: () => terminal.modes.mouseTrackingMode !== 'none',
 
-    paste: pasteText,
+    paste: (text, options) => {
+      pasteText(text, options?.ask !== false);
+    },
+
+    setPasteGuard: (guard) => {
+      pasteGuard = guard;
+    },
+
+    onSelectionEnd: (listener) => {
+      selectionEnds.add(listener);
+      return () => {
+        selectionEnds.delete(listener);
+      };
+    },
 
     decorateInput: (attributes) => {
       wantedAttributes = attributes;
@@ -997,6 +1045,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     dispose: () => {
       disposed = true;
+      window.removeEventListener('mouseup', released, true);
+      selectionEnds.clear();
+      pasteGuard = undefined;
       links?.dispose();
       links = undefined;
       linking = undefined;
