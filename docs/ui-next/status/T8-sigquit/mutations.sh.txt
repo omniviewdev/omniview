@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Negative controls of #698 item 4: one fault in a scratch copy of one file, `go test -overlay`, the worktree untouched. A control passes
+# when the named test is RED. Run from the worktree root: bash docs/ui-next/status/T8-sigquit/mutations.sh.txt
+set -u
+export GOWORK=off GOTOOLCHAIN=local
+root=$(pwd); scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
+control() {
+	local name=$1 file=$2 old=$3 new=$4 tests=$5
+	python3 - "$root/backend/pkg/terminal/$file" "$scratch/$file" "$old" "$new" <<'PY' || { echo "CONTROL $name: ANCHOR MOVED"; return; }
+import sys
+src, dst, old, new = sys.argv[1:5]
+text = open(src).read()
+assert old in text, "anchor gone: " + old
+open(dst, "w").write(text.replace(old, new, 1))
+PY
+	printf '{"Replace":{"%s":"%s"}}' "$root/backend/pkg/terminal/$file" "$scratch/$file" >"$scratch/overlay.json"
+	if go test -overlay "$scratch/overlay.json" -run "$tests" -count=1 ./backend/pkg/terminal >"$scratch/out.txt" 2>&1; then
+		echo "CONTROL $name: NOT DETECTED"
+	else
+		echo "CONTROL $name: detected: $(grep -E '^--- FAIL' "$scratch/out.txt" | sed 's/ (.*//' | tr '\n' ' ')"
+	fi
+}
+control sigquit-registered manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT)' 'TestAHostSentSigquit'
+control sigterm-not-forwarded manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGINT)' 'TestAHostSentSigterm|TestAHostSentSigquit'
+control host-swallows-the-keystroke pty.go 'func (d ptyDevice) Write(p []byte) (int, error) { return d.master.Write(p) }' 'func (d ptyDevice) Write(p []byte) (int, error) { return d.master.Write(p[:0]) }' 'TestControlBackslash'
+control sigint-not-forwarded manager.go 'syscall.SIGTERM, syscall.SIGINT)' 'syscall.SIGTERM)' 'TestAHostSentSigterm'

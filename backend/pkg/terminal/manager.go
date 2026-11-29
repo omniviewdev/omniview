@@ -1274,10 +1274,11 @@ func (m *Manager) awaitGone(sessions []*session) *session {
 }
 
 // forwardSignals listens for host-process signals once and forwards them to all active terminal child
-// processes. Runs for the lifetime of the Manager.
+// processes. Runs for the lifetime of the Manager. SIGQUIT is not among them: a host that is sent it must dump its goroutines and
+// exit, as Go does when no one asks for the signal (B-90). The shell's Ctrl+\ is the pty's, not the host's.
 func (m *Manager) forwardSignals() {
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT)
+	signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(ch)
 
 	for {
