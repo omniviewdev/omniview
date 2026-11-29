@@ -21,7 +21,7 @@ export type DeclaredExtensionPoint = {
   readonly ownerPin: string;
   readonly sourceGeneration: string;
   readonly contract: string;
-  /** The digest an operator may separately approve, not permission to read. */
+  /** The digest of the owner's declared read; not permission to read. */
   readonly read?: string;
 };
 

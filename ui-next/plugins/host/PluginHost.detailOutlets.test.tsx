@@ -14,7 +14,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { DetailPageV1, DetailSource, DetailView } from '../contract/v1';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionGrant, type ExtensionPolicy, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -58,6 +58,14 @@ const owner: ExtensionSource = { id: 'owner', pin: `sha256:${'1'.repeat(64)}`, g
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
 const peer: ExtensionSource = { id: 'peer', pin: `sha256:${'2'.repeat(64)}`, generation: 'peer-life', features: ['describe', 'usage'], views: ['inspect', 'notes'], ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: edges }) };
+// A source minus some of its offers (and their bindings): the way a contribution is withdrawn now.
+const without = (source: ExtensionSource, ids: readonly string[]): ExtensionSource => {
+  const manifest = JSON.parse(source.manifest) as { offers: Array<{ id: string }>; bindings: Array<{ offer: string }> };
+  const keep = (id: string) => !ids.includes(id);
+  return { ...source, pin: `sha256:${'e'.repeat(64)}`, generation: `${source.generation}-reduced`, views: source.views.filter(keep), features: source.features.filter(keep),
+    manifest: JSON.stringify({ ...manifest, offers: manifest.offers.filter(o => keep(o.id)), bindings: manifest.bindings.filter(b => keep(b.offer)) }) };
+};
+
 const route = { plugin: 'owner', contribution: 'item', params: { name: 'wheel', connection: 'west' } };
 const origin = { owner: 'owner', connection: 'west', extensionScopeKey: 'first', route: { page: 'item', params: { name: 'wheel' } } };
 const tab = (name: string) => screen.getByRole('tab', { name });
@@ -76,11 +84,6 @@ const noShells: readonly never[] = [];
 async function mount(initial = view()) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([peer, owner]);
-  const grants: ExtensionGrant[] = edges.map(edge => ({ point: edge.target, offer: `peer/${edge.offer}`, fields: offers.find(o => o.id === edge.offer)!.requests,
-    contract: authority.declaredPoint(edge.target)!.contract, ownerPin: owner.pin, contributorPin: peer.pin, continuity: 'initial',
-    ...(edge.offer === 'notes' ? { read: authority.declaredPoint(edge.target)!.read! } : {}) }));
-  const policy: ExtensionPolicy = { known: true, disabled: false, revision: 'initial', grants, disabledBindings: [], disabledOffers: [] };
-  authority.replacePolicy(policy);
   let source = ready(initial);
   const listeners = new Set<() => void>();
   const subscribe = (fn: () => void) => {
@@ -127,7 +130,7 @@ async function mount(initial = view()) {
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' });
-  return { tabs, set, authority, policy, changeConnection };
+  return { tabs, set, authority, changeConnection };
 }
 
 beforeAll(() => {
@@ -153,7 +156,7 @@ afterEach(() => {
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {
-  const { tabs, authority, policy } = await mount();
+  const { tabs, authority } = await mount();
   const strip = screen.getByRole('tablist', { name: 'Item sections' });
   const faces = within(strip).getAllByRole('tab');
   expect(faces.map(f => f.textContent)).toEqual(['Overview', 'Activity', 'Owner reserved', 'Peer panel (peer/inspect)', 'Peer panel (peer/notes)']);
@@ -173,22 +176,29 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   act(() => {
     button.focus();
   });
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: policy.grants.filter(g => g.offer !== 'peer/notes') });
+  const late: ExtensionSource = { id: 'zeta', pin: `sha256:${'d'.repeat(64)}`, generation: 'z', features: [], views: ['late'], ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 1, id: 'zeta', points: [], offers: [{ ...vp, id: 'late', label: 'Late panel', requests: [] }], bindings: [{ offer: 'late', target: 'owner/panels' }] }) };
+  await act(async () => {
+    await authority.replaceSources([late, peer, owner]);
   });
-  expect(tab('Peer panel')).toBe(faces[3]);
+  expect(tab('Late panel')).toBeVisible();
+  act(() => {
+    authority.retireSource('zeta');
+  });
+  expect(screen.queryByRole('tab', { name: /zeta\/late/ })).toBeNull();
+  expect(tab('Peer panel (peer/inspect)')).toBe(faces[3]);
   expect(button).toHaveFocus();
   const after = tabs.getSnapshot().tabs.T;
   expect(after.location).toBe(ownerState.location);
   expect(after.history).toBe(ownerState.history);
   expect(after.pageState).toBe(ownerState.pageState);
   act(() => {
-    authority.clearPolicy();
+    authority.retireSource('peer');
   });
   expect(activity).toHaveAttribute('aria-selected', 'true');
   expect(activity).toHaveFocus();
-  act(() => {
-    authority.replacePolicy(policy);
+  await act(async () => {
+    await authority.replaceSources([peer, owner]);
   });
   expect(activity).toHaveAttribute('aria-selected', 'true');
   expect(screen.queryByText(/^Inspect /)).toBeNull();
@@ -239,7 +249,7 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
 
 it('puts only the first section after owner sections, runs info on choice, and rechecks an independent menu destination', async () => {
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  const { set, authority, policy } = await mount(view('first', scope, 'duplicate'));
+  const { set, authority } = await mount(view('first', scope, 'duplicate'));
   expect(await screen.findByText('0/3')).toBeVisible();
   expect(screen.queryByText('9/10')).toBeNull();
   expect(warning.mock.calls).toEqual([['[extensions] Ignored repeated Overview outlet owner/facts.']]);
@@ -258,16 +268,16 @@ it('puts only the first section after owner sections, runs info on choice, and r
   await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
   expect(await screen.findByText('About enabled')).toBeVisible();
   expect(trigger).toHaveFocus();
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: policy.grants.filter(g => g.offer !== 'peer/inspect') });
+  await act(async () => {
+    await authority.replaceSources([without(peer, ['inspect', 'show']), owner]);
   });
   await user.click(trigger);
   expect(screen.queryByRole('menuitem', { name: 'Show inspection' })).toBeNull();
   await user.keyboard('{Escape}');
-  act(() => {
-    authority.replacePolicy(policy);
+  await act(async () => {
+    await authority.replaceSources([peer, owner]);
   });
-  await user.click(trigger);
+  await user.click(screen.getByRole('button', { name: 'Item actions' }));
   await user.click(screen.getByRole('menuitem', { name: 'Show inspection' }));
   expect(await screen.findByText(/^Inspect /)).toBeVisible();
   expect(screen.getByRole('tabpanel', { name: /peer\/inspect/ })).toHaveFocus();
@@ -277,34 +287,15 @@ it('puts only the first section after owner sections, runs info on choice, and r
   expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
 });
 
-it('preserves a continuously selected view but remounts its private state on a read-only withdrawal', async () => {
-  const { authority, policy } = await mount();
-  const notes = tab('Peer panel (peer/notes)');
-  fireEvent.click(notes);
-  // Even the initial read grant cannot substitute for the missing native record witness.
-  const first = await screen.findByText('Peer notes: unavailable');
-  act(() => {
-    authority.retireGrants([{ point: 'owner/panels', offer: 'peer/notes', readOnly: true }], 'remove-read');
-    authority.replacePolicy({ ...policy, revision: 'remove-read', grants: policy.grants.map(g => g.offer === 'peer/notes' ? { ...g, read: undefined, continuity: 'remove-read' } : g) });
-  });
-  expect(notes).toHaveAttribute('aria-selected', 'true');
-  expect(await screen.findByText('Peer notes: unavailable')).not.toBe(first);
-});
-
 it('caps visible cards across points in owner order without displacing surviving cards or owner content', async () => {
-  const { authority, policy, set } = await mount();
+  const { authority, set } = await mount();
   const target = 'owner/a-facts';
   const others: ExtensionSource[] = ['z', 'y', 'x', 'w'].map((id, i) => ({
     id, pin: `sha256:${String(3 + i).repeat(64)}`, generation: 'extra', views: [], features: ['fact'], ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [{ ...sp, id: 'fact', label: 'Extra', requests: [] }], bindings: [{ offer: 'fact', target }] }),
   }));
-  const grants = others.map(p => ({ point: target, offer: `${p.id}/fact`, ownerPin: owner.pin, contributorPin: p.pin,
-    fields: [], contract: authority.declaredPoint(target)!.contract, continuity: 'extra' }));
   await act(async () => {
     await authority.replaceSources([...others, peer, owner]);
-  });
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: [...grants, ...policy.grants] });
   });
   readAsset.mockImplementation((id, _pin, _generation, role) => assetRead(id === 'peer' ? (role === 'features' ? features : views) :
     `System.register([],function(ex){return {execute:function(){ex('fact',function(){return ${id === 'w' ? '{label:\'Bad\',value:13}' : `{label:'Observed',value:'Answer ${id}'}`};});}};});`));
@@ -324,8 +315,8 @@ it('caps visible cards across points in owner order without displacing surviving
   expect(headings.slice(headings.indexOf('Owner facts'))).toEqual(['Owner facts', 'Usage', 'Extra (w/fact)', 'Extra (x/fact)', 'Extra (y/fact)']);
   expect(readAsset.mock.calls.some(([id]) => id === 'z')).toBe(false);
   const survivor = await screen.findByText('Answer x');
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: [...grants.filter(g => g.offer !== 'w/fact'), ...policy.grants] });
+  await act(async () => {
+    await authority.replaceSources([...others.filter(p => p.id !== 'w'), peer, owner]);
   });
   expect(await screen.findByText('Answer z')).toBeVisible();
   expect(screen.getByText('Answer x')).toBe(survivor);
@@ -406,19 +397,14 @@ it('returns focus to the owner strip when the open menu loses its trigger', asyn
 });
 
 it('does not let unavailable openView destinations consume the visible menu quota or block a later info choice', async () => {
-  const { authority, policy } = await mount(view('first', scope, true));
+  const { authority } = await mount(view('first', scope, true));
   const closed = Array.from({ length: 12 }, (_, i) => ({ ...mp, id: `closed${i}`, label: `Unreachable ${i}`, requests: [],
     action: { kind: 'openView', point: 'owner/panels', offer: 'missing' } }));
   const source: ExtensionSource = { id: 'aaa', pin: `sha256:${'9'.repeat(64)}`, generation: 'a', features: [], views: ['missing'], ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [], offers: [...closed, { ...vp, id: 'missing', label: 'Ungranted destination', requests: [] }],
-      bindings: [...closed.map(o => ({ offer: o.id, target: 'owner/actions' })), { offer: 'missing', target: 'owner/panels' }] }) };
-  const grants = closed.map(o => ({ point: 'owner/actions', offer: `aaa/${o.id}`, fields: [], ownerPin: owner.pin, contributorPin: source.pin,
-    contract: authority.declaredPoint('owner/actions')!.contract, continuity: 'extra' }));
+    manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [], offers: [...closed, { ...vp, id: 'missing', label: 'Hidden destination', requests: ['tag'] }],
+      bindings: [...closed.map(o => ({ offer: o.id, target: 'owner/actions' })), { offer: 'missing', target: 'owner/panels', when: [{ field: 'tag', equals: 'other' }] }] }) };
   await act(async () => {
     await authority.replaceSources([source, peer, owner]);
-  });
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: [...grants, ...policy.grants] });
   });
   expect(authority.point('owner/actions')).toHaveLength(14);
   const user = userEvent.setup();
@@ -454,17 +440,12 @@ it('notifies an open menu of actual detail membership changes and retires the ol
 });
 
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
-  const { authority, policy } = await mount();
+  const { authority } = await mount();
   const rival: ExtensionSource = { id: 'rival', pin: `sha256:${'a'.repeat(64)}`, generation: 'r', features: [], views: ['bad'], ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id: 'rival', points: [], offers: [{ ...vp, id: 'bad', label: 'Peer panel', requests: [] }],
       bindings: [{ offer: 'bad', target: 'owner/panels' }] }) };
-  const grant = { point: 'owner/panels', offer: 'rival/bad', fields: [], ownerPin: owner.pin, contributorPin: rival.pin,
-    contract: authority.declaredPoint('owner/panels')!.contract, continuity: 'r' };
   await act(async () => {
     await authority.replaceSources([rival, peer, owner]);
-  });
-  act(() => {
-    authority.replacePolicy({ ...policy, grants: [grant, ...policy.grants] });
   });
   const ownerTab = tab('Overview');
   const sibling = tab('Peer panel (peer/inspect)');

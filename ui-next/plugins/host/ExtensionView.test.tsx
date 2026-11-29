@@ -10,7 +10,7 @@ import { PanelProvider, useMaybePanel } from '../../shell/panel/context';
 import { useMaybeRenaming } from '../../shell/panel/renaming';
 import { staticPanel } from '../../shell/panel/testing';
 import type * as SharedModule from '../loader/shared';
-import { ExtensionAuthority, type ExtensionPolicy, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
@@ -74,10 +74,6 @@ async function host(kind: 'sidebar' | 'detail-tab' = 'sidebar') {
   const owner = pointSource(kind);
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, peer]);
-  const policy: ExtensionPolicy = { known: true, revision: 'one', disabled: false, disabledOffers: [], disabledBindings: [],
-    grants: names.map(id => ({ point, offer: `peer/${id}`, ownerPin: owner.pin, contributorPin: peer.pin,
-      contract: authority.declaredPoint(point)!.contract, fields: [], continuity: 'issued' })) };
-  authority.replacePolicy(policy);
   const placement = authority.setPlacement({}, { owner: owner.id, point, placement: kind, ready: true, visible: true,
     ...(kind === 'detail-tab' ? { scopeKey: 'object-incarnation' } : {}),
     subject: 'private-subject', connection: 'private-connection', visit: {}, context: { private: 'private-owner-field' } })!;
@@ -89,7 +85,7 @@ async function host(kind: 'sidebar' | 'detail-tab' = 'sidebar') {
       <ExtensionView key={visit} surface="sidebar" placement={placement} binding={binding(id)} onBack={back} />
     </LinkProvider>
   </ExtensionAuthorityContext.Provider>;
-  return { authority, owner, policy, placement, binding, frame, back, ownerLinks };
+  return { authority, owner, placement, binding, frame, back, ownerLinks };
 }
 
 beforeAll(() => {
@@ -172,13 +168,9 @@ describe('selected owner sidebar Body', () => {
     }] }) };
     const ids = ['plain', 'requesting'];
     const source = { ...peer, views: ids, manifest: JSON.stringify({ schemaVersion: 1, id: peer.id, points: [], offers: ids.map(id => ({
-      ...proto, id, label: 'Object information', requests: ['name', 'denied'], ...(id === 'requesting' ? { requestRead: true } : {}),
+      ...proto, id, label: 'Object information', requests: ['name'], ...(id === 'requesting' ? { requestRead: true } : {}),
     })), bindings: ids.map(offer => ({ offer, target })) }) };
     await a.replaceSources([owner, source]);
-    const info = a.declaredPoint(target)!;
-    a.replacePolicy({ known: true, revision: 'issued', disabled: false, disabledBindings: [], disabledOffers: [], grants: ids.map(id => ({
-      point: target, offer: `peer/${id}`, ownerPin: owner.pin, contributorPin: peer.pin, contract: info.contract, fields: ['name'], read: info.read, continuity: 'one',
-    })) });
     const holder = {};
     const outlet = { owner: owner.id, point: target, placement: 'detail-tab' as const, visit: {}, visible: true, ready: true,
       scopeKey: 'not-a-root', subject: 'private-subject', connection: 'private-connection', context: { name: 'Allowed', get denied() {
@@ -217,8 +209,6 @@ describe('selected owner sidebar Body', () => {
     const actor: ExtensionSource = { ...peer, id: 'actor', pin: `sha256:${'d'.repeat(64)}`, features: ['info'], views: [], manifest: JSON.stringify({ schemaVersion: 1, id: 'actor',
       points: [], offers: [{ ...menu, id: 'info', label: 'Information', requests: [], action: { kind: 'info' } }], bindings: [{ offer: 'info', target }] }) };
     await h.authority.replaceSources([h.owner, peer, owner, actor]);
-    h.authority.replacePolicy({ ...h.policy, grants: [...h.policy.grants, { point: target, offer: 'actor/info', fields: [], ownerPin: owner.pin,
-      contributorPin: actor.pin, contract: h.authority.declaredPoint(target)!.contract, continuity: 'menu' }] });
     render(<ExtensionAuthorityContext.Provider value={h.authority}><ExtensionView placement={h.placement} binding={h.binding('panel')} /></ExtensionAuthorityContext.Provider>);
     const button = await screen.findByRole('button', { name: 'Count 0' });
     fireEvent.click(button);
@@ -237,20 +227,20 @@ describe('selected owner sidebar Body', () => {
     expect(screen.queryByRole('button', { name: 'Count 1' })).toBeNull();
   });
 
-  it('withdraws even before new frame props, restores focus locally, and cannot replay after regrant without Retry or a fresh visit', async () => {
+  it('withdraws even before new frame props, restores focus locally, and cannot replay after reload without Retry or a fresh visit', async () => {
     const h = await host();
     const page = render(h.frame());
     const button = await screen.findByRole('button', { name: 'Count 0' });
     fireEvent.click(button);
     button.focus();
     act(() => {
-      h.authority.clearPolicy();
+      h.authority.retireSource('peer');
     });
     expect(screen.queryByRole('button', { name: 'Count 1' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Extension view' })).toHaveFocus();
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    act(() => {
-      h.authority.replacePolicy(h.policy);
+    await act(async () => {
+      await h.authority.replaceSources([h.owner, peer]);
     });
     page.rerender(h.frame());
     expect(screen.queryByText('input|{}|true|true')).toBeNull();
@@ -267,11 +257,12 @@ describe('selected owner sidebar Body', () => {
     expect(screen.queryByRole('button', { name: 'Count 0' })).toBeNull();
     page.rerender(h.frame('panel', 2));
     expect(await screen.findByRole('button', { name: 'Count 0' })).toBeVisible();
-    expect(native.read).toHaveBeenCalledTimes(2);
-    expect(native.linkReact).toHaveBeenCalledTimes(2);
+    // Initial visit, Retry after the first reload, and the fresh visit after the second reload each read and link anew.
+    expect(native.read).toHaveBeenCalledTimes(3);
+    expect(native.linkReact).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['success', 'failure'])('fences a late native %s across revoke, regrant and fresh Retry', async outcome => {
+  it.each(['success', 'failure'])('fences a late native %s across withdrawal, reload and fresh Retry', async outcome => {
     const started = Promise.withResolvers<void>();
     const late = Promise.withResolvers<string>();
     const request = cancellable(late.promise);
@@ -283,10 +274,10 @@ describe('selected owner sidebar Body', () => {
     const page = render(h.frame());
     await started.promise;
     act(() => {
-      h.authority.clearPolicy();
+      h.authority.retireSource('peer');
     });
-    act(() => {
-      h.authority.replacePolicy(h.policy);
+    await act(async () => {
+      await h.authority.replaceSources([h.owner, peer]);
     });
     page.rerender(h.frame());
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -401,13 +392,13 @@ describe('selected owner sidebar Body', () => {
     });
     expect(await screen.findByRole('button', { name: 'Count 0' })).toBeVisible();
     act(() => {
-      h.authority.clearPolicy();
+      h.authority.retireSource('peer');
     });
     act(() => {
       visibility(true);
     });
-    act(() => {
-      h.authority.replacePolicy(h.policy);
+    await act(async () => {
+      await h.authority.replaceSources([h.owner, peer]);
     });
     page.rerender(h.frame());
     act(() => {

@@ -22,7 +22,7 @@ describe('window admission', () => {
     vi.unstubAllGlobals(); 
   });
 
-  it('admits a route-less peer only after its owner page and exact grant, and cannot resurrect a revoked grant from an older read', async () => {
+  it('makes a route-less peer eligible only after its owner page is ready, and never imports the peer', async () => {
     const authority = new ExtensionAuthority();
     const imports: string[] = [];
     const pages = new PluginStore({
@@ -35,46 +35,24 @@ describe('window admission', () => {
     const owner = { ...source, hasPage: true, extension: { ...source.extension, pageDigest: source.extension.pin } };
     const peer = { ...source, id: 'peer', extension: { ...source.extension, pin: `sha256:${'2'.repeat(64)}`, features: ['gauge'],
       manifest: JSON.stringify({ schemaVersion: 1, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'visuals/utilization@1', requests:['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
-    type Policy = Parameters<ExtensionAuthority['replacePolicy']>[0];
-    const denied: Policy = { known:true, revision:'1', disabled:false, grants:[], disabledOffers:[], disabledBindings:[] };
-    let policy = Promise.resolve(denied);
-    const events = new Map<string, Parameters<EventSource['On']>[1]>();
-    const stop = bridge.listen({ On: (name, fn) => {
-      events.set(name, fn); return () => {
-        events.delete(name); 
-      }; 
-    } }, async () => policy, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
       fn(true);
       return vi.fn();
     });
-    const invalidate = () => events.get('ui-extensions:policy-invalidated')?.({});
     try {
       const rows = await bridge.inventory(async () => [owner, peer]);
+      await vi.waitFor(() => {
+        expect(authority.declaredPoint('owner/usage')).toBeTruthy();
+      });
+      expect(authority.point('owner/usage')).toHaveLength(0);
       for (const page of describePlugins(rows)) {
         await pages.load(page);
       }
 
       expect(imports).toEqual(['owner']);
       await vi.waitFor(() => {
-        expect(authority.declaredPoint('owner/usage')).toBeTruthy(); 
-      });
-      expect(authority.point('owner/usage')).toHaveLength(0);
-      const allowed: Policy = { ...denied, revision: '2', grants: [{ point:'owner/usage', offer:'peer/gauge',
-        ownerPin:owner.extension.pin, contributorPin:peer.extension.pin, contract:authority.declaredPoint('owner/usage')!.contract, fields:['used'], continuity:'first' }] };
-      policy = Promise.resolve(allowed);
-      invalidate();
-      await vi.waitFor(() => {
         expect(authority.point('owner/usage')).toHaveLength(1); 
       });
-      const pending = Promise.withResolvers<Policy>();
-      policy = pending.promise;
-      invalidate();
-      expect(authority.point('owner/usage')).toHaveLength(0);
-      policy = Promise.resolve({ ...denied, revision:'3' });
-      invalidate();
-      pending.resolve(allowed);
-      await pending.promise;
-      expect(authority.point('owner/usage')).toHaveLength(0);
     } finally {
       stop(); 
     }
@@ -90,7 +68,6 @@ describe('window admission', () => {
         handlers.delete(name); 
       }; 
     } },
-    async () => ({ known:false, revision:'', disabled:true, grants:[], disabledOffers:[], disabledBindings:[] }),
     vi.fn(), notify => {
       connection = notify; notify(true); return () => {
         connection = undefined; 

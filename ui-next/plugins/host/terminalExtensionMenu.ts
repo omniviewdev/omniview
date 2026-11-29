@@ -190,7 +190,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           close(); return;
         }
 
-        // Capture the granted projection now, not after a round trip. Changed predicates, fields or authority abort this demand.
+        // Capture the projection now, not after a round trip. Changed predicates, fields or authority abort this demand.
         demand = authority.beginDemand(placement, binding, eligible);
         if (!demand || !selected(binding)) {
           close(); return;

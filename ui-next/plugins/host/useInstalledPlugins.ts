@@ -2,7 +2,6 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useMemo } from 'react';
-import { Read as readPolicy } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/extensionpolicy/service';
 import { observeEventsTransport } from '../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { ExtensionWindow } from './extensionWindow';
 import { describePlugins } from './inventory';
@@ -33,7 +32,7 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
       void queryClient.cancelQueries(filter).then(async () => queryClient.invalidateQueries(filter));
     };
 
-    return window.listen(Events, readPolicy, invalidate, notify => {
+    return window.listen(Events, invalidate, notify => {
       if (!isNativeWindow()) {
         return observeEventsTransport(notify);
       }

@@ -13,7 +13,7 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContributionV1, CustomPageV1, DetailPageV1, SidebarContextV1 } from '../contract/v1';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionGrant, type ExtensionPolicy, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
@@ -23,7 +23,7 @@ import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './windows';
 
-// Only the native role read is replaced. Admission, policy, System.register linking, host page rendering and tab history are real.
+// Only the native role read is replaced. Admission, System.register linking, host page rendering and tab history are real.
 const readRole = vi.hoisted(() => vi.fn());
 vi.mock('@omniviewdev/runtime/api', async (load) => {
   const api = await load<typeof RuntimeApi>();
@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; unknownPolicy?: boolean; menu?: 'sidebar' | 'detail-tab' };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab' };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -101,19 +101,7 @@ async function workspace(options: Options = {}) {
       { ...contributor, manifest: JSON.stringify(manifest) },
     ]);
   } else {
-    await authority.replaceSources([ownerSource, contributor]);
-  }
-
-  const grants: ExtensionGrant[] = roles.map(o => ({ point: target, offer: `${peer}/${o.id}`, ownerPin: ownerSource.pin, contributorPin: peerSource.pin,
-    contract: authority.declaredPoint(target)!.contract, fields: [], continuity: 'granted' }));
-  if (options.menu) {
-    grants.push({ point: menuTarget, offer: `${peer}/open-admin`, ownerPin: ownerSource.pin, contributorPin: peerSource.pin,
-      contract: authority.declaredPoint(menuTarget)!.contract, fields: [], continuity: 'granted' });
-  }
-
-  const policy: ExtensionPolicy = { known: true, revision: 'issued', disabled: false, disabledOffers: [], disabledBindings: [], grants };
-  if (!options.unknownPolicy) {
-    authority.replacePolicy(policy);
+    await authority.replaceSources(options.peerPending ? [ownerSource] : [ownerSource, contributor]);
   }
 
   const entry: PluginEntry = { id: owner, name: 'Inventory', artifact: { pin: ownerSource.pin, generation: ownerSource.generation }, phase: 'ready', contribution: options.owner ?? contribution };
@@ -150,18 +138,18 @@ async function workspace(options: Options = {}) {
     return item('Tool Manager');
   };
 
-  return { authority, policy, tabs, start, expand, page, entry, setOwner, hash: (hash: string) => {
+  return { authority, tabs, start, expand, page, entry, setOwner, hash: (hash: string) => {
     page.rerender(host(parseRoute(hash)));
   } };
 }
 
 describe('the owner-hosted sidebar location', () => {
-  it('requires a separate destination grant for a menu action and opens the route-less peer inside the owner tab', async () => {
+  it('opens the route-less peer inside the owner tab from a menu action', async () => {
     const withMenu: DetailPageV1 = { ...deployment, usePage: () => ({
       source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
         view: { extensionScopeKey: 'object-incarnation', tabs: { overview: { kind: 'overview', sections: [], menuOutlet: { point: 'actions', context: {} } } } } },
     }) };
-    const { tabs, authority, policy } = await workspace({ menu: 'sidebar', routeLess: true,
+    const { tabs, authority } = await workspace({ menu: 'sidebar', routeLess: true,
       owner: { ...contribution, pages: { ...contribution.pages, deployment: withMenu } }, documents: [saved('T', [list, detail])] });
     const trigger = await screen.findByRole('button', { name: 'Resource actions' });
     expect(readRole).not.toHaveBeenCalled();
@@ -174,7 +162,7 @@ describe('the owner-hosted sidebar location', () => {
     fireEvent.click(navigation('Back'));
     await screen.findByRole('button', { name: 'Resource actions' });
     act(() => {
-      authority.replacePolicy({ ...policy, revision: 'dest-removed', grants: policy.grants.filter(grant => grant.offer !== `${peer}/manager`) });
+      authority.retireSource(peer);
     });
     expect(screen.queryByRole('button', { name: 'Resource actions' })).not.toBeInTheDocument();
     expect(tabs.getSnapshot().tabs.T?.location.route).toEqual(detail);
@@ -329,8 +317,8 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
   });
 
-  it('never commits a cancelled press, a stale tab confirmation, or consent revoked and reissued during confirmation', async () => {
-    const { tabs, expand, authority, policy } = await workspace();
+  it('never commits a cancelled press, a stale tab confirmation, or a binding replaced by a source reload during confirmation', async () => {
+    const { tabs, expand, authority } = await workspace();
     const leaf = await expand();
     act(() => {
       tabs.setUnsaved('T', true);
@@ -356,9 +344,7 @@ describe('the owner-hosted sidebar location', () => {
       tabs.activate('T');
     });
     fireEvent.click(await expand());
-    act(() => {
-      authority.clearPolicy(); authority.replacePolicy(policy);
-    });
+    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'peer-reloaded' }]));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(tabs.getSnapshot().tabs.T.history).toBe(before);
     expect(readRole).not.toHaveBeenCalled();
@@ -367,21 +353,24 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('retains the location on withdrawal: Back works, denied Forward never executes, and regrant needs a fresh press', async () => {
-    const { tabs, expand, authority, policy } = await workspace();
+  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a returning source needs a fresh press', async () => {
+    const { tabs, expand, authority } = await workspace();
+    const extra = peerWith([{ id: 'extra', label: 'Extra' }]);
+    const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', pin: `sha256:${'c'.repeat(64)}`, manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
+    await act(async () => authority.replaceSources([ownerSource, peerSource, extraPeer]));
     const demand = vi.spyOn(authority, 'beginDemand');
     fireEvent.click(await expand());
     const body = await screen.findByText(managerBody);
     const started = demand.mock.calls.length;
     act(() => {
-      authority.replacePolicy({ ...policy, grants: policy.grants.filter(g => g.offer !== `${peer}/audit`) });
+      authority.retireSource(extraPeer.id);
     });
     expect(screen.getByText(managerBody)).toBe(body);
     expect(item('Tool Manager')).toHaveAttribute('aria-selected', 'true');
     expect(demand).toHaveBeenCalledTimes(started);
     const history = tabs.getSnapshot().tabs.T.history;
     act(() => {
-      authority.clearPolicy();
+      authority.retireSource(peer);
     });
     expect(screen.queryByText(managerBody)).toBeNull();
     expect(screen.queryByRole('treeitem', { name: 'Tool Manager' })).toBeNull();
@@ -393,9 +382,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
     expect(readRole).not.toHaveBeenCalled();
     fireEvent.click(navigation('Back'));
-    act(() => {
-      authority.replacePolicy(policy);
-    });
+    await act(async () => authority.replaceSources([ownerSource, peerSource]));
     fireEvent.click(navigation('Forward'));
     expect(await screen.findByText(managerBody)).toBeVisible();
     act(() => {
@@ -475,7 +462,7 @@ describe('the owner-hosted sidebar location', () => {
 
   it('restores a locator without trusting its presentation; the background tab has neither a demand nor hidden peer DOM', async () => {
     const forged = { ...saved('T', [list, view()]), key: 'peer:manager', face: { title: 'Forged face', path: [], facets: [], pluginName: 'Spoof', icon: 'box', scope: undefined, singleton: true, identity: 'key' as const } };
-    const { tabs, authority, policy } = await workspace({ active: 'peer', unknownPolicy: true, documents: [forged, saved('peer', [standalone])] });
+    const { tabs, authority } = await workspace({ active: 'peer', peerPending: true, documents: [forged, saved('peer', [standalone])] });
     expect(tabs.getSnapshot().tabs.T.face.title).toBe('View unavailable');
     expect(readRole).not.toHaveBeenCalled();
     act(() => {
@@ -484,9 +471,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
     expect(screen.queryByText('Forged face')).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
-    act(() => {
-      authority.replacePolicy(policy);
-    });
+    await act(async () => authority.replaceSources([ownerSource, peerSource]));
     const body = await screen.findByText(managerBody);
     act(() => {
       tabs.activate('peer');

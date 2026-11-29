@@ -193,7 +193,7 @@ export class ExtensionView extends Component<Props, State> {
 
       this.retire();
     } else {
-      // Resume only an uninterrupted selection, never an already withdrawn mount or a replacement grant.
+      // Resume only an uninterrupted selection, never an already withdrawn mount or a replacement binding.
       if (this.paused && this.paused !== this.props.binding) {
         this.attempted = true;
       }

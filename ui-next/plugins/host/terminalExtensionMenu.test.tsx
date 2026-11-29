@@ -94,11 +94,6 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   const { sessions } = terminals; detach.push(sessions.attach());
   const authority = new ExtensionAuthority();
   await authority.replaceSources([ownerRow, peerRow]);
-  const pair = (target: string, offer: string, fields: string[]) => ({ point: target, offer: `${peer}/${offer}`, ownerPin: ownerRow.pin,
-    contributorPin: peerRow.pin, fields, continuity: 'initial', contract: authority.declaredPoint(target)!.contract });
-  const policy = { known: true, disabled: false, revision: 'consent', disabledBindings: [], disabledOffers: [],
-    grants: [pair(point, 'describe', ['mark']), pair(point, 'show', []), pair(detailPoint, 'inspect', [])] };
-  authority.replacePolicy(policy);
   // A targeted menu opens a new, independent source. Its row version, not the original launch view, authorizes disclosure.
   const factSource = new CollectionRootSource(owner, connection, 'facts-view', 'target', 'provider', 'cluster', 'item');
   const currentRecord = record('b');
@@ -154,7 +149,7 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   render(<ExtensionMenuNavigationContext.Provider value={dispatch}><MenuHost><StaticShell tabs={tabs} registration={{ plugin: { name: 'Terminal test' } }} panel={bindings} /></MenuHost></ExtensionMenuNavigationContext.Provider>);
   const tab = (id: string) => document.querySelector<HTMLElement>(`[data-tab-id="${id}"] [role="tab"]`)!;
   const body = (id: string) => document.querySelector<HTMLElement>(`[data-session-id="${id}"] [data-shell-part="terminalScreen"]`)!;
-  return { panel, terminals, sessions, authority, policy, evaluate, pending, frames, transport, rootSource, factSource, handle, request, activated, shells, a, b, first, second, facts, seen, tab, body, menu, plugins, entry, connections, tabs, openDetail };
+  return { panel, terminals, sessions, authority, evaluate, pending, frames, transport, rootSource, factSource, handle, request, activated, shells, a, b, first, second, facts, seen, tab, body, menu, plugins, entry, connections, tabs, openDetail };
 }
 
 const row = async () => screen.findByRole('menuitem', { name: 'Describe item' });
@@ -166,7 +161,7 @@ async function openAndSettle(trigger: HTMLElement) {
   });
 }
 
-it('right-clicks the inactive same-title second shell without activating it; the peer gets only granted scalars', async () => {
+it('right-clicks the inactive same-title second shell without activating it; the peer gets only requested scalars', async () => {
   const w = await workspace();
   w.rootSource.publish(); // The launch view went away. It is not the source of the current menu facts.
   expect(w.seen).not.toHaveBeenCalled();
@@ -193,14 +188,14 @@ it('right-clicks the inactive same-title second shell without activating it; the
   expect(result.closest('[role="status"]')).toHaveAttribute('aria-atomic', 'true');
   expect(result.querySelector('a')).toBeNull();
   act(() => {
-    w.authority.clearPolicy();
+    w.authority.retireSource(peer);
   });
   expect(result).not.toBeInTheDocument(); expect(demand.signal.aborted).toBe(true);
   expect(w.transport.write).not.toHaveBeenCalled(); expect(w.transport.resize).not.toHaveBeenCalled(); expect(w.transport.close).not.toHaveBeenCalled();
   expect(w.transport.create).toHaveBeenCalledTimes(2);
 });
 
-it.each(['ContextMenu', 'F10'])('opens the clicked header with %s, preserves focus as approval arrives, and Escape never invokes code', async key => {
+it.each(['ContextMenu', 'F10'])('opens the clicked header with %s, preserves focus as the menu settles, and Escape never invokes code', async key => {
   const w = await workspace(); const b = w.tab(w.second);
   act(() => {
     b.focus();
@@ -292,13 +287,13 @@ it('keeps a body result bound to its visible split pane, not its active sibling'
 it('screens before mounting owner hooks; restored labels or forged target metadata do not bind a feed', async () => {
   const w = await workspace();
   act(() => {
-    w.authority.clearPolicy();
+    w.authority.retireSource(peer);
   });
   await openAndSettle(w.tab(w.second));
   expect(w.seen).not.toHaveBeenCalled(); expect(w.transport.check).not.toHaveBeenCalled();
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-  act(() => {
-    w.authority.replacePolicy(w.policy);
+  await act(async () => {
+    await w.authority.replaceSources([ownerRow, peerRow]);
   });
   const fake = fakeTerminalFeed(); let local!: string;
   act(() => {
@@ -342,10 +337,10 @@ it('loads only the named scalar feature after selection; real feature code recei
 it('does not invoke a removed row or a row whose native attachment failed the final recheck', async () => {
   const w = await workspace(); open(w.tab(w.second)); const stale = await row();
   act(() => {
-    w.authority.clearPolicy();
+    w.authority.retireSource(peer);
   }); fireEvent.click(stale); expect(w.evaluate).not.toHaveBeenCalled();
-  act(() => {
-    w.authority.replacePolicy(w.policy);
+  await act(async () => {
+    await w.authority.replaceSources([ownerRow, peerRow]);
   }); open(w.tab(w.second)); const fresh = await row();
   w.transport.check.mockResolvedValue(false);
   await act(async () => {
@@ -405,11 +400,11 @@ it('hands navigation the clicked shell only; target withdrawal and another works
   const button = async () => screen.findByRole('menuitem', { name: 'Open inspection' });
   open(w.tab(w.second)); const stale = await button();
   act(() => {
-    w.authority.replacePolicy({ ...w.policy, grants: w.policy.grants.filter(grant => grant.point !== detailPoint), revision: 'withdrawn' });
+    w.authority.retireSource(peer);
   });
   expect(screen.queryByRole('menu')).toBeNull(); fireEvent.click(stale); expect(w.openDetail).not.toHaveBeenCalled();
-  act(() => {
-    w.authority.replacePolicy(w.policy);
+  await act(async () => {
+    await w.authority.replaceSources([ownerRow, peerRow]);
   });
   open(w.tab(w.second)); const fresh = await button();
   const checking = Promise.withResolvers<boolean>();
@@ -430,7 +425,7 @@ it('hands navigation the clicked shell only; target withdrawal and another works
   expect(origin.extensionScopeKey).toBe('b'); expect(allowed()).toBe(true);
   expect(w.panel.getSnapshot().active.terminal).toBe(w.first);
   act(() => {
-    w.authority.clearPolicy();
+    w.authority.retireSource(peer);
   }); expect(allowed()).toBe(false);
   expect(w.evaluate).not.toHaveBeenCalled(); expect(w.transport.write).not.toHaveBeenCalled(); expect(w.transport.close).not.toHaveBeenCalled();
 });

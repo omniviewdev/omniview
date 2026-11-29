@@ -3,34 +3,8 @@ import type { InstalledPlugin } from './inventory';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
-type Policy = Parameters<ExtensionAuthority['replacePolicy']>[0];
 type Listed = InstalledPlugin & { readonly extension?: Omit<ExtensionSource, 'id' | 'ordinaryReady'> | null; readonly extensionRefused?: boolean };
 export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
-
-type ChangedPair = { readonly point: string; readonly offer: string; readonly fields?: readonly string[]; readonly readOnly?: true };
-type LinkedChange = { readonly revision: string; readonly affected: readonly ChangedPair[] };
-
-function linkedChange(value: unknown, previous: string | undefined): value is LinkedChange {
-  if (!previous || !value || typeof value !== 'object' || !('previous' in value) || value.previous !== previous ||
-      !('revision' in value) || typeof value.revision !== 'string' || !value.revision ||
-      !('affected' in value) || !Array.isArray(value.affected) || value.affected.length > 2048) {
-    return false;
-  }
-
-  return value.affected.every((pair: unknown) => {
-    if (!pair || typeof pair !== 'object' || !('point' in pair) || typeof pair.point !== 'string' ||
-        !('offer' in pair) || typeof pair.offer !== 'string') {
-      return false;
-    }
-
-    if ('readOnly' in pair) {
-      return pair.readOnly === true && !('fields' in pair);
-    }
-
-    return !('fields' in pair) || (Array.isArray(pair.fields) && pair.fields.length <= 128 &&
-      pair.fields.every((field: unknown) => typeof field === 'string'));
-  });
-}
 
 /** One instance per mounted window. Never accept query-cache data as proof of a live generation. */
 export class ExtensionWindow {
@@ -88,10 +62,8 @@ export class ExtensionWindow {
     return rows;
   }
 
-  listen(events: EventSource, readPolicy: () => Promise<Policy>, refresh: () => void, transport: (fn: (connected: boolean) => void) => () => void): () => void {
+  listen(events: EventSource, refresh: () => void, transport: (fn: (connected: boolean) => void) => () => void): () => void {
     this.live = false;
-    let policyRevision = 0;
-    let previousRevision: string | undefined;
     let queued = false;
     const stops: Array<() => void> = [];
     const schedule = () => {
@@ -123,34 +95,9 @@ export class ExtensionWindow {
       schedule();
     };
 
-    const policy = (change?: unknown) => {
-      if (!this.live) {
-        return;
-      }
-
-      const revision = ++policyRevision;
-      if (linkedChange(change, previousRevision)) {
-        this.authority.retireGrants(change.affected, change.revision);
-      } else {
-        this.authority.clearPolicy();
-      }
-
-      previousRevision = undefined;
-      void readPolicy().then(snapshot => {
-        if (this.live && revision === policyRevision) {
-          this.authority.replacePolicy(snapshot);
-          previousRevision = snapshot.known ? snapshot.revision : undefined;
-        }
-      }, () => {
-        if (this.live && revision === policyRevision) {
-          this.authority.clearPolicy();
-        } 
-      });
-    };
-
     const stop = () => {
-      this.live = false; this.epoch++; policyRevision++; queued = false;
-      this.admitted.clear(); this.authority.clearSources(); this.authority.clearPolicy();
+      this.live = false; this.epoch++; queued = false;
+      this.admitted.clear(); this.authority.clearSources();
       for (const unsubscribe of stops) {
         unsubscribe();
       }
@@ -163,9 +110,6 @@ export class ExtensionWindow {
         }));
       }
 
-      stops.push(events.On('ui-extensions:policy-invalidated', ({ data }) => {
-        policy(data); 
-      }));
       let initialTransport = true;
       stops.push(transport(connected => {
         this.live = connected;
@@ -174,11 +118,6 @@ export class ExtensionWindow {
         }
 
         initialTransport = false;
-        if (connected) {
-          policy();
-        } else {
-          policyRevision++; previousRevision = undefined; this.authority.clearPolicy(); 
-        }
       }));
       stops.push(this.pages.subscribe(() => {
         if (!this.admitted.size) {

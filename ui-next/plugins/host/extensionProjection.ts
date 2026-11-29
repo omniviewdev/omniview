@@ -42,7 +42,7 @@ function own(context: unknown, field: string, tag: 'string' | 'number', current:
 
 function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Scalar>): boolean {
   if (rule.when) {
-    // Establish the whole grant before the first descriptor: even testing one fact can disclose a value through membership.
+    // Establish the whole effective set before the first descriptor: even testing one fact can disclose a value through membership.
     if (!rule.when.every(test => rule.effective.includes(test.field))) {
       return false;
     }
@@ -83,7 +83,7 @@ export function projectExtension(rule: ProjectionRule, context: unknown, current
     }
 
     const input: Record<string, Scalar> = Object.create(null);
-    // The menu's independent destination can disappear or reenter the owner lease. Screen it before reading other granted facts.
+    // The menu's independent destination can disappear or reenter the owner lease. Screen it before reading other facts.
     if (!comparisons(rule, context, current, input) || (afterMatch && (!afterMatch() || !current()))) {
       return undefined;
     }

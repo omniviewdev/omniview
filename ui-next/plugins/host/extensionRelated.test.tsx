@@ -8,7 +8,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { useExtensionRelated } from './extensionRelated';
 
 // Replace the native transport and its private source witness. Use the real
-// manifest decoder, binding consent, lease, demand and React commit fences.
+// manifest decoder, binding, lease, demand and React commit fences.
 const native = vi.hoisted(() => ({ call: vi.fn(), proof: vi.fn(), subscribe: vi.fn() }));
 vi.mock('@omniviewdev/runtime/runtime', () => ({ Call: { ByName: native.call } }));
 vi.mock('@omniviewdev/runtime/internal/extensions-v1', async original => ({
@@ -19,27 +19,24 @@ const protocol = { kind: 'view', protocol: 'owner/detail@1', fields: {}, read: {
 const owner: ExtensionSource = { id: 'owner', pin: `sha256:${'1'.repeat(64)}`, generation: 'owner-one', views: [], features: [], ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [{ ...protocol, id: 'tabs', label: 'Details', placement: 'detail-tab',
     contract: { package: '@test/points', version: '1.0.0', export: 'tabs' } }] }) };
+const manifestOf = (requestRead: boolean) => JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
+  offers: [{ ...protocol, id: 'edges', label: 'Edges', requests: [], ...(requestRead ? { requestRead: true } : {}) }],
+  bindings: [{ offer: 'edges', target: 'owner/tabs' }] });
 const peer: ExtensionSource = { id: 'peer', pin: `sha256:${'2'.repeat(64)}`, generation: 'peer-one', views: ['edges'], features: [], ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: [{ ...protocol, id: 'edges', label: 'Edges', requests: [], requestRead: true }],
-    bindings: [{ offer: 'edges', target: 'owner/tabs' }] }) };
+  manifest: manifestOf(true) };
 const point = 'owner/tabs', offer = 'peer/edges';
 
 async function selected(read: boolean) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([peer, owner]);
+  await authority.replaceSources([read ? peer : { ...peer, manifest: manifestOf(false) }, owner]);
   const declaration = authority.declaredPoint(point)!;
-  const policy = { known: true, disabled: false, disabledBindings: [], disabledOffers: [], revision: 'one', grants: [
-    { point, offer, ownerPin: owner.pin, contributorPin: peer.pin, contract: declaration.contract, fields: [], continuity: 'granted',
-      ...(read && declaration.read ? { read: declaration.read } : {}) },
-  ] };
-  authority.replacePolicy(policy);
   function visit(uid = 'original', connection = 'west') {
     const placement = authority.setPlacement({}, { owner: owner.id, point, placement: 'detail-tab', ready: true, visible: true,
       context: {}, visit: {}, subject: 'authenticated', scopeKey: uid, connection })!;
     return authority.beginDemand(placement, authority.eligible(placement)[0])!;
   }
 
-  return { authority, visit, policy, declaration };
+  return { authority, visit, declaration };
 }
 
 function witnesses() {
@@ -84,7 +81,7 @@ afterEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('related data on a selected view only', () => {
-  it('does not call native for a missing read grant, missing proof, clone, wrong connection or same-name replacement UID', async () => {
+  it('does not call native for an offer that did not request the read, missing proof, clone, wrong connection or same-name replacement UID', async () => {
     const make = witnesses(), good = make();
     const denied = await selected(false);
     const d = denied.visit();
@@ -115,7 +112,7 @@ describe('related data on a selected view only', () => {
     expect(native.call).toHaveBeenCalledTimes(1);
     expect(native.call.mock.calls[0][0]).toMatch(/\.ExtensionReadService\.ReadRelatedV1$/);
     expect(JSON.parse(native.call.mock.calls[0][1] as string)).toEqual({ root: w.proof, binding: { point, offer, ownerPin: owner.pin, ownerGeneration: owner.generation,
-      contributorPin: peer.pin, contributorGeneration: peer.generation, read: declaration.read, continuity: 'granted' } });
+      contributorPin: peer.pin, contributorGeneration: peer.generation, read: declaration.read } });
     const rows = [{ direction: 'in', value: 1 }, { direction: 'out', value: 2 }];
     await act(async () => {
       p.resolve(ready(rows, 'partial', true));
@@ -175,7 +172,7 @@ describe('related data on a selected view only', () => {
     expect(h.result.current.related).toEqual({ state: 'ready', rows: [], coverage: 'complete', truncated: false });
   });
 
-  it('clears both successes and raw errors after revocation; a timeout aborts and a still stuck generation cannot start again', async () => {
+  it('clears both successes and raw errors after the contributor is withdrawn; a timeout aborts and a still stuck generation cannot start again', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const root = witnesses()(), call = pending();
     native.call.mockReturnValue(call.call);
@@ -195,7 +192,7 @@ describe('related data on a selected view only', () => {
     expect(native.call).toHaveBeenCalledTimes(1);
     expect(h.result.current.related).toEqual({ state: 'unavailable' });
     act(() => {
-      authority.clearPolicy();
+      authority.retireSource('peer');
     });
     await act(async () => {
       call.resolve(ready([{ direction: 'old', value: 1 }]));

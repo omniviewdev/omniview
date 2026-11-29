@@ -2,9 +2,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { TextEncoder } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
-import {
-  ExtensionAuthority, type ExtensionBinding, type ExtensionGrant, type ExtensionOutlet, type ExtensionPolicy, type ExtensionSource,
-} from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
 // JSDOM does not implement Web Crypto digests. Exercise the real SHA-256 and UTF-8 implementations, not a canned pin.
 beforeAll(() => {
@@ -35,15 +33,8 @@ function source(id: string, points: readonly ExtensionPoint[], offers: readonly 
 
 const owner = source('owner', [tabs], [], []);
 const peer = source('peer', [], [detail], [edge]);
-
-function grant(a: ExtensionAuthority, patch: Partial<ExtensionGrant> = {}): ExtensionGrant {
-  return { point, offer, ownerPin: owner.pin, contributorPin: peer.pin, contract: a.declaredPoint(point)!.contract,
-    fields: ['kind'], continuity: 'issued', ...patch };
-}
-
-function policy(grants: readonly ExtensionGrant[], patch: Partial<ExtensionPolicy> = {}): ExtensionPolicy {
-  return { known: true, disabled: false, revision: 'rev-1', disabledBindings: [], disabledOffers: [], grants, ...patch };
-}
+// The contributor asks for one scalar only, so a changed `count` is not a change to what it receives.
+const kindOnly = source('peer', [], [{ ...detail, requests: ['kind'] }], [edge]);
 
 const visit = {};
 function outlet(patch: Partial<ExtensionOutlet> = {}): ExtensionOutlet {
@@ -51,19 +42,17 @@ function outlet(patch: Partial<ExtensionOutlet> = {}): ExtensionOutlet {
     visit, scopeKey: 'first-incarnation', context: { kind: 'item', count: 1 }, ...patch };
 }
 
-async function admitted(fields: readonly string[] = ['kind']) {
+async function admitted(contributor: ExtensionSource = peer) {
   const a = new ExtensionAuthority();
-  await a.replaceSources([peer, owner]);
-  const row = grant(a, { fields });
-  a.replacePolicy(policy([row]));
+  await a.replaceSources([contributor, owner]);
   const binding = a.point(point)[0];
   const holder = {};
   const placement = a.setPlacement(holder, outlet())!;
-  return { a, row, binding, holder, placement };
+  return { a, binding, holder, placement };
 }
 
 describe('static admission from the actual wire decoder and native pins', () => {
-  it('parks an absent owner; exposes exact reproducible contract/read digests without loading pages or granting a binding', async () => {
+  it('parks an absent owner; exposes exact reproducible contract/read digests without loading pages', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([peer]);
     expect(a.point(point)).toEqual([]);
@@ -74,22 +63,20 @@ describe('static admission from the actual wire decoder and native pins', () => 
     expect(info.contract).toBe(digest(JSON.stringify(canonical)));
     expect(info.read).toBe(digest(JSON.stringify(read)));
     expect(Object.isFrozen(info.declaration.fields)).toBe(true);
-    expect(a.point(point)).toEqual([]);
-    for (const patch of [{ ownerPin: pin('stale') }, { contributorPin: pin('stale') }, { contract: digest('look-alike') }]) {
-      a.replacePolicy(policy([grant(a, patch)]));
-      expect(a.point(point)).toEqual([]);
-    }
-
-    a.replacePolicy(policy([grant(a, { fields: [], read: digest('other') })]));
-    expect(a.point(point)[0]).toMatchObject({ point, offer, fields: [] });
-    expect(a.point(point)[0]).not.toHaveProperty('read');
-    a.replacePolicy(policy([grant(a, { fields: [], read: info.read })]));
     expect(a.point(point)[0].read).toBe(info.read);
     a.setOrdinaryReady('owner', false);
     expect(a.declaredPoint(point)).toBe(info);
     expect(a.point(point)).toEqual([]);
     a.setOrdinaryReady('owner', true);
     expect(a.point(point).map(b => b.offer)).toEqual([offer]); // Route-less peer never passed ordinary admission.
+  });
+
+  it('makes a compatible installed edge eligible with no policy, and an incompatible protocol not', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, peer, source('other', [], [{ ...detail, protocol: 'owner/item@2' }], [edge])]);
+    const bindings = a.point(point);
+    expect(bindings.map(b => b.offer)).toEqual([offer]);
+    expect(bindings[0].fields).toEqual(['kind', 'tag', 'count']); // owner-declared and offer-requested
   });
 
   it('matches by full private definition, not protocol name, npm locator, label, or map/optional order', async () => {
@@ -104,7 +91,6 @@ describe('static admission from the actual wire decoder and native pins', () => 
     const peers = variants.map((v, i) => source(`peer${i}`, [], [v], [edge]));
     const a = new ExtensionAuthority();
     await a.replaceSources([...peers, source('owner', [otherPoint], [], [])]);
-    a.replacePolicy(policy(peers.map(p => grant(a, { offer: `${p.id}/detail`, contributorPin: p.pin }))));
     expect(a.point(point).map(b => b.offer)).toEqual(['peer0/detail']);
   });
 
@@ -118,19 +104,16 @@ describe('static admission from the actual wire decoder and native pins', () => 
     const missing = { ...source('missing', [], [o], [e]), features: [] };
     const a = new ExtensionAuthority();
     await a.replaceSources([source('owner', [p], [], []), good, shadow, extra, missing]);
-    a.replacePolicy(policy([good, shadow, extra, missing].map(s => ({ point: e.target, offer: `${s.id}/fact`, ownerPin: owner.pin,
-      contributorPin: s.pin, contract: a.declaredPoint(e.target)!.contract, fields: ['capacity', 'used'], continuity: 'one' }))));
     const bindings = a.point(e.target);
     expect(bindings.map(b => b.offer)).toEqual(['good/fact']);
     const l = a.setPlacement({}, outlet({ point: e.target, placement: p.placement, context: { capacity: 3, used: 0 } }))!;
     expect(a.beginDemand(l, bindings[0])!.input).toEqual({ capacity: 3, used: 0 });
   });
 
-  it('withdraws only the bad replacement immediately; no duplicate JSON member or changed evidence under an old digest can publish', async () => {
+  it('withdraws only the bad replacement immediately; no duplicate JSON member or changed evidence under an old pin can publish', async () => {
     const a = new ExtensionAuthority();
     const sibling = source('sibling', [], [detail], [edge]);
     await a.replaceSources([owner, peer, sibling]);
-    a.replacePolicy(policy([grant(a), grant(a, { offer: 'sibling/detail', contributorPin: sibling.pin })]));
     const [old, survivor] = a.point(point);
     const l = a.setPlacement({}, outlet())!;
     const d = a.beginDemand(l, old)!;
@@ -140,16 +123,13 @@ describe('static admission from the actual wire decoder and native pins', () => 
     expect(a.point(point)).toEqual([survivor]);
     await switched;
     expect(a.point(point)[0]).toBe(survivor);
-    // Reapprove the new pin: the decoder must still have rejected the duplicate member, not just an obsolete grant.
-    a.replacePolicy(policy([grant(a, { contributorPin: malformed.pin }), grant(a, { offer: 'sibling/detail', contributorPin: sibling.pin })]));
-    expect(a.point(point)).toEqual([survivor]);
+    expect(a.point(point)).toHaveLength(1); // The decoder rejected the duplicate member: the new pin alone publishes nothing.
     await a.replaceSources([owner, peer, sibling]);
-    a.replacePolicy(policy([grant(a)]));
-    expect(a.point(point)).toHaveLength(1);
+    expect(a.point(point).map(b => b.offer)).toEqual([offer, 'sibling/detail']);
     await a.replaceSources([owner, { ...peer, manifest: `${peer.manifest} ` }, sibling]);
-    expect(a.point(point)).toEqual([]);
+    expect(a.point(point).map(b => b.offer)).toEqual(['sibling/detail']);
     await a.replaceSources([owner, peer, sibling]);
-    expect(a.point(point)).toEqual([]);
+    expect(a.point(point).map(b => b.offer)).toEqual(['sibling/detail']);
   });
 
   it('cannot install a source after its pending digest was retired, replaced, or disposed', async () => {
@@ -170,112 +150,47 @@ describe('static admission from the actual wire decoder and native pins', () => 
 });
 
 describe('stable ordered, point-local authority', () => {
-  it('keeps independently granted rows stable through grant reordering and unrelated reload, and fences only the targeted pair', async () => {
-    const second = 'owner/second';
-    const secondOwner = source('owner', [tabs, { ...tabs, id: 'second', contract: { ...locator, export: 'second' } }], [], []);
-    const both = source('peer', [], [detail], [edge, { ...edge, target: second }]);
+  it('keeps bindings, notifications and a live demand stable when an unrelated source arrives or the same inventory is read again', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([both, secondOwner]);
-    const firstGrant = grant(a, { fields: ['tag', 'kind'] });
-    const secondGrant = grant(a, { point: second, contract: a.declaredPoint(second)!.contract, fields: [] });
-    a.replacePolicy(policy([firstGrant, secondGrant]));
-    const firstList = a.point(point);
-    const secondList = a.point(second);
-    const changed = vi.fn();
-    const other = vi.fn();
-    const stop = a.subscribePoint(point, changed);
-    a.subscribePoint(second, other);
-    const l = a.setPlacement({}, outlet())!;
-    const d = a.beginDemand(l, firstList[0])!;
-    a.replacePolicy(policy([secondGrant, { ...firstGrant, fields: ['kind', 'tag', 'unrequested'] }], { revision: 'rev-2' }));
-    expect(a.point(point)).toBe(firstList);
-    await a.replaceSources([secondOwner, both, source('unrelated', [], [], [])]);
-    expect(changed).not.toHaveBeenCalled();
-    expect(other).not.toHaveBeenCalled();
-    a.retireGrants([{ point: second, offer }]);
-    expect(a.point(second)).toEqual([]);
-    expect(other).toHaveBeenCalledTimes(1);
-    expect(a.current(d)).toBe(true);
-    expect(changed).not.toHaveBeenCalled();
-    a.replacePolicy(policy([secondGrant, firstGrant]));
-    expect(a.point(second)[0]).not.toBe(secondList[0]);
-    expect(a.point(point)).toBe(firstList);
-    a.replacePolicy(policy([secondGrant, firstGrant], { disabledOffers: [offer] }));
-    expect(a.point(second)).toEqual([]);
-    expect(a.point(point)).toEqual([]);
-    expect(d.signal.aborted).toBe(true);
-    expect(changed).toHaveBeenCalledTimes(1);
-    stop();
-    a.replacePolicy(policy([firstGrant, secondGrant], { disabledBindings: [{ point: second, offer }] }));
-    expect(a.point(point)).toHaveLength(1);
-    expect(a.point(second)).toEqual([]);
-    expect(changed).toHaveBeenCalledTimes(1);
-  });
-
-  it('links edits of unrequested fields on this same row only through the exact native reread; a requested change fences immediately', async () => {
-    const a = new ExtensionAuthority();
-    await a.replaceSources([owner, source('peer', [], [{ ...detail, requests: ['kind'] }], [edge])]);
-    const original = grant(a, { fields: ['kind', 'tag'] });
-    a.replacePolicy(policy([original]));
-    const before = a.point(point);
-    const placement = a.setPlacement({}, outlet())!;
-    const demand = a.beginDemand(placement, before[0])!;
+    await a.replaceSources([owner, peer]);
+    const list = a.point(point);
     const changed = vi.fn();
     a.subscribePoint(point, changed);
-    // Both are real owner fields. This contributor requested neither and has no authority to see either.
-    a.retireGrants([{ point, offer, fields: ['count', 'tag'] }], 'file-2');
-    expect(a.current(demand)).toBe(true);
-    a.replacePolicy(policy([{ ...original, fields: ['count', 'kind'], continuity: 'file-2' }], { revision: 'file-2' }));
-    expect(a.point(point)).toBe(before);
-    a.retireGrants([{ point, offer, fields: ['count'] }], 'file-3');
-    a.replacePolicy(policy([{ ...original, fields: ['kind'], continuity: 'file-3' }], { revision: 'file-3' }));
-    expect(a.point(point)).toBe(before);
+    const l = a.setPlacement({}, outlet())!;
+    const d = a.beginDemand(l, list[0])!;
+    const unrelated = source('unrelated', [], [], []);
+    await a.replaceSources([owner, peer, unrelated]);
+    await a.replaceSources([owner, peer, unrelated]);
+    expect(a.point(point)).toBe(list);
     expect(changed).not.toHaveBeenCalled();
-    a.retireGrants([{ point, offer, fields: ['kind'] }], 'file-4');
-    expect(demand.signal.aborted).toBe(true);
-    expect(a.point(point)).toEqual([]);
-    a.retireGrants([{ point, offer, fields: ['tag'] }], 'file-5');
-    expect(a.beginDemand(placement, before[0])).toBeUndefined(); // No event grants or resurrects a row.
-    expect(changed).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ['unexpected snapshot revision', 'later', 'next', ['kind', 'unused']],
-    ['different row issuance', 'next', 'other', ['kind', 'unused']],
-    ['different symmetric difference', 'next', 'next', ['kind', 'other']],
-    ['old snapshot and old row', 'rev-1', 'issued', ['kind']],
-  ] as const)('fences the old demand on %s, even though effective fields are identical', async (_why, revision, continuity, fields) => {
-    const { a, row, binding, placement } = await admitted();
-    const demand = a.beginDemand(placement, binding)!;
-    a.retireGrants([{ point, offer, fields: ['unused'] }], 'next');
-    a.replacePolicy(policy([{ ...row, continuity, fields }], { revision }));
-    expect(demand.signal.aborted).toBe(true);
-    expect(a.point(point)[0]).not.toBe(binding);
-    expect(a.point(point)[0].fields).toEqual(['kind']);
+    expect(a.current(d)).toBe(true);
   });
 
   it('takes the first 32 statically eligible bindings in ASCII order before predicates, then applies the actual surface cap', async () => {
-    const offers = Array.from({ length: 33 }, (_, i) => ({ ...detail, id: i === 0 ? 'Z-first' : `a${String(i).padStart(2, '0')}` }));
-    const edges = offers.map((o, i) => ({ target: point, offer: o.id,
-      ...(i === 32 ? {} : { when: [{ field: 'kind', equals: 'match' }] }) }));
+    const match = [{ field: 'kind', equals: 'match' }];
+    const kind = { ...detail, requests: ['kind'] } as const satisfies ExtensionOffer;
+    // Two earlier siblings live in their own sources, so each can leave and return without rebuilding the 31 others.
+    const first = source('a-first', [], [{ ...kind, id: 'x' }], [{ target: point, offer: 'x', when: match }]);
+    const second = source('a-second', [], [{ ...kind, id: 'x' }], [{ target: point, offer: 'x', when: match }]);
+    const offers = Array.from({ length: 31 }, (_, i) => ({ ...kind, id: `a${String(i + 2).padStart(2, '0')}` }));
+    const edges = offers.map((o, i) => ({ target: point, offer: o.id, ...(i === 30 ? {} : { when: match }) }));
+    const rest = source('peer', [], [...offers].reverse(), [...edges].reverse());
+    const names = ['a-first/x', 'a-second/x', ...offers.map(o => `peer/${o.id}`)];
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('peer', [], [...offers].reverse(), [...edges].reverse()), owner]);
-    const grants = offers.map(o => grant(a, { offer: `peer/${o.id}` }));
-    a.replacePolicy(policy([...grants].reverse()));
-    const bindings = a.point(point);
-    expect(bindings.map(b => b.offer)).toEqual(grants.slice(0, 32).map(g => g.offer));
+    await a.replaceSources([rest, owner, second, first]);
+    expect(a.point(point).map(b => b.offer)).toEqual(names.slice(0, 32));
     const holder = {};
     const l = a.setPlacement(holder, outlet())!;
     expect(a.eligible(l)).toEqual([]); // Do not visit the unconditional 33rd offer on 32 nonmatches.
-    a.replacePolicy(policy(grants.slice(1)));
-    expect(a.eligible(l).map(b => b.offer)).toEqual([grants[32].offer]);
+    await a.replaceSources([rest, owner, second]);
+    expect(a.eligible(l).map(b => b.offer)).toEqual([names[32]]);
     a.setPlacement(holder, outlet({ context: { kind: 'match' } }));
     expect(a.eligible(l)).toEqual(a.point(point).slice(0, 4));
     expect(a.beginDemand(l, a.point(point)[4])).toBeUndefined();
-    a.replacePolicy(policy(grants.slice(2)));
+    await a.replaceSources([rest, owner]);
     const fourth = a.eligible(l)[3];
     const active = a.beginDemand(l, fourth)!;
-    a.replacePolicy(policy(grants.slice(1)));
+    await a.replaceSources([rest, owner, second]);
     expect(a.point(point)).toContain(fourth);
     expect(active.signal.aborted).toBe(true); // Still statically admitted, but no longer visible.
   });
@@ -292,23 +207,21 @@ describe('stable ordered, point-local authority', () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([source('owner', [tabs, actions], [], []),
       source('peer', [], [detail, ...offers], [edge, ...offers.map(o => ({ target, offer: o.id }))])]);
-    const grants = offers.map(o => grant(a, { point: target, contract: a.declaredPoint(target)!.contract, offer: `peer/${o.id}` }));
-    a.replacePolicy(policy(grants));
+    let mounted = false; // The host's destination screen: no view destination is available yet.
     const read = vi.fn((record: { kind: string }, key: PropertyKey) => Object.getOwnPropertyDescriptor(record, key));
     const holder = {};
     const here = outlet({ point: target, placement: 'context-menu', context: new Proxy({ kind: 'item' }, { getOwnPropertyDescriptor: read }) });
     const placement = a.setPlacement(holder, here)!;
     const rows = a.point(target);
     const last = rows.at(-1)!;
-    const screen = (b: ExtensionBinding) => b.declaration.kind === 'menu' &&
-      (b.declaration.action.kind === 'info' || a.point(point).some(view => view.offer === offer));
+    const screen = (b: ExtensionBinding) => b.declaration.kind === 'menu' && (b.declaration.action.kind === 'info' || mounted);
     expect(a.eligible(placement)).toEqual(rows.slice(0, 12));
     expect(a.eligible(placement, screen)).toEqual([last]);
     expect(a.beginDemand(placement, rows[0], screen)).toBeUndefined();
     expect(read).not.toHaveBeenCalled();
     const active = a.beginDemand(placement, last, screen)!;
     expect(active.input).toEqual({ kind: 'item' });
-    a.replacePolicy(policy([...grants, grant(a)])); // The distinct destination grant makes all twelve earlier rows actionable.
+    mounted = true; // The destination appears: all twelve earlier rows are actionable.
     expect(a.eligible(placement, screen)).toEqual(rows.slice(0, 12));
     expect(a.current(active)).toBe(false);
     expect(active.signal.aborted).toBe(true);
@@ -323,7 +236,7 @@ describe('stable ordered, point-local authority', () => {
     a.dispose();
   });
 
-  it('does not inspect any predicate fact with a missing grant, or the remaining projection on nonmatch', async () => {
+  it('does not inspect the remaining projection on nonmatch, and reads predicate facts in order', async () => {
     const tested = source('peer', [], [detail], [{ ...edge, when: [{ field: 'kind', equals: 'item' }, { field: 'tag', equals: 'ok' }] }]);
     const a = new ExtensionAuthority();
     await a.replaceSources([owner, tested]);
@@ -340,10 +253,6 @@ describe('stable ordered, point-local authority', () => {
       },
     });
     const l = a.setPlacement({}, outlet({ context }))!;
-    a.replacePolicy(policy([grant(a, { fields: ['kind', 'count'] })]));
-    expect(a.eligible(l)).toEqual([]);
-    expect(reads).toEqual([]);
-    a.replacePolicy(policy([grant(a, { fields: ['count', 'kind', 'tag'] })]));
     const binding = a.point(point)[0];
     expect(a.beginDemand(l, binding)).toBeUndefined();
     expect(reads).toEqual(['kind']);
@@ -388,7 +297,7 @@ describe('placement and demand lifetimes', () => {
     expect(a.beginDemand({ ...newVisit }, binding)).toBeUndefined();
   });
 
-  it('needs explicit empty consent for a context-free sidebar and never passes its workspace locator to the contributor', async () => {
+  it('never reads the outlet context of a context-free sidebar and gives its contributor empty input', async () => {
     const p: ExtensionPoint = { id: 'tools', label: 'Tools', kind: 'view', placement: 'sidebar', protocol: 'owner/tools@1', fields: {}, contract: locator };
     const o: ExtensionOffer = { id: 'tool', label: 'Tool', kind: 'view', protocol: p.protocol, fields: {}, requests: [] };
     const target = 'owner/tools';
@@ -399,66 +308,20 @@ describe('placement and demand lifetimes', () => {
     });
     const l = a.setPlacement({}, outlet({ point: target, placement: 'sidebar', scopeKey: undefined, subject: 'workspace',
       context: new Proxy({}, { ownKeys: neverRead, get: neverRead, getOwnPropertyDescriptor: neverRead }) }))!;
-    expect(a.eligible(l)).toEqual([]);
-    a.replacePolicy(policy([{ point: target, offer: 'peer/tool', ownerPin: owner.pin, contributorPin: peer.pin,
-      contract: a.declaredPoint(target)!.contract, fields: [], continuity: 'explicit-empty' }]));
     const [binding] = a.eligible(l);
     expect(a.beginDemand(l, binding)?.input).toEqual({});
     expect(neverRead).not.toHaveBeenCalled();
   });
 
-  it('retires a reissued grant with identical fields, and retires formerly read-enabled state when only its read is withdrawn', async () => {
-    const { a, row, binding, placement } = await admitted();
-    const d = a.beginDemand(placement, binding)!;
-    const reissued = { ...row, continuity: 'issued-again' };
-    a.replacePolicy(policy([reissued]));
-    expect(d.signal.aborted).toBe(true);
-    expect(a.point(point)[0].generation).not.toBe(binding.generation);
-    a.replacePolicy(policy([{ ...reissued, read: a.declaredPoint(point)!.read }]));
-    const permitted = a.beginDemand(placement, a.point(point)[0])!;
-    expect(permitted.binding.read).toBe(a.declaredPoint(point)!.read);
-    a.replacePolicy(policy([reissued]));
-    expect(permitted.signal.aborted).toBe(true);
-    expect(a.beginDemand(placement, a.point(point)[0])?.binding).not.toHaveProperty('read');
-  });
-
-  it('withdraws read work immediately but preserves scalar selection only across the exact witnessed read-only edit', async () => {
-    const { a, row, placement } = await admitted();
-    const read = a.declaredPoint(point)!.read!;
-    a.replacePolicy(policy([{ ...row, read }]));
-    const selected = a.point(point)[0];
-    const permitted = a.beginDemand(placement, selected)!;
-    expect(a.readScope(permitted)).toEqual({ subject: 'item', connection: 'west', scopeKey: 'first-incarnation', continuity: 'issued' });
-    a.retireGrants([{ point, offer, readOnly: true }], 'next');
-    expect(permitted.signal.aborted).toBe(true);
-    expect(a.readScope(permitted)).toBeUndefined();
-    const withheld = a.point(point)[0];
-    expect(withheld.generation).not.toBe(selected.generation);
-    expect(withheld.selectionGeneration).toBe(selected.selectionGeneration);
-    const scalar = a.beginDemand(placement, withheld)!;
-    expect(a.readScope(scalar)).toBeUndefined();
-    a.replacePolicy(policy([{ ...row, continuity: 'next' }], { revision: 'next' }));
-    expect(a.point(point)[0]).toBe(withheld);
-    expect(a.current(scalar)).toBe(true);
-    a.retireGrants([{ point, offer, readOnly: true }], 'another');
-    expect(a.readScope(scalar)).toBeUndefined(); // No invalidation can add consent.
-    a.replacePolicy(policy([{ ...row, read, continuity: 'another' }], { revision: 'another' }));
-    expect(a.point(point)[0].selectionGeneration).toBe(selected.selectionGeneration);
-    expect(a.readScope(a.beginDemand(placement, a.point(point)[0])!)?.continuity).toBe('another');
-    a.retireGrants([{ point, offer, readOnly: true }], 'claimed');
-    a.replacePolicy(policy([{ ...row, continuity: 'different' }], { revision: 'different' }));
-    expect(a.point(point)[0].selectionGeneration).not.toBe(selected.selectionGeneration);
-  });
-
-  it('screens only menu grants of the admitted ordinary owner generation, without accessing an outlet', async () => {
+  it('screens only menu bindings of the admitted ordinary owner generation, without accessing an outlet', async () => {
     const proto = { kind: 'menu', protocol: 'owner/menu@1', fields: { item: 'string' } } as const;
     const menu = { ...proto, id: 'actions', label: 'Actions', placement: 'context-menu', contract: { ...locator, export: 'actions' } } as const;
     const item = { ...proto, id: 'info', label: 'Info', requests: ['item'], action: { kind: 'info' } } as const;
+    const withMenu = source('owner', [tabs, menu], [], []);
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('owner', [tabs, menu], [], []), source('peer', [], [detail, item], [edge, { target: 'owner/actions', offer: 'info' }])]);
-    a.replacePolicy(policy([grant(a)]));
+    await a.replaceSources([withMenu, peer]);
     expect(a.hasMenuBindings('owner', 'one')).toBe(false);
-    a.replacePolicy(policy([grant(a, { point: 'owner/actions', offer: 'peer/info', contract: a.declaredPoint('owner/actions')!.contract })]));
+    await a.replaceSources([withMenu, source('menu-peer', [], [detail, item], [edge, { target: 'owner/actions', offer: 'info' }])]);
     expect(a.hasMenuBindings('owner', 'one')).toBe(true);
     expect(a.hasMenuBindings('owner', 'other')).toBe(false);
     const notify = vi.fn();
@@ -471,8 +334,8 @@ describe('placement and demand lifetimes', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
-  it('preserves equal effective scalars, fences changed ones and suppresses a late success AND failure through revoke/regrant', async () => {
-    const { a, binding, row, holder, placement } = await admitted();
+  it('preserves equal effective scalars, fences changed ones and suppresses a late success AND failure across a source reload', async () => {
+    const { a, binding, holder, placement } = await admitted(kindOnly);
     const one = a.beginDemand(placement, binding)!;
     const two = a.beginDemand(placement, binding)!;
     expect(one.signal.aborted).toBe(true);
@@ -493,18 +356,13 @@ describe('placement and demand lifetimes', () => {
         shown('failure');
       } 
     });
-    a.clearPolicy();
-    a.replacePolicy(policy([row]));
+    a.retireSource('peer');
+    await a.replaceSources([owner, kindOnly]);
     expect(three.signal.aborted).toBe(true);
     expect(a.point(point)[0]).not.toBe(binding);
     expect(a.beginDemand(placement, binding)).toBeUndefined();
     await Promise.all([success, failure]);
     expect(shown).not.toHaveBeenCalled();
-    const active = a.beginDemand(placement, a.point(point)[0])!;
-    a.replacePolicy(policy([row], { disabled: true }));
-    expect(a.current(active)).toBe(false);
-    a.replacePolicy(policy([row], { known: false }));
-    expect(a.point(point)).toEqual([]);
   });
 
   it('retires both incoming and outgoing work on either source lifetime, even when pins stay identical', async () => {
@@ -528,13 +386,13 @@ describe('placement and demand lifetimes', () => {
   });
 
   it('rechecks after a reentrant descriptor trap, without touching another field under the old authority', async () => {
-    const { a, row, holder, placement, binding } = await admitted(['kind', 'count']);
+    const { a, holder, placement, binding } = await admitted();
     const read: PropertyKey[] = [];
     const context = new Proxy({ kind: 'item', count: 9 }, {
       getOwnPropertyDescriptor(target, key) {
         read.push(key);
-        a.retireGrants([row]);
-        a.replacePolicy(policy([row]));
+        a.setOrdinaryReady('owner', false);
+        a.setOrdinaryReady('owner', true);
         return Object.getOwnPropertyDescriptor(target, key);
       },
     });

@@ -122,7 +122,7 @@ class SelectedRead {
     let live = true, cancel: (() => void) | undefined, timer: number | undefined;
     const current = () => {
       const now = live && this.access();
-      return now && now.proof === original.proof && now.scope.continuity === original.scope.continuity && now.scope.subject === original.scope.subject;
+      return now && now.proof === original.proof && now.scope.subject === original.scope.subject;
     };
 
     const clear = () => {
@@ -155,7 +155,7 @@ class SelectedRead {
       }
 
       const binding = { point: b.point, offer: b.offer, ownerPin: b.ownerPin, ownerGeneration: b.ownerGeneration,
-        contributorPin: b.contributorPin, contributorGeneration: b.contributorGeneration, read: original.read, continuity: original.scope.continuity };
+        contributorPin: b.contributorPin, contributorGeneration: b.contributorGeneration, read: original.read };
       const generation = { owner: original.proof.owner, generation: b.ownerGeneration };
       let expired = false;
       try {
