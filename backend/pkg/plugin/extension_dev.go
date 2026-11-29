@@ -110,7 +110,7 @@ func decodeDevExtension(body []byte) (*devExtension, error) {
 	if len(answer.PageVersion) > devPageVersionLimit {
 		return nil, errors.New("the dev server's page version is too long")
 	}
-	next := &devExtension{page: answer.Page, assets: make(map[string]devAsset, len(devExtensionFiles)), hash: ""}
+	next := &devExtension{page: answer.Page, assets: make(map[string]devAsset, len(devExtensionFiles)), hash: "", noPreset: false}
 	digest := sha256.New()
 	fmt.Fprintf(digest, "page=%t\x00version=%d:%s\x00", answer.Page, len(answer.PageVersion), answer.PageVersion)
 	for _, file := range devExtensionFiles {
@@ -172,12 +172,12 @@ func fetchDevExtension(ctx context.Context, lease devLease) (*devExtension, erro
 	if lease.port < 1 || lease.port > 65535 {
 		return nil, errors.New("no dev server port")
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lease.url(), nil) //nolint:gosec // G704: the URL is 127.0.0.1 and a port the host leased (devLease.url), and the client dials nothing else (dialDevServer).
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lease.url(), nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := devExtensionClient.Do(request) //nolint:gosec // G704: see above.
+	response, err := devExtensionClient.Do(request)
 	if err != nil {
 		return nil, err
 	}

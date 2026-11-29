@@ -100,7 +100,9 @@ export class PluginInfo {
     "releaseChannel": string;
 
     /**
-     * HasPage is known only for a package that ships an extension manifest. A route-less
+     * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
+     * (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
+     * dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
      * package does not require discovery or evaluation of an ordinary page entry.
      */
     "hasPage"?: boolean | null;
