@@ -973,6 +973,13 @@ export function createHost(options = {}) {
       case 'hello':
         out(pty, 'hello from the synthetic shell\r\n');
         break;
+      case 'bracketed-on':
+        // A program asks for bracketed paste: a paste is then sent between the markers.
+        out(pty, '\u001b[?2004h');
+        break;
+      case 'bracketed-off':
+        out(pty, '\u001b[?2004l');
+        break;
       case 'bell':
         // A program rings the bell (BEL) and writes nothing else.
         out(pty, '\u0007');

@@ -3,6 +3,7 @@ import { CURSOR_INIT, FULL_RESET, modesPrologue, type Engine, type EngineAppeara
 import type { PlacedMark, TerminalFeedHandle, TerminalFeedSnapshot, TerminalReplay, TerminalSize } from './feed';
 import { keyOf, sequenceOf } from './keys';
 import { optionIsMeta } from './layout';
+import { needsWarning } from './pastePolicy';
 import { DEFAULT_PREFERENCES_SOURCE, type PreferencesSource, type TerminalPreferences } from './preferences';
 import type { ScreenReaderSource } from './screenReader';
 import { createCommandGutter, type CommandGutter, type GutterEvent, type RowDirectory } from './gutter/commandGutter';
@@ -107,6 +108,11 @@ export type ScreenDeps = {
   readonly layout?: (() => Promise<boolean | undefined>) | undefined;
   /** A bell rang in a terminal that is NOT shown and the setting says `visual`: the owner of the tab puts a mark on it (a bell in a terminal that is shown fades its screen instead). Absent: nothing is said. */
   readonly onBell?: (() => void) | undefined;
+  /**
+   * The question a multi-line paste asks (#697 step 5): called with the text and the way to send it, when the setting `multiLinePasteWarning` says this paste is asked about. The paste waits; the owner of the dialog sends the text
+   * the person chose through `send`, which is the emulator's one paste path, with no question the second time. Absent: nothing is asked, and every paste goes at once.
+   */
+  readonly askPaste?: ((request: { readonly text: string; readonly send: (text: string) => void }) => void) | undefined;
   /** Puts text on the clipboard; says whether it could. */
   readonly copy: (text: string) => Promise<boolean>;
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
@@ -1068,6 +1074,21 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     made.open(host);
     made.describe(label, deps.descriptionId);
     made.setKeys(onKey);
+    // The paste is asked of the setting at the moment it comes, with the mode the program has then: `auto` asks only without bracketed paste.
+    if (deps.askPaste !== undefined) {
+      const ask = deps.askPaste;
+      made.setPasteGuard((text, state) => {
+        if (!needsWarning(preferences.getSnapshot().multiLinePasteWarning, text, state.bracketed)) {
+          return true;
+        }
+
+        ask({ text, send: (chosen) => {
+          made.paste(chosen, { ask: false });
+        } });
+        return false;
+      });
+    }
+
     if (inputAttributes !== undefined) {
       made.decorateInput(inputAttributes);
     }
@@ -1094,6 +1115,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       made.onBinary((bytes) => {
         if (replaying === undefined) {
           feed.writeBinary(bytes);
+        }
+      }),
+      // A drag that ended with a selection is copied when the setting says so (read now): a click is not a drag, and the emulator knows which it was.
+      made.onSelectionEnd((text) => {
+        if (text !== '' && preferences.getSnapshot().copyOnSelect) {
+          deps.copy(text).catch(() => false);
         }
       }),
       made.onSelection(() => {
@@ -1244,7 +1271,8 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       }
 
       // The person's own input, as a paste is: a program that asked for bracketed paste gets the line between its markers, and the line is not run by the paste. Enter is pressed only for a line the shell proved.
-      engine.paste(plan.text);
+      // The page's own text, not the person's paste: it is not asked about.
+      engine.paste(plan.text, { ask: false });
       if (plan.enter) {
         typed('\r');
       }

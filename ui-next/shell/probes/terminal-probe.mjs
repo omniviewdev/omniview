@@ -62,6 +62,7 @@ import { ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
 import { serve } from '../../../packages/kit/probes/serve.mjs';
 import { AXE } from './harness.mjs';
 import { createFindSections, FIND_CONTROLS, FIND_PARTS } from './terminal-find.mjs';
+import { COPY_CONTROLS, COPY_PARTS, createCopySections } from './terminal-copy.mjs';
 import { createGutterSections, GUTTER_CONTROLS, GUTTER_PARTS } from './terminal-gutter.mjs';
 import { createReattachSections, REATTACH_CONTROLS, REATTACH_PARTS } from './terminal-reattach.mjs';
 import { APPLY_CONTROLS, APPLY_PARTS, createApplySections } from './terminal-apply.mjs';
@@ -209,6 +210,7 @@ const CONTROLS = {
   ...SETTINGS_CONTROLS,
   ...PANES_CONTROLS,
   ...APPLY_CONTROLS,
+  ...COPY_CONTROLS,
 };
 if (CONTROL !== '' && CONTROL !== 'all' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be all or one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1820,7 +1822,7 @@ async function screenreaderCost(ctx) {
   await page.context().close();
 }
 
-const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order, ...createReattachSections({ check, note, report, runAxe }), ...createFindSections({ check, note, report, runAxe }), ...createGutterSections({ check, note, report, runAxe }), ...createWhereSections({ check, note, report, runAxe }), ...createUrlsSections({ check, note, runAxe }), ...createFilelinksSections({ check, note, runAxe }), ...createSettingsSections({ check, note, report }), ...createPanesSections({ check, note, report, runAxe }), ...createApplySections({ check, note, report }) };
+const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order, ...createReattachSections({ check, note, report, runAxe }), ...createFindSections({ check, note, report, runAxe }), ...createGutterSections({ check, note, report, runAxe }), ...createWhereSections({ check, note, report, runAxe }), ...createUrlsSections({ check, note, runAxe }), ...createFilelinksSections({ check, note, runAxe }), ...createSettingsSections({ check, note, report }), ...createPanesSections({ check, note, report, runAxe }), ...createApplySections({ check, note, report }), ...createCopySections({ check, note, report, runAxe }) };
 /** The two parts the probe is run in, by the units of CI: the sections of the page (what a person sees and does) and those of the data path (what flows, and what it costs). Every section is in one and only one. */
 const PARTS = {
   view: ['geometry', 'words', 'title', 'ended', 'start', 'keys', 'close', 'resize', 'size', 'bundle', 'paint', 'axe', 'screenreader', 'screenreader-cost'],
@@ -1834,6 +1836,7 @@ const PARTS = {
   ...SETTINGS_PARTS,
   ...PANES_PARTS,
   ...APPLY_PARTS,
+  ...COPY_PARTS,
 };
 {
   const named = Object.values(PARTS).flat();

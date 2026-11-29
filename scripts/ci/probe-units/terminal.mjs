@@ -324,6 +324,17 @@ export const units = [
     seconds: 100,
   },
 
+  // Copy on select and the multi-line paste warning (#697 step 5): a drag copies and a click does not, the paste is asked about in a modal dialog of three lines and nothing reaches the shell meanwhile, bracketed paste is respected,
+  // a pasted ESC [ 2 0 1 ~ cannot end the bracket, the preview is bounded for 1 MB and 20,000 lines, and axe (the sections are in terminal-copy.mjs). WebKit and Chromium at both viewports. 120 s is an ESTIMATE from the laptop,
+  // to be set from the first nightly figure.
+  {
+    id: 'terminal-copy',
+    name: 'Probe that a drag copies and a click does not, and that a multi-line paste is asked about in a bounded modal dialog, with bracketed paste respected',
+    script: 'ui-next/shell/probes/terminal-copy-probe.mjs',
+    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-copy-probe.json' },
+    seconds: 120,
+  },
+
   // T3a: find in the scrollback, the context menu of the terminal and the links in its output (the sections are in terminal-find.mjs, the fixture is terminal-fixture.tsx, the mock's bar is measured by
   // mock-terminal-find-measure.mjs), four probes of their own, WebKit and Chromium at both viewports. The seconds are the laptop's measure times 1.3: the sections wait on what the page shows and on counters, with no clock,
   // so they take 1 to 5 s each at each of the four sizes.
@@ -512,5 +523,15 @@ export const units = [
     controls: ['files-missing-link', 'files-all-lines', 'files-no-cap', 'files-foreign-link', 'files-wrong-directory', 'files-no-modifier', 'files-clipboard-dropped', 'files-tooltip-position-lost', 'files-tooltip-axe'],
     plants: 'page',
     seconds: 300,
+  },
+  {
+    id: 'terminal-controls-copy',
+    name: 'Probe that the copy probe sees a click that copies, a drag that copies with the setting off, a question asked with bracketed paste on, a question that is not modal, and a preview that draws every line',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['copy-click-copies', 'copy-off-copies', 'paste-bracketed-asks', 'paste-not-modal', 'paste-preview-unbounded'],
+    plants: 'page',
+    // An ESTIMATE from the laptop, to be set from the first nightly figure.
+    seconds: 120,
   },
 ];

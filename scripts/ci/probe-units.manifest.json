@@ -448,6 +448,10 @@
     "probe": true,
     "controls": []
   },
+  "ui-next/shell/probes/terminal-copy-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/terminal-data-probe.mjs": {
     "probe": true,
     "controls": []
@@ -661,7 +665,12 @@
       "panes-gone-kept",
       "panes-ended-closed",
       "panes-sash-unfocusable",
-      "panes-attach-never"
+      "panes-attach-never",
+      "copy-click-copies",
+      "copy-off-copies",
+      "paste-bracketed-asks",
+      "paste-not-modal",
+      "paste-preview-unbounded"
     ]
   },
   "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {

@@ -7,7 +7,7 @@ import { focusTab } from '../focus';
 import type { EngineAppearance } from './engine';
 import type { TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalTarget } from './feed';
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
-import { DEFAULT_PREFERENCES_SOURCE } from './preferences';
+import { DEFAULT_PREFERENCES, DEFAULT_PREFERENCES_SOURCE, type TerminalPreferences } from './preferences';
 import { shellsOf, type ShellChoice, type ShellList } from './profiles';
 import { createScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
@@ -243,6 +243,70 @@ describe('the bell of a terminal that is not shown (#697 step 3)', () => {
     });
     view.unmount();
     expect(terminals.marks.of(session.id)).toBeUndefined();
+    act(() => {
+      stop();
+    });
+  });
+});
+
+describe('the paste question of a terminal (#697 step 5)', () => {
+  beforeAll(() => {
+    // jsdom has the element and not its modal.
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+  });
+
+  const MULTI = 'one\ntwo\nthree';
+
+  const setup = async (prefs: Partial<TerminalPreferences>) => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    const store = createPanelStore();
+    store.registerTool(TERMINAL_TOOL);
+    const loader = fakeEngineLoader();
+    const terminals = createTerminals(store, { load: loader.load, preferences: { ...DEFAULT_PREFERENCES_SOURCE, getSnapshot: () => ({ ...DEFAULT_PREFERENCES, ...prefs }) } });
+    const stop = terminals.sessions.attach();
+    const opened = terminals.sessions.open({ plugin: HOST, id: 'one', title: 'zsh', open: () => fakeTerminalFeed() });
+    const session = store.getSnapshot().sessions[opened?.id ?? ''];
+    const view = render(terminals.bodyOf(session, true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return { terminals, loader, session, view, stop };
+  };
+
+  it('is drawn once in the window: a multi-line paste in a terminal asks, in a dialog that names the terminal, and Paste sends it through the emulator', async () => {
+    const { terminals, loader, stop } = await setup({ multiLinePasteWarning: 'always' });
+    render(terminals.prompt);
+    expect(screen.queryByRole('alertdialog', { name: /Paste/ })).toBeNull();
+    act(() => {
+      loader.engines[0]?.paste(MULTI);
+    });
+    const dialog = screen.getByRole('alertdialog', { name: /Paste 3 lines/ });
+    expect(dialog).toBeDefined();
+    expect(loader.engines[0]?.pastes).toEqual([]);
+    act(() => {
+      screen.getByRole('button', { name: 'Paste' }).click();
+    });
+    expect(loader.engines[0]?.pastes).toEqual([MULTI]);
+    act(() => {
+      stop();
+    });
+  });
+
+  it('asks nothing of the terminal that is closed meanwhile: the question is dropped with it', async () => {
+    const { terminals, loader, view, stop } = await setup({ multiLinePasteWarning: 'always' });
+    render(terminals.prompt);
+    act(() => {
+      loader.engines[0]?.paste(MULTI);
+    });
+    expect(screen.queryByRole('alertdialog', { name: /Paste 3 lines/ })).not.toBeNull();
+    view.unmount();
+    expect(screen.queryByRole('alertdialog', { name: /Paste 3 lines/ })).toBeNull();
     act(() => {
       stop();
     });

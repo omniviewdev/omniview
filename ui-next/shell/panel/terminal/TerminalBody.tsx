@@ -14,6 +14,7 @@ import { createFindSession, useTerminalFind } from './find';
 import { useCommandGutter } from './gutter/useCommandGutter';
 import { integrationWords } from './integration';
 import type { BellMarks } from './bells';
+import type { PasteGuard } from './pasteGuard';
 import { readLayout, type KeyboardHost } from './layout';
 import type { PreferencesSource } from './preferences';
 import { loadXtermEngine } from './loadEngine';
@@ -148,6 +149,8 @@ type TerminalBodyProps = {
   readonly preferences?: PreferencesSource | undefined;
   /** The bell marks of the tabs (`bells.ts`): a bell in this terminal while it is not shown marks its tab, and the mark ends when it is shown. Absent: no mark. */
   readonly bells?: BellMarks | undefined;
+  /** The window's paste question (`pasteGuard.ts`): a multi-line paste in this terminal waits in it for the person's answer when the setting says so. Absent: every paste goes at once. */
+  readonly pastes?: PasteGuard | undefined;
   /** The session as its tab names it, with the ordinal of a twin (`zsh (2)`: the panel's rule): the emulator's input is named by it. Absent, the title and the scope are. */
   readonly name?: string | undefined;
   /** Opens a new terminal where this session's terminal is (the menu's "New terminal here"): the window's own way to do it, which asks the session's feed where it is. Absent: the menu has no such item. */
@@ -162,7 +165,7 @@ type TerminalBodyProps = {
  * The body of a Terminal session. A session with no feed (restored from the last run: the host keeps no output across a restart, or its terminal is not adopted yet) has nothing to draw: it says that the earlier output is gone
  * and how to get a shell again, in the empty state the panel has for it, and draws the screen when the registry gives it a feed.
  */
-export function TerminalBody({ sessions, session, visible, load, screenReader, preferences, bells, name, onNewHere, onSplit, canSplit }: TerminalBodyProps) {
+export function TerminalBody({ sessions, session, visible, load, screenReader, preferences, bells, pastes, name, onNewHere, onSplit, canSplit }: TerminalBodyProps) {
   const feed = useSyncExternalStore(sessions.subscribeFeeds, () => sessions.feedOf(session.id));
   // The person pressed a control in the lane (Take it back) and wants the keyboard in the screen the registry makes for it: the request lives here, which that screen does not replace.
   const keyboard = useRef(false);
@@ -209,6 +212,7 @@ export function TerminalBody({ sessions, session, visible, load, screenReader, p
       screenReader={screenReader}
       preferences={preferences}
       bells={bells}
+      pastes={pastes}
       name={name}
       takeBack={takeBack}
       restart={restart}
@@ -229,6 +233,7 @@ type TerminalViewProps = {
   readonly screenReader: ScreenReaderSource;
   readonly preferences: PreferencesSource | undefined;
   readonly bells: BellMarks | undefined;
+  readonly pastes: PasteGuard | undefined;
   readonly name: string | undefined;
   /** The person pressed Take it back in the lane: asks the registry to take the terminal back, and keeps the request for the keyboard. */
   readonly takeBack: () => void;
@@ -242,7 +247,7 @@ type TerminalViewProps = {
   readonly canSplit: boolean;
 };
 
-function TerminalView({ sessions, session, feed, visible, load, screenReader, preferences, bells, name, takeBack, restart, takeKeyboard, onNewHere, onSplit, canSplit }: TerminalViewProps) {
+function TerminalView({ sessions, session, feed, visible, load, screenReader, preferences, bells, pastes, name, takeBack, restart, takeKeyboard, onNewHere, onSplit, canSplit }: TerminalViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const room = usePaneRoom();
   const seat = usePaneSeat();
@@ -263,6 +268,9 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       layout: async () => readLayout(navigator as KeyboardHost),
       onBell: () => {
         bells?.ring(session.id);
+      },
+      askPaste: pastes === undefined ? undefined : (request) => {
+        pastes.ask({ ...request, name: label, owner: session.id });
       },
       platform,
       label: input,
@@ -326,6 +334,14 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       screen.hide();
     }
   }, [screen, visible]);
+
+  // The terminal is gone (its session closed): what it asked of the person goes with it, and nothing is pasted into a terminal that is not there.
+  useEffect(
+    () => () => {
+      pastes?.drop(session.id);
+    },
+    [pastes, session.id],
+  );
 
   // A bell marked this tab while its terminal was not shown: showing it ends the mark, and so does closing it (the body is gone with the session).
   useEffect(() => {
