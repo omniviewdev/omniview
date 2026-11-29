@@ -433,3 +433,17 @@ describe('the mark a tool puts on a session tab (a bell rang in a terminal that 
     expect(document.querySelector('[data-shell-part="sessionMark"]')).toBeNull();
   });
 });
+
+describe('the strip as a tablist', () => {
+  it('owns only tabs: a wrapper of a tab is not focusable, which makes it an owned child that is no tab (axe aria-required-children: "div[tabindex]")', () => {
+    mount([session('zsh'), session('bash')]);
+    const list = part(document, 'sessionTabs');
+    expect(list?.getAttribute('role')).toBe('tablist');
+    const wrappers = [...(list?.children ?? [])];
+    expect(wrappers).toHaveLength(2);
+    for (const wrapper of wrappers) {
+      expect(wrapper.getAttribute('role') === 'tab' || (wrapper.getAttribute('role') === null && !wrapper.hasAttribute('tabindex'))).toBe(true);
+      expect(wrapper.querySelectorAll('[role="tab"]')).toHaveLength(wrapper.getAttribute('role') === 'tab' ? 0 : 1);
+    }
+  });
+});
