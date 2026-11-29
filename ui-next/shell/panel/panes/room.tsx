@@ -18,3 +18,15 @@ export const PaneRoomProvider = RoomContext.Provider;
 export function usePaneRoom(): PaneRoom | null {
   return useContext(RoomContext);
 }
+
+/** Where a body is among the panes of its group: its place (from 0) and how many there are. Provided to each body of a group by the deck, and absent for a tool that shows one session. */
+export type PaneSeat = { readonly index: number; readonly count: number };
+
+const SeatContext = createContext<PaneSeat | null>(null);
+// The provider is always there, with `null` for a tool that shows one session: a body whose tree gains a wrapper when its tool is split would be remounted, and its emulator with it.
+
+export const PaneSeatProvider = SeatContext.Provider;
+
+export function usePaneSeat(): PaneSeat | null {
+  return useContext(SeatContext);
+}

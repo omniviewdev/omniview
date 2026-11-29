@@ -220,13 +220,33 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     }
 
     waiting = undefined;
+    // The terminals the host LISTED, whether or not opening them worked: a terminal that is listed is not gone.
+    const listed = new Set<string>();
     for (const target of targets) {
+      if (target.sessionId !== undefined) {
+        listed.add(target.sessionId);
+      }
+
       const held = target.sessionId !== undefined && Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
       if (target.ended === true && !held) {
         continue;
       }
 
       sessions.open(target, { reveal: false });
+    }
+
+    leaveGonePanes(listed);
+  };
+
+  /**
+   * The host has answered and a saved terminal in a pane is not among the ones it listed and has no feed: it is gone (its lease ended, the host restarted), and a pane with nothing in it is no use, so the pane closes and its share goes to the others. Its tab stays, ended, as
+   * the tab of a gone terminal always did. A terminal the host lists whose opening failed is not gone (its pane stays, as before panes). A host that could not answer is not an answer (`findTerminals` leaves the saved tabs as they are), and a terminal the host lists as ended keeps its pane, whose lane offers a restart.
+   */
+  const leaveGonePanes = (listed: ReadonlySet<string>): void => {
+    for (const pane of store.getSnapshot().panes[TERMINAL_TOOL_ID]?.panes ?? []) {
+      if (!listed.has(pane.session) && sessions.feedOf(pane.session) === undefined) {
+        store.leavePane(pane.session);
+      }
     }
   };
 
