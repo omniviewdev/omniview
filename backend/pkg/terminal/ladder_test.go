@@ -54,7 +54,7 @@ func newRecordedLadder() *recordedLadder {
 	r := &recordedLadder{clock: newFakeClock(), exited: make(chan struct{}), checked: make(chan struct{}), present: true, reach: true}
 	r.ladder = &ladder{
 		clock: r.clock, term: HangupTerm, grace: HangupGrace,
-		signal: func(sig syscall.Signal) bool {
+		signal: func(sig syscall.Signal, _ int) bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if r.reach {
@@ -62,11 +62,13 @@ func newRecordedLadder() *recordedLadder {
 			}
 			return r.reach
 		},
-		fallback: func(sig syscall.Signal) {
+		fallback: func(sig syscall.Signal) int {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.via = append(r.via, sig.String())
+			return 0
 		},
+		prime: func() {},
 		empty: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -184,6 +186,7 @@ func (k *kills) all() []string {
 func lineageOn(table *[]procInfo, k *kills) *lineage {
 	l := newLineage(100, 10, nil)
 	l.holders = nil
+	l.tree = nil // the fixtures are whole tables
 	l.list = func() ([]procInfo, bool) { return slices.Clone(*table), true }
 	l.startOf = func(pid int) (uint64, bool) {
 		for _, p := range *table {
@@ -220,7 +223,7 @@ func TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse(t *testing.
 	}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	require.True(t, l.signal(syscall.SIGTERM, true, false))
+	require.True(t, l.signalWith(syscall.SIGTERM, true, false, true, false, 0))
 	// A process of the terminal's own session is signalled once, by its group; one outside it (it called setsid) by its pid alone.
 	want := []string{"-100 15", "-101 15", "-102 15", "200 15", "201 15"}
 	slices.Sort(want)
@@ -237,7 +240,7 @@ func TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid(t *testing
 	}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	require.True(t, l.signal(syscall.SIGHUP, true, false))
+	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 
 	// The shell is gone; the setsid child lives on under init; pid 100 and a pid 201 now belong to strangers; 102 is still there.
 	table = []procInfo{
@@ -247,7 +250,7 @@ func TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid(t *testing
 		{pid: 102, ppid: 1, pgid: 102, session: 100, start: 12},
 	}
 	k.sent = nil
-	require.True(t, l.signal(syscall.SIGKILL, false, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
 	want := []string{"-102 9", "200 9", "201 9"}
 	slices.Sort(want)
 	assert.Equal(t, want, k.all(), "the reused pid 100 is not the shell, and what the child of 200 is, it is by its parent")
@@ -258,14 +261,14 @@ func TestALineageForgetsItsSessionWhenNothingOfItIsLeft(t *testing.T) {
 	table := []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	require.True(t, l.signal(syscall.SIGHUP, true, false))
+	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 	table = nil
-	_, ok := l.refresh(false)
+	_, ok := l.scan(false)
 	require.True(t, ok)
 	table = []procInfo{{pid: 100, ppid: 1, pgid: 100, session: 100, start: 99}, {pid: 101, ppid: 100, pgid: 100, session: 100, start: 100}}
 	k.sent = nil
 	// The stranger's session has the shell's old pid and another start time: it is not the shell, and its session is not trusted.
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Empty(t, k.all(), "a stranger's session that took the id is not signalled")
 }
 
@@ -282,7 +285,7 @@ func TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead(t *tes
 		table = []procInfo{table[0], {pid: 101, ppid: 1, pgid: 101, session: 7, start: 500}}
 		return read, true
 	}
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Equal(t, []string{"-100 9"}, k.all(), "101 was replaced by a stranger: only the shell's group")
 }
 
@@ -296,7 +299,7 @@ func TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn(t *testing.T) {
 	k := &kills{}
 	l := lineageOn(&table, k)
 	l.holders = func() ([]int, uint64) { return []int{300}, 0 }
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Equal(t, []string{"-100 9", "300 9"}, k.all(), "a holder is signalled by its pid, not by its group")
 }
 
@@ -305,7 +308,7 @@ func TestALineageDoesNotTakeAProcessThatHasTheShellsPidButNotItsStartTime(t *tes
 	table := []procInfo{{pid: 100, ppid: 1, pgid: 100, session: 100, start: 99}, {pid: 101, ppid: 100, pgid: 101, session: 100, start: 100}}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Empty(t, k.all())
 }
 
@@ -319,7 +322,7 @@ func TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone(
 	k := &kills{}
 	l := lineageOn(&table, k)
 	l.stableSession = false // the key is a tty's device, which another terminal gets
-	require.True(t, l.signal(syscall.SIGHUP, true, false))
+	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 
 	table = []procInfo{
 		{pid: 101, ppid: 1, pgid: 101, session: 777, start: 11},
@@ -327,7 +330,7 @@ func TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone(
 		{pid: 301, ppid: 300, pgid: 301, session: 777, start: 31},
 	}
 	k.sent = nil
-	require.True(t, l.signal(syscall.SIGKILL, false, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
 	assert.Equal(t, []string{"-101 9"}, k.all(), "only A's survivor: B has the session key now, and is not A")
 }
 
@@ -344,7 +347,7 @@ func TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsSh
 	k := &kills{}
 	l := lineageOn(&table, k)
 	l.holders = func() ([]int, uint64) { return []int{300, 301, 302, 303}, 4000 }
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Equal(t, []string{"-100 9", "302 9"}, k.all())
 }
 
@@ -359,22 +362,22 @@ func TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterIt
 	k := &kills{}
 	l := lineageOn(&table, k)
 	l.stableSession = true
-	require.True(t, l.signal(syscall.SIGHUP, true, false))
+	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 
 	table = []procInfo{
 		{pid: 101, ppid: 1, pgid: 101, session: 100, start: 11},
 		{pid: 150, ppid: 1, pgid: 150, session: 100, start: 15}, // a child of 101 that was handed to init, in the session
 	}
 	k.sent = nil
-	require.True(t, l.signal(syscall.SIGKILL, false, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
 	assert.Equal(t, []string{"-101 9", "-150 9"}, k.all())
 
 	// Once nothing that was seen is left, the session key is nobody's.
 	table = []procInfo{{pid: 151, ppid: 1, pgid: 151, session: 100, start: 16}}
 	k.sent = nil
-	_, ok := l.refresh(false)
+	_, ok := l.scan(false)
 	require.True(t, ok)
-	require.True(t, l.signal(syscall.SIGKILL, false, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
 	assert.Empty(t, k.all(), "no member that was seen is left: the key may be a stranger's")
 }
 
@@ -393,7 +396,7 @@ func TestALineageLooksAtEachProcessRightBeforeItsOwnSignal(t *testing.T) {
 		// The first signal takes a moment, in which 300 is replaced by another process that has its pid.
 		table = []procInfo{table[0], {pid: 300, ppid: 1, pgid: 300, session: 9, start: 999}}
 	}
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Equal(t, []string{"-100 9"}, k.all(), "300 was replaced after the list was made: it is not signalled")
 }
 
@@ -408,7 +411,7 @@ func TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession(t 
 	k := &kills{}
 	l := lineageOn(&table, k)
 	l.holders = func() ([]int, uint64) { return []int{401}, 0 }
-	require.True(t, l.signal(syscall.SIGKILL, true, false))
+	require.True(t, l.signalWith(syscall.SIGKILL, true, false, true, false, 0))
 	assert.Equal(t, []string{"-100 9", "401 9"}, k.all())
 }
 
@@ -421,7 +424,7 @@ func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) 
 	hangupStarted, release := make(chan struct{}), make(chan struct{})
 	inner := r.signal
 	terminateTried, terminateWaits := make(chan struct{}), make(chan struct{})
-	r.signal = func(sig syscall.Signal) bool {
+	r.signal = func(sig syscall.Signal, skip int) bool {
 		switch sig { //nolint:exhaustive // only the two steps that are ordered
 		case syscall.SIGHUP:
 			close(hangupStarted)
@@ -429,7 +432,7 @@ func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) 
 		case syscall.SIGTERM:
 			close(terminateTried)
 		}
-		return inner(sig)
+		return inner(sig, skip)
 	}
 	r.arrived = func(sig syscall.Signal) {
 		if sig == syscall.SIGTERM {
@@ -464,12 +467,12 @@ func TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup(t *t
 	t.Cleanup(r.exit)
 	hangupStarted, release := make(chan struct{}), make(chan struct{})
 	inner := r.signal
-	r.signal = func(sig syscall.Signal) bool {
+	r.signal = func(sig syscall.Signal, skip int) bool {
 		if sig == syscall.SIGHUP {
 			close(hangupStarted)
 			<-release
 		}
-		return inner(sig)
+		return inner(sig, skip)
 	}
 	killWaits := make(chan struct{})
 	r.arrived = func(sig syscall.Signal) {
@@ -484,6 +487,9 @@ func TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup(t *t
 	steps.Add(2)
 	go func() { defer steps.Done(); r.step(syscall.SIGKILL) }()
 	<-killWaits // the kill is the first to ask for its turn
+	// And is given time to be waiting for it before the terminate comes (a wait for something not to happen can only get weaker on a busy
+	// machine, never produce a false alarm).
+	time.Sleep(50 * time.Millisecond)
 	go func() { defer steps.Done(); r.step(syscall.SIGTERM) }()
 	close(release)
 	<-ran
@@ -499,12 +505,12 @@ func TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered(t *testing.T) {
 	r.present = false
 	killStarted, release := make(chan struct{}), make(chan struct{})
 	inner := r.signal
-	r.signal = func(sig syscall.Signal) bool {
+	r.signal = func(sig syscall.Signal, skip int) bool {
 		if sig == syscall.SIGKILL {
 			close(killStarted)
 			<-release
 		}
-		return inner(sig)
+		return inner(sig, skip)
 	}
 	r.run(r.exited)
 	stepped := make(chan struct{})
@@ -566,4 +572,171 @@ func TestALineageThatCannotReadTheTableIsNotEmpty(t *testing.T) {
 	assert.True(t, l.empty(true), "a table that was read and has nothing in it")
 	l.list = func() ([]procInfo, bool) { return nil, false }
 	assert.False(t, l.empty(true), "a table that could not be read says nothing")
+}
+
+// Two scans that overlap: the one that read the table first commits last, and must not take back what the newer one found. A descendant
+// of a process that left the session is found by the newer scan; it then forks a child that outlives it and is handed to init with no
+// descriptor of the terminal: only what the lineage remembers can still name it. The order is forced by the hook between the reading and the
+// lock, not by time.
+func TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}
+	daemon := procInfo{pid: 200, ppid: 100, pgid: 200, session: 200, start: 20} // called setsid
+	child := procInfo{pid: 201, ppid: 200, pgid: 200, session: 200, start: 21}  // a child of the daemon
+	tables := [][]procInfo{
+		{shell, daemon},        // read by the older scan, before the child exists
+		{shell, daemon, child}, // read by the newer scan
+	}
+	reads := 0
+	table := []procInfo{}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	l.list = func() ([]procInfo, bool) {
+		reads++
+		return slices.Clone(tables[reads-1]), true
+	}
+	older := make(chan struct{})
+	release := make(chan struct{})
+	calls := 0
+	l.afterRead = func() {
+		calls++
+		if calls == 1 { // the older scan, between its reading and its lock
+			close(older)
+			<-release
+		}
+	}
+	done := make(chan struct{})
+	go func() { _, _ = l.scan(true); close(done) }()
+	<-older
+	_, ok := l.scan(true) // the newer scan reads after the older one and commits first
+	require.True(t, ok)
+	close(release)
+	<-done
+
+	// The daemon is gone with the shell; its child lives on under init, outside the session, and no descriptor of the terminal is open.
+	table = []procInfo{{pid: 201, ppid: 1, pgid: 200, session: 200, start: 21}}
+	l.list = func() ([]procInfo, bool) { return slices.Clone(table), true }
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
+	assert.Equal(t, []string{"201 9"}, k.all(), "the child that the newer scan found is still the terminal's")
+}
+
+// A table that is partial (a row of the user's own could not be read) is scanned for what it shows: those are signalled, nothing is said
+// of the absence of the rest, and the fallback is still asked for when the shell itself could not be seen.
+func TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}
+	job := procInfo{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11}
+	table := []procInfo{shell, job}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	partial := true
+	l.list = func() ([]procInfo, bool) { return slices.Clone(table), !partial }
+
+	assert.True(t, l.signalWith(syscall.SIGTERM, true, false, true, false, 0), "the shell is in what could be read: nothing more is needed")
+	assert.Equal(t, []string{"-100 15", "-101 15"}, k.all())
+	assert.False(t, l.empty(true))
+	table = []procInfo{}
+	assert.False(t, l.empty(false), "a partial table with nothing in it is not an empty terminal")
+
+	table = []procInfo{job} // the shell's own row is the one that could not be read
+	k.sent = nil
+	assert.False(t, l.signalWith(syscall.SIGTERM, true, false, true, false, 0), "the shell is missing: the fallback is still needed")
+	assert.Equal(t, []string{"-101 15"}, k.all(), "and what could be read was signalled")
+}
+
+// The fallback path continues what it hangs up and terminates, as the listing path does, and does not continue after the kill.
+func TestTheFallbackContinuesAfterHangupAndTerminateAndNotAfterTheKill(t *testing.T) {
+	record := func(sig syscall.Signal, cont bool, group int) []string {
+		var sent []string
+		fallbackSignals(100, group, sig, cont, func(target int, s syscall.Signal) { sent = append(sent, strconv.Itoa(target)+" "+strconv.Itoa(int(s))) })
+		return sent
+	}
+	assert.Equal(t, []string{"-300 1", "-300 18", "100 1", "100 18"}, record(syscall.SIGHUP, true, 300))
+	assert.Equal(t, []string{"-300 15", "-300 18", "100 15", "100 18"}, record(syscall.SIGTERM, true, 300))
+	assert.Equal(t, []string{"-300 9", "100 9"}, record(syscall.SIGKILL, false, 300))
+	assert.Equal(t, []string{"100 1", "100 18"}, record(syscall.SIGHUP, true, 0), "no foreground group of its own: the shell alone")
+}
+
+// The hangup is delivered to the shell and its foreground group at once, before the table is read: a scan that takes its time (a
+// loaded machine, a long table) does not delay the first thing a close does. The test holds the scan and looks for the hangup meanwhile.
+func TestTheHangupIsDeliveredBeforeTheTableIsRead(t *testing.T) {
+	r := newRecordedLadder()
+	t.Cleanup(r.exit)
+	scanning, release := make(chan struct{}), make(chan struct{})
+	inner := r.signal
+	r.signal = func(sig syscall.Signal, skip int) bool {
+		if sig == syscall.SIGHUP {
+			close(scanning)
+			<-release
+		}
+		return inner(sig, skip)
+	}
+	ran := make(chan struct{})
+	go func() { r.run(r.exited); close(ran) }()
+	<-scanning // the scan for the rest has begun and is held
+	r.mu.Lock()
+	hungUp := slices.Contains(r.via, "hangup")
+	r.mu.Unlock()
+	assert.True(t, hungUp, "the shell and its foreground group were hung up before the table was read")
+	assert.Empty(t, r.signals(), "and the table has not been used yet")
+	close(release)
+	<-ran
+}
+
+// The group that was hung up at once is not signalled again by the scan that follows, nor what is in it; the rest of the terminal is.
+func TestALineageLeavesOutTheGroupThatWasSignalledAlready(t *testing.T) {
+	table := []procInfo{
+		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},
+		{pid: 500, ppid: 100, pgid: 500, session: 100, start: 50}, // the foreground group, hung up already
+		{pid: 501, ppid: 500, pgid: 500, session: 100, start: 51},
+		{pid: 102, ppid: 100, pgid: 102, session: 100, start: 12}, // a job
+	}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	require.True(t, l.signalWith(syscall.SIGHUP, true, true, false, false, 500))
+	assert.Equal(t, []string{"-100 1", "-100 18", "-102 1", "-102 18"}, k.all())
+}
+
+// The look at what holds the pts is left out when it is not asked for.
+func TestALineageDoesNotLookAtTheHoldersWhenItIsNotAskedTo(t *testing.T) {
+	table := []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}}
+	looked := 0
+	l := lineageOn(&table, &kills{})
+	l.holders = func() ([]int, uint64) { looked++; return nil, 0 }
+	_, _ = l.scanWith(true, false, false)
+	assert.Zero(t, looked)
+	_, _ = l.scanWith(true, true, false)
+	assert.Equal(t, 1, looked)
+}
+
+// A quick scan reads the shell's descendants and what was seen before, not the table; a table that the quick read cannot give is read
+// whole instead.
+func TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable(t *testing.T) {
+	table := []procInfo{
+		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},
+		{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11},
+	}
+	k := &kills{}
+	l := lineageOn(&table, k)
+	whole, rooted := 0, []int(nil)
+	l.list = func() ([]procInfo, bool) { whole++; return slices.Clone(table), true }
+	l.tree = func(root int, _ []int) ([]procInfo, bool) {
+		rooted = append(rooted, root)
+		return slices.Clone(table), true
+	}
+
+	require.True(t, l.signalWith(syscall.SIGHUP, true, true, false, true, 0))
+	assert.Zero(t, whole, "the table was not read")
+	assert.Equal(t, []int{100}, rooted, "the shell's tree was")
+	assert.Equal(t, []string{"-100 1", "-100 18", "-101 1", "-101 18"}, k.all())
+
+	assert.False(t, l.empty(false) && false)
+	rooted = nil
+	table = nil
+	assert.True(t, l.empty(false), "nothing of the terminal is left, by the quick read")
+	assert.Equal(t, []int{0}, rooted, "the shell is gone: only what was seen is looked at")
+	assert.Zero(t, whole)
+
+	l.tree = func(int, []int) ([]procInfo, bool) { return nil, false }
+	table = []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}}
+	_ = l.signalWith(syscall.SIGHUP, true, true, false, true, 0)
+	assert.Equal(t, 1, whole, "where the kernel cannot give the tree, the table is read")
 }

@@ -332,13 +332,15 @@ func (s *session) hangup(term, grace time.Duration) {
 	}
 	lad := &ladder{
 		clock: s.clock, term: term, grace: grace,
-		signal: func(sig syscall.Signal) bool {
-			return l.signal(sig, shellLives(), sig != syscall.SIGKILL)
+		signal: func(sig syscall.Signal, skipGroup int) bool {
+			// What holds the pts is looked for from the terminate on, and at the hangup only once the shell is gone: while it lives the
+			// session is what holds the terminal, and the pass over every descriptor of the user's processes is the dear half.
+			return l.signalWith(sig, shellLives(), sig != syscall.SIGKILL, sig != syscall.SIGHUP || !shellLives(), sig == syscall.SIGHUP, skipGroup)
 		},
-		fallback: func(sig syscall.Signal) {
-			signalForeground(cmd, master, sig)
-			_ = cmd.Process.Signal(sig)
+		fallback: func(sig syscall.Signal) int {
+			return fallbackGroupAndShell(cmd, master, sig, sig != syscall.SIGKILL)
 		},
+		prime:   func() { _, _ = l.scanWith(shellLives(), false, true) },
 		empty:   func() bool { return l.empty(shellLives()) },
 		kill:    cancel,
 		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
@@ -349,18 +351,47 @@ func (s *session) hangup(term, grace time.Duration) {
 	lad.run(exited)
 }
 
-// signalForeground sends sig to the pty's foreground process group, read now, when that is a group of the shell's session other than
-// the shell's own (the shell is signalled through its handle).
-func signalForeground(cmd *exec.Cmd, master *os.File, sig syscall.Signal) {
+// fallbackGroupAndShell signals the pty's foreground process group, read now, when that is a group of the shell's session other than the
+// shell's own, and the shell (through its handle, which knows when it has been reaped). A stopped process handles neither the hangup nor
+// the terminate until it continues, so cont, true for those two steps and not for the kill, continues them after, as the listing path does.
+// It says which group it signalled (zero: none).
+func fallbackGroupAndShell(cmd *exec.Cmd, master *os.File, sig syscall.Signal, cont bool) int {
+	send := func(target int, signal syscall.Signal) {
+		if target == cmd.Process.Pid {
+			_ = cmd.Process.Signal(signal)
+			return
+		}
+		_ = syscall.Kill(target, signal)
+	}
+	group := ownForegroundOf(cmd, master)
+	fallbackSignals(cmd.Process.Pid, group, sig, cont, send)
+	return group
+}
+
+// ownForegroundOf is the foreground group of the pty when it is a group of the shell's session other than the shell's own, or zero.
+func ownForegroundOf(cmd *exec.Cmd, master *os.File) int {
 	group, err := foregroundGroup(master)
 	if err != nil || group <= 0 {
-		return
+		return 0
 	}
 	shellGroup, err := syscall.Getpgid(cmd.Process.Pid)
 	if err != nil || group == shellGroup || !owns(cmd.Process.Pid, group) {
-		return
+		return 0
 	}
-	_ = syscall.Kill(-group, sig)
+	return group
+}
+
+// fallbackSignals sends sig to the group (when there is one, as a negative target) and to the shell, each followed by a continue when cont.
+func fallbackSignals(shell, group int, sig syscall.Signal, cont bool, send func(target int, sig syscall.Signal)) {
+	for _, target := range []int{-group, shell} {
+		if target == 0 {
+			continue
+		}
+		send(target, sig)
+		if cont {
+			send(target, syscall.SIGCONT)
+		}
+	}
 }
 
 // owns reports whether a process group belongs to the session of the shell with this pid. The foreground group of the session's pty

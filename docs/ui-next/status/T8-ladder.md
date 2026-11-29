@@ -51,37 +51,37 @@ Pull request: https://github.com/omniviewdev/omniview/pull/834 (its body has the
 
 ## Controls, both halves (AGENTS rule 28; the method of #838)
 
-`bash docs/ui-next/status/T8-ladder/mutations.sh.txt` (33 controls; Linux, go1.27.4, `go test -short` on the whole package, as CI runs it). (a) = the named tests fail by their assertion and nothing undeclared fails (a co-guard is declared as the 6th member of a control). (b) = with the named tests and the co-guards skipped (`go test -skip`) the package passes: the fault goes undetected. A build failure, panic, race or timeout is refused, a control whose named tests do not fail is vacuous, and the script's status is nonzero otherwise. Run in four parts with `ONLY=` (the tool's time limit, load average 12 to 25); every one of the 33 ended `OK` at the head that carries this table (no code changed after the runs: the commit adds the script, this file and the replies).
+`bash docs/ui-next/status/T8-ladder/mutations.sh.txt` (45 controls; Linux, go1.27.4, `go test -short` on the whole package, as CI runs it). (a) = the named tests fail by their assertion and nothing undeclared fails (a co-guard is declared as the 6th member of a control). (b) = with the named tests and the co-guards skipped (`go test -skip`) the package passes: the fault goes undetected. A build failure, panic, race or timeout is refused, a run killed by a signal is inconclusive, a control whose named tests do not fail is vacuous, and the script's status is nonzero otherwise. Each invocation has its own scratch directory. Run in several parts with `ONLY=` (the tool's time limit; load average 5 to 25); every one of the 45 ended `OK` on the code of this head (the last parts re-ran the controls whose declarations or faults were corrected; no code changed between the runs).
 
-Four tests of the package fail by themselves on main with no fault in and are skipped in every run: the two of #838 and two of `channel_marks_test.go` (`TestAReplayGivesTheSameMarksAtTheSameOffsets` failed 6 of 400 runs and `TestTheRecordIsReadByItsCapabilityWithOffsetsExitStatusDirectoryAndTimes` 3 of 400, `-short -count=400`, on a clean worktree of `origin/main` `875f4da2a`). They are not fixed here.
+Five tests of the package fail by themselves on main with no fault in and are skipped in every run: the two of #838, the two of `channel_marks_test.go` (`TestAReplayGivesTheSameMarksAtTheSameOffsets` 6 of 400 runs, `TestTheRecordIsReadByItsCapabilityWithOffsetsExitStatusDirectoryAndTimes` 3 of 400, `-short -count=400`, clean worktree of `origin/main` `875f4da2a`) and `TestAnEmptyLineAndACtrlCAtThePromptMakeNoCommand` (1 of 30 on origin/main and 1 of 30 here, 20 s, "no prompt after Ctrl-C"). They are not fixed here.
 
-Co-guards are counted in the fourth column (a co-guard is allowed to fail, never required to); the ones with many are the faults at the centre of the ladder (`signalled-twice`, `snapshot-forgets-its-session`, `no-group-kill`, `master-never-closed`).
+Co-guards are counted in the fourth column (a co-guard is allowed to fail, never required to).
 
 | Control | Named test(s) that went red | Co-guards that also went red | (a) | (b) |
 |---|---|---|---|---|
 | `no-terminate-step` | `TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace`, `TestTheLadderSendsHangupAtOnceTerminateAtItsInstantAndKillAtTheGraceAndNotBefore` | 4 | red | pass |
-| `kill-at-the-term-instant` | `TestTheLadderSendsHangupAtOnceTerminateAtItsInstantAndKillAtTheGraceAndNotBefore` | 5 | red | pass |
+| `kill-at-the-term-instant` | `TestTheLadderSendsHangupAtOnceTerminateAtItsInstantAndKillAtTheGraceAndNotBefore` | 4 | red | pass |
 | `ladder-stops-with-the-shell` | `TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone`, `TestALadderWhoseShellEndedWithNothingLeftStopsItsTimersAndSendsNothingMore`, `TestALadderWhoseShellEndedWithAProcessLeftStillTerminatesAndKillsIt` | 5 | red | pass |
-| `no-session-scan` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone` | - | red | pass |
+| `no-session-scan` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone` | 1 | red | pass |
 | `reused-pid-trusted` | `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid` | - | red | pass |
 | `shell-start-ignored` | `TestALineageDoesNotTakeAProcessThatHasTheShellsPidButNotItsStartTime` | 1 | red | pass |
-| `signalled-twice` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse` | 8 | red | pass |
+| `signalled-twice` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse` | 11 | red | pass |
 | `no-identity-recheck` | `TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead` | 1 | red | pass |
 | `session-trusted-when-empty` | `TestALineageForgetsItsSessionWhenNothingOfItIsLeft` | - | red | pass |
-| `no-holder-scan` | `TestTheCloseLadderKillsADaemonThatLeftEveryGroupButStillHoldsTheTerminal`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn` | 2 | red | pass |
+| `no-holder-scan` | `TestTheCloseLadderKillsADaemonThatLeftEveryGroupButStillHoldsTheTerminal`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn` | 3 | red | pass |
 | `shutdown-does-not-wait` | `TestShutdownWaitsForTheLadderAndEndsWhatOutlivesItsShell` | 1 | red | pass |
-| `no-descendants` | `TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone` | 2 | red | pass |
-| `no-group-kill` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone`, `TestALineageLooksAtEachProcessRightBeforeItsOwnSignal`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession` | - | red | pass |
-| `master-never-closed` | `TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess` | 3 | red | pass |
-| `holders-by-device-number-only` | `TestTheCloseLadderLeavesAProcessThatHoldsTheSameNumberInAnotherDevptsInstance`, `TestScanHoldersComparesTheDeviceAndNotTheTextOfTheLink` | - | red | pass |
+| `no-descendants` | `TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGone` | 3 | red | pass |
+| `no-group-kill` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageAfterItsShellIsReapedKeepsWhatItSawAndNeverATakenPid`, `TestALineageDoesNotSignalAProcessThatWasReplacedAfterTheTableWasRead`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone`, `TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell`, `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone`, `TestALineageLooksAtEachProcessRightBeforeItsOwnSignal`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession`, `TestALineageLeavesOutTheGroupThatWasSignalledAlready` | 2 | red | pass |
+| `master-never-closed` | `TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess` | 2 | red | pass |
+| `holders-by-device-number-only` | `TestScanHoldersComparesTheDeviceAndNotTheTextOfTheLink` | - | red | pass |
 | `holder-of-another-terminal-taken` | `TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts`, `TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell` | - | red | pass |
 | `session-key-kept-after-the-shell` | `TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone` | 1 | red | pass |
 | `term-at-1400ms` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | - | red | pass |
 | `grace-at-1s` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | - | red | pass |
 | `kill-at-the-term-instant-in-hangup` | `TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse` | 2 | red | pass |
 | `rungs-not-ordered` | `TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered` | 1 | red | pass |
-| `unreadable-table-is-empty` | `TestALineageThatCannotReadTheTableIsNotEmpty` | - | red | pass |
-| `group-of-a-holder-signalled` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession` | 2 | red | pass |
+| `unreadable-table-is-empty` | `TestALineageThatCannotReadTheTableIsNotEmpty` | 1 | red | pass |
+| `group-of-a-holder-signalled` | `TestALineageSignalsTheSessionAndTheTreeAndByGroupAndNothingElse`, `TestALineageTakesAProcessThatHoldsTheTerminalForItsOwn`, `TestALineageDoesNotSignalTheGroupOfAHolderThatIsNotInTheTerminalsSession` | 3 | red | pass |
 | `identity-looked-at-once` | `TestALineageLooksAtEachProcessRightBeforeItsOwnSignal` | - | red | pass |
 | `stable-session-ignored` | `TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone` | - | red | pass |
 | `ladder-book-not-read` | `TestShutdownWaitsForALadderWhoseSessionHasLeftTheTable` | 1 | red | pass |
@@ -89,9 +89,32 @@ Co-guards are counted in the fourth column (a co-guard is allowed to fail, never
 | `kill-overtakes-the-terminate` | `TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup` | - | red | pass |
 | `observer-stops-without-the-delivery-lock` | `TestALadderThatIsDoneWaitsForTheStepThatIsBeingDelivered` | - | red | pass |
 | `unsupported-listing-keeps-the-ladder` | `TestALineageWhereProcessesCannotBeListedIsEmptyWhenTheShellHasEnded` | - | red | pass |
-| `snapshot-forgets-its-session` | `TestASnapshotKeepsTheSessionItWasJudgedBy` | 9 | red | pass |
+| `snapshot-forgets-its-session` | `TestASnapshotKeepsTheSessionItWasJudgedBy` | 12 | red | pass |
 | `zombie-in-the-table` | `TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped` | - | red | pass |
-| `unreadable-row-skipped` | `TestTheProcessTableIsIncompleteWhenARowCannotBeRead` | - | red | pass |
+| `stale-scan-commits` | `TestAScanThatReadTheTableFirstAndCommitsLastDoesNotTakeBackWhatANewerScanFound` | - | red | pass |
+| `partial-table-is-empty` | `TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty` | - | red | pass |
+| `partial-table-without-the-shell-needs-no-fallback` | `TestAPartialTableIsSignalledForWhatItShowsAndNeverSaysTheTerminalIsEmpty` | - | red | pass |
+| `fallback-does-not-continue` | `TestTheFallbackContinuesAfterHangupAndTerminateAndNotAfterTheKill` | - | red | pass |
+| `foreign-unreadable-row-makes-the-table-partial` | `TestTheProcessTableIsIncompleteWhenARowCannotBeRead` | - | red | pass |
+| `own-unreadable-row-leaves-the-table-whole` | `TestTheProcessTableIsIncompleteWhenARowCannotBeRead` | - | red | pass |
+| `hangup-after-the-table` | `TestTheHangupIsDeliveredBeforeTheTableIsRead` | - | red | pass |
+| `hung-up-group-signalled-again` | `TestALineageLeavesOutTheGroupThatWasSignalledAlready` | - | red | pass |
+| `holders-looked-at-always` | `TestALineageDoesNotLookAtTheHoldersWhenItIsNotAskedTo` | - | red | pass |
+| `slave-closed-never-reported` | `TestThePtyMasterSaysWhenNoProcessHoldsTheSlave` | - | red | pass |
+| `denied-row-makes-the-table-partial` | `TestTheProcessTableSkipsARowThatIsDeniedAndStaysWhole` | - | red | pass |
+| `quick-scan-reads-the-table` | `TestAQuickScanReadsTheShellsTreeAndWhatWasSeenAndNotTheWholeTable` | - | red | pass |
+| `tree-misses-the-children` | `TestTheTreeOfAShellIsTheShellItsJobsAndTheirChildren` | 1 | red | pass |
+
+## Package time and close latency (round 6)
+
+- Time from the start of a close to the hangup reaching a program that traps it (a bash script in a real terminal, 7 closes): before this round (`60ee284b2`) median 65 ms (55 to 78 ms), after median 3.7 ms (max 6.3 ms): the hangup is sent to the shell and its foreground group at once, after a look at the shell's own tree (a few rows), and not after a read of the whole table (one read of it: 16 to 21 ms here, with load).
+- CPU of `TestALateCreditOfAClosedSession...` (2,000 shell closes), `user + sys`, same machine: main 4.3 s (wall 2.6 to 3.0 s); `60ee284b2` 80 to 98 s (wall 19 s); this head 8.7 to 9.3 s (wall 4.4 to 4.8 s).
+- Package (no `-short`, `-count=1`), load average 15: no race 204 s; with `-race` 310 s (package and `plugin/exec` together 323 s). Before this round: about 1,200 to 2,000 s without race for `-count=3` (400 to 700 s per run) and 800 s with race.
+- How: the hangup goes first; the steps that need the process table read, for the first hangup and for the end-of-close check, only the shell's descendants through the kernel's list of children (`/proc/<pid>/task/<tid>/children`), what was seen before and what holds the pts; the terminate and the kill read the whole table; the look at who holds the pts begins with one system call (`poll` on the master: a hangup says nothing holds the slave) and reads the descriptors only when something does; and it is left out of the first hangup while the shell lives. Limit, stated: a process of the session that is not a descendant of the shell (orphaned before the close), holds no descriptor of the terminal and was not seen before is found only by the terminate and the kill steps, and not at all when the end-of-close check finds nothing left and stops the ladder before them.
+
+## hidepid=1
+
+A real proc mount was exercised by hand: `unshare -rmpf sh -c 'mount -t proc -o hidepid=1 proc /proc && /tmp/new.test -test.run "TestTheCloseLadder|TestShutdown|TestTheProcessTable|TestTheTree|TestAThousand|TestTheHangup"'`: all passed, including the background job, the `setsid` child and the daemon holding the pts (the 1,000-cycle test took 1.6 s there). Not proven: that the kernel applied hidepid (it does not show the option in `/proc/mounts` in that namespace), and the denial of another user's rows, because the namespace has one user (`newuidmap` is not installed, so no second uid can be mapped). That part is tested with a parameter (`readTable(root, uid)`) and with a directory the test user cannot enter (EACCES; skipped as root).
 
 ## Not verified
 

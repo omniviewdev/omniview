@@ -60,39 +60,53 @@ func exited(state byte) bool { return state == 'Z' || state == 'X' || state == '
 
 // processTable lists the processes from /proc, with the parent, group, session and start time of each: the fields after the command
 // name in /proc/<pid>/stat (the name is in parentheses and may hold anything, so the line is read from its last parenthesis). Processes
-// that have exited are left out. A listing is complete or it is not given: a process that is gone by the time its row is read is
-// skipped, any other row that cannot be read or understood makes the table incomplete (false), so that the caller does not take the
-// absence of a row for the absence of a process.
-func processTable() ([]procInfo, bool) { return readTable("/proc") }
+// that have exited are left out. The second result says that the table is whole: a process that is gone by the time its row is read is
+// skipped, and so is a row of another user's that cannot be read (a /proc mounted with hidepid shows the directory and denies what is in
+// it); a row of the user's own that cannot be read or understood makes the table partial: what could be read is still returned, with
+// false. A listing that could not be made at all is nil and false.
+func processTable() ([]procInfo, bool) { return readTable("/proc", os.Getuid()) }
 
-// readTable is processTable of a /proc at root.
-func readTable(root string) ([]procInfo, bool) {
+// readTable is processTable of a /proc at root, for the processes of the user uid.
+func readTable(root string, uid int) ([]procInfo, bool) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, false
 	}
 	table := make([]procInfo, 0, len(entries))
+	complete := true
 	for _, entry := range entries {
 		pid, convErr := strconv.Atoi(entry.Name())
 		if convErr != nil {
 			continue
 		}
-		raw, readErr := os.ReadFile(root + "/" + entry.Name() + "/stat")
-		if readErr != nil {
-			if errors.Is(readErr, fs.ErrNotExist) || errors.Is(readErr, syscall.ESRCH) {
-				continue
-			}
-			return nil, false
+		dir := root + "/" + entry.Name()
+		raw, readErr := os.ReadFile(dir + "/stat")
+		var p procInfo
+		ok := readErr == nil
+		if ok {
+			p, ok = parseStat(pid, raw)
+		} else if errors.Is(readErr, fs.ErrNotExist) || errors.Is(readErr, syscall.ESRCH) || errors.Is(readErr, fs.ErrPermission) {
+			// Gone, or denied: with hidepid the directories of other users' processes are listed and what is in them is not, and the
+			// user's own are always readable.
+			continue
 		}
-		p, ok := parseStat(pid, raw)
 		if !ok {
-			return nil, false
+			if ownedBy(dir, uid) {
+				complete = false
+			}
+			continue
 		}
 		if !exited(p.state) {
 			table = append(table, p)
 		}
 	}
-	return table, true
+	return table, complete
+}
+
+// ownedBy says whether the directory is the user's: what cannot be read of a process that is not is not the terminal's to miss.
+func ownedBy(dir string, uid int) bool {
+	var info unix.Stat_t
+	return unix.Stat(dir, &info) != nil || int(info.Uid) == uid
 }
 
 // processStart is the start time of one process: with its pid it names the process for good.
@@ -125,6 +139,14 @@ func ttyNumber(rdev uint64) uint64 {
 	return (minor & lowMinor) | (major << majorShift) | ((minor &^ lowMinor) << highMinorShift)
 }
 
+// slaveClosed says that no process holds the slave of the pty any longer: the master then reports a hangup (the kernel's "other end
+// closed"). It is one system call, against a pass over the descriptors of every process of the user.
+func slaveClosed(fd int) bool {
+	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN, Revents: 0}} //nolint:gosec // a descriptor fits int32
+	n, err := unix.Poll(poll, 0)
+	return err == nil && n > 0 && poll[0].Revents&unix.POLLHUP != 0
+}
+
 // slaveOf is the device of the slave of the pty whose master descriptor is fd: the peer of the master when the kernel can give it
 // (TIOCGPTPEER, Linux 4.13), otherwise the path of its number in this namespace's /dev/pts.
 func slaveOf(fd int) (fileID, bool) {
@@ -150,6 +172,9 @@ func ptyHolders(master *os.File) ([]int, uint64) {
 	var holders []int
 	var tty uint64
 	_ = control(master, func(fd int) error {
+		if slaveClosed(fd) {
+			return nil
+		}
 		slave, ok := slaveOf(fd)
 		if !ok {
 			return nil
@@ -198,4 +223,85 @@ func scanHolders(root string, want fileID, deviceAt func(path string) (fileID, b
 		}
 	}
 	return holders
+}
+
+// treeRows reads the rows of root (zero: none) and everything that descends from it, and of the pids in extra and what descends from
+// them, through the kernel's list of the children of each task (/proc/<pid>/task/<tid>/children): the work of a close is then the size of
+// the terminal and not the size of the machine. It says nil and false where the kernel does not keep that list, or the tree is
+// unreasonably large, and the caller reads the whole table.
+func treeRows(root int, extra []int) ([]procInfo, bool) {
+	const limit = 2048
+	queue := make([]int, 0, 1+len(extra))
+	if root > 0 {
+		queue = append(queue, root)
+	}
+	queue = append(queue, extra...)
+	seen := make(map[int]struct{}, len(queue))
+	rows := make([]procInfo, 0, len(queue))
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if _, done := seen[pid]; done {
+			continue
+		}
+		seen[pid] = struct{}{}
+		if len(seen) > limit {
+			return nil, false
+		}
+		row, found, ok := rowOfPid(pid)
+		if !ok {
+			return nil, false
+		}
+		if !found {
+			continue
+		}
+		if !exited(row.state) {
+			rows = append(rows, row)
+		}
+		kids, ok := childrenOfPid(pid)
+		if !ok {
+			return nil, false
+		}
+		queue = append(queue, kids...)
+	}
+	return rows, true
+}
+
+// rowOfPid reads the row of one process: found is false for one that is gone or denied, ok false for one that could not be understood.
+func rowOfPid(pid int) (procInfo, bool, bool) {
+	none := procInfo{pid: 0, ppid: 0, pgid: 0, session: 0, start: 0, tty: 0, state: 0}
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) || errors.Is(err, fs.ErrPermission) {
+			return none, false, true
+		}
+		return none, false, false
+	}
+	row, ok := parseStat(pid, raw)
+	return row, ok, ok
+}
+
+// childrenOfPid reads the children of every task of a process. It says false where the kernel keeps no list of them.
+func childrenOfPid(pid int) ([]int, bool) {
+	dir := "/proc/" + strconv.Itoa(pid)
+	tasks, err := os.ReadDir(dir + "/task")
+	if err != nil {
+		return nil, true
+	}
+	var kids []int
+	for _, task := range tasks {
+		raw, readErr := os.ReadFile(dir + "/task/" + task.Name() + "/children")
+		if readErr != nil {
+			if errors.Is(readErr, fs.ErrNotExist) && task.Name() == strconv.Itoa(pid) {
+				return nil, false // no CONFIG_PROC_CHILDREN
+			}
+			continue
+		}
+		for _, field := range strings.Fields(string(raw)) {
+			if child, convErr := strconv.Atoi(field); convErr == nil {
+				kids = append(kids, child)
+			}
+		}
+	}
+	return kids, true
 }

@@ -17,3 +17,6 @@ func processTable() ([]procInfo, bool) { return nil, false }
 func processStart(int) (uint64, bool) { return 0, false }
 
 func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
+
+// treeRows: the system is not asked for a shell's descendants alone here, and a scan reads the whole table (see lineage.tree).
+func treeRows(int, []int) ([]procInfo, bool) { return nil, false }

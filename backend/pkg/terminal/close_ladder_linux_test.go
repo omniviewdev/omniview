@@ -444,10 +444,18 @@ time.sleep(600)
 	}
 	pid := pidIn(t, pidFile)
 
-	closed := startClose(t, m, clock, info.ID)
+	// Nothing of this terminal is left once its shell is gone, so its ladder may stop before a poll could see a step on the clock: the
+	// close is not waited for by its steps.
+	closed := make(chan error, 1)
+	go func() { closed <- m.CloseSession(info.ID) }()
 	requireGone(t, info.PID, "the shell")
-	require.NoError(t, <-closed)
 	clock.Advance(HangupGrace)
+	select {
+	case closeErr := <-closed:
+		require.NoError(t, closeErr)
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the close did not return")
+	}
 	assert.False(t, ended(pid), "the process of another devpts instance, which holds a pts of the same number, was ended")
 }
 
@@ -513,8 +521,9 @@ func TestScanHoldersComparesTheDeviceAndNotTheTextOfTheLink(t *testing.T) {
 func TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped(t *testing.T) {
 	dir := t.TempDir()
 	childFile := filepath.Join(dir, "child")
-	// The outer shell becomes `sleep`, which never waits: its child, which writes its pid and exits, stays a zombie.
-	holder := exec.Command("sh", "-c", "sh -c 'echo $$ > "+childFile+"' & exec sleep 60026")
+	// The outer shell becomes `sleep`, which never waits: its child, which writes its pid and exits, stays a zombie. The shell's text is
+	// fixed and the file is its argument (a path with a space in it stays one word).
+	holder := exec.Command("sh", "-c", `sh -c 'echo $$ > "$1"' sh "$1" & exec sleep 60026`, "sh", childFile)
 	require.NoError(t, holder.Start())
 	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
 	child := pidIn(t, childFile)
@@ -527,7 +536,7 @@ func TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped(t *testing.
 	assert.True(t, slices.ContainsFunc(table, func(p procInfo) bool { return p.pid == holder.Process.Pid }), "the live parent is")
 }
 
-// A process whose row cannot be read is not a process that is not there: the table is then incomplete, so that the ladder falls back to
+// A process of the user's own whose row cannot be read is not a process that is not there: the table is then partial, so that the ladder falls back to
 // the shell and the foreground group, while a process that has gone is skipped. (A directory where the stat file should be cannot be
 // read by anyone, whatever user the test runs as.)
 func TestTheProcessTableIsIncompleteWhenARowCannotBeRead(t *testing.T) {
@@ -536,13 +545,20 @@ func TestTheProcessTableIsIncompleteWhenARowCannotBeRead(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "1"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "1", "stat"), []byte(row), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "2"), 0o700)) // a process that is gone: no stat file in its directory
-	table, ok := readTable(root)
-	require.True(t, ok, "a process that has gone is skipped")
+	uid := os.Getuid()
+	table, complete := readTable(root, uid)
+	require.True(t, complete, "a process that has gone is skipped")
 	assert.Len(t, table, 1)
 
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "3", "stat"), 0o700)) // a row that is there and cannot be read
-	_, ok = readTable(root)
-	assert.False(t, ok, "a row that cannot be read makes the table incomplete")
+	table, complete = readTable(root, uid)
+	assert.False(t, complete, "a row of the user's own that cannot be read makes the table partial")
+	assert.Len(t, table, 1, "and what could be read is still given")
+
+	// With /proc mounted hidepid=1 another user's directory is shown and what is in it is denied: it is not the terminal's to miss.
+	table, complete = readTable(root, uid+1)
+	assert.True(t, complete, "a row that cannot be read and is not the user's own leaves the table whole")
+	assert.Len(t, table, 1)
 }
 
 // The state letter of a row is kept, and the letters of a process that has exited are told from the others.
@@ -552,4 +568,74 @@ func TestAStatRowKeepsItsStateAndAZombieIsExited(t *testing.T) {
 	assert.Equal(t, byte('Z'), p.state)
 	assert.True(t, exited(p.state))
 	assert.False(t, exited('S'))
+}
+
+// The master of a pty says when nothing holds the slave any longer (a hangup): one system call that tells a close with nothing left to find
+// from one that has to look at every descriptor of the user's processes.
+func TestThePtyMasterSaysWhenNoProcessHoldsTheSlave(t *testing.T) {
+	master, slave, err := pty.Open()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = master.Close() })
+	closedWhile := true
+	require.NoError(t, control(master, func(fd int) error { closedWhile = slaveClosed(fd); return nil }))
+	assert.False(t, closedWhile, "the slave is open")
+	require.NoError(t, slave.Close())
+	afterwards := false
+	require.NoError(t, control(master, func(fd int) error { afterwards = slaveClosed(fd); return nil }))
+	assert.True(t, afterwards, "nothing holds the slave")
+	holders, _ := ptyHolders(master)
+	assert.Empty(t, holders)
+}
+
+// A row that cannot be read for want of permission is another user's (with hidepid the directories of their processes are listed and what
+// is in them is denied): skipped, and the table stays whole. (A user that owns the file is never denied, so the test is for a user that is
+// not root.)
+func TestTheProcessTableSkipsARowThatIsDeniedAndStaysWhole(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every row: not run as root")
+	}
+	root := t.TempDir()
+	row := "1 (init) S 0 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 100 0 0"
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "1"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "1", "stat"), []byte(row), 0o600))
+	denied := filepath.Join(root, "2")
+	require.NoError(t, os.MkdirAll(denied, 0o700))
+	require.NoError(t, os.Chmod(denied, 0)) // listed, and nothing in it can be reached
+	t.Cleanup(func() { _ = os.Chmod(denied, 0o700) })
+	table, complete := readTable(root, os.Getuid())
+	assert.True(t, complete, "a row that is denied is not the user's own")
+	assert.Len(t, table, 1)
+}
+
+// The tree of a process as the kernel keeps it: a shell, its job, and the job's child, and nothing else of the machine.
+func TestTheTreeOfAShellIsTheShellItsJobsAndTheirChildren(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pids")
+	shell := exec.Command("sh", "-c", `sh -c 'sleep 60028 & echo $$ $! > "$1"; wait' sh "$1" & wait`, "sh", pidFile)
+	require.NoError(t, shell.Start())
+	t.Cleanup(func() { _ = shell.Process.Kill(); _ = shell.Wait() })
+	var job, sleep int
+	require.Eventually(t, func() bool {
+		f := strings.Fields(strings.Join(fileLines(pidFile), " "))
+		if len(f) != 2 {
+			return false
+		}
+		job, _ = strconv.Atoi(f[0])
+		sleep, _ = strconv.Atoi(f[1])
+		return job > 0 && sleep > 0
+	}, settle, 5*time.Millisecond)
+	t.Cleanup(func() { _ = syscall.Kill(sleep, syscall.SIGKILL) })
+	rows, ok := treeRows(shell.Process.Pid, nil)
+	require.True(t, ok)
+	var pids []int
+	for _, p := range rows {
+		pids = append(pids, p.pid)
+	}
+	slices.Sort(pids)
+	want := []int{shell.Process.Pid, job, sleep}
+	slices.Sort(want)
+	assert.Equal(t, want, pids)
+	extra, ok := treeRows(0, []int{sleep})
+	require.True(t, ok)
+	assert.Len(t, extra, 1, "a pid that was seen before is a row of its own")
 }
