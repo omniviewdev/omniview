@@ -129,7 +129,7 @@ export type Terminals = {
   readonly store: PanelStore;
   /**
    * Starts listening to the panel, asks the host for the terminals that were left for this window (`TerminalsOptions.restore`, once for the life of the window, however many times it attaches) and listens for the page going
-   * away. Returns what stops it (the window is going): a terminal that can be left is left to live out its lease, and the others are closed. A terminal whose tab the person closes is closed.
+   * away (`pagehide`) and for the page coming back from the back-forward cache (`pageshow` with `persisted`: the terminals it left are attached again). Returns what stops it (the window is going): a terminal that can be left is left to live out its lease, and the others are closed. A terminal whose tab the person closes is closed.
    */
   readonly attach: () => () => void;
   /** Takes the keys of a terminal that has the focus from the window: Command K clears it, and is also the palette's chord. Returns what stops listening. It must be called before the window's own listeners are added: a key goes to them in that order. */
@@ -291,7 +291,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
       return answered(asked).then((busy) => {
         // An `idle` is true of the moment the host looked, and typing may have started a program since or not have reached the shell yet. It is not one to close on unless the feed says that nothing was typed meanwhile (it counts
         // the calls of the typing, and none came) and that nothing was on its way, when the host was asked or now: then it is the general question, as for a host that cannot tell.
-        const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false);
+        const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false || sessions.feedOf(id) !== feed);
         return closeQuestionOf(sessions.recordOf(id)?.snapshot, doubtful ? { state: 'unknown' } : busy);
       });
     },
@@ -356,6 +356,14 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
       };
 
       window.addEventListener('pagehide', hide);
+      // A page restored from the back-forward cache is the page that had left its terminals at `pagehide`, and no load follows to find them: they are attached again, as a reload attaches what it finds. A first load is not one (`persisted` is false).
+      const show = (event: PageTransitionEvent): void => {
+        if (event.persisted) {
+          sessions.resume();
+        }
+      };
+
+      window.addEventListener('pageshow', show);
       // A terminal whose watcher was lost cannot be told when it is free: when the person comes back to the tab the host is asked, once, with no timer.
       const shown = (): void => {
         if (document.visibilityState === 'visible') {
@@ -376,6 +384,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         on = false;
         attached -= 1;
         window.removeEventListener('pagehide', hide);
+        window.removeEventListener('pageshow', show);
         document.removeEventListener('visibilitychange', shown);
         stop();
       };
