@@ -1,4 +1,5 @@
-// The process behind the seam's connections fixture (`fixture-f-conn`, ui-next/plugins/fixture/build.mjs, `buildConnectionsProcess`): a plugin backend with a `resource` capability that serves TWO connections,
+// The process behind the seam's connections fixture (`fixture-f-conn`, ui-next/plugins/fixture/build.mjs, `buildConnectionsProcess`) and behind the owner of the extension pair (`fixture-x-owner`, `writeExtensionPair`, which needs a connection to place its
+// points in): a plugin backend with a `resource` capability that serves TWO connections,
 // so that the checks of the connection picker, the Home page and the palette have real connections to list, start and fail to start, in the real host. Each says a `Description` besides its name (the SDK's secondary
 // text for a connection: the host lists the whole connection, and its Home and its picker draw the line under the name); `src/connection.test.ts` holds the page's copy of every fact stated here to this file.
 //
@@ -30,8 +31,15 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// pluginID is the fixture plugin this process belongs to: the SDK refuses to start when it is not the id in the plugin.yaml next to the binary.
-const pluginID = "fixture-f-conn"
+// pluginID is the plugin this process belongs to: the name of the directory it is installed in (`<id>/bin/plugin`), which the SDK holds to the id in the plugin.yaml next to the binary and refuses to start without.
+func pluginID() string {
+	executable, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+
+	return filepath.Base(filepath.Dir(filepath.Dir(executable)))
+}
 
 const (
 	northID = "north-57a082bd74"
@@ -104,7 +112,7 @@ func main() {
 	}
 	defer controller.Close()
 
-	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID})
+	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID()})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
 	// Reports the activity the check scripts in the file `activity-script`, once the host has bound the reporter.
 	defer activityscript.Start(plugin.Activities())()
@@ -170,7 +178,7 @@ func catalog(ctx context.Context, request resource.CatalogRequest) (resource.Cat
 	if itemsOf(request.Route.Connection) == nil {
 		return resource.Catalog{}, resource.NewError("NOT_FOUND", "unknown connection")
 	}
-	return resource.Catalog{Provider: pluginID, Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
+	return resource.Catalog{Provider: pluginID(), Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
 		Type: resourceType, DisplayName: "Items",
 		Representations: []resource.Representation{representation()}, DefaultRepresentation: "native",
 		Capabilities: []resource.Capability{{Operation: resource.OperationEnumerate}, {Operation: resource.OperationGet}},

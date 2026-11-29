@@ -1,0 +1,155 @@
+// The one pair of plugins that the extension tests use: an owner that publishes five points from a small npm contract package, and a route-less contributor that binds every kind of offer to them. The packager's own
+// test (../extensions-v1.test.ts) builds it in a temporary directory, and the seam check (ui-next/plugins/fixture/build.mjs) builds the same sources into installed plugins for the real host, so that what the packager accepts
+// is what the host is shown. Test-only: nothing here is published (`files` of the package) or imported by a product build.
+//
+// Only erasable TypeScript, and no import of the package's own source: Node runs this file as it is, and the caller hands in the plugin it builds with (`omniviewExtensionsV1`, from the source in the packager's test and
+// from the built package in the seam).
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import ts from 'typescript';
+import { build, type Plugin } from 'vite';
+
+export const OWNER = 'fixture-x-owner';
+export const PEER = 'fixture-y-peer';
+export const POINTS = '@fixture/owner-points';
+export const SDK = '@omniviewdev/runtime/ui/extensions/v1';
+
+/**
+ * How the owner's `legacy` point defines its fields. `original` is the first release of the contract. `widened` is a later minor of the same major that adds one field (`unit`): the protocol ID is the same and its
+ * definition is not, so a contributor built against `original` is incompatible with the owner of `widened`, and the host refuses that one binding and no other.
+ */
+export type Legacy = 'original' | 'widened';
+
+const require = createRequire(import.meta.url);
+export const read = (file: string): string => readFileSync(file, 'utf8');
+export const write = (file: string, text: string): void => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+export const json = (file: string, value: unknown): void => {
+  write(file, JSON.stringify(value));
+};
+/** Where the packed packages of a base directory are installed: the directory every project made under it resolves them from. */
+export const modulesOf = (base: string): string => path.join(base, 'node_modules');
+
+/** Install the actual npm tarball, without network, install scripts, workspace links or tsconfig path aliases. */
+function pack(base: string, root: string, name: string): void {
+  const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', base], { cwd: root, encoding: 'utf8' }));
+  const target = path.join(modulesOf(base), name);
+  mkdirSync(target, { recursive: true });
+  execFileSync('tar', ['-xzf', path.join(base, packed[0].filename), '-C', target, '--strip-components=1']);
+}
+
+const declarations = (legacy: Legacy) => `import { defineRead, defineProtocol, definePoint, utilizationV1 } from '${SDK}';
+const fields = { kind: 'string', manager: 'string' } as const;
+const workload = { fields, optional: ['manager'] } as const;
+export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
+  label: 'Context actions', placement: 'context-menu' });
+export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/sidebar@1', { kind: 'view', fields: {} }), {
+  label: 'Sidebar tools', placement: 'sidebar' });
+const related = defineRead('${OWNER}/edges@1', {row: {name: 'string'}});
+export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload, read: related}), {
+  label: 'Detail tabs', placement: 'detail-tab' });
+export const cpu = definePoint('${OWNER}', 'cpu', utilizationV1, {label: 'CPU', placement: 'overview-section', warmOnPage: 'overview'});
+export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}/legacy@1', { kind: 'section',
+  fields: { used: 'number'${legacy === 'widened' ? ", unit: 'string'" : ''} }, schema: { label: 'string', value: 'string' } }), {
+  label: 'Legacy', placement: 'overview-section' });`;
+
+/**
+ * Packs `@fixture/owner-points` at `version` into `<base>/node_modules`, with the packed runtime and React that the projects of `base` resolve, as an owner publishes its contract and an author installs it. A contributor and an
+ * owner built from different bases are built against different releases of it.
+ */
+export function packOwnerContract(base: string, version: string, legacy: Legacy): void {
+  const modules = modulesOf(base);
+  const runtime = path.resolve(import.meta.dirname, '../../../omniviewdev-runtime');
+  pack(base, runtime, '@omniviewdev/runtime');
+  // React is an existing external; the clean projects use its real declarations, not a fake JSX environment.
+  for (const name of ['react', '@types/react']) {
+    const target = path.join(modules, name);
+    mkdirSync(path.dirname(target), { recursive: true });
+    symlinkSync(path.dirname(require.resolve(`${name}/package.json`)), target, 'dir');
+  }
+  const publisher = path.join(base, 'contract-publisher');
+  json(path.join(publisher, 'package.json'), { name: POINTS, version, type: 'module', files: ['dist'],
+    peerDependencies: { '@omniviewdev/runtime': JSON.parse(read(path.join(runtime, 'package.json'))).version },
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } });
+  write(path.join(publisher, 'src/points.ts'), declarations(legacy));
+  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy } from './points.js';`);
+  const program = ts.createProgram([path.join(publisher, 'src/index.ts')], { module: ts.ModuleKind.ESNext,
+    rootDir: path.join(publisher, 'src'),
+    moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022, declaration: true,
+    strict: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmitOnError: true, outDir: path.join(publisher, 'dist') });
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  assert.deepEqual(diagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), []);
+  assert.equal(program.emit().emitSkipped, false);
+  pack(base, publisher, POINTS);
+  rmSync(publisher, { recursive: true });
+}
+
+export const peerDescriptor = `import { definePlugin, defineOffer, defineMenuOffer, defineViewOffer } from '${SDK}';
+import { cpu, details, legacy, terminal as menu, sidebar } from '${POINTS}';
+const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}] as const;
+const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
+const note = defineMenuOffer(menu.protocol, {...opts, label:'Describe', action:{kind:'info'}});
+const show = defineMenuOffer(menu.protocol, {...opts, label:'Open', action:{kind:'openView',point:sidebar,offer:'tools-view'}});
+const fact = defineOffer(cpu.protocol, {label:'Used', requests:['used','capacity'], targets:[cpu]});
+const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], targets:[legacy]});
+const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
+const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], requestRead:true});
+const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
+export default definePlugin({id:'${PEER}', offers:{note,show,fact,stale,'tools-view':tools,detail,broken}});`;
+export const features = `import type plugin from './extension.js';
+import type {OfferInput, OfferResult} from '${SDK}';
+import { build, format } from './private.js';
+Reflect.set(globalThis, '__packagerEvaluated', true);
+type Offers = typeof plugin.offers;
+export function note(input: OfferInput<Offers['note']>): OfferResult<Offers['note']> { return {text:\`\${input.manager ?? 'N/A'} (\${build})\`}; }
+export function fact(input: OfferInput<Offers['fact']>, signal: AbortSignal) { return {label:'Used',value:\`\${format(input.used)} (\${build})\`}; }
+export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }`;
+export const views = `import type {ViewProps} from '${SDK}';
+import type plugin from './extension.js';
+import { useState } from 'react';
+import { build } from './private.js';
+type Offers = typeof plugin.offers;
+function Tools(_props: ViewProps<Offers['tools-view']>) { const [title] = useState('Tools'); return <h2>{title} ({build})</h2>; }
+function Detail({input,related}: ViewProps<Offers['detail']>) { return <p>{input.kind} {related.state} ({build})</p>; }
+function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
+export { Tools as 'tools-view', Detail as detail, Broken as broken };`;
+export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy } from '${POINTS}';
+export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy]});`;
+
+/** A buildable ui project of the plugin `installed`, with the contract and the runtime that `packOwnerContract` installed under `base`. */
+function project(base: string, installed: string, descriptor: string): string {
+  const modules = modulesOf(base);
+  const root = path.join(mkdtempSync(path.join(base, 'installed ')), 'ui');
+  write(path.join(root, '../plugin.yaml'), `id: ${installed}\nname: Fixture\n`);
+  json(path.join(root, 'package.json'), { private: true, type: 'module', dependencies: {
+    [POINTS]: JSON.parse(read(path.join(modules, POINTS, 'package.json'))).version,
+    '@omniviewdev/runtime': JSON.parse(read(path.join(modules, '@omniviewdev/runtime/package.json'))).version,
+  } });
+  json(path.join(root, 'tsconfig.json'), { compilerOptions: { strict: true, exactOptionalPropertyTypes: true, noEmit: true,
+    skipLibCheck: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx', types: [] }, include: ['src'] });
+  write(path.join(root, 'src/extension.ts'), descriptor);
+  return root;
+}
+
+export const ownerProject = (base: string): string => project(base, OWNER, owner);
+
+/** The contributor, route-less. `built` is what its modules say of the build they come from (`private.ts`): a second build of the same sources whose modules differ in that one word. */
+export function peerProject(base: string, built = 'one'): string {
+  const root = project(base, PEER, peerDescriptor);
+  write(path.join(root, 'src/features.ts'), features);
+  write(path.join(root, 'src/private.ts'), `export const build = '${built}';\nexport function format(value: number | undefined) { return String(value ?? 'N/A'); }`);
+  write(path.join(root, 'src/views.tsx'), views);
+  return root;
+}
+
+/** Builds the project into `package-output/assets` with the packager's own Vite plugin, as an author's `vite build` does. */
+export function compile(root: string, extensions: () => Plugin) {
+  return build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [extensions()],
+    build: { emptyOutDir: false, outDir: 'package-output', minify: false, reportCompressedSize: false, rollupOptions: {
+      input: path.join(root, 'src/entry.ts'), preserveEntrySignatures: 'exports-only', output: { format: 'system', entryFileNames: 'assets/entry.js' } } } });
+}

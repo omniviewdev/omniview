@@ -20,13 +20,18 @@
 // opens at it. It is a variant of the fifth plugin and not a plugin of its own, and the default is the plugin as it was, so that no scenario of the seam that opens `fixture-f-conn` sees a plugin whose open means anything else than what it meant.
 // A sixth, `fixture-g-ports` (Seam Ports), is written only on request too (`writePortsPlugin`): its process (`./ports-process`) has the `resource` capability, for the one connection the host needs to start a forward in, and the
 // `networker` capability, a real forwarder to a TCP server of its own (`./portforward`), and its page has seven buttons: three that ask the host to forward that port, to stop what was forwarded and to forward the same port again, and four that drive the host's rules of a forward (a thousand asked at once, the stop of all of them, an id of a mebibyte, and an ask made after the action has lapsed) (`src/ports.ts` says what it is).
+// A seventh and an eighth, `fixture-x-owner` and `fixture-y-peer`, are the extension pair (`writeExtensionPair`): an owner that places five extension points, and a route-less contributor that binds an offer of each kind to them, built by the real packager from the sources of
+// `packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts`, which the packager's own test builds too. The owner is written as an installed plugin and the contributor as archives, for the seam's phase `extensions`.
 import { execFile } from 'node:child_process';
-import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
+import { omniviewExtensionsV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
+import { compile, OWNER, ownerProject, packOwnerContract, PEER, peerProject } from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
 import { readDependencies } from '../loader/preflight.ts';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
 import { manifestOf } from './src/manifest.ts';
@@ -159,7 +164,7 @@ function virtualOldEntry() {
 }
 
 /** The entry of the bundle of each variant that has one of its own; every other variant builds `src/entry.tsx`. */
-const ENTRIES = { connections: 'src/entry-connections.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx' };
+const ENTRIES = { connections: 'src/entry-connections.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx' };
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';
@@ -266,6 +271,72 @@ export async function writeConnectionsPlugin(root, binary = undefined, { landing
  */
 export async function writePortsPlugin(root, binary = undefined) {
   return install(root, PORTS_ID, PORTS, binary, ['resource', 'networker']);
+}
+
+export { OWNER as EXTENSION_OWNER_ID, PEER as EXTENSION_PEER_ID };
+const EXTENSION_OWNER = { variant: 'extensionOwner', name: 'Seam Extension Owner' };
+
+/** A gzipped ustar archive of the regular files `[name, text]`: the form of a plugin package that a person installs from a file (a UI-only plugin is `plugin.yaml` and `assets/`). Written here, so that no tool of the machine (an extended attribute on macOS, another tar on Linux) adds to it. */
+function tarGz(files) {
+  const blocks = [];
+  for (const [name, text] of files) {
+    const data = Buffer.from(text);
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100);
+    header.write('0000644\0', 100);
+    header.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124);
+    header.write('        ', 148);
+    header.write('0', 156);
+    header.write('ustar\x0000', 257);
+    header.write(`${header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0')}\0 `, 148);
+    blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+/**
+ * Builds the extension pair for the seam's phase `extensions`, with `scratch` for what it builds in and the connections fixture's `binary` for the owner's process (the owner places its points in a connected connection, so it needs one).
+ *
+ * THE OWNER, `fixture-x-owner`, is written into `<root>/fixture-x-owner/` as an installed plugin: its page (`src/entry-extension-owner.tsx`) built as every bundle here is, and `assets/extensions.v1.json` from the packager (the BUILT `@omniviewdev/vite-plugin`,
+ * as an author's own build uses it) over its contract, `@fixture/owner-points` at 1.1.0, whose `legacy` point has one field more than the 1.0.0 that the contributor is built against.
+ *
+ * THE CONTRIBUTOR, `fixture-y-peer`, is route-less and is not installed: it is packed, as the file a person installs from, and the paths of the archives are answered. `first` and `second` are built against 1.0.0, so every offer of them is compatible with the owner but `stale`
+ * (its protocol ID is the owner's and its definition is not), and their modules say `one` and `two`: `second` is an update of `first`. `compatible` is built against 1.1.0 and says `one`, so its `stale` offer is compatible too: the control that proves `stale` is refused for its contract
+ * puts it where `first` was.
+ */
+export async function writeExtensionPair(root, binary, scratch) {
+  const sides = { first: path.join(scratch, 'contract-1.0.0'), next: path.join(scratch, 'contract-1.1.0') };
+  for (const [side, version, legacy] of [[sides.first, '1.0.0', 'original'], [sides.next, '1.1.0', 'widened']]) {
+    await mkdir(side, { recursive: true });
+    packOwnerContract(side, version, legacy);
+  }
+
+  const packaged = async (project) => {
+    await compile(project, omniviewExtensionsV1);
+    return path.join(project, 'package-output/assets');
+  };
+
+  const owner = await install(root, OWNER, EXTENSION_OWNER, binary, ['resource']);
+  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v1.json'), path.join(owner.directory, 'assets/extensions.v1.json'));
+  const archive = async (name, project) => {
+    const assets = await packaged(project);
+    const files = [['plugin.yaml', manifestOf(PEER, 'Seam Extension Peer', false)]];
+    for (const file of await readdir(assets)) files.push([`assets/${file}`, await readFile(path.join(assets, file))]);
+    const target = path.join(scratch, `${name}.tar.gz`);
+    await writeFile(target, tarGz(files));
+    return target;
+  };
+
+  return {
+    owner,
+    archives: {
+      first: await archive('first', peerProject(sides.first, 'one')),
+      second: await archive('second', peerProject(sides.first, 'two')),
+      compatible: await archive('compatible', peerProject(sides.next, 'one')),
+    },
+  };
 }
 
 async function install(root, id, { variant, name, rail }, binary, served) {

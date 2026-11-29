@@ -35,6 +35,8 @@ export const units = [
   { id: 'connections-problems', phases: ['connections', 'problems-operations'], seconds: 65 },
   // Scenario w, the Ports tool (PF1, PF2): the port forwards the host lists, with Stop, the disabled Open and Copy port, and the bounds of `ctx.panel.ports.forward` (a user action, a cap of 64, a bounded id) on a host of its own. It took 62 s on the laptop (load 3, both engines; 32 s before PF2: the 1,000 forwards and the 9 s the lapsed call must be left alone), so 75 s here; the first CI run gives the real one.
   { id: 'ports', phases: ['ports'], seconds: 75 },
+  // Scenario x, extension points on the real host (EX3): the extension pair, built by the real packager, on a host of its own: the contributor installed from a local archive is drawn at the owner's points, fenced by generation across an update, a reload and an uninstall, and gone with either side. It took 8 to 10 s on the laptop (the host's start and the build of the pair are in it; load 11 to 24, both engines, 12 runs), so 20 s here; the first nightly figure gives the real one.
+  { id: 'extensions', phases: ['extensions'], seconds: 20 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },
@@ -64,6 +66,8 @@ export const units = [
   { id: 'controls-plugins-page', runs: ['plugins-page'], seconds: 60 },
   { id: 'controls-connections-problems', runs: ['connections', 'problems-operations'], seconds: 80 },
   { id: 'controls-ports', runs: ['ports'], seconds: 90 },
+  // The controls of scenario x: one run of the whole table (14 controls). It took 12 s on the laptop with its process, so 25 s here.
+  { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
   { id: 'controls-terminal-channel', runs: ['terminal-reconnect', 'terminal-isolation'], seconds: 76 },
   // The control of the profile assertion of scenario r2: one run of r2. 65 s is an ESTIMATE (the phase's figure of the runner, 50 s in the CI run of #716, and the host's start of about 15 s), to be set from the first CI or nightly figure.
