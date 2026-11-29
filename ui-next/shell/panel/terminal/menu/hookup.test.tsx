@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { EngineLoader } from '../engine';
 import { copyToClipboard } from '../../logs/clipboard';
-import type { TerminalBusy, TerminalDirectory, TerminalFeedSnapshot, TerminalLink, TerminalReveal, TerminalTarget } from '../feed';
+import type { PlacedMark, TerminalMark, TerminalBusy, TerminalDirectory, TerminalFeedSnapshot, TerminalLink, TerminalReveal, TerminalTarget } from '../feed';
 import { createOpenFile, type OpenFile } from '../openFile';
 import { createScreenReaderChoice } from '../screenReader';
 import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTerminalFeed } from '../testing';
@@ -39,7 +39,7 @@ let counter = 0;
 let shown: HTMLStyleElement;
 
 function mount(
-  options: { readonly platform?: string; readonly links?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly real?: boolean; readonly here?: { readonly directory: boolean }; readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink>; readonly revealFile?: (rowDirectory: string, path: string) => Promise<TerminalReveal>; readonly openFile?: OpenFile } = {},
+  options: { readonly platform?: string; readonly links?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly real?: boolean; readonly here?: { readonly directory: boolean }; readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink>; readonly revealFile?: (rowDirectory: string, path: string) => Promise<TerminalReveal>; readonly openFile?: OpenFile; readonly parsed?: boolean } = {},
 ): Mounted {
   counter = 0;
   const openExternal = vi.fn<(url: string) => void>();
@@ -59,7 +59,7 @@ function mount(
     ...(options.revealFile === undefined ? {} : { revealFile: options.revealFile }),
     ...(options.here?.directory === true ? { directory: async () => Promise.resolve<TerminalDirectory>({ state: 'known', path: '/usr', source: 'shell' }) } : {}),
   });
-  const loader = fakeEngineLoader();
+  const loader = fakeEngineLoader(options.parsed === true ? { auto: true } : {});
   const target: TerminalTarget = { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed };
   const opened = sessions.open(target, { focus: false });
   const session = store.getSnapshot().sessions[opened?.id ?? ''];
@@ -418,6 +418,32 @@ describe('the file links in the body', () => {
     expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/src/a.go', line: 12, col: 3 }, { session: sessionId, rowDirectory: '' });
     expect(revealFile).not.toHaveBeenCalled();
     expect(vi.mocked(navigator.clipboard.writeText)).not.toHaveBeenCalled();
+  });
+
+  it('passes the directory of the ROW the link was asked with to the host\'s openFile (the shell\'s proof of the command that printed it), not the empty one nor the shell\'s present one', async () => {
+    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/srv/src/a.go', line: 12, col: 3 }));
+    const openFile = vi.fn<OpenFile>();
+    const { loader, feed, sessionId } = mount({ platform: OTHER, resolveLink, openFile, parsed: true });
+    await flush();
+    const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({ kind, at: 0, end: 1, trust: 'unverified', ...extra });
+    // A command the shell proved ran in /srv (the nonce); its output is row 1.
+    feed.push('$ ls\r\nsrc/a.go:12:3\r\n', [
+      { at: 0, mark: mark('cwd', { cwd: '/srv', trust: 'nonce' }) },
+      { at: 0, mark: mark('prompt-start', { id: 'c1' }) },
+      { at: 6, mark: mark('input-start', { id: 'c1' }) },
+      { at: 6, mark: mark('command-start', { id: 'c1', trust: 'nonce', command: 'ls' }) },
+      { at: 21, mark: mark('command-end', { id: 'c1', exit: 0, durationMs: 5 }) },
+    ]);
+    await flush();
+    const handler = loader.engines[0]?.fileLinks();
+    const [resolved] = (await handler?.resolve(1, ['src/a.go:12:3'])) ?? [];
+    expect(resolveLink).toHaveBeenCalledExactlyOnceWith('/srv', 'src/a.go:12:3');
+    if (resolved !== undefined) {
+      handler?.activate(resolved, new MouseEvent('click', { ctrlKey: true }));
+    }
+
+    await flush();
+    expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: '/srv/src/a.go', line: 12, col: 3 }, { session: sessionId, rowDirectory: '/srv' });
   });
 
   it('makes no file links for a session whose feed has no disk to look at', async () => {

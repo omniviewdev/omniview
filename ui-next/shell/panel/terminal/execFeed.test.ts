@@ -3638,7 +3638,7 @@ describe('showing a file in the file manager (`revealFile`)', () => {
     const gone = await running({}, { channels: { revealFile: () => {
       throw goneError(); 
     } } });
-    expect(await gone.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'gone' });
+    expect(await gone.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'terminal-gone' });
   });
 
   it('asks nothing of a terminal that has ended', async () => {

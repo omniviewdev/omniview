@@ -11766,12 +11766,22 @@ async function checkTerminalFindMenu(page, base, engine) {
   const resolveId = methodIdOf(EXEC_SERVICE, 'ChannelTerminalResolveLink');
   const revealId = methodIdOf(EXEC_SERVICE, 'ChannelTerminalRevealFile');
   const fileCalls = { resolves: [], reveals: [], answers: [] };
+  /** The arguments of a call of the host's that carries a capability first, WITHOUT it: the directory and the text or path (the check never prints a capability). */
+  const argsOf = (body) => {
+    try {
+      const args = JSON.parse(body)?.args?.args;
+      return Array.isArray(args) ? { directory: String(args[1]), text: String(args[2]) } : { directory: '', text: '' };
+    } catch {
+      return { directory: '', text: '' };
+    }
+  };
   const onFileCall = (request) => {
     if (request.method() !== 'POST' || !request.url().endsWith('/wails/runtime')) return;
     const body = request.postData() ?? '';
     if (body.includes(`"methodID":${String(resolveId)},`)) {
       fileCalls.resolves.push(body);
-      void request.response().then(async (response) => { fileCalls.answers.push(`${body.slice(-60)} => ${(await response?.text())?.slice(0, 200)}`); }, () => undefined);
+      void request.response().then(async (response) => { const asked = argsOf(body);
+        fileCalls.answers.push(`${JSON.stringify([asked.directory, asked.text])} => ${(await response?.text())?.slice(0, 200)}`); }, () => undefined);
     }
     else if (body.includes(`"methodID":${String(revealId)},`)) fileCalls.reveals.push(body);
   };
@@ -11800,7 +11810,7 @@ async function checkTerminalFindMenu(page, base, engine) {
   };
   // The pointer is put on the path once and the tooltip is waited for: the host's answer comes after the pointer, and a pointer put on the same cell again is a pointer that has left it and come back (the question is asked again).
   const fileHover = await hoverFor(1, fileTip);
-  const fileSeen = fileHover ? '' : ` (the host was asked ${String(fileCalls.resolves.length)} times: ${JSON.stringify(fileCalls.resolves.at(-1)?.slice(0, 300))}; the answers: ${JSON.stringify(fileCalls.answers.slice(-3))}; the tooltips on screen: ${JSON.stringify(await page.locator('[role="tooltip"]').allTextContents())}; the shell wrote ${JSON.stringify((await plainTranscriptOf(base, id)).slice(-300))})`;
+  const fileSeen = fileHover ? '' : ` (the host was asked ${String(fileCalls.resolves.length)} times: ${JSON.stringify(fileCalls.resolves.length === 0 ? null : argsOf(fileCalls.resolves.at(-1)))}; the answers: ${JSON.stringify(fileCalls.answers.slice(-3))}; the tooltips on screen: ${JSON.stringify(await page.locator('[role="tooltip"]').allTextContents())}; the shell wrote ${JSON.stringify((await plainTranscriptOf(base, id)).slice(-300))})`;
   assert.ok(fileHover, `${engine}: with ${modifier} held, hovering a path in a directory the shell is in says "${fileWords}"${fileSeen}`);
   assert.ok(await page.getByText(`${real}/src/a.go`, { exact: true }).isVisible(), `${engine}: the tooltip of a file link says the real path the host resolved (${real}/src/a.go), first and whole`);
   assert.ok(await page.getByText('line 12, column 3', { exact: true }).isVisible(), `${engine}: the tooltip of a file link says the line and the column the text gave`);
@@ -11813,6 +11823,14 @@ async function checkTerminalFindMenu(page, base, engine) {
     assert.equal(await fileTip.isVisible(), false, `${engine}: ${what} is no link: the pointer on it shows no tooltip`);
   }
 
+  // The shell moves on before the click: its directory now (`other`) is not the one the paths were printed in, so a reveal that names the shell's present directory, or none, and not the row's, is seen in the call's own arguments.
+  await page.keyboard.up(modifier);
+  await toTerminal();
+  await typeLine(page, 'cd other && echo FILELINKS_CD_$((6*8))');
+  await shellSays(base, id, /\nFILELINKS_CD_48\n/, 'the shell to move into the other directory');
+  await page.keyboard.down(modifier);
+  const hoveredAgain = await hoverFor(1, fileTip);
+  assert.ok(hoveredAgain, `${engine}: after the shell moved to another directory the row's path is still a link (asked with the directory of the row)`);
   // A click: the plain click copies and reveals nothing; the platform's click makes one reveal call of the host's, carrying the real path, and copies the path with its position.
   await hoverRow(1);
   await fileTip.waitFor({ state: 'visible', timeout: 10_000 });
@@ -11827,7 +11845,7 @@ async function checkTerminalFindMenu(page, base, engine) {
   await holdsWithin(() => fileCalls.reveals.length > 0, 10_000);
   await settle();
   assert.equal(fileCalls.reveals.length, 1, `${engine}: ${mac ? 'Command' : 'Control'} and a click on a file link makes one call that reveals the file (${String(fileCalls.reveals.length)} calls)`);
-  assert.ok(fileCalls.reveals[0].includes(`${real}/src/a.go`) && fileCalls.reveals[0].includes(real), `${engine}: the reveal call carries the real path and the directory of the row`);
+  assert.deepEqual(argsOf(fileCalls.reveals[0]), { directory: real, text: `${real}/src/a.go` }, `${engine}: the reveal call carries the real path and, apart, the directory of the row`);
   const copiedFile = (await page.evaluate(() => window.__copied)).slice(copiedBefore);
   assert.deepEqual(copiedFile, [`${real}/src/a.go:12:3`], `${engine}: the click copies the path with its line and column, once, whether or not the file manager could show it`);
   const refusedSaid = await holdsWithin(async () => (await page.getByText('Revealing files is not available in the browser.', { exact: true }).isVisible()) && (await page.getByText('Copied path', { exact: true }).first().isVisible()), 15_000);
@@ -11835,9 +11853,8 @@ async function checkTerminalFindMenu(page, base, engine) {
   const noticeBody = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((element) => element.children.length === 0 && /not available in the browser/.test(element.textContent ?? '')).map((element) => element.parentElement?.textContent ?? '').join(' | '));
   assert.ok(!noticeBody.includes(real) && !noticeBody.includes('src/a.go'), `${engine}: the notice that says the reveal was refused holds no path (${JSON.stringify(noticeBody.slice(0, 120))})`);
 
-  // The directory of the row: `cd other`, and `long_name_b.go` is the other directory's; `src/a.go` is not there.
+  // The directory of the row: in `other` (the shell went there before the click), `long_name_b.go` is that directory's and `src/a.go` is not there.
   await toTerminal();
-  await typeLine(page, 'cd other');
   await typeLine(page, 'printf \'\\033[2J\\033[H\'');
   await typeLine(page, 'printf \'%s\\n%s\\n\' \'long_name_b.go:3\' \'src/a.go:12:3\'; echo FILELINKS_OTHER_44');
   await shellSays(base, id, /\nFILELINKS_OTHER_44\n/, 'the paths of the other directory to be printed');

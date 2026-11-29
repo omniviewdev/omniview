@@ -168,6 +168,27 @@ export const FILELINKS_CONTROLS = {
       window.__host = async (windowId, method, args) => (method === 'ChannelTerminalRevealFile' ? { revealed: true } : real(windowId, method, args));
     },
   },
+  // The page names the shell's directory NOW (where it went after the link was printed) in the reveal instead of the row's: the call is rewritten on its way, in both ways the click is made.
+  'files-reveal-current-directory': {
+    assertion: 'files.click',
+    section: 'files-click',
+    engines: ['chromium'],
+    init: () => {
+      const real = window.__host;
+      if (typeof real !== 'function') return;
+      window.__host = async (windowId, method, args) => real(windowId, method, method === 'ChannelTerminalRevealFile' ? [args[0], '/home/user/other', args[2]] : args);
+    },
+  },
+  'files-reveal-current-directory-keys': {
+    assertion: 'files.keys',
+    section: 'files-keys',
+    engines: ['chromium'],
+    init: () => {
+      const real = window.__host;
+      if (typeof real !== 'function') return;
+      window.__host = async (windowId, method, args) => real(windowId, method, method === 'ChannelTerminalRevealFile' ? [args[0], '/home/user/other', args[2]] : args);
+    },
+  },
   // The notice leaks the path: a refusal that names the file.
   'files-refused-leaks': {
     assertion: 'files.refused',
@@ -407,6 +428,8 @@ export function createFilelinksSections({ check, note, runAxe }) {
     const { page, host } = session;
     try {
       await ran(page, host, 'files');
+      // The shell moves on: its directory now is not the directory the links were printed in, so a reveal that names the wrong one of the two is seen.
+      await ran(page, host, `cd ${OTHER}`);
       const mac = await isMac(page);
       const key = modifierOf(mac);
       await page.keyboard.down(key);
@@ -669,6 +692,8 @@ export function createFilelinksSections({ check, note, runAxe }) {
     const { page, host } = session;
     try {
       await ran(page, host, 'files');
+      // The shell moves on: its directory now is not the directory the links were printed in, so a reveal that names the wrong one of the two is seen.
+      await ran(page, host, `cd ${OTHER}`);
       // The keyboard comes in: the terminal's input loses the focus and gets it back, which asks about the lines in view.
       const before = host.log.resolves.length;
       await page.evaluate(() => document.activeElement?.blur());
@@ -706,6 +731,8 @@ export function createFilelinksSections({ check, note, runAxe }) {
       const done = await waitFor(page, () => window.__clip.writes.length > 0 && window.__fl.menus().length === 0, null, 8000);
       await frames(page, 4);
       const writes = await page.evaluate(() => [...window.__clip.writes]);
+      // The reveal starts with the copy and is not awaited by the menu: wait for the host to have it before reading what it recorded.
+      await until(() => host.log.reveals.length > 0, 3000);
       const reveals = host.log.reveals.map((one) => [one.rowDirectory, one.path]);
       const back = await page.evaluate(() => window.__fl.active());
       check(

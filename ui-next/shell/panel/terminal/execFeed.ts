@@ -1769,7 +1769,7 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
         return revealOf(await channels.revealFile(id, rowDirectory, path));
       } catch (error) {
         // A terminal the host says is gone ended since the page last heard; a question that failed is a question not answered. Nothing of the error (it may hold the path) is kept.
-        return { revealed: false, reason: channels.isGone(error) ? 'gone' : 'unanswered' };
+        return { revealed: false, reason: channels.isGone(error) ? 'terminal-gone' : 'unanswered' };
       }
     },
 

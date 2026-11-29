@@ -35,7 +35,7 @@ The tests were written first and seen red by assertion (61 failed by their asser
 
 ## 4. Controls, run whole
 
-`ui-next/shell/probes/terminal-filelinks-controls.sh` (repository root; `FIXTURE_DIST=<dir>` reuses a fixture build). Last run: **36 of 36 seen**, exit 0 (11 probe, 25 source). New in this step:
+`ui-next/shell/probes/terminal-filelinks-controls.sh` (repository root; `FIXTURE_DIST=<dir>` reuses a fixture build). Last run: **40 of 40 seen**, exit 0 (13 probe, 27 source). New in this step:
 
 | half | control | seen by |
 |---|---|---|
@@ -79,3 +79,12 @@ The megabyte-line case is the probe's (`files-big`); in the seam it made the pag
 - A real file manager: the seam host is a server build and answers `server-mode`; the reveal itself is #824's.
 - macOS and Windows names (`Finder`, `Explorer`) are tested as words, not on those systems.
 - A future editor's `openFile`: the registered seam is proven with a stand-in.
+
+## 8. Review round (ReviewFileLinks on `da61514c5`, FIX FIRST; CodeRabbit's three threads)
+
+1. The seam moves the shell (`cd other`) before the click and compares the reveal's directory ARGUMENT to the row's (parsed arguments). Planted (`rowDirectory: ''` in `TerminalBody`): red in both engines ("the reveal call carries the real path and, apart, the directory of the row"); clean: green.
+2. The probe's click and keys sections `cd` first; controls `files-reveal-current-directory` and `...-keys` rewrite the reveal's directory on its way and are seen.
+3. `hookup.test.tsx`: a command the shell proved ran in `/srv`; the host is asked with `/srv`, `openFile` gets `rowDirectory: '/srv'`; planted `''` is red (a source control).
+4. Words for `timeout`, `no-directory`, `gone`, `denied`, `remote`, `special`, `loop`, `ambiguous`, `too-long`, `url` (from `linkresolve`'s `Reason`) and the page's `ended`, `terminal-gone`, `unanswered`, `unreadable`. The page's reveal reason for a gone terminal is now `terminal-gone` (the host's `gone` means the file).
+5. CodeRabbit: no capability in the seam's diagnostics; the reveal's directory and path compared apart; `files-keys` waits for the reveal.
+Also found while doing 1: Control stayed held while the check typed, which turned the typing into control characters; released before typing.

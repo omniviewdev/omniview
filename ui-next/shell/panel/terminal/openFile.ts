@@ -39,6 +39,22 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   invalid: 'That path could not be checked, so it was not shown.',
   failed: 'The file manager did not start.',
   unsupported: 'Revealing files is not available on this system.',
+  // The reasons of the resolution the host makes again before it shows a file (`linkresolve`, `LinkReason`).
+  timeout: 'Looking the file up took too long. Try again.',
+  'no-directory': 'This terminal\'s folder is not known, so the file was not shown.',
+  gone: 'That file is no longer there.',
+  denied: 'Files under /dev, /proc and /sys are never shown.',
+  remote: 'This terminal runs on another machine: that file is not on this one.',
+  special: 'That is a pipe, a socket or a device, not a file.',
+  loop: 'That path runs through a loop of links.',
+  ambiguous: 'More than one file ends with that path.',
+  'too-long': 'That path is too long to check.',
+  url: 'That is a web address, not a file.',
+  // The page's own (`execFeed`): the terminal ended or went, the host did not answer or answered what cannot be read.
+  ended: 'The terminal has ended.',
+  'terminal-gone': 'The terminal is gone.',
+  unanswered: 'The host did not answer.',
+  unreadable: 'The host\'s answer could not be read.',
 };
 
 const GENERAL = 'The file could not be shown.';
