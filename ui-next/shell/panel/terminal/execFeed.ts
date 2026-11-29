@@ -1,5 +1,5 @@
 import { CHANNEL_VERSION, MAX_INPUT_BYTES, MAX_KEPT_INPUT_BYTES, MAX_MARKS, type ChannelLaunch, type ChannelLink, type TerminalChannels } from './channel';
-import type { TerminalBusy, TerminalClosedBy, TerminalDirectory, TerminalExit, TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot, TerminalFeedStage, TerminalFinished, TerminalIntegration, TerminalIntegrationState, PlacedMark, TerminalMark, TerminalModes, TerminalOutput, TerminalReplay, TerminalRestart } from './feed';
+import type { TerminalBusy, TerminalClosedBy, TerminalDirectory, TerminalExit, TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot, TerminalFeedStage, TerminalFinished, TerminalIntegration, TerminalLink, TerminalIntegrationState, PlacedMark, TerminalMark, TerminalModes, TerminalOutput, TerminalReplay, TerminalRestart } from './feed';
 import { marksOf } from './marks';
 import { titleOf } from './title';
 import { createHeldOutput } from './heldOutput';
@@ -227,6 +227,26 @@ function directoryOf(answer: unknown): TerminalDirectory {
   }
 
   return { state: 'unknown', reason: 'unreadable' };
+}
+
+/** The host's answer to "what does this candidate link name" (`terminal.LinkResolution`): a file or a directory with a real path, and the line and column when they are numbers; anything else is unknown, and nothing is made up. */
+function linkOf(answer: unknown): TerminalLink {
+  if (typeof answer === 'object' && answer !== null) {
+    const kind: unknown = Reflect.get(answer, 'kind');
+    const path: unknown = Reflect.get(answer, 'path');
+    if ((kind === 'file' || kind === 'dir') && typeof path === 'string' && path !== '') {
+      const line: unknown = Reflect.get(answer, 'line');
+      const col: unknown = Reflect.get(answer, 'col');
+      return { kind, path, ...(typeof line === 'number' ? { line } : {}), ...(typeof col === 'number' ? { col } : {}) };
+    }
+
+    const reason: unknown = Reflect.get(answer, 'reason');
+    if (kind === 'unknown' && typeof reason === 'string' && reason !== '') {
+      return { kind: 'unknown', reason };
+    }
+  }
+
+  return { kind: 'unknown', reason: 'unreadable' };
 }
 
 /**
@@ -1719,6 +1739,20 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       } catch (error) {
         // A terminal the host says is gone ended since the page last heard; a question that failed is a question not answered.
         return channels.isGone(error) ? start : { state: 'unknown', reason: 'unanswered' };
+      }
+    },
+
+    resolveLink: async (rowDirectory, text): Promise<TerminalLink> => {
+      // Only a shell that runs and that this page holds has a disk to look at that the row is about; an ended, lost or leaving terminal is asked nothing.
+      if (closed() || left || status.state !== 'running') {
+        return { kind: 'unknown', reason: 'ended' };
+      }
+
+      try {
+        return linkOf(await channels.resolveLink(id, rowDirectory, text));
+      } catch (error) {
+        // A terminal the host says is gone ended since the page last heard; a question that failed is a question not answered.
+        return { kind: 'unknown', reason: channels.isGone(error) ? 'gone' : 'unanswered' };
       }
     },
 

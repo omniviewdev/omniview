@@ -1,11 +1,11 @@
 import type { Platform } from '../../core/chords';
-import { CURSOR_INIT, FULL_RESET, modesPrologue, type Engine, type EngineAppearance, type EngineLoader, type EngineOptions, type Finder, type LinkHandler } from './engine';
+import { CURSOR_INIT, FULL_RESET, modesPrologue, type Engine, type EngineAppearance, type EngineLoader, type EngineOptions, type Finder, type FileCandidates, type FileLinkHandler, type LinkHandler } from './engine';
 import type { PlacedMark, TerminalFeedHandle, TerminalFeedSnapshot, TerminalReplay, TerminalSize } from './feed';
 import { keyOf, sequenceOf } from './keys';
 import { optionIsMeta } from './layout';
 import { DEFAULT_PREFERENCES_SOURCE, type PreferencesSource, type TerminalPreferences } from './preferences';
 import type { ScreenReaderSource } from './screenReader';
-import { createCommandGutter, type CommandGutter, type GutterEvent } from './gutter/commandGutter';
+import { createCommandGutter, type CommandGutter, type GutterEvent, type RowDirectory } from './gutter/commandGutter';
 import { COPIED_OUTPUT, COULD_NOT_COPY, INPUT_OFF, NO_COMMANDS, NO_LINE, NO_OUTPUT, NO_SUCH_COMMAND, RERUN_EARLIER, RERUN_RUNNING, RERUN_SENT, RERUN_TYPED, SCREEN_TAKEN } from './gutter/words';
 import { drainLine, exitLine, failureLines } from './state';
 
@@ -180,6 +180,12 @@ export type TerminalScreen = {
   readonly decorateInput: (attributes: Readonly<Record<string, string>>) => void;
   /** The links in the output are given to `handler`; `undefined` makes none. What is asked before the emulator is made is given to it when it is. */
   readonly setLinks: (handler: LinkHandler | undefined) => void;
+  /** The file links in the output are asked of `handler`; `undefined` makes none. What is asked before the emulator is made is given to it when it is. */
+  readonly setFileLinks: (handler: FileLinkHandler | undefined) => void;
+  /** The candidates of the lines in view (`Engine.fileCandidatesInView`): none before the emulator is made. */
+  readonly fileCandidatesInView: () => readonly FileCandidates[];
+  /** The directory of the command that printed a row of the buffer, as the shell proved it (the marks): `undefined` for a row no proven command owns. */
+  readonly directoryAt: (row: number) => RowDirectory;
   /** The targets of the links in view (`Engine.viewLinks`): none before the emulator is made. */
   readonly viewLinks: () => readonly string[];
   /** Selects the whole buffer, the screen and the scrollback (nothing before the emulator is made): the key does it too. */
@@ -304,6 +310,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
   /** The attributes the host asked the emulator's input to have, and the handler it asked its links to have: kept for an emulator that is not made yet, and given to the one that is. */
   let inputAttributes: Readonly<Record<string, string>> | undefined;
   let linkHandler: LinkHandler | undefined;
+  let fileHandler: FileLinkHandler | undefined;
   /** The command gutter of the emulator: made with it. */
   let gutter: CommandGutter | undefined;
   /**
@@ -1069,6 +1076,10 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       made.setLinks(linkHandler);
     }
 
+    if (fileHandler !== undefined) {
+      made.setFileLinks(fileHandler);
+    }
+
     stops.push(
       made.onData((data, user) => {
         // What the emulator says by itself while a replay is applied is not for the shell: it answers the queries in the bytes, and the program that asked them is long past (switching on focus events makes it report focus, too).
@@ -1380,6 +1391,15 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     },
 
     viewLinks: () => engine?.viewLinks() ?? [],
+
+    setFileLinks: (handler) => {
+      fileHandler = handler;
+      engine?.setFileLinks(handler);
+    },
+
+    fileCandidatesInView: () => engine?.fileCandidatesInView() ?? [],
+
+    directoryAt: (row) => gutter?.directoryAt(row) ?? { kind: 'shell' },
 
     copy,
 

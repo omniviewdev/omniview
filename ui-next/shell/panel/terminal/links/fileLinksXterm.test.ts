@@ -1,11 +1,12 @@
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
+import { logicalLine as readLine } from './cells';
 import { findFileLinks } from './fileLinks';
 
 // The matcher's contract with the link provider, over a REAL xterm buffer (`@xterm/xterm` 6.0.0 with the Unicode 11 addon, as `xtermEngine.ts` loads it; no fake): the matcher gives UTF-16 offsets into the text and knows no
 // cells, because its own width table would disagree with the emulator's (`✅` is 2 cells in xterm, an Arabic mark 0). The provider (step 4) reads the logical line (the wrapped rows joined, from the first row of the chain)
-// and maps each offset to the buffer cell that holds it. `logicalLine` below is that mapping; it lives here until step 4 writes the provider, and the tests prove that mapping and the offsets together select the path's cells.
+// and maps each offset to the buffer cell that holds it. `logicalLine` is that mapping (`cells.ts`, the provider's own); the tests prove that mapping and the offsets together select the path's cells.
 
 async function make(cols: number): Promise<Terminal> {
   const terminal = new Terminal({ allowProposedApi: true, cols, rows: 10 });
@@ -18,60 +19,16 @@ const write = async (terminal: Terminal, data: string): Promise<void> => new Pro
   terminal.write(data, resolve); 
 });
 
-type Cell = { readonly row: number; readonly x: number; readonly chars: string };
+type Cell = { readonly row: number; readonly x: number; readonly chars: string; readonly width: number };
 
-/**
- * The logical line that holds buffer row `y`: walks UP to the first row of the wrapped chain (`provideLinks(y)` is given any one row), then DOWN to its last, and gives the joined text with, for each UTF-16 offset, the
- * cell that holds it (one more entry at the end). A width-0 cell is the second half of a wide character and gives no text; the blank padding cell that a wide character leaves at the end of a row it did not fit on gives none
- * either. A cell's characters (a base and its combining marks, a ZWJ cluster) all map to that cell.
- */
-function logicalLine(terminal: Terminal, y: number): { text: string; cells: Cell[] } {
-  const buffer = terminal.buffer.active;
-  let first = y;
-  while (buffer.getLine(first)?.isWrapped === true) {
-    first -= 1;
-  }
-
-  let text = '';
-  const cells: Cell[] = [];
-  let row = first;
-  for (;;) {
-    const line = buffer.getLine(row);
-    if (!line) {
-      break;
-    }
-
-    const wrapsOn = buffer.getLine(row + 1)?.isWrapped === true;
-    for (let x = 0; x < terminal.cols; x += 1) {
-      const cell = line.getCell(x);
-      if (cell?.getWidth() === 0) {
-        continue;
-      }
-
-      const chars = cell?.getChars() ?? '';
-      if (chars === '' && x === terminal.cols - 1 && wrapsOn) {
-        continue;
-      }
-
-      const s = chars === '' ? ' ' : chars;
-      const at = { row, x, chars: s };
-      cells.push(...Array.from({ length: s.length }, () => at));
-      text += s;
-    }
-
-    if (!wrapsOn) {
-      break;
-    }
-
-    row += 1;
-  }
-
-  cells.push({ row, x: terminal.cols, chars: '' });
+/** The provider's own mapping (`cells.ts`), over this terminal's buffer, with no length cap. */
+function logicalLine(terminal: Terminal, y: number): { text: string; cells: readonly Cell[] } {
+  const { text, cells } = readLine(terminal.buffer.active, terminal.cols, y, Number.MAX_SAFE_INTEGER);
   return { text, cells };
 }
 
 /** The cell that holds the first character of a candidate and the one that holds its last: what the provider turns into a buffer range. */
-function span(cells: Cell[], start: number, end: number): { first: Cell; last: Cell } {
+function span(cells: readonly Cell[], start: number, end: number): { first: Cell; last: Cell } {
   return { first: cells[start], last: cells[end - 1] };
 }
 
@@ -156,6 +113,35 @@ describe('the offsets of a candidate select its cells in a real xterm buffer', (
     await write(terminal, 'see src/deeply/nested/dir/a.go:12 end');
     const first = terminal.buffer.active.getLine(0)?.translateToString(true) ?? '';
     expect(findFileLinks(first).map((c) => c.path)).not.toContain('src/deeply/nested/dir/a.go');
+    terminal.dispose();
+  });
+  // THE ROW BUDGET COUNTS ROWS, NOT CHARACTERS (#696 step 4, review): a wide character is two cells, so a line of 3,136 mostly-CJK characters fills 79 rows of 80 cells and a walk that stops after the rows 2,001 narrow characters
+  // would fill read 1,100 of them and called the line short; the candidate cut at its end (`src/main`) went to the host.
+  it('a mostly-wide line that the walk cannot read to its end is too long: it is never cut and given as a short line', async () => {
+    const terminal = await make(80);
+    await write(terminal, `src/main${'\u65e5'.repeat(3128)}`);
+    const buffer = terminal.buffer.active;
+    let first = buffer.length - 1;
+    while (buffer.getLine(first)?.isWrapped === true) {
+      first -= 1;
+    }
+
+    expect(buffer.length - first, 'the line wraps over more rows than a walk of 2,001 narrow characters reads').toBeGreaterThan(60);
+    for (const at of [first, first + 2, first + 20, buffer.length - 1]) {
+      const line = readLine(buffer, 80, at, 2000);
+      expect([at, line.tooLong, line.text]).toEqual([at, true, '']);
+    }
+
+    terminal.dispose();
+  });
+
+  it('a line of wide characters that fits in 2,000 characters is read whole', async () => {
+    const terminal = await make(80);
+    await write(terminal, `src/main.go:1 ${'\u65e5'.repeat(500)}`);
+    const line = readLine(terminal.buffer.active, 80, 0, 2000);
+    expect(line.tooLong).toBe(false);
+    expect(line.text.startsWith('src/main.go:1 ')).toBe(true);
+    expect(line.text).toHaveLength(14 + 500);
     terminal.dispose();
   });
 });

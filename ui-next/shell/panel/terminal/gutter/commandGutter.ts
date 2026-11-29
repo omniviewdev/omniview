@@ -24,6 +24,17 @@ export type GutterCommand = {
   readonly line: number;
 };
 
+/**
+ * The directory a row of the buffer is resolved against (#696 step 4). THE RULE: a terminal that has had no mark has no integration, and its rows are asked in where the shell is now (`shell`: the documented fallback of the issue,
+ * the host's own `GetCwd`); once a mark has come, a row is `known` only when a command that has a directory the shell proved with the nonce owns it, and is `unknown` in every other case (a row before the first command, a row of a
+ * command whose directory was not proven, a row above the oldest command that is still kept because the gutter keeps at most `MAX_COMMANDS` or the scrollback dropped the line). An `unknown` row is never asked about: it would resolve
+ * against the directory the shell moved to later, and a same-named file there is a wrong link.
+ */
+export type RowDirectory =
+  | { readonly kind: 'known'; readonly path: string }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'shell' };
+
 export type GutterEvent =
   | { readonly kind: 'hover'; readonly command: GutterCommand | undefined; readonly x: number; readonly y: number }
   | { readonly kind: 'said'; readonly words: string }
@@ -63,6 +74,8 @@ export type CommandGutter = {
   readonly rerun: (command?: GutterCommand) => { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined;
   /** A command runs now (the shell's own word). */
   readonly busy: () => boolean;
+  /** The directory a row of the buffer is resolved against (0 is the oldest row): see `RowDirectory` for the rule. */
+  readonly directoryAt: (row: number) => RowDirectory;
   readonly onEvent: (listener: (event: GutterEvent) => void) => () => void;
   readonly dispose: () => void;
 };
@@ -94,6 +107,8 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   let pending: { prompt?: Anchor | undefined; input?: Anchor | undefined } = {};
   let running: Entry | undefined;
   let cwd: string | undefined;
+  /** A mark has come since the screen was made or last started afresh: the shell has its integration on, and a row no command owns is no row of this shell's directory. */
+  let integrated = false;
   let counter = 0;
   /** The terminals this gutter has seen before the one now: a new terminal's ids are its own, so they are told apart from the old ones' by it. */
   let epoch = 0;
@@ -123,6 +138,19 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
 
   /** The marker whose line is the command's line: the line it was typed on, the prompt's when the shell sent no input start, the start's when it sent neither. */
   const home = (entry: Entry): Anchor => entry.input ?? entry.prompt ?? entry.start;
+
+  /**
+   * Whether a row is output of the command: its end mark is in, and the row is at or above it (a row that the end mark stands on holds output when the mark is not at its first cell). A command that has not ended owns no row for
+   * a directory: what is printed after a shell replaced by `exec sh`, or after the hooks went away, is not the command's, and the marks cannot see it. While it really runs the host's busy fact stops the question anyway.
+   */
+  const printedBy = (entry: Entry, row: number): boolean => {
+    if (entry.end === undefined) {
+      return false;
+    }
+
+    const at = entry.end.marker.line();
+    return at >= 0 && row <= (entry.end.column > 0 ? at : at - 1);
+  };
 
   const viewOf = (entry: Entry): GutterCommand => ({
     id: entry.id,
@@ -448,12 +476,17 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     pending = {};
     running = undefined;
     cwd = undefined;
+    integrated = false;
     focused = undefined;
     hovered = undefined;
   };
 
   return {
     ingest: (marks) => {
+      if (marks.length > 0) {
+        integrated = true;
+      }
+
       for (const mark of marks) {
         switch (mark.kind) {
           case 'prompt-start':
@@ -504,6 +537,31 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     hasOutput,
     rerun,
     busy: () => running !== undefined,
+    directoryAt: (row) => {
+      if (!integrated) {
+        return { kind: 'shell' };
+      }
+
+      // The command whose line is the last at or above the row: its output runs down to the line of the next.
+      let owner: Entry | undefined;
+      let at = -1;
+      for (const entry of entries) {
+        const line = home(entry).marker.line();
+        if (line >= 0 && line <= row && line >= at) {
+          owner = entry;
+          at = line;
+        }
+      }
+
+      if (owner?.cwd === undefined || row < 0 || !printedBy(owner, row)) {
+        return { kind: 'unknown' };
+      }
+
+      // A row that an earlier command's output ended on (no final line break) is where the next prompt landed, so the row is the next command's by its line: when that earlier command ran in another directory the output on
+      // the row was printed there, and the directory the shell moved to is not it.
+      const shared = entries.some((other) => other !== owner && other.end !== undefined && other.end.column > 0 && other.end.marker.line() === row && other.cwd !== owner.cwd);
+      return shared ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
+    },
     onEvent: (listener) => {
       listeners.add(listener);
       return () => {

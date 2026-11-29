@@ -767,3 +767,113 @@ describe('revealing a command of an earlier terminal', () => {
     expect(events.at(-1)).toEqual({ kind: 'said', words: 'That command is no longer in the terminal' });
   });
 });
+
+// WHAT DIRECTORY A ROW BELONGS TO (#696 step 4). The file links resolve a path against the directory of the command that printed the row, as the shell proved it. THE RULE: a terminal with no integration (no mark has come) has no
+// directory of its rows, and the host is asked in where the shell is now (`shell`: the documented fallback); once the integration is on, a row is `known` only when a command that has a proven directory owns it, and is `unknown`
+// otherwise (a row before the first command, a row of a command whose directory the shell did not prove, a row above the oldest command that is still kept): never the directory the shell moved to later.
+describe('the directory of a row', () => {
+  const known = (path: string) => ({ kind: 'known', path });
+  const UNKNOWN = { kind: 'unknown' };
+  const SHELL = { kind: 'shell' };
+
+  it('is the directory of the command whose line is at or above the row and whose successor is below it; a row before the first command is unknown', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('banner\r\n');
+    await feed('', [CWD('/a')]);
+    await run('make', 'one\r\ntwo\r\n', { id: 'c1' });
+    await feed('', [CWD('/b')]);
+    await run('ls', 'x\r\n', { id: 'c2' });
+    const lines = gutter.commands().map((one) => one.line);
+    expect(lines).toEqual([1, 4]);
+    expect([0, 1, 2, 3, 4, 5].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, known('/a'), known('/a'), known('/a'), known('/b'), known('/b')]);
+  });
+
+  it('is unknown for a command whose directory the shell did not prove: a directory a program printed is no directory, and the host\'s own is not borrowed', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/forged', 'unverified')]);
+    await run('ls', 'x\r\n', { id: 'c1' });
+    expect(gutter.commands().map((one) => one.cwd)).toEqual([undefined]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect(gutter.directoryAt(-1)).toEqual(UNKNOWN);
+  });
+
+  // THE ROWS OF A COMMAND ARE ITS OUTPUT (review of #823): a row below the command's end mark, or of a command that has not ended, can be output of a program the shell started afterwards or of a shell that replaced it, which the marks
+  // cannot see; the directory the last command proved is then not where the row was printed, and a same-named file there is a wrong link.
+  it('is unknown for the rows of a command that has not ended: `exec sh` replaces the shell and nothing marks what a later `cd /b; make` prints', async () => {
+    const { gutter, feed, prompt } = setup();
+    await feed('', [CWD('/a')]);
+    await prompt('c1');
+    await feed('exec sh\r\n', [C('exec sh', 'c1')]);
+    await feed('$ cd /b; make\r\nsrc/a.go:1\r\n');
+    const rows = [0, 1, 2, 3].map((row) => gutter.directoryAt(row));
+    expect(rows).toEqual([UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]);
+  });
+
+  it('is unknown for the rows below the end mark of the command, up to the next prompt: the hooks went away (`unset -f precmd`) and what is printed there is no output of that command', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('ls', 'x\r\n', { id: 'c1' });
+    await feed('src/a.go:1\r\nsrc/b.go:2\r\n');
+    expect([0, 1, 2, 3, 4].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN, UNKNOWN, UNKNOWN]);
+  });
+
+  it('keeps the last row of output that has no line break: the end mark comes on that row, and it is the command\'s', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN]);
+  });
+
+  // A ROW THAT TWO COMMANDS SHARE (review of #823): output with no final line break (`printf 'src/a.go:1'; cd /b`) leaves the next prompt on the row the output is on, so the row is the next command's by its line and its directory
+  // is the one the shell moved to; the output was printed in the directory before.
+  it('is unknown for a row that holds the end of an earlier command\'s output when that command ran in another directory: the next prompt landed on the output row', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    await feed('', [CWD('/b')]);
+    await run('make', 'out\r\n', { id: 'c2' });
+    expect(gutter.commands().map((one) => [one.cwd, one.line])).toEqual([['/a', 0], ['/b', 1]]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), UNKNOWN, known('/b')]);
+  });
+
+  it('keeps that row known when the two commands ran in the same directory', async () => {
+    const { gutter, feed, run } = setup();
+    await feed('', [CWD('/a')]);
+    await run('printf x', 'src/a.go:1', { id: 'c1' });
+    await run('make', 'out\r\n', { id: 'c2' });
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), known('/a')]);
+  });
+
+  it('is the shell\'s own for a terminal that has had no mark: no integration, the documented fallback', async () => {
+    const { gutter, feed } = setup();
+    await feed('plain\r\nlines\r\n');
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([SHELL, SHELL, SHELL]);
+  });
+
+  it('is unknown, and not the shell\'s, when the integration was on and the commands are gone: rows that no kept command owns never resolve against where the shell is now', async () => {
+    const { gutter, feed, run } = setup({ rows: 5, scrollback: 3 });
+    await feed('', [CWD('/a')]);
+    await run('first', 'a\r\n', { id: 'c1' });
+    for (let index = 0; index < 20; index += 1) {
+      await feed(`filler ${String(index)}\r\n`);
+    }
+
+    expect(gutter.commands()).toEqual([]);
+    expect(gutter.directoryAt(0)).toEqual(UNKNOWN);
+  });
+
+  it('is unknown for the rows of the commands that were dropped past the most the gutter keeps, and known for the rest', async () => {
+    const { gutter, feed, run } = setup({ rows: 24, scrollback: 5_000 });
+    await feed('', [CWD('/work')]);
+    for (let index = 0; index < MAX_COMMANDS + 5; index += 1) {
+      await run(`c${String(index)}`, 'out\r\n', { id: `c${String(index + 1)}` });
+    }
+
+    const kept = gutter.commands();
+    expect(kept).toHaveLength(MAX_COMMANDS);
+    const oldest = kept[0]?.line ?? 0;
+    expect(oldest).toBeGreaterThan(0);
+    expect([0, 1, oldest - 1].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect(gutter.directoryAt(oldest)).toEqual(known('/work'));
+  });
+});

@@ -1,6 +1,7 @@
 import { menuTrigger, useMenu, type MenuTriggerAttributes } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { useMaybePanel } from '../../context';
+import type { ResolvedFile } from '../engine';
 import type { TerminalFeedSnapshot } from '../feed';
 import type { TerminalScreen } from '../screen';
 import { terminalMenu } from './terminalMenu';
@@ -52,7 +53,12 @@ export type TerminalMenu = {
 export type TerminalMenuHere = { readonly open: () => void; readonly available: boolean };
 
 /** "Open link" of the menu: the registry's own calls, `TerminalSessions.openExternal` and `TerminalSessions.canFollow`. */
-export type TerminalMenuLinks = { readonly open: (uri: string) => void; readonly follows: (uri: string) => boolean };
+export type TerminalMenuLinks = {
+  readonly open: (uri: string) => void;
+  readonly follows: (uri: string) => boolean;
+  /** The file links in view (#696 step 4): what the page has resolved, asked afresh for the next opening, and the action of a chosen one. Absent: the menu lists none. */
+  readonly files?: { readonly inView: () => readonly ResolvedFile[]; readonly warm: () => Promise<void>; readonly copy: (text: string) => void } | undefined;
+};
 
 const quiet = (): (() => void) => () => undefined;
 
@@ -85,6 +91,17 @@ async function pasteInto(screen: TerminalMenuScreen | undefined, canPaste: () =>
   }
 
   screen?.paste(text);
+}
+
+/** The file links in view for the menu being opened: what the page has resolved so far, and the lines are asked again so that the next opening is as of now (the host answers from its cache of 10 s). A menu is a snapshot of its opening. */
+function openedFiles(links: TerminalMenuLinks | undefined): readonly ResolvedFile[] | undefined {
+  const files = links?.files;
+  if (files === undefined) {
+    return undefined;
+  }
+
+  void files.warm();
+  return files.inView();
 }
 
 export function useTerminalMenu({ sessionId, screen, status, openFind, copy, here, links }: TerminalMenuOptions): TerminalMenu {
@@ -137,6 +154,13 @@ export function useTerminalMenu({ sessionId, screen, status, openFind, copy, her
             openLink: (uri: string) => {
               latest.current.links?.open(uri);
             },
+            ...(links.files === undefined
+              ? {}
+              : {
+                copyPath: (text: string) => {
+                  latest.current.links?.files?.copy(text);
+                },
+              }),
           }),
         ...(here === undefined
           ? {}
@@ -168,7 +192,7 @@ export function useTerminalMenu({ sessionId, screen, status, openFind, copy, her
             },
           }),
       },
-      { selected: screen.getSnapshot().selected, input, here: here?.available, commands: screen.commands?.state(), links: links === undefined ? undefined : (screen.viewLinks?.() ?? []).filter(links.follows) },
+      { selected: screen.getSnapshot().selected, input, here: here?.available, commands: screen.commands?.state(), links: links === undefined ? undefined : (screen.viewLinks?.() ?? []).filter(links.follows), files: openedFiles(links) },
     );
     return sessionId === undefined ? items : extendMenu?.(sessionId, 'terminal-body', items) ?? items;
   }, `${selected ? 'selected' : 'nothing selected'}, ${commandState}, ${input ? 'input' : 'no input'}, ${here === undefined ? 'no new terminal' : here.available ? 'new terminal here' : 'no directory'}`);
