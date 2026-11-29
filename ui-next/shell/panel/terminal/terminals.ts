@@ -271,7 +271,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
       return answered(asked).then((busy) => {
         // An `idle` is true of the moment the host looked, and typing may have started a program since or not have reached the shell yet. It is not one to close on unless the feed says that nothing was typed meanwhile (it counts
         // the calls of the typing, and none came) and that nothing was on its way, when the host was asked or now: then it is the general question, as for a host that cannot tell.
-        const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false);
+        const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false || sessions.feedOf(id) !== feed);
         return closeQuestionOf(sessions.recordOf(id)?.snapshot, doubtful ? { state: 'unknown' } : busy);
       });
     },

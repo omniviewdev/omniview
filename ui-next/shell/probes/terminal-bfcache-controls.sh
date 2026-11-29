@@ -51,7 +51,9 @@ failed() {
     echo ERROR
     return
   fi
-  node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const f of r.testResults) for (const a of f.assertionResults) if (a.status === 'failed') console.log(a.title);" "$json"
+  if ! node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const f of r.testResults) for (const a of f.assertionResults) if (a.status === 'failed') console.log(a.title);" "$json" 2>/dev/null; then
+    echo ERROR
+  fi
 }
 
 # source NAME FILE SED-EXPRESSION TITLE-FRAGMENT: clean passes; planted fails in exactly the test whose title holds the fragment; planted with that test left out passes.

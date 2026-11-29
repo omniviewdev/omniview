@@ -663,6 +663,28 @@ describe('the close question follows what runs in the session (IsBusy: the host 
     r.stop();
   });
 
+  it('asks the general question when the page came back from the cache while the host was asked: the feed that answered is not the one typed in now, so its idle says nothing', async () => {
+    const { promise, resolve } = Promise.withResolvers<TerminalBusy>();
+    const store = createPanelStore();
+    store.registerTool(TERMINAL_TOOL);
+    const fresh = fakeTerminalFeed({ leave: true, id: 'term-a' });
+    const reattach = vi.fn((): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'zsh', sessionId: 'term-a', open: () => fresh }));
+    const terminals = createTerminals(store, { reattach });
+    const stop = terminals.attach();
+    const old = { ...fakeTerminalFeed({ leave: true, id: 'term-a', busy: async () => promise }), inputs: () => 0, inputsSettled: () => true };
+    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', sessionId: 'term-a', open: () => old });
+    render(terminals.prompt);
+    terminals.store.closeSession(opened?.id ?? '');
+    terminals.sessions.leave();
+    terminals.sessions.resume();
+    expect(terminals.sessions.feedOf('term-a')).toBe(fresh);
+    resolve({ state: 'idle' });
+    await settle();
+    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(fresh.closed()).toBe(0);
+    stop();
+  });
+
   it('asks the general question when what was typed had not reached the host when it was asked, even if it has by the answer: the host may have looked before the shell had it', async () => {
     let settled = false;
     const { promise, resolve } = Promise.withResolvers<TerminalBusy>();
