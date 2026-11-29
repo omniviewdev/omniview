@@ -24,7 +24,7 @@ export const units = [
   { id: 'terminal-restart', phases: ['terminal-takeover', 'terminal-followups'], seconds: 100 },
   // The Terminal tool's cuts of the page's two sockets (r6) and the isolation of two pages (r7): the phases' own seconds as the check prints them (`SEAM-PHASE`: 19.9 and 9.7 on the laptop, chromium; the first CI run of #716 printed the older, shorter versions of the two at 17 s and 5 s), rounded up together.
   { id: 'terminal-channel', phases: ['terminal-reconnect', 'terminal-isolation'], seconds: 30 },
-  { id: 'terminal-find', phases: ['terminal-find'], seconds: 35 },
+  { id: 'terminal-find', phases: ['terminal-find'], seconds: 70 },
   // Scenario r9, where a terminal opens and what it is called (#695 step 6): the shells of the `+` menu, a start in /tmp with an environment, New terminal here, a program's title and a rename, and Restart, with the machine's real bash and zsh. 30 s is an ESTIMATE from the laptop (the phase took 21 s in Chromium with bash and zsh, load average 3; WebKit not yet measured), to be set from the first nightly figure.
   { id: 'terminal-where', phases: ['terminal-where'], seconds: 30 },
   // Scenario r10, the shell integration (#694 step 7): marks, gutter, jump and Select output, forged marks, the user's files, the opt-out, a reload and the canary, in the machine's real bash and zsh. 80 s is an ESTIMATE from the laptop (the phase took 51 s in Chromium and 66 s in WebKit with bash, zsh and fish, load average 12 to 14; on a runner without fish it is shorter), to be set from the first nightly figure.
