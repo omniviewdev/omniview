@@ -414,15 +414,10 @@ describe('selected owner sidebar Body', () => {
     expect(screen.queryByRole('group', { name: 'View content' })).toBeNull();
   });
 
-  it('times the first render from the arrival of the Body’s code, and says a render over 50 ms is slow', async () => {
+  it('times a first render from the arrival of the Body’s code to its first commit, and says one over 50 ms is slow', async () => {
     const h = await host();
-    const suspended = Promise.withResolvers<void>();
-    let settled = false;
     const Body = vi.fn(() => {
-      if (!settled) {
-        throw suspended.promise as unknown;
-      }
-
+      vi.advanceTimersByTime(80); // The Body's own work, on the fake clock.
       return null;
     });
     vi.stubGlobal('__slowBody', Body);
@@ -433,13 +428,48 @@ describe('selected owner sidebar Body', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(Body).toHaveBeenCalled();
+    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 80 }, slow: { stage: 'render', ms: 80, sentence: 'peer › Panel took 80 ms to render in workspace › Tools.' } });
+  });
+
+  it('does not count the wait of a Body for its data as render time: the render ends at the first commit, which is the commit of the wait', async () => {
+    const h = await host();
+    const suspended = Promise.withResolvers<void>();
+    let settled = false;
+    const Body = vi.fn(() => {
+      if (!settled) {
+        throw suspended.promise as unknown;
+      }
+
+      return null;
+    });
+    vi.stubGlobal('__waitingBody', Body);
+    native.read.mockImplementationOnce(() => cancellable(Promise.resolve('System.register([],function(ex){return {execute:function(){ex({panel:__waitingBody,sibling:__waitingBody});}};});')));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    render(h.frame());
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(80);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(Body).toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
       settled = true;
       suspended.resolve();
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 80 }, slow: { stage: 'render', ms: 80, sentence: 'peer › Panel took 80 ms to render in workspace › Tools.' } });
+    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 0 } });
+    expect(recordOf(h.authority, 'panel')?.slow).toBeUndefined();
+  });
+
+  it('contains a peer render fault even when a listener of the records throws: the owner’s page is never replaced', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('const [count, setCount]', 'throw new Error(\'private diagnostics\'); const [count, setCount]'))));
+    const h = await host();
+    h.authority.diagnostics.subscribe(() => {
+      throw new Error('listener bug');
+    });
+    render(h.frame(), { onCaughtError: vi.fn() }); // An error that escaped the boundary would be rethrown by the render of the test.
+    expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(report).toHaveBeenCalledWith('[extensions] a listener of the extensions threw', expect.objectContaining({ message: 'listener bug' }));
   });
 
   it('records a hidden location without reading code; closes hidden Body state and never wakes an already withdrawn visit', async () => {
@@ -642,5 +672,19 @@ describe('verified view role linker', () => {
     await vi.advanceTimersByTimeAsync(1500);
     await loaded;
     expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { load: 1500 }, slow: { stage: 'load', ms: 1500, sentence: 'peer › Panel took 1,500 ms to load in workspace › Tools.' } });
+  });
+
+  it('ends the load failure of a binding when its role later loads for a sibling and the binding is served from the code that read left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    native.read.mockImplementationOnce(() => cancellable(Promise.reject(new Error('transport'))));
+    const h = await host();
+    const demand = (id: string) => h.authority.beginDemand(h.placement, h.binding(id)!)!;
+    await expect(loadExtensionBody(h.authority, demand('panel'), 'sidebar')).rejects.toThrow('Extension unavailable');
+    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load' });
+    expect((await loadExtensionBody(h.authority, demand('sibling'), 'sidebar')).name).toBe('Sibling');
+    expect(native.read).toHaveBeenCalledTimes(2);
+    expect((await loadExtensionBody(h.authority, demand('panel'), 'sidebar')).name).toBe('Panel');
+    expect(native.read).toHaveBeenCalledTimes(2);
+    expect(recordOf(h.authority, 'panel')?.failure).toBeUndefined();
   });
 });

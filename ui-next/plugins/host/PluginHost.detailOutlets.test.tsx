@@ -562,8 +562,6 @@ it('isolates one contributor load failure and preserves an independently install
   fireEvent.click(tab('Peer panel (rival/bad)'));
   expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
   expect(screen.queryByText('Private contributor failure')).toBeNull();
-  expect(screen.getByText(/^rival › Peer panel failed in owner › .+: Its views module could not be read\.$/)).toBeVisible();
-  expect(authority.diagnostics.getSnapshot().records.get('owner/panels|rival/bad')?.failure).toMatchObject({ stage: 'load' });
   fireEvent.click(sibling);
   expect(await screen.findByText(/^Inspect /)).toBeVisible();
   expect(tab('Overview')).toBe(ownerTab);

@@ -1,8 +1,9 @@
+import { line } from '../../shell/core/notices/text';
 import type { ExtensionBinding } from './extensionAuthority';
 
 // What the window records of each contribution it runs, so that a failure, a refusal or a slow render is attributed to `<plugin>/<offer>` at `<owner>/<point>` and is not lost (EX4). The authority owns one of these for the window and
 // answers `describe`; the places that run a contribution (the role loader, the feature call, the related read, the view's boundary) write into it, and the Problems tool and the Extensions page read it. It holds data and words
-// only: it never runs, reads or keeps anything of a contribution's code beyond the one line an Error's own `message` gives.
+// only: it never runs, reads or keeps anything of a contribution's code beyond the one line, through the host's text gate, that an Error's own `message` gives.
 
 /** The steps of a contribution's life that take time or can fail: its code is read and linked (`load`), a view is drawn (`render`), a section or an information item answers (`evaluate`), a view's related read answers (`read`), a menu command runs (`command`). */
 export type ExtensionStage = 'load' | 'render' | 'evaluate' | 'read' | 'command';
@@ -20,10 +21,10 @@ export type ExtensionRecord = {
   readonly timings: Readonly<Partial<Record<ExtensionStage, number>>>;
 };
 
-/** The same object until something in it changes. */
-export type ExtensionDiagnosticsSnapshot = { readonly records: ReadonlyMap<string, ExtensionRecord> };
+/** The same object until something in it changes. `failures` counts the changes of the set of failures (one more, one less, or another sentence) and of nothing else: a time is not one. */
+export type ExtensionDiagnosticsSnapshot = { readonly records: ReadonlyMap<string, ExtensionRecord>; readonly failures: number };
 
-/** What a person calls the parts of a contribution: the plugin that offers it and the offer, the plugin that owns the point and the point. */
+/** What a person calls the parts of a contribution: the plugin that offers it and the offer, the plugin that owns the point and the point. Already through the host's text gate: they are the plugins' own words. */
 export type ExtensionNames = { readonly contributor: string; readonly offer: string; readonly owner: string; readonly point: string };
 
 /** A load slower than this is slow (RT: "Mark slow at 1 s"). */
@@ -42,34 +43,34 @@ const thousands = new Intl.NumberFormat('en-US');
 export const recordKey = ({ point, offer }: Pick<ExtensionBinding, 'point' | 'offer'>): string => `${point}|${offer}`;
 
 /**
- * What a thrown value says, as one line of at most 200 characters: the Error's own `message`, read as a data property (no getter, no `toString`, no stack runs). Anything that is not an Error says that it is not one.
- * The code that threw is another plugin's, so a trap on the value is answered by the same words as a value that is not an Error.
+ * What a thrown value says, as one line of at most 200 characters through the host's text gate (`line`: terminal escapes, bidirectional overrides, zero-width and private-use characters gone): the Error's own `message`, read as a data property (no getter, no
+ * `toString`, no stack runs). Anything that is not an Error says that it is not one. The code that threw is another plugin's, so a trap on the value is answered by the same words as a value that is not an Error.
  */
 export function messageOf(thrown: unknown): string {
   try {
     if (thrown instanceof Error) {
-      const message: unknown = Object.getOwnPropertyDescriptor(thrown, 'message')?.value;
-      const line = typeof message === 'string' ? message.slice(0, MAX_MESSAGE * 4).replace(/[\p{Cc}\s]+/gu, ' ').trim() : '';
-      if (line === '') {
-        return NO_MESSAGE;
-      }
-
-      if (line.length <= MAX_MESSAGE) {
-        return line;
-      }
-
-      // Never cut a surrogate pair in two.
-      const cut = line.charCodeAt(MAX_MESSAGE - 2) >= 0xd800 && line.charCodeAt(MAX_MESSAGE - 2) <= 0xdbff ? MAX_MESSAGE - 2 : MAX_MESSAGE - 1;
-      return `${line.slice(0, cut)}…`;
+      const said = line(Object.getOwnPropertyDescriptor(thrown, 'message')?.value, MAX_MESSAGE);
+      return said === '' ? NO_MESSAGE : said;
     }
   } catch { /* A trap of a proxy: the value says nothing of itself. */ }
 
   return NON_ERROR;
 }
 
+/** Calls each listener, one after the other, whatever the others do. A listener that throws is said on the console and costs nobody else their call, and the caller never sees it: a throw out of here could reach the boundary of the owner's page. */
+export function tell(listeners: Iterable<() => void>): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch (error) {
+      console.error('[extensions] a listener of the extensions threw', error);
+    }
+  }
+}
+
 /** The records of one window. */
 export class ExtensionDiagnostics {
-  #snapshot: ExtensionDiagnosticsSnapshot = { records: new Map() };
+  #snapshot: ExtensionDiagnosticsSnapshot = { records: new Map(), failures: 0 };
   readonly #listeners = new Set<() => void>();
 
   /** `describe` gives the names of a binding that the window still admits and nothing for one it does not: a withdrawn contribution records nothing, however late its answer arrives. */
@@ -127,10 +128,11 @@ export class ExtensionDiagnostics {
   /** The contribution was withdrawn or replaced: nothing that was recorded of it holds for what comes next. */
   forget(binding: ExtensionBinding): void {
     const key = recordKey(binding);
-    if (this.#snapshot.records.has(key)) {
+    const record = this.#snapshot.records.get(key);
+    if (record) {
       const records = new Map(this.#snapshot.records);
       records.delete(key);
-      this.#publish(records);
+      this.#publish(records, record.failure !== undefined);
     }
   }
 
@@ -146,6 +148,7 @@ export class ExtensionDiagnostics {
     // The most recently written record is the last.
     records.delete(key);
     records.set(key, after);
+    let failures = after.failure !== before.failure;
     if (records.size > MAX_RECORDS) {
       // The oldest record that says nothing is wrong, else the oldest.
       let evict: string | undefined;
@@ -158,17 +161,16 @@ export class ExtensionDiagnostics {
       }
 
       if (evict !== undefined) {
+        failures ||= records.get(evict)?.failure !== undefined;
         records.delete(evict);
       }
     }
 
-    this.#publish(records);
+    this.#publish(records, failures);
   }
 
-  #publish(records: ReadonlyMap<string, ExtensionRecord>): void {
-    this.#snapshot = { records };
-    for (const listener of [...this.#listeners]) {
-      listener();
-    }
+  #publish(records: ReadonlyMap<string, ExtensionRecord>, failures: boolean): void {
+    this.#snapshot = { records, failures: failures ? this.#snapshot.failures + 1 : this.#snapshot.failures };
+    tell(this.#listeners);
   }
 }

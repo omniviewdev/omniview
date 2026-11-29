@@ -49,7 +49,7 @@ export class ExtensionWindow {
         continue;
       }
 
-      const owner = row.hasPage === true && extension.error === undefined;
+      const owner = row.hasPage === true;
       if (owner) {
         owners.set(row.id, extension.generation);
       }

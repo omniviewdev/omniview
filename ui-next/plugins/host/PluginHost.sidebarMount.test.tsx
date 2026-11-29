@@ -391,16 +391,17 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('preserves owner rows, limits a contributor to three offers in ASCII ID order, distinguishes equal labels and reserves nested owner IDs', async () => {
-    const roles = Array.from({ length: 18 }, (_, i) => ({ id: `row${String(i).padStart(2, '0')}`, label: i === 0 || i === 2 ? 'Twin' : `Item ${i}` })).reverse();
+  it('preserves owner rows, limits a contributor to eight offers in ASCII ID order, distinguishes equal labels and reserves nested owner IDs', async () => {
+    const roles = Array.from({ length: 18 }, (_, i) => ({ id: `row${String(i).padStart(2, '0')}`, label: i < 2 ? 'Twin' : `Item ${i}` })).reverse();
     const group = `~view/${target}`;
     const collision = (id: string) => ({ ...contribution, sidebar: { ...contribution.sidebar,
       nodes: [{ id: 'reserved', label: 'Reserved', icon: 'layers' as const, children: [{ id, label: 'Owner link', icon: 'box' as const, page: 'deployments' }] }],
       useNodes: () => nodes } });
-    const { page } = await workspace({ roles, owner: collision(`${group}/${peer}/row01`) });
+    const { page } = await workspace({ roles, owner: collision(`${group}/${peer}/row07`) });
     fireEvent.click(await screen.findByRole('treeitem', { name: 'Extensions' }));
     const visible = screen.getAllByRole('treeitem').map(el => el.textContent);
-    expect(visible).toEqual(['Workloads', 'Deployments', 'Extensions', `Twin (${peer}/row00)`, `Twin (${peer}/row02)`]);
+    expect(visible).toEqual(['Workloads', 'Deployments', 'Extensions', ...roles.toReversed().slice(0, 8).filter(o => o.id !== 'row07')
+      .map(o => o.label === 'Twin' ? `Twin (${peer}/${o.id})` : o.label)]);
     expect(item(`Twin (${peer}/row00)`)).toHaveAccessibleName(`Twin (${peer}/row00)`);
     page.unmount();
     await workspace({ roles, owner: collision(group) });
@@ -409,14 +410,14 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
   });
 
-  it('shows at most sixteen leaves, and at most three from each contributor', async () => {
-    const roles = ['one', 'two', 'three', 'four'];
-    const contributors = ['aa', 'bb', 'cc', 'dd', 'ee', 'ff'].map((id): ExtensionSource => ({ id, generation: 'generation', ordinaryReady: false,
+  it('shows at most sixteen leaves, and at most eight from each contributor', async () => {
+    const roles = Array.from({ length: 9 }, (_, i) => `r${String(i)}`);
+    const contributors = ['aa', 'bb', 'cc'].map((id): ExtensionSource => ({ id, generation: 'generation', ordinaryReady: false,
       manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: roles.map(role => ({ ...protocol, id: role, label: role, requests: [] })), bindings: roles.map(role => ({ offer: role, target })) }) }));
     const authority = new ExtensionAuthority();
     await authority.replaceSources([ownerSource, ...contributors]);
     const group = sidebarGroup(authority, { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready', contribution }, undefined);
-    expect(group?.leaves.map(leaf => leaf.binding.offer)).toEqual(['aa', 'bb', 'cc', 'dd', 'ee', 'ff'].flatMap(id => ['four', 'one', 'three'].map(role => `${id}/${role}`)).slice(0, 16));
+    expect(group?.leaves.map(leaf => leaf.binding.offer)).toEqual(['aa', 'bb'].flatMap(id => roles.slice(0, 8).map(role => `${id}/${role}`)));
   });
 
   it('switches the owner connection by replacing this entry or showing its matching sibling', async () => {

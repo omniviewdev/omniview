@@ -113,13 +113,13 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     return undefined;
   }
 
-  // Gate 2 admitted an empty context and no condition, so what a contributor shows is known without a placement: its first `SOURCE_LIMIT` rows, the limit `eligible` applies after the conditions. The first 16 of those are the live sidebar fan-out, before ID collisions.
+  // Gate 2 admitted an empty context and no condition, so what a contributor shows is known without a placement: its first `SOURCE_LIMIT.sidebar` rows, the limit `eligible` applies. The first 16 of those are the live sidebar fan-out, before ID collisions.
   const taken = new Map<string, number>();
   const within = bindings.filter(({ offer }) => {
     const plugin = offer.slice(0, offer.indexOf('/'));
     const count = (taken.get(plugin) ?? 0) + 1;
     taken.set(plugin, count);
-    return count <= SOURCE_LIMIT;
+    return count <= SOURCE_LIMIT.sidebar;
   });
   const rows = within.slice(0, LIMIT).filter(row => !reserved.has(`${groupId}/${row.offer}`));
   if (!rows.length) {

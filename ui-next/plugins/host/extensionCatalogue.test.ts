@@ -1,6 +1,6 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, SOURCE_LIMIT, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
@@ -8,6 +8,8 @@ const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'st
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
 const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'], requestRead: true } as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
+const panel = { kind: 'view', protocol: 'owner/panel@1', fields: {} } as const;
+const side = { ...panel, id: 'side', placement: 'sidebar', label: 'Side panels', contract: { ...locator, export: 'side' } } as const satisfies ExtensionPoint;
 
 type Named = Partial<Pick<ExtensionSource, 'name' | 'version' | 'ordinaryReady' | 'generation'>>;
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], named: Named = {}): ExtensionSource {
@@ -106,95 +108,121 @@ describe('the catalogue', () => {
     expect(a.diagnostics.getSnapshot().records.size).toBe(0);
     a.dispose();
   });
+
+  it('draws a plugin’s own words, its name and its labels, through the host’s text gate', async () => {
+    const a = new ExtensionAuthority();
+    const evil = source('older', [], [{ ...offer, label: 'Evil\u202E detail\u001b[31m', fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Ol\u200Bder' });
+    const fine = source('peer', [], [{ ...offer, label: 'Fine\u202E' }], [edge], { name: 'Peer' });
+    await a.replaceSources([source('owner', [tabs], [], [], { name: 'Own\u202Eer' }), evil, fine]);
+    expect(entriesOf(a).map(e => [e.label, e.sentence])).toEqual([
+      ['Evil detail', 'Older › Evil detail was built for a different definition of owner/item@1 than Owner declares. Rebuild Older against Owner\'s current contract.'],
+      ['Fine', ''],
+    ]);
+    expect(a.sourceName('older')).toBe('Older');
+    a.dispose();
+  });
+
+  it('records nothing for the old load of an offer that was rebuilt, however late its answer comes', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, peer]);
+    const [old] = a.point(point);
+    await a.replaceSources([owner, { ...peer, generation: 'two' }]);
+    const [fresh] = a.point(point);
+    expect(fresh).not.toBe(old);
+    a.diagnostics.failed(old, 'render', new Error('late'));
+    a.diagnostics.timed(old, 'load', 5000);
+    expect(a.diagnostics.getSnapshot().records.size).toBe(0);
+    a.diagnostics.failed(fresh, 'render', new Error('now'));
+    expect(entriesOf(a)).toMatchObject([{ state: 'failed', sentence: 'Peer › Detail failed in Owner › Detail tabs: now' }]);
+    a.dispose();
+  });
+
+  it('answers what is refused from the index alone, with the sentences of the catalogue, as the same object until something changes', async () => {
+    const a = new ExtensionAuthority();
+    const older = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Older' });
+    const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' };
+    await a.replaceSources([owner, older, unreadable]);
+    const first = a.refusals();
+    expect([...first.refusedSources]).toEqual([['unreadable', 'extensions.v1.json could not be read.']]);
+    expect(first.refusedOffers.map(e => [e.offer, e.state])).toEqual([['older/detail', 'refused']]);
+    expect(first.refusedOffers).toEqual(entriesOf(a).filter(e => e.state === 'refused'));
+    expect(a.refusals()).toBe(first);
+    await a.replaceSources([owner]);
+    expect(a.refusals().refusedOffers).toEqual([]);
+    expect(a.refusals().refusedSources.size).toBe(0);
+    a.dispose();
+  });
 });
 
 describe('what a limit left out', () => {
   const kind = { ...offer, requests: ['kind'] } as const satisfies ExtensionOffer;
-  const crowd = (id: string, ids: readonly string[], applies?: string): ExtensionSource => source(id, [], ids.map(offerId => ({ ...kind, id: offerId })),
-    ids.map(offerId => ({ target: point, offer: offerId, ...(applies === undefined ? {} : { when: [{ field: 'kind', equals: applies }] }) })));
+  const crowd = (id: string, ids: readonly string[]): ExtensionSource => source(id, [], ids.map(offerId => ({ ...kind, id: offerId })), ids.map(offerId => ({ target: point, offer: offerId })));
 
-  it('records the offers beyond a contributor’s first 32 as over the limit', async () => {
+  it('tells apart the two causes of an offer that is left out: past a contributor’s first 32 it is not looked at, past its limit it is never shown', async () => {
     const a = new ExtensionAuthority();
-    const ids = Array.from({ length: 34 }, (_, i) => `x${String(i).padStart(2, '0')}`);
-    await a.replaceSources([owner, crowd('crowd', ids)]);
-    const over = entriesOf(a).filter(e => e.state === 'over');
-    expect(over.map(e => e.offer)).toEqual(['crowd/x32', 'crowd/x33']);
-    expect(over[0].sentence).toBe('crowd › Detail is over the limit for Owner › Detail tabs: a plugin shows at most 3 of its offers there at a time, taken in order from the first 32 it binds to it.');
+    await a.replaceSources([owner, crowd('crowd', Array.from({ length: 34 }, (_, i) => `x${String(i).padStart(2, '0')}`))]);
+    const entries = entriesOf(a);
+    expect(entries.slice(0, 3).map(e => e.state)).toEqual(['active', 'active', 'active']);
+    expect(entries.slice(3, 32).every(e => e.state === 'over' && e.sentence === 'crowd › Detail is not shown in Owner › Detail tabs: crowd can show at most 3 of its offers there at a time.')).toBe(true);
+    expect(entries.slice(32).map(e => [e.offer, e.state, e.sentence])).toEqual([
+      ['crowd/x32', 'over', 'crowd › Detail is not looked at in Owner › Detail tabs: crowd offers more than 32 there, and only the first 32 count.'],
+      ['crowd/x33', 'over', 'crowd › Detail is not looked at in Owner › Detail tabs: crowd offers more than 32 there, and only the first 32 count.'],
+    ]);
     a.dispose();
   });
 
-  it('records the offers a placement drops because their contributor already shows three, and forgets them when the placement ends', async () => {
+  it('records the offers with no condition past a contributor’s limit as never shown, and none that a condition could still bring in', async () => {
+    const ids = ['a1', 'a2', 'a3', 'a4', 'c1', 'c2'];
+    const mixed = source('peer', [], ids.map(id => ({ ...kind, id })), ids.map(id => ({ target: point, offer: id, ...(id.startsWith('c') ? { when: [{ field: 'kind', equals: 'x' }] } : {}) })), { name: 'Peer' });
     const a = new ExtensionAuthority();
-    const watcher = vi.fn();
-    a.subscribeCatalogue(watcher);
-    await a.replaceSources([owner, crowd('peer', ['a', 'b', 'c', 'd', 'e'], 'match')]);
-    await Promise.resolve();
-    expect(entriesOf(a).every(e => e.state === 'active')).toBe(true);
-    const holder = {};
-    const placement = a.setPlacement(holder, outlet({ context: { kind: 'match' } }))!;
-    expect(a.eligible(placement)).toHaveLength(SOURCE_LIMIT);
-    await Promise.resolve();
-    expect(states(entriesOf(a))).toEqual([['peer/a', 'active'], ['peer/b', 'active'], ['peer/c', 'active'], ['peer/d', 'over'], ['peer/e', 'over']]);
-    expect(watcher).toHaveBeenCalledTimes(2);
-    a.setPlacement(holder, outlet({ context: { kind: 'other' } }));
-    expect(a.eligible(placement)).toEqual([]);
-    await Promise.resolve();
-    expect(entriesOf(a).every(e => e.state === 'active')).toBe(true);
-    a.setPlacement(holder, outlet({ context: { kind: 'match' } }));
-    a.eligible(placement);
-    expect(entriesOf(a).filter(e => e.state === 'over')).toHaveLength(2);
-    a.endPlacement(placement);
-    expect(entriesOf(a).every(e => e.state === 'active')).toBe(true);
+    await a.replaceSources([owner, mixed]);
+    expect(states(entriesOf(a))).toEqual([['peer/a1', 'active'], ['peer/a2', 'active'], ['peer/a3', 'active'], ['peer/a4', 'over'], ['peer/c1', 'active'], ['peer/c2', 'active']]);
+    expect(entriesOf(a)[3].sentence).toBe('Peer › Detail is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time.');
+    a.dispose();
+  });
+
+  it('counts a sidebar by its own limit of eight, in the catalogue and in the placement, so that no view is active that is not shown', async () => {
+    const views = Array.from({ length: 10 }, (_, i) => `v${String(i)}`);
+    const tools = source('tools', [], views.map(id => ({ ...panel, id, label: id, requests: [] })), views.map(id => ({ target: 'owner/side', offer: id })), { name: 'Tools' });
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('owner', [tabs, side], [], [], { name: 'Owner' }), tools]);
+    const placement = a.setPlacement({}, outlet({ point: 'owner/side', placement: 'sidebar', scopeKey: undefined, context: {} }))!;
+    expect(a.eligible(placement)).toHaveLength(8);
+    const entries = entriesOf(a, 'owner/side');
+    expect(entries.filter(e => e.state === 'active')).toHaveLength(8);
+    expect(entries.filter(e => e.state === 'over').map(e => e.offer)).toEqual(['tools/v8', 'tools/v9']);
     a.dispose();
   });
 });
 
-describe('the catalogue as a store', () => {
-  it('is the same object until something in it changes, and a timing is nothing in it', async () => {
+describe('what the authority tells, and whom', () => {
+  it('tells a watcher once of each change, whatever read the catalogue in between, and of no time', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([owner, peer]);
-    const first = a.catalogue();
-    const [binding] = a.point(point);
-    a.diagnostics.timed(binding, 'render', 12);
-    a.diagnostics.timed(binding, 'load', 300);
-    await a.replaceSources([owner, peer]);
-    expect(a.catalogue()).toBe(first);
-    a.diagnostics.failed(binding, 'render', new Error('boom'));
-    expect(a.catalogue()).not.toBe(first);
-    a.dispose();
-  });
-
-  it('tells a subscriber once, in a microtask, of each change to the catalogue and of none that is not', async () => {
-    const a = new ExtensionAuthority();
+    await Promise.resolve();
     const watcher = vi.fn();
-    const stop = a.subscribeCatalogue(watcher);
-    await a.replaceSources([owner, peer]);
+    a.subscribeCatalogue(watcher);
+    // A change, read at once, as the producer of Problems reads the authority as soon as the records change.
+    a.setOrdinaryReady('owner', false);
+    expect(states(entriesOf(a))).toEqual([['peer/detail', 'waiting']]);
     await Promise.resolve();
     expect(watcher).toHaveBeenCalledOnce();
-    const [binding] = a.point(point);
-    a.diagnostics.timed(binding, 'render', 12);
-    a.diagnostics.failed(binding, 'render', new Error('boom'));
-    a.diagnostics.failed(binding, 'render', new Error('boom'));
+    a.setOrdinaryReady('owner', true);
+    const first = a.catalogue();
     await Promise.resolve();
     expect(watcher).toHaveBeenCalledTimes(2);
-    a.retireSource('peer');
-    a.diagnostics.timed(binding, 'render', 20);
+    // A time is nothing in the catalogue: nobody is told and the object is the same.
+    const [binding] = a.point(point);
+    a.diagnostics.timed(binding, 'render', 12);
+    await Promise.resolve();
+    expect(watcher).toHaveBeenCalledTimes(2);
+    expect(a.catalogue()).toBe(first);
+    // A failure is.
+    a.diagnostics.failed(binding, 'render', new Error('boom'));
+    a.catalogue();
     await Promise.resolve();
     expect(watcher).toHaveBeenCalledTimes(3);
-    expect(entriesOf(a)).toEqual([]);
-    stop();
-    a.retireSource('owner');
-    await Promise.resolve();
-    expect(watcher).toHaveBeenCalledTimes(3);
-    a.dispose();
-  });
-
-  it('is made only when it is asked for while nobody watches', async () => {
-    const a = new ExtensionAuthority();
-    const spy = vi.spyOn(a, 'catalogue');
-    await a.replaceSources([owner, peer]);
-    await Promise.resolve();
-    expect(spy).not.toHaveBeenCalled();
+    expect(a.catalogue()).not.toBe(first);
     a.dispose();
   });
 
@@ -209,6 +237,22 @@ describe('the catalogue as a store', () => {
     expect(touched).not.toHaveBeenCalled();
     a.eligible(placement);
     expect(touched).toHaveBeenCalled();
+    a.dispose();
+  });
+
+  it('fences every demand of a replaced load even when a listener of the records throws', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, peer]);
+    const placement = a.setPlacement({}, outlet())!;
+    const [binding] = a.point(point);
+    const demand = a.beginDemand(placement, binding)!;
+    a.diagnostics.failed(binding, 'render', new Error('boom'));
+    a.diagnostics.subscribe(() => {
+      throw new Error('listener bug');
+    });
+    await a.replaceSources([owner, { ...peer, generation: 'two' }]);
+    expect(demand.signal.aborted).toBe(true);
+    expect(a.diagnostics.getSnapshot().records.size).toBe(0);
     a.dispose();
   });
 });

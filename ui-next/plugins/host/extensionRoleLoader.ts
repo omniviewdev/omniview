@@ -289,11 +289,12 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
       signal.removeEventListener('abort', cancel);
       flight.users.delete(current);
     }
-
-    authority.diagnostics.timed(binding, 'load', performance.now() - began);
   } else {
     functions = entry;
   }
+
+  // The role is loaded for this binding, by its own read or from the code that a sibling's read left: the failure it had is over, and the time is the wait (none for a hit).
+  authority.diagnostics.timed(binding, 'load', performance.now() - began);
 
   const named = functions.get(binding.declaration.id);
   if (!named || !current()) {

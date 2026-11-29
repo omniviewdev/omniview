@@ -19,7 +19,7 @@ import type { PluginEntry } from './pluginStore';
 //   connections  the connection store (a start that failed, by class; `connection/status` keeps it current)
 //   alerts       the activity service's alerts (a condition a plugin process reports and resolves; the runtime's provider observes them and the screen's tap hands them over, `PluginHostScreen.tsx`)
 //   activity     the activity service itself: when the provider could not observe it the feed carries its sentence, and one condition of the host says that nothing is known of the alerts and the tasks while it stands
-//   extensions   the extension authority's catalogue and diagnostics (`ExtensionAuthority`: a plugin whose manifest was refused, an offer built against another definition than its owner's, one that failed, one that was slow; the diagnostics' records keep them true)
+//   extensions   the extension authority's refusals (a plugin whose manifest was refused, an offer built against another definition than its owner's: from its static index, never the whole catalogue) and its diagnostics (one that failed, one that was slow)
 //   operations   the activity service's tasks, the same feed
 //
 // A change of a plugin's name or of a connection's makes the rows of every tool say the new name, so a change of the plugins or the connections refreshes all of it; a change of the records is read by the tool that
@@ -87,7 +87,7 @@ export type PanelToolsDeps = {
   /** Absent: the window has no connection data, and no connection is ever a problem. */
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
   /** Absent: the window has no extension authority, and no extension is ever a problem. */
-  readonly extensions?: Pick<ExtensionAuthority, 'catalogue' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
+  readonly extensions?: Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
   readonly feed: ActivityFeed;
   readonly problems: Problems;
   readonly operations: Operations;
@@ -122,7 +122,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
   };
 
   const syncExtensions = (): void => {
-    problems.set('extensions', extensions === undefined ? [] : extensionConditions(extensions.catalogue(), extensions.diagnostics.getSnapshot(), (id) => resolve.plugin(id).name));
+    problems.set('extensions', extensions === undefined ? [] : extensionConditions(extensions.refusals(), extensions.diagnostics.getSnapshot(), (id) => extensions.sourceName(id) ?? resolve.plugin(id).name));
   };
 
   // A plugin's name or a connection's changed: every row that names one is made again.

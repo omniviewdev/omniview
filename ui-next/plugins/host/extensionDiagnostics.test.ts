@@ -40,7 +40,10 @@ describe('failures', () => {
     ['a message of many lines is one line', new Error('first\n\tsecond   \u0000third'), 'first second third'],
     ['a message longer than 200 characters is cut with an ellipsis', new Error('x'.repeat(300)), `${'x'.repeat(MAX_MESSAGE - 1)}…`],
     ['a cut never splits a surrogate pair', new Error(`${'x'.repeat(MAX_MESSAGE - 2)}😀😀`), `${'x'.repeat(MAX_MESSAGE - 2)}…`],
+    ['a bidirectional override, a zero-width and a private-use character are gone', new Error('a\u202Eb\u200Bc\uE000d'), 'abcd'],
+    ['a terminal escape is gone whole, and a bare escape character is a space', new Error('red \u001b[31mtext\u001b[0m\u001bend'), 'red text end'],
     ['an Error with no message says so', new Error(), 'It threw an Error with no message.'],
+    ['a message of nothing but format characters says so', new Error('\u202E\u200B'), 'It threw an Error with no message.'],
     ['a string is not an Error', 'boom', 'It threw a non-Error value.'],
     ['an object that looks like an Error is not one', { message: 'boom' }, 'It threw a non-Error value.'],
   ])('%s', (_, thrown, said) => {
@@ -71,6 +74,21 @@ describe('failures', () => {
     expect(report).toHaveBeenCalledTimes(2);
     diagnostics.failed(binding(), 'render', new Error('another'));
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a listener that throws cost nobody else their call, and the caller nothing of its record', () => {
+    const diagnostics = new ExtensionDiagnostics(() => names);
+    const later = vi.fn();
+    diagnostics.subscribe(() => {
+      throw new Error('listener bug');
+    });
+    diagnostics.subscribe(later);
+    expect(() => {
+      diagnostics.failed(binding(), 'render', new Error('boom'));
+    }).not.toThrow();
+    expect(later).toHaveBeenCalledOnce();
+    expect(record(diagnostics)?.failure?.stage).toBe('render');
+    expect(report).toHaveBeenCalledWith('[extensions] a listener of the extensions threw', expect.objectContaining({ message: 'listener bug' }));
   });
 });
 
@@ -127,6 +145,22 @@ describe('what the window still admits', () => {
     stop();
     diagnostics.timed(binding(), 'render', 11);
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('counts the changes of the failures and of nothing else, so that a time is no change of what a failure says', () => {
+    const diagnostics = new ExtensionDiagnostics(() => names);
+    const failures = () => diagnostics.getSnapshot().failures;
+    diagnostics.timed(binding(), 'render', 10);
+    expect(failures()).toBe(0);
+    diagnostics.failed(binding(), 'render', new Error('boom'));
+    expect(failures()).toBe(1);
+    diagnostics.failed(binding(), 'render', new Error('boom'));
+    diagnostics.timed(binding(), 'load', 10);
+    expect(failures()).toBe(1);
+    diagnostics.timed(binding(), 'render', 11);
+    expect(failures()).toBe(2);
+    diagnostics.forget(binding());
+    expect(failures()).toBe(2);
   });
 
   it('keeps at most 128 records, dropping the oldest that says nothing is wrong before any that does', () => {

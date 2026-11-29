@@ -399,11 +399,12 @@ describe('Problems: the extensions of the window', () => {
     manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
   const plugins = [ready('owner', 'Owner'), ready('peer', 'Peer Tools')];
 
-  it('lists a contribution that failed, attributed to <plugin>/<offer>, and takes the row away when its step completes', async () => {
+  it('lists a contribution that failed, attributed to <plugin>/<offer> and named by the authority, and takes the row away when its step completes', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
-    const window = mount(plugins, [], undefined, authority);
+    // The contributor has no page, so the plugin store has no entry for it: its name is the one the inventory gave the authority.
+    const window = mount([ready('owner', 'Owner')], [], undefined, authority);
     expect(window.rows()).toEqual([]);
     const [binding] = authority.point('owner/tabs');
     authority.diagnostics.failed(binding, 'render', new Error('boom'));
@@ -424,6 +425,20 @@ describe('Problems: the extensions of the window', () => {
     await authority.replaceSources([owner, { ...peer, generation: 'two' }]);
     await Promise.resolve();
     expect(window.rows()).toEqual([]);
+    window.stop();
+    authority.dispose();
+  });
+
+  it('is fed from the refusals and the diagnostics, and never builds the catalogue of every point', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const authority = new ExtensionAuthority();
+    const catalogue = vi.spyOn(authority, 'catalogue');
+    const window = mount(plugins, [], undefined, authority);
+    await authority.replaceSources([owner, peer, { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    authority.diagnostics.failed(authority.point('owner/tabs')[0], 'render', new Error('boom'));
+    await Promise.resolve();
+    expect(window.rows().map((row) => row.key)).toEqual(['extension:failed:owner/tabs|peer/broken', 'extension:source:unreadable']);
+    expect(catalogue).not.toHaveBeenCalled();
     window.stop();
     authority.dispose();
   });
