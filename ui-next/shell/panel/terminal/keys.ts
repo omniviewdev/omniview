@@ -32,6 +32,7 @@ export type KeyEventLike = {
  *   `find`      the find over the output opens: Command F on a Mac, Control F and Control Shift F elsewhere (VS Code and JetBrains bind Control F, the written spec Control Shift F: both are taken, and the shell loses Control F,
  *               as VS Code's does)
  *   `findNext`  a find steps: F3 on every platform, Command G on a Mac; with Shift, `findPrevious`. They stay the terminal's (F3) or the window's (Command G) unless the find bar takes them
+ *   `accessibleView`  the read only text view of the scrollback opens (#698 item 18): Alt F2 on every platform, VS Code's chord for its accessible buffer. Without Alt, F2 is the shell's; with any other modifier it is as it was
  *   `previousCommand`, `nextCommand`  the view jumps to the previous or the next command (issue #694 step 5): Command Up and Down on a Mac, Control Up and Down elsewhere (VS Code's chords); with Shift, `selectPreviousCommand` and
  *               `selectNextCommand` jump and select the command's output. They are the terminal's only while it has commands to jump to and no program has the alternate screen: otherwise the key is what it was (the window's on a Mac,
  *               the shell's elsewhere), and the screen says which
@@ -47,6 +48,7 @@ export type TerminalKey =
   | 'find'
   | 'findNext'
   | 'findPrevious'
+  | 'accessibleView'
   | 'previousCommand'
   | 'nextCommand'
   | 'selectPreviousCommand'
@@ -84,6 +86,11 @@ export function keyOf(event: KeyEventLike, platform: Platform, selected: boolean
   // The keys that open the context menu (Shift F10, the Menu key) are the menu host's to read: the terminal neither takes them nor stops them. The host ignores them with Control, Option or Command, and so does this.
   if (!event.ctrlKey && !event.altKey && !event.metaKey && (event.key === 'ContextMenu' || event.code === 'ContextMenu' || (event.shiftKey && (event.key === 'F10' || event.code === 'F10')))) {
     return 'app';
+  }
+
+  // Alt F2 opens the accessible scrollback view on every platform (VS Code's accessible buffer chord).
+  if (event.code === 'F2' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    return 'accessibleView';
   }
 
   // F3 steps a find on every platform, and Shift F3 goes back.

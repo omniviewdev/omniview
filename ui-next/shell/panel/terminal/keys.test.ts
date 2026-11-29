@@ -14,6 +14,16 @@ describe('the key that leaves the terminal', () => {
   });
 });
 
+describe('the key that opens the accessible scrollback view', () => {
+  it.each(['mac', 'other'] as const)('is Alt F2 on %s (VS Code\'s accessible buffer chord): the terminal\'s own, and F2 with any other modifier is as it was', (platform) => {
+    expect(keyOf(key('F2', { key: 'F2', altKey: true }), platform, false)).toBe('accessibleView');
+    expect(keyOf(key('F2', { key: 'F2' }), platform, false)).toBe('terminal');
+    expect(keyOf(key('F2', { key: 'F2', altKey: true, shiftKey: true }), platform, false)).not.toBe('accessibleView');
+    expect(keyOf(key('F2', { key: 'F2', altKey: true, ctrlKey: true }), platform, false)).not.toBe('accessibleView');
+    expect(keyOf(key('F2', { key: 'F2', altKey: true, metaKey: true }), platform, false)).not.toBe('accessibleView');
+  });
+});
+
 describe('on a Mac', () => {
   it('keeps plain typing, Shift, Option and every Control chord for the shell: Control C is the interrupt, Control W deletes a word, Control Tab is the shell\'s', () => {
     expect(keyOf(key('KeyA'), 'mac', false)).toBe('terminal');

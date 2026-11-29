@@ -335,6 +335,17 @@ export const units = [
     seconds: 120,
   },
 
+  // The accessible scrollback view (#698 item 18): a keyboard opens a read only text of the buffer (Alt F2), the text holds what the emulator holds with the rows it wrapped joined into lines, opening 5,000 lines is one text and a
+  // few nodes, axe finds nothing in the view, and Escape gives the keyboard back to the emulator (the sections are in terminal-accessible.mjs). WebKit and Chromium at both viewports. 90 s is an ESTIMATE from the laptop (60 s
+  // there, the fixture build included), to be set from the first nightly figure.
+  {
+    id: 'terminal-accessible',
+    name: 'Probe that a keyboard opens a read only text of the terminal buffer with wrapped rows joined and no axe violation, and that Escape gives the keyboard back to the emulator',
+    script: 'ui-next/shell/probes/terminal-accessible-probe.mjs',
+    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-accessible-probe.json' },
+    seconds: 90,
+  },
+
   // The renderer the person chose (#697 step 4): the kill switch makes no WebGL context and lets go of the one a terminal has, auto falls back to the DOM's renderer for good after two lost contexts, and on tries again (the sections
   // are in terminal-renderer.mjs). WebKit and Chromium at both viewports. 150 s is an ESTIMATE from the laptop, to be set from the first nightly figure.
   {
@@ -543,6 +554,17 @@ export const units = [
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
     seconds: 120,
+  },
+
+  {
+    id: 'terminal-controls-accessible',
+    name: 'Probe that the accessible view probe sees a view that is editable, an Escape that does not return the keyboard, rows that are not joined and a view with no name',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['accessible-editable', 'accessible-escape-swallowed', 'accessible-rows-not-joined', 'accessible-unlabelled'],
+    plants: 'page',
+    // An ESTIMATE from the laptop (each control runs twice, with its assertion and with it removed), to be set from the first nightly figure.
+    seconds: 150,
   },
 
   {

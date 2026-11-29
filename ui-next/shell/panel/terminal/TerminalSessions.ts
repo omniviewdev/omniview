@@ -184,6 +184,17 @@ export type TerminalSessions = {
   readonly takeJump: (session: SessionId) => string | undefined;
   /** Follows the requests: the listener is called, with nothing, after each one is made, replaced, taken or dropped (a session that goes drops its request). */
   readonly subscribeJumps: (listener: () => void) => () => void;
+  /**
+   * Asks for the accessible scrollback view of a session's terminal to open and take the keyboard (the palette's command, #698 item 18): kept until the terminal's body takes it, and answered `false` for a session the registry does
+   * not hold. The registry opens nothing itself: the body that shows the session does it, when its screen is there.
+   */
+  readonly requestReading: (session: SessionId) => boolean;
+  /** Whether a request for the view of a session is waiting (an external store with `subscribeReadings`). */
+  readonly pendingReading: (session: SessionId) => boolean;
+  /** Takes the request of a session, once: the second call finds none. */
+  readonly takeReading: (session: SessionId) => boolean;
+  /** Follows the requests: the listener is called after each one is made, taken or dropped (a session that goes drops its request). */
+  readonly subscribeReadings: (listener: () => void) => () => void;
 };
 
 type Entry = {
@@ -270,6 +281,15 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
   /** The command each session's view is asked to move to, until its body takes the request; and who follows them. */
   const jumps = new Map<SessionId, { readonly command: string; readonly generation: number }>();
   const jumpListeners = new Set<() => void>();
+  /** The sessions whose accessible scrollback view was asked for and whose body has not opened it yet; and who follows them. */
+  const readings = new Set<SessionId>();
+  const readingListeners = new Set<() => void>();
+  const tellReadings = (): void => {
+    for (const listener of [...readingListeners]) {
+      listener();
+    }
+  };
+
   const tellJumps = (): void => {
     for (const listener of [...jumpListeners]) {
       listener();
@@ -359,6 +379,10 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     wanted.delete(id);
     if (jumps.delete(id)) {
       tellJumps();
+    }
+
+    if (readings.delete(id)) {
+      tellReadings();
     }
 
     if (entry === undefined) {
@@ -830,6 +854,34 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       jumpListeners.add(listener);
       return () => {
         jumpListeners.delete(listener);
+      };
+    },
+
+    requestReading: (session) => {
+      if (!entries.has(session)) {
+        return false;
+      }
+
+      readings.add(session);
+      tellReadings();
+      return true;
+    },
+
+    pendingReading: (session) => readings.has(session),
+
+    takeReading: (session) => {
+      const asked = readings.delete(session);
+      if (asked) {
+        tellReadings();
+      }
+
+      return asked;
+    },
+
+    subscribeReadings: (listener) => {
+      readingListeners.add(listener);
+      return () => {
+        readingListeners.delete(listener);
       };
     },
 

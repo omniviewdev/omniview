@@ -7,3 +7,4 @@ export { NEW_TERMINAL, TERMINAL_TOOL, TERMINAL_TOOL_ID } from './tool';
 export type { TerminalFeedHandle, TerminalFeedSnapshot, TerminalTarget } from './feed';
 export type { Engine, EngineLoader, EngineOptions } from './engine';
 export { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from './localShell';
+export { ACCESSIBLE_VIEW_COMMAND, accessibleViewChordText } from './accessible/words';
