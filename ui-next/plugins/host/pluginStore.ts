@@ -28,6 +28,11 @@ export type PluginDescriptor = {
    * Retry is offered: the host's events do not reach a window that was not open, so this is how a window that opens after the refusal learns it.
    */
   readonly incompatible?: Incompatibility | undefined;
+  /**
+   * A plugin linked to its source tree whose dev server has not answered yet (`inventory.ts`): nothing is known of its page, so the entry is held as loading and nothing is imported, until the host's next answer says that there is a page
+   * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
+   */
+  readonly pending?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
@@ -150,7 +155,8 @@ export class PluginStore {
   async load(descriptor: PluginDescriptor): Promise<void> {
     const held = this.entries.get(descriptor.id);
     if (held) {
-      if (held.generation === descriptor.generation) {
+      // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
+      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         return;
       }
 
@@ -164,6 +170,11 @@ export class PluginStore {
 
     if (descriptor.failed === true) {
       this.set({ ...named(descriptor), phase: 'failed', failure: unloadedFailure('failed') });
+      return Promise.resolve();
+    }
+
+    if (descriptor.pending === true) {
+      this.set({ ...named(descriptor), phase: 'loading' });
       return Promise.resolve();
     }
 
@@ -204,8 +215,7 @@ export class PluginStore {
     }
 
     if (cause === 'uninstalled' || cause === 'disabled') {
-      this.supersede(id);
-      this.forget(id);
+      this.retract(id);
       return;
     }
 
@@ -220,6 +230,17 @@ export class PluginStore {
 
     this.supersede(id);
     this.set({ ...named(entry), phase: 'failed', failure });
+  }
+
+  /**
+   * The host says the plugin has no page of its own (`inventory.ts`, `pluginsWithoutPage`): whatever the store holds of an interface of it goes, a load that was on its way is no longer wanted and its modules are dropped, as for a plugin that
+   * was uninstalled. It is how a plugin that was asked for a page before the host knew it had none (a route-less contributor linked to its source tree, while its dev server was down) stops being shown as one that did not load.
+   */
+  retract(id: string): void {
+    if (this.entries.has(id)) {
+      this.supersede(id);
+      this.forget(id);
+    }
   }
 
   /**
