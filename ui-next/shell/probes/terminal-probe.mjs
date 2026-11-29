@@ -1333,7 +1333,8 @@ async function bundle(ctx) {
   const css = files.filter((name) => name.endsWith('.css'));
   const entrySource = readFileSync(path.join(assets, entry), 'utf8');
   const lazySource = readFileSync(path.join(assets, lazy), 'utf8');
-  const MARK = 'xterm-helper-textarea';
+  // Not 'xterm-helper-textarea': the host's own focus code (panel/focus.ts) names that selector, so it is in the entry chunk by right; the measure element's class is only in the emulator.
+  const MARK = 'xterm-char-measure-element';
   // The host's own rules for the screen name `.xterm` and `.xterm-viewport` (its overrides); the emulator's own rules (the helper textarea, the measure element) arrive with its chunk.
   const styled = css.some((name) => /\.xterm-(?:helper-textarea|char-measure-element|decoration|accessibility)/.test(readFileSync(path.join(assets, name), 'utf8')));
   check('bundle.entry', !entrySource.includes(MARK) && lazySource.includes(MARK) && !styled, `${engine}: the emulator is in the entry chunk or the entry stylesheet (entry ${String(entrySource.includes(MARK))}, lazy ${String(lazySource.includes(MARK))}, stylesheet ${String(styled)})`);
