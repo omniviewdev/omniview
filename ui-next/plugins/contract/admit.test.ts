@@ -73,6 +73,7 @@ describe('admit', () => {
     ['a rail that is not an entry', contribution({ rail: 1 }), 'rail is neither absent, true, nor an entry'],
     ['a sidebar without a title', contribution({ sidebar: sidebar({ title: '' }) }), 'sidebar needs a label and a title'],
     ['a sidebar hook that is not a function', contribution({ sidebar: sidebar({ useNodes: 'yes' }) }), 'sidebar.useNodes is not a function'],
+    ['a sidebar facts hook that is not a function', contribution({ sidebar: sidebar({ outlet: 'tools', useOutletContext: 'yes' }) }), 'sidebar.useOutletContext is not a function'],
     ['a sidebar naming another owner’s point', contribution({ sidebar: sidebar({ outlet: 'peer/tools' }) }), 'sidebar.outlet is not a local extension point ID'],
     ['a home that is not a page', contribution({ home: 'gadgets' }), 'home "gadgets" is not one of the pages'],
     ['no pages', contribution({ pages: {} }), 'pages is not an object with a page in it'],

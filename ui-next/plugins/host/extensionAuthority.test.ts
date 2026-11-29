@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
-import { ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+import { EXTENSION_INPUT_CHANGED, ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
 const point = 'owner/tabs';
 const offer = 'peer/detail';
@@ -446,5 +446,63 @@ describe('what one contributor can place at one point', () => {
     expect(active.signal.aborted).toBe(true);
     expect(a.beginDemand(l, third)).toBeUndefined();
     a.dispose();
+  });
+
+  it('shows at most sixteen rows at a sidebar, and at most eight from each contributor', async () => {
+    const tools: ExtensionPoint = { id: 'tools', label: 'Tools', kind: 'view', placement: 'sidebar', protocol: 'owner/tools@1', fields: {}, contract: locator };
+    const roles = Array.from({ length: 9 }, (_, i) => `r${String(i)}`);
+    const contributor = (id: string) => source(id, [], roles.map((role): ExtensionOffer => ({ id: role, label: role, kind: 'view', protocol: tools.protocol, fields: {}, requests: [] })),
+      roles.map(role => ({ offer: role, target: 'owner/tools' })));
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('owner', [tools], [], []), ...['aa', 'bb', 'cc'].map(contributor)]);
+    const l = a.setPlacement({}, outlet({ point: 'owner/tools', placement: 'sidebar', scopeKey: undefined, subject: 'workspace' }))!;
+    expect(a.eligible(l).map(b => b.offer)).toEqual(['aa', 'bb'].flatMap(id => roles.slice(0, 8).map(role => `${id}/${role}`)));
+    a.dispose();
+  });
+});
+
+describe('a condition on a list fact', () => {
+  // The owner publishes a list of strings at a point of each kind, and the contributor's offer is listed only where the list includes 'on'.
+  const kinds: Readonly<Record<string, Record<string, unknown>>> = {
+    'detail-tab': { kind: 'view' }, 'overview-section': { kind: 'section', schema: { label: 'string', value: 'string' } }, 'context-menu': { kind: 'menu' }, sidebar: { kind: 'view' },
+  };
+
+  function gated(placement: string, shape: Record<string, unknown>): ExtensionSource[] {
+    const shared = { id: 'p', label: 'P', protocol: `owner/${placement}@1`, fields: { tags: 'list' }, ...shape };
+    const published = { ...shared, placement, contract: { ...locator, export: 'p' } } as unknown as ExtensionPoint;
+    const wanted = { ...shared, id: 'o', requests: ['tags'], ...(shape.kind === 'menu' ? { action: { kind: 'info' } } : {}) } as unknown as ExtensionOffer;
+    const edge: ExtensionEdge = { offer: 'o', target: 'owner/p', when: [{ field: 'tags', includes: 'on' }] };
+    return [source('owner', [published], [], []), source('peer', [], [wanted], [edge])];
+  }
+
+  const at = (placement: string, context: unknown) => outlet({ point: 'owner/p', placement: placement as ExtensionOutlet['placement'], scopeKey: placement === 'sidebar' ? undefined : 'first', context });
+
+  it('lists a binding of each kind only while the owner’s list includes its value', async () => {
+    for (const [placement, shape] of Object.entries(kinds)) {
+      const a = new ExtensionAuthority();
+      await a.replaceSources(gated(placement, shape));
+      const holder = {};
+      const token = a.setPlacement(holder, at(placement, { tags: ['off', 'on'] }))!;
+      expect(a.eligible(token).map(b => b.offer), placement).toEqual(['peer/o']);
+      a.setPlacement(holder, at(placement, { tags: ['off'] }));
+      expect(a.eligible(token), placement).toEqual([]);
+    }
+  });
+
+  it('keeps a live view for an equal copy of its list, and ends it for a changed one or a list without its value', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources(gated('detail-tab', kinds['detail-tab']));
+    const holder = {};
+    const token = a.setPlacement(holder, at('detail-tab', { tags: ['on'] }))!;
+    const live = a.beginDemand(token, a.eligible(token)[0])!;
+    expect(a.setPlacement(holder, at('detail-tab', { tags: ['on'] }))).toBe(token);
+    expect(a.current(live)).toBe(true);
+    a.setPlacement(holder, at('detail-tab', { tags: ['on', 'more'] }));
+    expect(a.current(live)).toBe(false);
+    expect(live.signal.reason).toBe(EXTENSION_INPUT_CHANGED);
+    const next = a.beginDemand(token, a.eligible(token)[0])!;
+    a.setPlacement(holder, at('detail-tab', { tags: ['off'] }));
+    expect(next.signal.aborted).toBe(true);
+    expect(next.signal.reason).not.toBe(EXTENSION_INPUT_CHANGED);
   });
 });

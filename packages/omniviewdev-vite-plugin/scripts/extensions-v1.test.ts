@@ -32,6 +32,8 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', warmOnPage:'overview', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
   assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
+  assert.deepEqual([records[3].fields, records[3].optional], [{ capabilities:'list' }, ['capabilities']]); // A sidebar may publish a list fact, and the tab and the menu carry one too.
+  assert.equal(records[1].fields.tags, 'list');
   assert.deepEqual(offers, []); assert.deepEqual(bindings, []);
 });
 
@@ -43,9 +45,14 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 7);
+  assert.equal(data.offers.length, 10);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
+  assert.deepEqual(data.bindings.slice(-3), [
+    {offer:'gated-tab',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
+    {offer:'gated-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'tier=one'}]},
+    {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
+  ]);
   assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), []);
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), ['react','react/jsx-runtime']);
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
@@ -156,9 +163,37 @@ test('bindings use the complete external point and the canonical same-contributo
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const [change, reason] of [
     [peerDescriptor.replace('targets:[cpu]', 'targets:[sidebar]'), /target.protocol/],
-    [peerDescriptor.replace('targets:[sidebar]', "targets:[{point:sidebar,when:[{field:'x',equals:0}]}]"), /target.when/],
+    [peerDescriptor.replace('targets:[sidebar]', "targets:[{point:sidebar,when:[{field:'x',equals:0}]}]"), /condition 1 of offer "tools-view": expected a distinct field that the offer requests/],
     [peerDescriptor.replace("point:sidebar,offer:'tools-view'", "point:details,offer:'tools-view'"), /action|binding|destination/i],
   ] as const) { write(file, change); await assert.rejects(compile(root), reason); }
+});
+
+test('a condition on a list or a scalar compiles on every kind of binding; a malformed one is refused at build time with a sentence', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts');
+  const offers = (member = 'on') => `import {definePlugin, defineOffer, defineMenuOffer, defineViewOffer} from '${SDK}';import {cpu, details, sidebar, terminal} from '${POINTS}';
+    const tagged = {field:'tags', includes:'${member}'} as const;
+    export default definePlugin({id:'${PEER}', offers:{
+      card: defineOffer(cpu.protocol,{label:'Card',requests:['used'],targets:[{point:cpu,when:[{field:'used',equals:3}]}]}),
+      act: defineMenuOffer(terminal.protocol,{label:'Act',requests:['tags'],action:{kind:'info'},targets:[{point:terminal,when:[tagged]}]}),
+      tab: defineViewOffer(details.protocol,{label:'Tab',requests:['tags'],targets:[{point:details,when:[tagged]}]}),
+      tool: defineViewOffer(sidebar.protocol,{label:'Tool',requests:['capabilities'],targets:[{point:sidebar,when:[{field:'capabilities',includes:'logs'}]}]}),
+    }});`;
+  write(descriptor, offers());
+  write(path.join(src, 'features.ts'), `export const card = () => ({label:'Card',value:'0'}); export const act = () => ({text:'Act'});`);
+  write(path.join(src, 'views.tsx'), `export function tab() { return null; } export function tool() { return null; }`);
+  await compile(root);
+  const { bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(bindings, [
+    { offer:'card', target:`${OWNER}/cpu`, when:[{field:'used',equals:3}] },
+    { offer:'act', target:`${OWNER}/actions`, when:[{field:'tags',includes:'on'}] },
+    { offer:'tab', target:`${OWNER}/tabs`, when:[{field:'tags',includes:'on'}] },
+    { offer:'tool', target:`${OWNER}/sidebar`, when:[{field:'capabilities',includes:'logs'}] },
+  ]);
+  for (const [change, reason] of [
+    [offers('x'.repeat(257)), /condition on "tags" of offer "act": expected includes to be a string of at most 256 UTF-16 units/],
+    [offers().replace("field:'tags', includes:'on'", "field:'tags', equals:'on'"), /condition on "tags" of offer "act": expected includes, not equals, for a list field/],
+    [offers().replace("field:'used',equals:3", "field:'used',includes:'3'"), /condition on "used" of offer "card": expected equals, not includes, for a string or number field/],
+  ] as const) { write(descriptor, change); await assert.rejects(compile(root), reason); }
 });
 
 test('installed JS and types must agree; unchecked declarations and project path aliases cannot supply a point locator', async () => {

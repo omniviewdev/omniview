@@ -1,12 +1,16 @@
-import { MAX_DECLARATIONS, MAX_FIELDS, parseManifestJson, unsafeKey } from './json.js';
+import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { utilizationV1 } from './v1.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
 export { extensionRootProof, subscribeExtensionRoot } from '../../resource/v2/extensionRoot.js';
 export type { ExtensionRootProof } from '../../resource/v2/extensionRoot.js';
 
-type Fields = Readonly<Record<string, 'string' | 'number'>>;
-type Read = { readonly id: string; readonly row: Fields };
+// The host copies a list fact out of an owner's context only within the bounds a condition is decoded with.
+export { MAX_LIST_ITEM, MAX_LIST_ITEMS } from './json.js';
+
+type Row = Readonly<Record<string, 'string' | 'number'>>;
+type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
+type Read = { readonly id: string; readonly row: Row };
 type Section = { readonly kind: 'section' } & (
   | { readonly fields: Fields; readonly schema: { readonly label: 'string'; readonly value: 'string' } }
   | { readonly fields?: never; readonly schema?: never }
@@ -27,10 +31,11 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | (Menu & { readonly action: Action })
   | (View & { readonly requestRead?: true })
 );
+type Comparison = { readonly field: string; readonly equals: string | number } | { readonly field: string; readonly includes: string };
 type Binding = {
   readonly offer: string;
   readonly target: string;
-  readonly when?: readonly { readonly field: string; readonly equals: string | number }[];
+  readonly when?: readonly Comparison[];
 };
 type Manifest = {
   readonly schemaVersion: 1;
@@ -126,11 +131,18 @@ function locator(value: unknown, at: string): asserts value is Locator {
   }
 }
 
-function fieldMap(value: unknown, at: string, min: number): asserts value is Fields {
+const ROW_TAGS = ['string', 'number'] as const;
+const FACT_TAGS = ['string', 'number', 'list'] as const;
+
+/** A read row holds scalars; a point's facts may also be lists of strings. Neither a read row nor a section's `schema` can be a list. */
+function fieldMap<Tag extends string>(value: unknown, at: string, min: number, tags: readonly Tag[]): asserts value is Readonly<Record<string, Tag>> {
   record(value, at);
   let count = 0;
   for (const key in value) {
-    if (!isSegment(key) || (value[key] !== 'string' && value[key] !== 'number')) fail(at, 'safe field names with string or number type tags');
+    const tag = value[key];
+    if (!isSegment(key) || typeof tag !== 'string' || !(tags as readonly string[]).includes(tag)) {
+      fail(at, `safe field names with ${tags.slice(0, -1).join(', ')} or ${tags[tags.length - 1]} type tags`);
+    }
     count++;
   }
   if (count < min || count > MAX_FIELDS) fail(at, `${min}–${MAX_FIELDS} fields`);
@@ -159,7 +171,7 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
 
   const owner = ownerOf(v.protocol);
   if (reservedOwner(owner) || (pointOwner !== undefined && pointOwner !== owner)) fail(`${at}.protocol`, 'a supported publication or a private protocol of the point owner');
-  fieldMap(v.fields, `${at}.fields`, 0);
+  fieldMap(v.fields, `${at}.fields`, 0, FACT_TAGS);
   if (v.kind === 'section') {
     omitted(v, at, ['read', 'optional']);
     record(v.schema, `${at}.schema`, ['label', 'value']);
@@ -172,7 +184,7 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
       record(v.read, `${at}.read`, ['id', 'row']);
       scopedId(v.read.id, `${at}.read.id`, true);
       if (ownerOf(v.read.id) !== owner) fail(`${at}.read.id`, 'a read in the private protocol owner namespace');
-      fieldMap(v.read.row, `${at}.read.row`, 1);
+      fieldMap(v.read.row, `${at}.read.row`, 1, ROW_TAGS);
     }
   }
 }
@@ -193,7 +205,7 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
     if (value.kind === 'menu') {
       if (value.placement !== 'context-menu') fail(`${at}.placement`, 'context-menu for a menu');
     } else if (value.placement === 'sidebar') {
-      if (Object.keys(value.fields).length || value.read !== undefined) fail(`${at}.placement`, 'an empty, read-free view protocol for a sidebar');
+      if (value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
     } else if (value.placement !== 'detail-tab') fail(`${at}.placement`, 'detail-tab or sidebar for a view');
   }
 }
@@ -229,7 +241,7 @@ type Signature = {
 };
 
 // Schema on a section is fixed. Read IDs and protocol IDs have separate meanings; each must have one definition per major.
-function remember(v: Definition, at: string, protocols: Map<string, Signature>, reads: Map<string, Fields>): void {
+function remember(v: Definition, at: string, protocols: Map<string, Signature>, reads: Map<string, Row>): void {
   const fields = v.fields;
   if (fields === undefined) return; // Published definitions cannot be supplied by a plugin.
   const read = v.kind === 'view' ? v.read : undefined;
@@ -248,18 +260,28 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>, 
   }
 }
 
-function comparisons(value: unknown, at: string, from: Offer, to: Point | undefined): void {
-  if (from.kind === 'section' || to?.placement === 'sidebar') fail(at, 'conditions only on menu or detail-tab bindings');
-  list(value, at, 1, 4);
+/** `when` is 1–4 AND-ed tests of requested fields, each with the operator its field's type has: `equals` for a string or number, `includes` for a list. Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
+function comparisons(value: unknown, from: Offer): void {
+  list(value, `conditions of offer "${from.id}"`, 1, 4);
+  const fields: Fields = from.fields ?? utilizationV1.fields;
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
-    const path = `${at}[${i}]`;
-    record(comparison, path, ['field', 'equals']);
+    const test = `condition ${i + 1} of offer "${from.id}"`;
+    record(comparison, test, ['field', 'equals', 'includes']);
     const key = comparison.field;
-    if (!isSegment(key) || !from.requests.includes(key) || seen.has(key)) fail(`${path}.field`, 'a distinct requested field');
-    const equals = comparison.equals;
-    if (from.fields[key] === 'string' ? typeof equals !== 'string' || equals.length > 256 : typeof equals !== 'number') {
-      fail(`${path}.equals`, 'the declared scalar type, with strings at most 256 UTF-16 units');
+    if (!isSegment(key) || !from.requests.includes(key) || seen.has(key)) fail(test, 'a distinct field that the offer requests');
+    const named = `condition on "${key}" of offer "${from.id}"`;
+    const { equals, includes } = comparison;
+    if (fields[key] === 'list') {
+      if (equals !== undefined) fail(named, 'includes, not equals, for a list field');
+      if (typeof includes !== 'string' || includes.length > MAX_LIST_ITEM) {
+        fail(named, `includes to be a string of at most ${MAX_LIST_ITEM} UTF-16 units, the member to find in the list`);
+      }
+    } else {
+      if (includes !== undefined) fail(named, 'equals, not includes, for a string or number field');
+      if (fields[key] === 'string' ? typeof equals !== 'string' || equals.length > 256 : typeof equals !== 'number') {
+        fail(named, 'equals to be the declared scalar type, with strings at most 256 UTF-16 units');
+      }
     }
     seen.add(key);
   }
@@ -282,7 +304,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (offer.protocol !== utilizationV1.id && owner !== ownerOf(offer.protocol)) fail(`${at}.target`, 'the owner of the private protocol');
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
-  if (value.when !== undefined) comparisons(value.when, `${at}.when`, offer, to);
+  if (value.when !== undefined) comparisons(value.when, offer);
   if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
   }
@@ -298,7 +320,7 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
   list(value.bindings, 'bindings', 0, MAX_DECLARATIONS);
 
   const protocols = new Map<string, Signature>();
-  const reads = new Map<string, Fields>();
+  const reads = new Map<string, Row>();
   const points = new Map<string, Point>();
   const locators = new Set<string>();
   for (const [i, p] of value.points.entries()) {

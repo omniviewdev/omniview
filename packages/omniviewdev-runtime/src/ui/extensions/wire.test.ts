@@ -130,7 +130,8 @@ describe('closed wire vocabulary', () => {
     ['blank label', { ...tab, label: ' \t\n' }], ['long label', { ...tab, label: '😀'.repeat(128) + 'a' }],
     ['foreign member', { ...tab, load: 'file.js' }], ['incompatible placement', { ...menuPoint, placement: 'detail-tab' }],
     ['implicit placement', { ...tab, placement: undefined }], ['view hint', { ...tab, warmOnPage: 'home' }],
-    ['sidebar fields', { ...tab, placement: 'sidebar', read: undefined }], ['sidebar read', { ...tab, placement: 'sidebar', fields: {}, optional: undefined }],
+    ['sidebar read', { ...tab, placement: 'sidebar', fields: {}, optional: undefined }], ['list in a read row', { ...tab, read: { ...view.read, row: { rank: 'list' } } }],
+    ['list in a section schema', { ...factPoint, protocol: 'owner/fact@1', fields: {}, schema: { label: 'list', value: 'string' } }],
     ['incomplete private definition', { ...tab, fields: undefined }], ['unsupported type tag', { ...tab, fields: { value: 'boolean' } }],
     ['field path', { ...menuPoint, fields: { 'invalid key': 'string' } }], ['optional null', { ...tab, optional: null }],
     ['empty optional tuple', { ...tab, optional: [] }], ['undeclared optional', { ...tab, optional: ['absent'] }],
@@ -226,9 +227,6 @@ describe('protocol and edge consistency within a source', () => {
     ['reserved target', { offers: [factOffer], bindings: [{ offer: 'fact', target: 'host/fact' }] }],
     ['surplus binding member', { ...linked, bindings: [{ ...openEdge, navigate: true }, tabEdge] }],
     ['duplicate conditional edge', { ...linked, bindings: [openEdge, { ...openEdge, when: [{ field: 'tag', equals: '' }] }, tabEdge] }],
-    ['section predicate', { points: [factPoint], offers: [factOffer], bindings: [{ offer: 'fact', target: 'owner/fact', when: [{ field: 'used', equals: 0 }] }] }],
-    ['sidebar predicate', { points: [{ ...tab, fields: {}, optional: undefined, read: undefined, placement: 'sidebar' }],
-      offers: [{ ...inspect, fields: {}, optional: undefined, read: undefined, requests: [], requestRead: undefined }], bindings: [{ ...tabEdge, when: [{ field: 'tag', equals: '' }] }] }],
   ] as const)('refuses %s', (_name, changes) => {
     expect(() => decode(changes)).toThrow();
   });
@@ -240,7 +238,7 @@ describe('protocol and edge consistency within a source', () => {
     ['surplus operator', [{ field: 'kind', equals: 'x', regex: true }]], ['long string', [{ field: 'kind', equals: '😀'.repeat(128) + 'x' }]],
     ['five comparisons', Array.from({ length: 5 }, () => ({ field: 'count', equals: 1 }))],
   ])('refuses %s without dropping or broadening the predicate', (_name, when) => {
-    expect(() => decode({ ...linked, bindings: [openEdge, { ...tabEdge, when }] })).toThrow(/when/);
+    expect(() => decode({ ...linked, bindings: [openEdge, { ...tabEdge, when }] })).toThrow(/condition/);
   });
 
   it('resolves openView to a local view offer at the exact point under the invoking owner', () => {
@@ -279,5 +277,54 @@ describe('declaration budgets', () => {
     expect(() => decode({ points: [{ ...p, read: { ...shape.read, row: extra } }] })).toThrow(/64/);
     expect(() => decode({ points: [{ ...p, optional: [...keys, 'extra'] }] })).toThrow(/64/);
     expect(() => decode({ offers: [{ ...o, requests: [...keys, 'extra'] }] })).toThrow(/64/);
+  });
+});
+
+describe('list facts and conditions on every kind of binding', () => {
+  const labelled = { kind: 'view', protocol: 'owner/labelled@1', fields: { tags: 'list', count: 'number' }, optional: ['tags'] };
+  const labelledTab = { ...labelled, id: 'labelled', label: 'Labelled', placement: 'detail-tab', contract: { ...locator, export: 'labelled' } };
+  const gatedTab = { ...labelled, id: 'gated', label: 'Gated', requests: ['tags', 'count'] };
+  const gate = (when: unknown) => ({ points: [labelledTab], offers: [gatedTab], bindings: [{ offer: 'gated', target: 'owner/labelled', when }] });
+
+  it('decodes a test of a list, a string or a number on a section, a tab, a menu and a sidebar, unchanged', () => {
+    const on = [{ field: 'tags', includes: 'on' }];
+    const section = { kind: 'section', protocol: 'owner/tagged@1', fields: { tags: 'list' }, schema: { label: 'string', value: 'string' } };
+    const menu = { kind: 'menu', protocol: 'owner/tag-actions@1', fields: { tags: 'list' } };
+    const sidebar = { kind: 'view', protocol: 'owner/capable@1', fields: { capabilities: 'list' } };
+    const place = (id: string, shape: object, placement: string) => ({ ...shape, id, label: id, placement, contract: { ...locator, export: id } });
+    const data = {
+      points: [place('tagged', section, 'overview-section'), place('actions', menu, 'context-menu'), place('capable', sidebar, 'sidebar'), labelledTab, factPoint],
+      offers: [
+        { ...section, id: 'card', label: 'Card', requests: ['tags'] }, { ...menu, id: 'act', label: 'Act', requests: ['tags'], action: { kind: 'info' } },
+        { ...sidebar, id: 'tool', label: 'Tool', requests: ['capabilities'] }, gatedTab, { ...factOffer, id: 'used' },
+      ],
+      bindings: [
+        { offer: 'card', target: 'owner/tagged', when: on }, { offer: 'act', target: 'owner/actions', when: on },
+        { offer: 'tool', target: 'owner/capable', when: [{ field: 'capabilities', includes: 'logs' }] },
+        { offer: 'gated', target: 'owner/labelled', when: [...on, { field: 'count', equals: 0 }] },
+        { offer: 'used', target: 'owner/fact', when: [{ field: 'used', equals: 0 }] }, // The published section has no inline fields to read the type from.
+      ],
+    };
+    const text = JSON.stringify(document(data));
+    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+  });
+
+  it.each(['', 'x'.repeat(256), '😀'.repeat(128)])('accepts a member to find of at most 256 UTF-16 units: case %#', includes => {
+    expect(decode(gate([{ field: 'tags', includes }])).bindings[0]?.when).toEqual([{ field: 'tags', includes }]);
+  });
+
+  it.each([
+    ['a list tested with equals', [{ field: 'tags', equals: 'on' }], /condition on "tags" of offer "gated": expected includes, not equals, for a list field/],
+    ['a number tested with includes', [{ field: 'count', includes: '1' }], /condition on "count" of offer "gated": expected equals, not includes, for a string or number field/],
+    ['both operators on a list', [{ field: 'tags', includes: 'on', equals: 'on' }], /expected includes, not equals/],
+    ['both operators on a number', [{ field: 'count', equals: 1, includes: '1' }], /expected equals, not includes/],
+    ['no operator on a list', [{ field: 'tags' }], /condition on "tags" of offer "gated": expected includes to be a string/],
+    ['a number to find', [{ field: 'tags', includes: 1 }], /expected includes to be a string/],
+    ['a list to find', [{ field: 'tags', includes: ['on'] }], /expected at most 5 nested containers/],
+    ['a member of 257 units', [{ field: 'tags', includes: 'x'.repeat(257) }], /expected includes to be a string of at most 256 UTF-16 units/],
+    ['a member of 128 emoji and one unit', [{ field: 'tags', includes: '😀'.repeat(128) + 'x' }], /expected includes to be a string of at most 256 UTF-16 units/],
+    ['five tests', Array.from({ length: 5 }, () => ({ field: 'count', equals: 1 })), /conditions of offer "gated": expected an array of 1–4 entries/],
+  ])('refuses %s with the sentence that says what to write', (_name, when, sentence) => {
+    expect(() => decode(gate(when))).toThrow(sentence);
   });
 });

@@ -497,6 +497,10 @@ function checkContribution(value: Readonly<Record<string, unknown>>): Problems {
       problems.push('sidebar.useNodes is not a function');
     }
 
+    if (sidebar.useOutletContext !== undefined && !isFunction(sidebar.useOutletContext)) {
+      problems.push('sidebar.useOutletContext is not a function');
+    }
+
     if (sidebar.outlet !== undefined && !isExtensionIdSegment(sidebar.outlet)) {
       problems.push('sidebar.outlet is not a local extension point ID');
     }

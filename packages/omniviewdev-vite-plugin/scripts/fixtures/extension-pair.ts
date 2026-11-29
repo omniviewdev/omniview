@@ -44,11 +44,11 @@ function pack(base: string, root: string, name: string): void {
 }
 
 const declarations = (legacy: Legacy) => `import { defineRead, defineProtocol, definePoint, utilizationV1 } from '${SDK}';
-const fields = { kind: 'string', manager: 'string' } as const;
-const workload = { fields, optional: ['manager'] } as const;
+const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
+const workload = { fields, optional: ['manager', 'tags'] } as const;
 export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
   label: 'Context actions', placement: 'context-menu' });
-export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/sidebar@1', { kind: 'view', fields: {} }), {
+export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/sidebar@1', { kind: 'view', fields: { capabilities: 'list' }, optional: ['capabilities'] }), {
   label: 'Sidebar tools', placement: 'sidebar' });
 const related = defineRead('${OWNER}/edges@1', {row: {name: 'string'}});
 export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload, read: related}), {
@@ -100,7 +100,10 @@ const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], ta
 const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
 const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], requestRead:true});
 const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
-export default definePlugin({id:'${PEER}', offers:{note,show,fact,stale,'tools-view':tools,detail,broken}});`;
+const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
+const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
+const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
+export default definePlugin({id:'${PEER}', offers:{note,show,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool}});`;
 export const features = `import type plugin from './extension.js';
 import type {OfferInput, OfferResult} from '${SDK}';
 import { build, format } from './private.js';
@@ -117,7 +120,11 @@ type Offers = typeof plugin.offers;
 function Tools(_props: ViewProps<Offers['tools-view']>) { const [title] = useState('Tools'); return <h2>{title} ({build})</h2>; }
 function Detail({input,related}: ViewProps<Offers['detail']>) { return <p>{input.kind} {related.state} ({build})</p>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
-export { Tools as 'tools-view', Detail as detail, Broken as broken };`;
+function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
+function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }
+function LoadedTool({input}: ViewProps<Offers['loaded-tool']>) { return <h2>Loaded tools ({(input.capabilities ?? []).join(' ')})</h2>; }
+export { Tools as 'tools-view', Detail as detail, Broken as broken };
+export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool' };`;
 export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy } from '${POINTS}';
 export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy]});`;
 

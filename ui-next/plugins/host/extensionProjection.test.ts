@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { matchesExtension, projectExtension, type ProjectionRule } from './extensionProjection';
+import { matchesExtension, projectExtension, sameInput, type ProjectionRule } from './extensionProjection';
 
 const live = () => true;
 const one: ProjectionRule = { fields: { fact: 'string' }, optional: [], effective: ['fact'], when: undefined };
@@ -94,5 +94,103 @@ describe('one binding’s effective scalar projection', () => {
     });
     expect(projectExtension(rule, context, () => active)).toBeUndefined();
     expect(touched).toEqual(['first']);
+  });
+});
+
+describe('a list fact in a projection', () => {
+  const tags: ProjectionRule = { fields: { tags: 'list' }, optional: [], effective: ['tags'], when: undefined };
+  const on: ProjectionRule = { ...tags, when: [{ field: 'tags', includes: 'on' }] };
+  const strings = (count: number, text = 'a') => Array.from({ length: count }, () => text);
+
+  it('copies an own array of strings into a frozen one and keeps an empty list and an empty string', () => {
+    const source = ['a', '', 'é'.repeat(256)];
+    const copy = projectExtension(tags, { tags: source }, live)?.tags as readonly string[];
+    expect(copy).toEqual(source);
+    expect(copy).not.toBe(source);
+    expect(Object.isFrozen(copy)).toBe(true);
+    expect(projectExtension(tags, { tags: [] }, live)).toEqual({ tags: [] });
+  });
+
+  const getter = vi.fn(() => 'private');
+  it.each([
+    ['65 strings', strings(65)], ['a string of 257 units', ['x'.repeat(257)]], ['a number', [1]], ['a null', [null]], ['an object', [{}]], ['a nested list', [['a']]],
+    ['a hole', Object.assign([], { 1: 'a' })], ['a hidden element', Object.defineProperty([], '0', { value: 'a', enumerable: false })],
+    ['an accessor element', Object.defineProperty([], '0', { enumerable: true, get: getter })],
+    ['a string for a list', 'on'], ['an array-like', { length: 1, 0: 'a' }], ['null for the list', null],
+  ])('refuses %s, and never coerces it into a list', (_name, value) => {
+    expect(projectExtension(tags, { tags: value }, live)).toBeUndefined();
+    expect(matchesExtension(on, { tags: value }, live)).toBe(false);
+    expect(getter).not.toHaveBeenCalled();
+  });
+
+  it('accepts 64 strings and a string of 256 units at the edge', () => {
+    expect(projectExtension(tags, { tags: strings(64) }, live)?.tags).toHaveLength(64);
+    expect(matchesExtension(on, { tags: [...strings(63), 'on'] }, live)).toBe(true);
+    expect(projectExtension(tags, { tags: ['x'.repeat(256)] }, live)?.tags).toEqual(['x'.repeat(256)]);
+  });
+
+  it('counts a list against the 16 KiB projection bound, at N and N+1', () => {
+    const long = 'x'.repeat(256); // 258 bytes as JSON: 63 of them fit beside the field's name and 64 do not.
+    expect(projectExtension(tags, { tags: strings(63, long) }, live)?.tags).toHaveLength(63);
+    expect(projectExtension(tags, { tags: strings(64, long) }, live)).toBeUndefined();
+  });
+
+  it('tests membership of one exact string: no prefix, no case folding, and a missing list never matches', () => {
+    for (const [value, matches] of [[['on'], true], [['off', 'on'], true], [['ON'], false], [['o'], false], [['one'], false], [[], false]] as const) {
+      expect(matchesExtension(on, { tags: value }, live)).toBe(matches);
+    }
+
+    expect(matchesExtension(on, {}, live)).toBe(false);
+  });
+
+  it('never matches a test of the other kind, and reads nothing for it', () => {
+    const reads: PropertyKey[] = [];
+    const context = new Proxy({ tags: ['on'] }, { getOwnPropertyDescriptor(target, key) {
+      reads.push(key); return Reflect.getOwnPropertyDescriptor(target, key);
+    } });
+    expect(matchesExtension({ ...on, fields: { tags: 'string' } }, context, live)).toBe(false);
+    expect(matchesExtension({ ...on, when: [{ field: 'tags', equals: 'on' }] }, context, live)).toBe(false);
+    expect(reads).toEqual([]);
+  });
+
+  it('reads the tested facts in order, and no other fact once one does not match', () => {
+    const rule: ProjectionRule = { fields: { kind: 'string', tags: 'list', other: 'list' }, optional: [], effective: ['kind', 'tags', 'other'],
+      when: [{ field: 'kind', equals: 'item' }, { field: 'tags', includes: 'on' }] };
+    const reads: PropertyKey[] = [];
+    const around = (value: Record<string, unknown>) => new Proxy(value, { getOwnPropertyDescriptor(target, key) {
+      reads.push(key); return Reflect.getOwnPropertyDescriptor(target, key);
+    } });
+    expect(matchesExtension(rule, around({ kind: 'item', tags: ['on'], other: ['x'] }), live)).toBe(true);
+    expect(reads).toEqual(['kind', 'tags']);
+    reads.length = 0;
+    expect(matchesExtension(rule, around({ kind: 'other', tags: ['on'], other: ['x'] }), live)).toBe(false);
+    expect(reads).toEqual(['kind']);
+  });
+
+  it('rechecks the lease after every element it reads from a list', () => {
+    let active = true;
+    const read: PropertyKey[] = [];
+    const list = new Proxy(['a', 'b', 'c'], { getOwnPropertyDescriptor(target, key) {
+      read.push(key);
+      if (key === '1') {
+        active = false;
+      }
+
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    } });
+    expect(projectExtension(tags, { tags: list }, () => active)).toBeUndefined();
+    expect(read).toEqual(['length', '0', '1']);
+  });
+
+  it('compares lists element by element: a fresh copy of an equal list is the same fact, and a list is never its one string', () => {
+    const copy = (value: readonly string[]) => projectExtension(tags, { tags: value }, live)!;
+    expect(sameInput(copy(['a', 'b']), copy(['a', 'b']))).toBe(true);
+    expect(sameInput(copy([]), copy([]))).toBe(true);
+    for (const other of [['b', 'a'], ['a'], ['a', 'b', 'c'], ['a', 'c']]) {
+      expect(sameInput(copy(['a', 'b']), copy(other))).toBe(false);
+    }
+
+    expect(sameInput({ tags: ['a'] }, { tags: 'a' })).toBe(false);
+    expect(sameInput({ tags: 'a' }, { tags: ['a'] })).toBe(false);
   });
 });

@@ -1,6 +1,9 @@
 // Structural limits come from the wire grammar. Check them during parsing, not after building an untrusted tree.
 export const MAX_DECLARATIONS = 1024;
 export const MAX_FIELDS = 64;
+/** A list fact holds at most this many strings, each at most this many UTF-16 units; a condition's `includes` string has the same bound. */
+export const MAX_LIST_ITEMS = 64;
+export const MAX_LIST_ITEM = 256;
 const MAX_BYTES = 256 * 1024;
 const BYTE_LIMIT_ERROR = 'Extension manifest: expected at most 256 KiB of UTF-8';
 const MAX_DEPTH = 5; // manifest → bindings → binding → when → comparison
