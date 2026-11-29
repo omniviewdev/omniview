@@ -86,8 +86,9 @@ func recordProbe(err error) {
 // already put in order, and path_helper then moves the user's directories behind the system's.
 //
 // If nothing recorded it yet, it fails closed with ErrLaunchEnvironmentUnrecorded: the live process
-// environment holds what the host added after it launched (its MCP bearer token, its runtime directories),
-// and none of it may reach a shell.
+// environment holds what the host added after it launched (its runtime directories) and, from a dev supervisor,
+// what it was handed AT launch (its MCP bearer token, WAILS_MCP_TOKEN). The HostPrivate list, the WAILS_ prefix
+// among it, keeps the latter out of a shell; nothing keeps the former out but the record.
 func LaunchEnvironment() ([]string, error) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -171,7 +172,8 @@ func Capture(ctx context.Context, base []string) ([]string, error) {
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
-	cmd.Env = base
+	// The user's login shell and dotfiles run here: they get the user's environment, not the host's (HostPrivate).
+	cmd.Env = withoutHostPrivate(base)
 	cmd.WaitDelay = time.Second
 	var output boundedOutput
 	cmd.Stdout = &output

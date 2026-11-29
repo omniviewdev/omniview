@@ -49,27 +49,46 @@ func launchRecordedFirst(sources map[string]string) error {
 		if err != nil {
 			return err
 		}
-		for _, declaration := range file.Decls {
-			switch declared := declaration.(type) {
-			case *ast.FuncDecl:
-				if declared.Recv != nil {
-					continue
-				}
-				switch declared.Name.Name {
-				case "init":
-					if touchesEnvironment(declared) {
-						return fmt.Errorf("%s: an init function changes the environment before main records the launch environment", name)
-					}
-				case "main":
-					mainFunc = declared
-				}
-			case *ast.GenDecl:
-				if declared.Tok == token.VAR && touchesEnvironment(declared) {
-					return fmt.Errorf("%s: a package variable initializer changes the environment before main records the launch environment", name)
-				}
+		found, err := scanBeforeMain(name, file)
+		if err != nil {
+			return err
+		}
+		if found != nil {
+			mainFunc = found
+		}
+	}
+	if mainFunc == nil || mainFunc.Body == nil || len(mainFunc.Body.List) == 0 {
+		return errors.New("main has no body")
+	}
+	return firstStatementRecords(mainFunc)
+}
+
+// scanBeforeMain returns the func main of file, if it has one, and refuses what runs before main and changes the environment.
+func scanBeforeMain(name string, file *ast.File) (*ast.FuncDecl, error) {
+	var mainFunc *ast.FuncDecl
+	for _, declaration := range file.Decls {
+		switch declared := declaration.(type) {
+		case *ast.FuncDecl:
+			if declared.Recv != nil {
+				continue
+			}
+			if declared.Name.Name == "init" && touchesEnvironment(declared) {
+				return nil, fmt.Errorf("%s: an init function changes the environment before main records the launch environment", name)
+			}
+			if declared.Name.Name == "main" {
+				mainFunc = declared
+			}
+		case *ast.GenDecl:
+			if declared.Tok == token.VAR && touchesEnvironment(declared) {
+				return nil, fmt.Errorf("%s: a package variable initializer changes the environment before main records the launch environment", name)
 			}
 		}
 	}
+	return mainFunc, nil
+}
+
+// firstStatementRecords says whether the body of main begins with shellenv.RememberLaunchEnvironment().
+func firstStatementRecords(mainFunc *ast.FuncDecl) error {
 	if mainFunc == nil || mainFunc.Body == nil || len(mainFunc.Body.List) == 0 {
 		return errors.New("main has no body")
 	}

@@ -163,7 +163,7 @@ func startError(err error) error {
 func launchEnvironmentError(err error) error {
 	return coded(apperror.WrapWithDetail(err, TypeLaunchEnvironmentUnrecorded, http.StatusInternalServerError,
 		"Terminal environment not recorded",
-		"The host did not record the environment it was launched with, so it starts no shell: the environment it runs in now holds what it added after launch. Restart Omniview."),
+		"Restart Omniview."),
 		"LAUNCH_ENVIRONMENT_UNRECORDED")
 }
 

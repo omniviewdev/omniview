@@ -200,12 +200,12 @@ func TestTheLoginProbeShellHasNoHostPrivateVariable(t *testing.T) {
 	home := t.TempDir()
 	seen := filepath.Join(home, "seen")
 	profile := "/usr/bin/env > " + seen + "\n"
-	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(profile), 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(filepath.Join(home, ".profile"), []byte(profile), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	base := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell, "WAILS_MCP_TOKEN=CANARY", "OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE=/canary/token", "KEEP_ME=user"}
-	if _, err := Capture(context.Background(), base); err != nil {
-		t.Fatalf("the probe ran: %v", err)
+	if _, captureErr := Capture(context.Background(), base); captureErr != nil {
+		t.Fatalf("the probe ran: %v", captureErr)
 	}
 	data, err := os.ReadFile(seen)
 	if err != nil {
