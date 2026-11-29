@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,6 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { build, createServer, type Plugin, type ViteDevServer } from 'vite';
 import { omniviewExtensionsV1 } from '../src/index';
-import { hostAllowed } from '../src/extensions/dev';
 import { startDevServer } from './fixtures/dev-server';
 
 const sdk = '@omniviewdev/runtime/ui/extensions/v1';
@@ -171,7 +170,7 @@ test('a failed build of the page is the answer, with its message, until the next
   write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => {\n');
   const failed = await eventually('the failed build', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
   assert.deepEqual(failed.assets, good.assets, 'the extension files are not the page build\'s business');
-  // Both the page build and the compile of the extension files fail for this edit, and a request names the one it finds first: the page's sentence is the one that stays.
+  // The page build takes a moment: until it has failed, the answer is the last good page.
   const error = await eventually('the failure of the page build', async () => {
     const refusal = await page(url);
     return refusal.status === 500 ? refusalOf(refusal) : '';
@@ -182,8 +181,8 @@ test('a failed build of the page is the answer, with its message, until the next
   write(path.join(root, 'src/helper.ts'), helper('fixed'));
   const fixed = await eventually('the next good build', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
   assert.notEqual(fixed.pageVersion, good.pageVersion);
-  // The compile of the extension files follows the same edit through another watcher: the page is served once it has too.
-  const entry = await eventually('the page again', async () => page(url), response => response.status === 200);
+  const entry = await page(url);
+  assert.equal(entry.status, 200);
   assert.ok((await entry.text()).includes('fixed'));
 });
 
@@ -288,21 +287,19 @@ test('extension files that do not compile are a failure of the page, with the co
   const good = await snapshot(url);
   assert.equal((await page(url)).status, 200);
 
-  // esbuild accepts a type error: the page builds, and the compile of the extension files, which checks the project, does not.
-  write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => 1;\n');
-  // The page builds at once, and the compile of the extension files follows the same edit through another watcher: the failure is what the page then says.
-  const error = await eventually('the failed compile', async () => {
-    const refusal = await page(url);
-    return refusal.status === 500 ? refusalOf(refusal) : '';
-  }, text => text.startsWith('The extension files failed to build: '));
-  assert.match(error, /^The extension files failed to build: .*helper\.ts/);
-  assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
-  const failed = await snapshot(url);
+  // The page does not import the descriptor: the page builds, and the compile of the extension files, which wants the id to be the plugin's, does not.
+  write(path.join(root, 'src/extension.ts'), descriptor('other'));
+  const failed = await eventually('the failed compile', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
   assert.deepEqual(failed.assets, good.assets, 'the last good files stand');
+  const refusal = await page(url);
+  assert.equal(refusal.status, 500);
+  const error = await refusalOf(refusal);
+  assert.match(error, /^The extension files failed to build: .*plugin\.yaml/);
+  assert.ok(error.length < 2100 && !error.includes('\n'), 'one bounded line');
 
-  write(path.join(root, 'src/helper.ts'), helper('fixed'));
-  await eventually('the compile after the fix', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
-  await eventually('the page again', async () => page(url), response => response.status === 200);
+  write(path.join(root, 'src/extension.ts'), descriptor('dev'));
+  await eventually('the compile after the fix', async () => snapshot(url), value => value.pageVersion === good.pageVersion);
+  assert.equal((await page(url)).status, 200);
 });
 
 test('the preset configures builds and leaves the configuration of a dev server as the project wrote it', async () => {
@@ -311,22 +308,6 @@ test('the preset configures builds and leaves the configuration of a dev server 
   servers.push(server);
   assert.equal(server.config.build.rollupOptions.input, undefined, 'no page entry is chosen for the dev server');
   assert.equal(server.config.build.rollupOptions.output, undefined, 'and no output format');
-});
-
-test('the host rule is Vite\'s own: the machine\'s names and addresses, and what the project allows', () => {
-  const server = (allowedHosts: true | string[] | undefined) => ({ config: { server: { allowedHosts } } }) as unknown as ViteDevServer;
-  const allowed = (host: string, allowedHosts?: true | string[]) => hostAllowed(server(allowedHosts), { headers: { host } });
-  for (const host of ['localhost:9245', 'app.localhost', '127.0.0.1:15173', '[::1]:15173', '10.0.0.7']) {
-    assert.equal(allowed(host), true, host);
-  }
-
-  assert.equal(allowed('evil.example'), false, 'a page on another name cannot read it');
-  assert.equal(allowed('evil.example:80'), false);
-  assert.equal(allowed('plugin.dev.example', ['plugin.dev.example']), true, 'a name the project allows');
-  assert.equal(allowed('a.dev.example', ['.dev.example']), true, 'and a domain it allows');
-  assert.equal(allowed('dev.example', ['.dev.example']), false, 'a domain is not its parent');
-  assert.equal(allowed('evil.example', ['plugin.dev.example']), false);
-  assert.equal(allowed('evil.example', true), true, 'and every name when it allows every name');
 });
 
 test('a project that lets every origin read its dev server still has the window\'s origin answered, and the answer says it depends on it', async () => {
@@ -342,4 +323,152 @@ test('a project that lets every origin read its dev server still has the window\
   });
   assert.equal(headers['access-control-allow-origin'], 'wails://localhost');
   assert.equal(headers.vary, 'Origin');
+});
+
+test('the page build reads a file only once it has stopped changing, for as long as the watcher\'s own throttle', async () => {
+  let waits: unknown;
+  const probe: Plugin = {
+    name: 'watch-options',
+    apply: 'build',
+    configResolved(resolved) {
+      waits = resolved.build.watch?.chokidar?.awaitWriteFinish;
+    },
+  };
+  const { server, url } = await startDevServer(project(), [probe]);
+  servers.push(server);
+  await snapshot(url);
+  // Rollup's watcher (chokidar) reports at most one change of a file for each 50 ms and no trailing one, and it reports a file the moment it is first written, which can be half of it. The build that reads a file after the
+  // file has not changed for that long never reads half of it, and no save is lost to the throttle: the next save is a change of its own.
+  assert.ok(typeof waits === 'object' && waits !== null && 'stabilityThreshold' in waits && typeof waits.stabilityThreshold === 'number' && waits.stabilityThreshold >= 50, JSON.stringify(waits));
+});
+
+test('a page that nobody edited is built once, and again by no one', async () => {
+  let builds = 0;
+  const probe: Plugin = {
+    name: 'count-builds',
+    apply: 'build',
+    buildStart() {
+      builds += 1;
+    },
+  };
+  const { server, url } = await startDevServer(project(), [probe]);
+  servers.push(server);
+  await snapshot(url);
+  // The page is asked for, as the host asks, for longer than the watcher has to start a build: what the files say is that nothing changed. The grace is the real clock's and the watcher is a real one, so no fake time reaches what is observed.
+  for (let asked = 0; asked < 30; asked += 1) {
+    await snapshot(url);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  assert.equal(builds, 1);
+});
+
+test('a save the page build\'s watcher never reported is built anyway, from the files', async () => {
+  const root = project();
+  // A watcher that watches no file says nothing of any save, as the watcher says nothing of one made before it is attached to the file, which is a moment after the first build.
+  const silent: Plugin = { name: 'silent-watcher', apply: 'build', config: () => ({ build: { watch: { exclude: ['**'] } } }) };
+  const { server, url } = await startDevServer(root, [silent]);
+  servers.push(server);
+  const first = await snapshot(url);
+
+  write(path.join(root, 'src/helper.ts'), helper('second'));
+  await eventually('the page of the save', async () => snapshot(url), value => value.pageVersion !== first.pageVersion);
+  assert.ok((await (await page(url)).text()).includes('second'));
+});
+
+test('a file whose last write is not before the page build began is built again by the next build', async () => {
+  const root = project();
+  const file = path.join(root, 'src/helper.ts');
+  // A file written while a build ran may have been read before the write or after it, and the clock of a file system is not the process's: such a file is built once more, whatever it looks like afterwards.
+  const when = new Date(Date.now() + 60_000);
+  utimesSync(file, when, when);
+  const silent: Plugin = { name: 'silent-watcher', apply: 'build', config: () => ({ build: { watch: { exclude: ['**'] } } }) };
+  const { server, url } = await startDevServer(root, [silent]);
+  servers.push(server);
+  const first = await snapshot(url);
+
+  // The same size, the same time of the last write and a watcher that says nothing: only the build's own look at the file tells these two apart.
+  write(file, helper('third'));
+  utimesSync(file, when, when);
+  await eventually('the page of the save', async () => snapshot(url), value => value.pageVersion !== first.pageVersion);
+});
+
+test('a compile that failed is compiled again when a file it never read is fixed and the watcher does not say it', async () => {
+  const root = project();
+  write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => 1;\n');
+  // A dev server with no watcher at all, and a compile that stops at a type error of the project before it has listed the files it reads.
+  const { server, url } = await startDevServer(root, [], { watch: null });
+  servers.push(server);
+  const failed = await snapshot(url);
+  assert.match(await refusalOf(await page(url)), /^The extension files failed to build: .*helper\.ts/);
+
+  write(path.join(root, 'src/helper.ts'), helper('fixed'));
+  await eventually('the compile after the fix', async () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
+  assert.equal((await page(url)).status, 200);
+});
+
+test('a project that gets its extension descriptor later is compiled then', async () => {
+  const root = project({ extension: false });
+  const { url } = await serve(root);
+  assert.deepEqual((await snapshot(url)).assets, {});
+
+  write(path.join(root, 'src/extension.ts'), descriptor('dev'));
+  const compiled = await eventually('the compile of the new descriptor', async () => snapshot(url), value => Object.keys(value.assets).length > 0);
+  assert.deepEqual(Object.keys(compiled.assets), ['extensions.v1.json']);
+});
+
+test('an edit of a file the compile read is seen when the watcher does not say it', async () => {
+  const root = project();
+  // A dev server with no watcher at all: the one the compile asks for edits never speaks, as it does not when two saves are within 50 ms of each other.
+  const { server, url } = await startDevServer(root, [], { watch: null });
+  servers.push(server);
+  const first = await snapshot(url);
+
+  write(path.join(root, '../plugin.yaml'), 'id: renamed\nname: Dev\n');
+  write(path.join(root, 'src/extension.ts'), descriptor('renamed'));
+  const renamed = await eventually('the extension files of an edit', async () => snapshot(url), value => value.assets['extensions.v1.json'] !== first.assets['extensions.v1.json']);
+  assert.match(renamed.assets['extensions.v1.json'] ?? '', /"id":\s*"renamed"/);
+});
+
+test('an edit of a file the extension files do not import is not a reason to compile them again', async () => {
+  const root = project();
+  const { url } = await serve(root);
+  const good = await snapshot(url);
+
+  // The compile checks the types of the whole project: this file would fail it, if the edit made it compile again.
+  write(path.join(root, 'src/unrelated.ts'), 'export const unrelated: string = 1;\n');
+  write(path.join(root, 'src/helper.ts'), helper('second'));
+  const edited = await eventually('the page build of the edit behind it', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
+  assert.deepEqual(edited.assets, good.assets);
+  assert.equal((await page(url)).status, 200, 'the page is not failed by a file that is none of the extension files\' business');
+});
+
+test('an edit of a file the extension files import is a reason to compile them again, by value or by type', async () => {
+  const root = project();
+  write(path.join(root, 'src/shape.ts'), 'export type Shape = string;\n');
+  write(path.join(root, 'src/extension.ts'), `import type { Shape } from './shape';\nimport { definePlugin } from '${sdk}';\nexport const unused: Shape = 'x';\nexport default definePlugin({ id: 'dev' });\n`);
+  const { url } = await serve(root);
+  const good = await snapshot(url);
+
+  // `shape.ts` is only a type: the descriptor imports it and nothing of it is emitted, yet the check of the descriptor depends on it.
+  write(path.join(root, 'src/shape.ts'), 'export type Shape = number;\n');
+  await eventually('the failed compile', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
+  assert.match(await refusalOf(await page(url)), /^The extension files failed to build: .*extension\.ts/);
+});
+
+test('a file whose last write is not before the compile began is read again by the next compile', async () => {
+  const root = project();
+  const file = path.join(root, 'src/extension.ts');
+  // The clock of a file system is not the process's, and a file written while the compile ran may have been read before the write or after it: such a file is read once more, whatever it looks like afterwards.
+  const now = new Date(Date.now() + 60_000);
+  utimesSync(file, now, now);
+  const { server, url } = await startDevServer(root, [], { watch: null });
+  servers.push(server);
+  const first = await snapshot(url);
+
+  // The same size, the same time of the last write and no watcher: only the compile's own look at the file tells these two apart.
+  write(file, descriptor('dvx'));
+  utimesSync(file, now, now);
+  const next = await eventually('the compile of the file as it is', async () => snapshot(url), value => value.pageVersion !== first.pageVersion);
+  assert.notEqual(next.pageVersion, first.pageVersion);
 });

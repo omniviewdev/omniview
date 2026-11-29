@@ -150,7 +150,29 @@ function signatureChecks(roles: readonly Role[]): string {
   return lines.join('\n');
 }
 
-export function checkAuthor(root: string, config: ts.ParsedCommandLine, proofs: readonly LiteralExport[], roles: readonly Role[], watch: Watch): ts.Program {
+/** The files of the project that `entries` import, by value or by type, and the entries themselves: what the check of the extension files depends on. */
+function importedFiles(root: string, program: ts.Program, entries: readonly string[], options: ts.CompilerOptions, host: ts.ModuleResolutionHost): Set<string> {
+  const found = new Set<string>();
+  const pending = [...entries];
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    const sf = program.getSourceFile(file);
+    if (!sf || found.has(sf.fileName) || sf.isDeclarationFile || !inside(root, sf.fileName) || sf.fileName.split(path.sep).includes('node_modules')) {
+      continue;
+    }
+
+    found.add(sf.fileName);
+    for (const imported of ts.preProcessFile(sf.text, true, true).importedFiles) {
+      const resolved = ts.resolveModuleName(imported.fileName, sf.fileName, options, host).resolvedModule;
+      if (resolved) {
+        pending.push(resolved.resolvedFileName);
+      }
+    }
+  }
+
+  return found;
+}
+
+export function checkAuthor(root: string, descriptor: string, config: ts.ParsedCommandLine, proofs: readonly LiteralExport[], roles: readonly Role[], watch: Watch): ts.Program {
   const file = path.join(root, 'src/__omniview_extensions_v1_checks__.ts');
   if (existsSync(file)) {
     fail('reserved compiler check filename already exists');
@@ -177,10 +199,14 @@ export function checkAuthor(root: string, config: ts.ParsedCommandLine, proofs: 
       continue;
     }
 
-    watch(sf.fileName);
     if (/^\s*(?:\/\/\/?|\/\*+|\*)\s*@ts-(?:ignore|nocheck|expect-error)\b/m.test(sf.text)) {
       fail(`${sf.fileName}: unchecked TypeScript directives are not allowed`);
     }
+  }
+
+  // The whole project is checked, and the result depends on the extension files and what they import, and on no other file of it: an edit of any other file cannot change it, and a dev server must not compile again for it.
+  for (const imported of importedFiles(root, program, [descriptor, ...roles.map(role => path.join(root, 'src', role.source))], options, host)) {
+    watch(imported);
   }
 
   const checker = program.getTypeChecker();

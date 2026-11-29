@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { OutputBundle, RollupError, RollupWatcher } from 'rollup';
@@ -23,6 +22,13 @@ const ERROR_LIMIT = 2000;
 const WINDOW_ORIGIN = /^(?:https?:\/\/(?:[^/:]+\.)?localhost(?::\d+)?|https?:\/\/127\.0\.0\.1(?::\d+)?|https?:\/\/\[::1\](?::\d+)?|wails:\/\/localhost)$/;
 const ASSETS = ['extensions.v1.json', 'extensions.js', 'views.js'] as const;
 const ANSI = /\u001B\[[0-9;]*[A-Za-z]/g;
+/** The page build reads a file once it has not changed for this long, looked at this often (see `PageBuild`). */
+const WRITE_STABLE_MS = 50;
+const WRITE_POLL_MS = 10;
+/** A file system's clock is not the process's: a file written this soon before a compile began may have been written after it began. */
+const WRITE_SLACK_MS = 25;
+/** The watcher of the page build has this long to start a build for a file that changed, and then the page is built again from the files. A save makes it start within a tenth of that. */
+const WATCHER_GRACE_MS = 1500;
 
 type PageState =
   | { readonly status: 'building' }
@@ -53,9 +59,9 @@ function describeError(error: RollupError, root: string): string {
 }
 
 /**
- * The page of a project as its production build would emit it (the same config, the same plugins, `System.register`), built in watch mode inside the dev
- * server and kept in memory: the host imports it through the loader it loads an installed bundle with, so a plugin in development meets the same shared names,
- * the same refusal of other imports and the same stylesheet as one that is installed. A failed build is a state of its own, with its message.
+ * The page of a project as its own build builds it (the same config and plugins, the `System.register` format), in development mode, in watch mode and inside the dev server, kept in memory: the React plugin
+ * emits its development JSX runtime (`react/jsx-dev-runtime`, which the host serves), and the code is not minified and carries inline source maps. The host imports it through the loader it loads an installed
+ * bundle with, so a plugin in development meets the same shared names, the same refusal of other imports and the same stylesheet as one that is installed. A failed build is a state of its own, with its message.
  */
 class PageBuild {
   private watcher: RollupWatcher | undefined;
@@ -69,11 +75,19 @@ class PageBuild {
   });
   private readonly outDir = path.join(tmpdir(), `omniview-dev-page-${randomUUID()}`);
   private closed = false;
+  /** The files the last build read, as they were when it ended, and whether one of them was written while it ran: what tells a save that the file watcher missed. */
+  private depends = new Map<string, string | undefined>();
+  private touched = false;
+  private began = 0;
+  private building = true;
+  private suspectedSince: number | undefined;
+  private restarting = false;
 
   constructor(private readonly server: ViteDevServer, private readonly root: string) {}
 
   start(): void {
     this.started ??= this.run().catch((error: unknown) => {
+      this.building = false;
       this.publish({ status: 'error', version: sha('error', String(error)), message: error instanceof Error ? error.message : String(error) });
     });
   }
@@ -96,6 +110,53 @@ class PageBuild {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * The file watcher can miss a save: one made before its watches are attached, which takes a moment after the first build, and one that follows another within 50 ms. The files say so: when a file the last build read is no
+   * longer as it was, and the watcher has not started a build for it in a good while, the page is built again from the files. Whoever asks for the page asks this first.
+   */
+  check(): void {
+    if (this.closed || this.building || this.restarting || this.depends.size === 0) {
+      return;
+    }
+
+    if (!this.touched && ![...this.depends].some(([file, before]) => stampOf(file)?.stamp !== before)) {
+      this.suspectedSince = undefined;
+      return;
+    }
+
+    this.suspectedSince ??= Date.now();
+    if (Date.now() - this.suspectedSince >= WATCHER_GRACE_MS) {
+      void this.restart();
+    }
+  }
+
+  private async restart(): Promise<void> {
+    this.restarting = true;
+    try {
+      const watcher = this.watcher;
+      this.watcher = undefined;
+      this.started = undefined;
+      this.depends = new Map();
+      this.suspectedSince = undefined;
+      this.building = true;
+      await watcher?.close();
+      this.start();
+    } finally {
+      this.restarting = false;
+    }
+  }
+
+  /**
+   * What the build that ended read, as it is now: a file written after this is a change, and so is one written while the build ran. A dependency's files are not looked at: the page is asked for about once a second, and a project
+   * reads thousands of them, which a developer does not save (the watcher says when an install changes one).
+   */
+  private remember(files: readonly string[]): void {
+    const seen = new Map(files.filter(file => !file.split(path.sep).includes('node_modules')).map(file => [file, stampOf(file)] as const));
+    this.depends = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
+    this.touched = [...seen.values()].some(saw => saw !== undefined && saw.mtimeMs >= this.began - WRITE_SLACK_MS);
+    this.suspectedSince = undefined;
   }
 
   async stop(): Promise<void> {
@@ -155,7 +216,9 @@ class PageBuild {
         minify: false,
         sourcemap: 'inline',
         reportCompressedSize: false,
-        watch: {},
+        // Rollup's file watcher (chokidar) reports at most one change of a file for each 50 ms and sends no trailing one: a second save that lands while the page is being rebuilt from the first is never reported, and the
+        // page stays as the first save left it. It also reports a file the moment it is first written, which can be half of it. Waiting for a file to stop changing answers both: every save is then a change.
+        watch: { chokidar: { awaitWriteFinish: { stabilityThreshold: WRITE_STABLE_MS, pollInterval: WRITE_POLL_MS } } },
       },
     });
     const watcher = result as RollupWatcher;
@@ -166,102 +229,178 @@ class PageBuild {
 
     this.watcher = watcher;
     watcher.on('event', event => {
-      if (event.code === 'BUNDLE_END' && this.captured) {
-        const files = this.captured;
-        const version = sha(...[...files].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([name, bytes]) => [name, bytes]));
-        this.publish({ status: 'ready', version, files });
-      } else if (event.code === 'ERROR') {
-        const message = describeError(event.error, this.root);
-        this.publish({ status: 'error', version: sha('error', message), message });
+      switch (event.code) {
+        case 'BUNDLE_START':
+          this.began = Date.now();
+          this.building = true;
+          this.suspectedSince = undefined;
+          break;
+        case 'BUNDLE_END':
+          this.building = false;
+          this.remember(event.result.watchFiles);
+          if (this.captured) {
+            const files = this.captured;
+            const version = sha(...[...files].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([name, bytes]) => [name, bytes]));
+            this.publish({ status: 'ready', version, files });
+          }
+
+          break;
+        case 'ERROR': {
+          this.building = false;
+          this.remember(event.error.watchFiles ?? []);
+          const message = describeError(event.error, this.root);
+          this.publish({ status: 'error', version: sha('error', message), message });
+          break;
+        }
+
+        default:
+          break;
       }
     });
   }
 }
+
+/** What the compile saw of a file: when it was last written and how big it was. A file that is not there has none. */
+function stampOf(file: string): { readonly stamp: string; readonly mtimeMs: number } | undefined {
+  try {
+    const { mtimeMs, size, ino } = statSync(file);
+    return { stamp: `${mtimeMs}:${size}:${ino}`, mtimeMs };
+  } catch {
+    return undefined;
+  }
+}
+
+const SOURCE = /\.(?:[cm]?[jt]sx?|json)$/;
+
+/** The sources of the project and its configuration: what a compile that stopped before it had listed the files it reads may be waiting for. */
+function projectSources(root: string): string[] {
+  const files: string[] = [];
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) {
+        continue;
+      }
+
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(file);
+      } else if (SOURCE.test(entry.name)) {
+        files.push(file);
+      }
+    }
+  };
+  try {
+    visit(root);
+  } catch {
+    // A directory that cannot be read has no source of the project in it.
+  }
+
+  return files;
+}
+
+/** What a compile gave: the extension files (the last good ones while the source does not compile) and, when it does not compile, why, in one line. */
+type Compiled = { readonly assets: Readonly<Record<string, string>>; readonly failure: string | undefined };
 
 /** The extension files of the project, compiled by the compiler the build uses and kept until a file it read changes. */
 class ExtensionCompile {
-  private compiled: Promise<Record<string, string>> | undefined;
-  private watched = new Set<string>();
-  private failed = false;
+  private running: Promise<Compiled> | undefined;
+  private last: Compiled | undefined;
+  /** The files the last compile read, as it saw them. */
+  private read = new Map<string, string | undefined>();
+  private stale = false;
   private good: Record<string, string> = {};
   private reported = '';
-  private error: string | undefined;
 
   constructor(private readonly server: ViteDevServer, private readonly root: string) {
     server.watcher.on('all', (_event, file) => {
-      if (this.compiled !== undefined && this.invalidates(path.resolve(file))) {
-        this.compiled = undefined;
+      if (this.invalidates(path.resolve(file))) {
+        this.stale = true;
       }
     });
   }
 
-  assets(): Promise<Record<string, string>> {
-    return (this.compiled ??= this.run());
-  }
-
-  /** Why the last compile failed, in one line, or nothing when it did not: read after `assets()`. */
-  failure(): string | undefined {
-    return this.error;
-  }
-
-  /** The files the last compile read, and, after a failed one (which stopped before it had read them all), the project's sources and its configuration. */
-  private invalidates(file: string): boolean {
-    if (this.watched.has(file)) {
-      return true;
+  /**
+   * The compile of the files as they are now. One compile runs at a time, and whoever asks while it runs waits for it; the compile that ended last answers until a file it read is no longer as it was.
+   * The watcher says most edits and not all of them (it reports one change of a file for each 50 ms), so the files are looked at too.
+   */
+  assets(): Promise<Compiled> {
+    if (this.running !== undefined) {
+      return this.running;
     }
 
-    return this.failed && inside(this.root, file) && !file.split(path.sep).includes('node_modules') &&
-      (/\.(?:[cm]?[jt]sx?|json)$/.test(file) || path.basename(file) === 'plugin.yaml');
-  }
-
-  private async run(): Promise<Record<string, string>> {
-    const descriptor = path.join(this.root, 'src/extension.ts');
-    if (!existsSync(descriptor)) {
-      this.good = {};
-      this.failed = false;
-      this.error = undefined;
-      return this.good;
+    if (this.last !== undefined && !this.stale && !this.changed()) {
+      return Promise.resolve(this.last);
     }
 
-    const watched = new Set<string>();
-    try {
-      // Loading the compiler here keeps a dev server of a project without extensions off the TypeScript and Rollup graph.
-      const { prepareExtensions } = await import('./build');
-      // Role modules are what an installed package ships: the host links them for no development renderer, so they carry the production JSX runtime.
-      const files = await prepareExtensions(this.root, descriptor, false, file => {
-        watched.add(path.resolve(file));
-      });
-      this.good = Object.fromEntries(ASSETS.filter(name => files.has(name)).map(name => [name, files.get(name) ?? '']));
-      this.failed = false;
-      this.reported = '';
-      this.error = undefined;
-    } catch (error) {
-      // The last good files stand: a source that does not compile yet does not take its contributions away.
-      this.failed = true;
-      const message = error instanceof Error ? error.message : String(error);
-      this.error = oneLine(message, this.root);
-      if (message !== this.reported) {
-        this.reported = message;
-        this.server.config.logger.error(`[omniview] the extension files failed to build, and the last good ones are kept: ${message}`, { timestamp: true });
+    this.stale = false;
+    this.running = this.run().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  private changed(): boolean {
+    for (const [file, before] of this.read) {
+      if (stampOf(file)?.stamp !== before) {
+        return true;
       }
     }
 
-    this.watched = watched;
-    this.server.watcher.add([...watched]);
-    return this.good;
-  }
-}
-
-/** Vite's own rule for the Host header of its server, which keeps a page on another name from reading the dev server through DNS rebinding. */
-export function hostAllowed(server: ViteDevServer, request: Pick<IncomingMessage, 'headers'>): boolean {
-  const header = request.headers.host ?? '';
-  const host = header.startsWith('[') ? header.slice(1, header.indexOf(']')) : header.replace(/:\d+$/, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || net.isIP(host) !== 0) {
-    return true;
+    return false;
   }
 
-  const { allowedHosts } = server.config.server;
-  return allowedHosts === true || (Array.isArray(allowedHosts) && allowedHosts.some(allowed => allowed === host || (allowed.startsWith('.') && host.endsWith(allowed))));
+  /** The files the last compile read, and, after a failed one (which stopped before it had listed them all), the project's sources and its configuration. */
+  private invalidates(file: string): boolean {
+    if (this.read.has(file)) {
+      return true;
+    }
+
+    return this.last?.failure !== undefined && inside(this.root, file) && !file.split(path.sep).includes('node_modules') && (SOURCE.test(file) || path.basename(file) === 'plugin.yaml');
+  }
+
+  private async run(): Promise<Compiled> {
+    const started = Date.now();
+    const read = new Set<string>();
+    const descriptor = path.join(this.root, 'src/extension.ts');
+    let failure: string | undefined;
+    if (existsSync(descriptor)) {
+      try {
+        // Loading the compiler here keeps a dev server of a project without extensions off the TypeScript and Rollup graph.
+        const { prepareExtensions } = await import('./build');
+        // Role modules are what an installed package ships: the host links them for no development renderer, so they carry the production JSX runtime.
+        const files = await prepareExtensions(this.root, descriptor, false, file => {
+          read.add(path.resolve(file));
+        });
+        this.good = Object.fromEntries(ASSETS.filter(name => files.has(name)).map(name => [name, files.get(name) ?? '']));
+        this.reported = '';
+      } catch (error) {
+        // The last good files stand: a source that does not compile yet does not take its contributions away.
+        const message = error instanceof Error ? error.message : String(error);
+        failure = oneLine(message, this.root);
+        if (message !== this.reported) {
+          this.reported = message;
+          this.server.config.logger.error(`[omniview] the extension files failed to build, and the last good ones are kept: ${message}`, { timestamp: true });
+        }
+
+        for (const file of projectSources(this.root)) {
+          read.add(file);
+        }
+      }
+    } else {
+      // A project with no descriptor is compiled again when it has one.
+      this.good = {};
+      read.add(descriptor);
+    }
+
+    const compiled: Compiled = { assets: this.good, failure };
+    const seen = new Map([...read].map(file => [file, stampOf(file)] as const));
+    this.last = compiled;
+    this.read = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
+    // A file written while the compile ran may have been read before the write or after it: the next ask compiles again.
+    this.stale ||= [...seen.values()].some(saw => saw !== undefined && saw.mtimeMs >= started - WRITE_SLACK_MS);
+    this.server.watcher.add([...read]);
+    return compiled;
+  }
 }
 
 function send(response: ServerResponse, request: IncomingMessage, status: number, type: string, body: Uint8Array | string): void {
@@ -286,9 +425,10 @@ const TYPES: Readonly<Record<string, string>> = { '.js': 'application/javascript
  * - `GET /extensions/v1`: `{ page, pageVersion, assets }`. `assets` are the extension files compiled by the compiler the build uses (the last good ones while the
  *   source does not compile), `page` says whether the project has a page of its own and `pageVersion` which build of it is served: it changes with every build, so
  *   an edit of the page is a change of this answer as an edit of an extension file is. The host reads it about once a second and gives each version a generation.
- * - `GET /page/v1/<file>`: the page, as the production build emits it: `assets/entry.js` and its chunks. While the build fails, the answer is a 500 with `{ error }`.
+ * - `GET /page/v1/<file>`: the page, built in development mode (see `PageBuild`): `assets/entry.js` and its chunks. While the build fails, the answer is a 500 with `{ error }`.
  *
- * Both answer a Host header Vite's own rule admits, and a cross-origin read only from the host's window.
+ * Vite refuses a request whose Host header it does not allow before this middleware sees it, and answers a cross-origin read with its own CORS headers; this answers the host's window,
+ * `wails://localhost` included, with its own origin.
  */
 export function attachExtensionDevServer(server: ViteDevServer): () => Promise<void> {
   const root = realpathSync(server.config.root);
@@ -308,15 +448,10 @@ export function attachExtensionDevServer(server: ViteDevServer): () => Promise<v
       return;
     }
 
-    if (!hostAllowed(server, request)) {
-      send(response, request, 403, 'text/plain', 'Blocked request: this host is not allowed.');
-      return;
-    }
-
     void (async () => {
+      page.check();
       // The extension files are compiled the first time they are asked for after an edit: what the answer and the page say of them is that one compile.
-      const assets = await extensions.assets();
-      const failure = extensions.failure();
+      const { assets, failure } = await extensions.assets();
       if (url.pathname === SNAPSHOT) {
         const withPage = hasPage();
         let pageVersion = '';
