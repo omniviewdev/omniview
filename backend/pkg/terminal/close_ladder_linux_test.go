@@ -639,3 +639,32 @@ func TestTheTreeOfAShellIsTheShellItsJobsAndTheirChildren(t *testing.T) {
 	require.True(t, ok)
 	assert.Len(t, extra, 1, "a pid that was seen before is a row of its own")
 }
+
+// A job that the shell's death orphans: `( (cmd &) )` hands it to init at once, it stays in the terminal's session, and it holds no
+// descriptor of the terminal. It ignores the hangup and the terminate, and is ended by the kill (the idiom of the user who closes a terminal
+// on something they started "in the background" and wanted to outlive nothing).
+func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescriptorOfTheTerminal(t *testing.T) {
+	m, clock := ladderManager(t)
+	dir := t.TempDir()
+	jobFile, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
+	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	require.NoError(t, err)
+	send(t, m, info.ID, `( ( sh -c 'trap "" HUP TERM; echo $$ > `+jobFile+`; exec sleep 60029' </dev/null >/dev/null 2>&1 & ) )`)
+	send(t, m, info.ID, "echo READY >> "+ready)
+	waitLines(t, ready, "READY")
+	job := pidIn(t, jobFile)
+
+	// Nothing the shell has is left but the job, which no tree and no descriptor names: its ladder must not stop when the shell is gone.
+	closed := make(chan error, 1)
+	go func() { closed <- m.CloseSession(info.ID) }()
+	requireGone(t, info.PID, "the shell")
+	assert.False(t, ended(job), "the job ignores the hangup")
+	clock.Advance(HangupGrace)
+	select {
+	case closeErr := <-closed:
+		require.NoError(t, closeErr)
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the close did not return")
+	}
+	requireGone(t, job, "the job that was orphaned before the close")
+}

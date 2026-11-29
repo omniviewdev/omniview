@@ -344,7 +344,7 @@ func (s *session) hangup(term, grace time.Duration) {
 		empty:   func() bool { return l.empty(shellLives()) },
 		kill:    cancel,
 		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
-		arrived: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{},
+		arrived: nil, queued: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{},
 		timers:  nil,
 		stopped: false,
 	}

@@ -85,7 +85,7 @@ func newRecordedLadder() *recordedLadder {
 			r.mu.Unlock()
 			r.event("kill")
 		},
-		finish: func() { r.event("finish") }, arrived: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
+		finish: func() { r.event("finish") }, arrived: nil, queued: nil, termDone: make(chan struct{}), termOnce: sync.Once{}, delivery: sync.Mutex{}, mu: sync.Mutex{}, timers: nil, stopped: false,
 	}
 	return r
 }
@@ -187,6 +187,8 @@ func lineageOn(table *[]procInfo, k *kills) *lineage {
 	l := newLineage(100, 10, nil)
 	l.holders = nil
 	l.tree = nil // the fixtures are whole tables
+	l.sessionPids = nil
+	l.session = 0 // not whatever session pid 100 has on the machine the test runs on
 	l.list = func() ([]procInfo, bool) { return slices.Clone(*table), true }
 	l.startOf = func(pid int) (uint64, bool) {
 		for _, p := range *table {
@@ -372,13 +374,48 @@ func TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterIt
 	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
 	assert.Equal(t, []string{"-101 9", "-150 9"}, k.all())
 
-	// Once nothing that was seen is left, the session key is nobody's.
+	// A process of the session that is none of those seen is a member too: a session id is not reused while a process of it lives.
 	table = []procInfo{{pid: 151, ppid: 1, pgid: 151, session: 100, start: 16}}
 	k.sent = nil
+	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
+	assert.Equal(t, []string{"-151 9"}, k.all(), "a member of the session, found after the shell is gone")
+
+	// Once a whole scan finds nothing of it, the session key is nobody's.
+	table = []procInfo{}
 	_, ok := l.scan(false)
 	require.True(t, ok)
+	table = []procInfo{{pid: 152, ppid: 1, pgid: 152, session: 100, start: 17}}
+	k.sent = nil
 	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
-	assert.Empty(t, k.all(), "no member that was seen is left: the key may be a stranger's")
+	assert.Empty(t, k.all(), "nothing of the session was left: the key may be a stranger's")
+}
+
+// The quick look reads the processes of the session too, where its key is stable, by pid (a cheap listing, not the table): what the
+// shell's death orphaned is in no tree and holds no descriptor of the terminal, and the end of a ladder does not wait for the kill that
+// it needs.
+func TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives(t *testing.T) {
+	table := []procInfo{}
+	l := lineageOn(&table, &kills{})
+	l.stableSession = true
+	l.session = 100
+	l.holders = func() ([]int, uint64) { return nil, 0 }
+	orphan := procInfo{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}
+	living := true
+	l.sessionPids = func(session uint64) []int {
+		if session == 100 && living {
+			return []int{160}
+		}
+		return nil
+	}
+	l.tree = func(_ int, extra []int) ([]procInfo, bool) {
+		if slices.Contains(extra, 160) && living {
+			return []procInfo{orphan}, true
+		}
+		return []procInfo{}, true
+	}
+	assert.False(t, l.empty(false), "the tree and what was seen are empty and a process of the session is not")
+	living = false
+	assert.True(t, l.empty(false), "nothing of the session is left")
 }
 
 // The identity of a process is looked at right before its own signal, not once for the list: a process that was replaced while an
@@ -460,41 +497,29 @@ func TestALadderDeliversTheTerminateOnlyAfterTheHangupIsDelivered(t *testing.T) 
 	assert.Equal(t, []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM}, r.signals(), "the hangup first, then the terminate")
 }
 
-// The kill never overtakes a terminate that is pending, even when the hangup is delivered late and both callbacks wait for it: the
-// kill is queued first here, and the terminate still comes before it.
+// The kill never overtakes a terminate that is pending: it does not even ask for its turn until the terminate is over (delivered, or
+// cancelled), whatever the order the callbacks run in. The test watches for the kill to ask, with the terminate not yet delivered (a wait
+// for something not to happen can only get weaker on a busy machine, never produce a false alarm), then delivers the terminate.
 func TestALadderDeliversTheTerminateBeforeTheKillWhenBothWaitForALateHangup(t *testing.T) {
 	r := newRecordedLadder()
 	t.Cleanup(r.exit)
-	hangupStarted, release := make(chan struct{}), make(chan struct{})
-	inner := r.signal
-	r.signal = func(sig syscall.Signal, skip int) bool {
-		if sig == syscall.SIGHUP {
-			close(hangupStarted)
-			<-release
-		}
-		return inner(sig, skip)
-	}
-	killWaits := make(chan struct{})
-	r.arrived = func(sig syscall.Signal) {
+	killAsks := make(chan struct{})
+	r.queued = func(sig syscall.Signal) {
 		if sig == syscall.SIGKILL {
-			close(killWaits)
+			close(killAsks)
 		}
 	}
-	ran := make(chan struct{})
-	go func() { r.run(r.exited); close(ran) }()
-	<-hangupStarted
 	var steps sync.WaitGroup
-	steps.Add(2)
-	go func() { defer steps.Done(); r.step(syscall.SIGKILL) }()
-	<-killWaits // the kill is the first to ask for its turn
-	// And is given time to be waiting for it before the terminate comes (a wait for something not to happen can only get weaker on a busy
-	// machine, never produce a false alarm).
-	time.Sleep(50 * time.Millisecond)
-	go func() { defer steps.Done(); r.step(syscall.SIGTERM) }()
-	close(release)
-	<-ran
+	steps.Add(1)
+	go func() { defer steps.Done(); r.step(syscall.SIGKILL) }() // the kill comes first, the terminate has not been delivered
+	select {
+	case <-killAsks:
+		require.FailNow(t, "the kill asked for its turn while the terminate was still to come")
+	case <-time.After(50 * time.Millisecond):
+	}
+	r.step(syscall.SIGTERM)
 	steps.Wait()
-	assert.Equal(t, []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM, syscall.SIGKILL}, r.signals(), "hangup, terminate, kill")
+	assert.Equal(t, []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}, r.signals(), "terminate, then kill")
 }
 
 // The ladder is not over while a signal is on its way: the observer that finds nothing left waits for the step that is being delivered,

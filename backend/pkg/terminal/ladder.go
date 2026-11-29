@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // procInfo is a process as the system's table says it is. start is the system's own stamp of when the process began: with the pid
@@ -45,6 +47,9 @@ type lineage struct {
 	holders    func() ([]int, uint64)
 	shellStart uint64
 	kill       func(pid int, sig syscall.Signal)
+	// sessionPids lists the processes of a session by one system call each (getsid), without reading a row of the table: a quick scan then
+	// finds what the shell's death orphaned and left in the session. Nil where the key of a session is not stable.
+	sessionPids func(session uint64) []int
 	// tree reads the rows of a process (zero: none) and its descendants, and of the pids given: nil where the system cannot say.
 	tree func(root int, extra []int) ([]procInfo, bool)
 	// ticket numbers the scans in the order they began, committed is the number of the newest one whose result was kept, and afterRead (a
@@ -60,13 +65,20 @@ type lineage struct {
 }
 
 func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
-	return &lineage{
+	l := &lineage{
 		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{}, stableSession: sessionKeyIsStable,
-		list: processTable, tree: treeRows, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
+		list: processTable, tree: treeRows, sessionPids: sessionPids, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
 		kill:   func(pid int, sig syscall.Signal) { _ = syscall.Kill(pid, sig) },
 		ticket: atomic.Uint64{}, committed: 0, afterRead: nil,
 		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
+	if l.stableSession {
+		// The session is known before anything is signalled: a shell that dies of the first hangup leaves its orphans in it.
+		if sid, err := unix.Getsid(shell); err == nil {
+			l.session = uint64(sid) //nolint:gosec // a session id is a pid
+		}
+	}
+	return l
 }
 
 // snapshot is what one reading of the table found: the terminal's processes, and the session and controlling terminal they were
@@ -141,7 +153,8 @@ func (l *lineage) scanWith(shellLives, withHolders, quick bool) (snapshot, bool)
 }
 
 // readTable reads what a scan looks at: the whole table, or, when quick and the system can say it, the shell's descendants, what was seen
-// before and what holds the pts (each as a row of its own).
+// before, what holds the pts and, in the look that asks about the holders (the end of a close), what is in the session: each as a row of
+// its own.
 func (l *lineage) readTable(shellLives, quick bool, holders map[int]struct{}) ([]procInfo, bool) {
 	if quick && l.tree != nil {
 		l.mu.Lock()
@@ -149,9 +162,13 @@ func (l *lineage) readTable(shellLives, quick bool, holders map[int]struct{}) ([
 		for pid := range l.known {
 			extra = append(extra, pid)
 		}
+		session := l.session
 		l.mu.Unlock()
 		for pid := range holders {
 			extra = append(extra, pid)
+		}
+		if holders != nil && l.stableSession && l.sessionPids != nil && session != 0 {
+			extra = append(extra, l.sessionPids(session)...)
 		}
 		root := 0
 		if shellLives {
@@ -196,8 +213,8 @@ func (m *memberSet) descend(table []procInfo) {
 }
 
 // seed adds what is the terminal's without being a descendant of anything found yet: the shell, what was seen before and is the same
-// process, the members of the session (while the shell lives; and, where the key of a session is stable, while a member that was
-// seen before and is still the same process keeps the session alive, which finds a process that forked into it after the shell went),
+// process, the members of the session (while the shell lives; and, where the key of a session is stable, until a whole scan finds nothing
+// of it, which is how a job that the shell's death orphaned is still found: a session id is not reused while a process of it lives),
 // and the processes that hold the terminal's pts and have no controlling terminal or this one: a process that has another terminal's
 // belongs to that terminal, which holds this pts by its own doing, and is left alone.
 func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, holders map[int]struct{}, tty uint64) {
@@ -209,7 +226,7 @@ func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, ho
 			members.add(p)
 		}
 	}
-	sessionOpen := shellLives || (l.stableSession && l.sessionHeld(table))
+	sessionOpen := shellLives || l.stableSession
 	for _, p := range table {
 		_, held := holders[p.pid]
 		isHolder := held && (p.tty == 0 || p.tty == tty)
@@ -232,19 +249,6 @@ func (l *lineage) holderSet() (map[int]struct{}, uint64) {
 		set[pid] = struct{}{}
 	}
 	return set, tty
-}
-
-// sessionHeld says whether a process that was seen before, and is still the same process, is in the session.
-func (l *lineage) sessionHeld(table []procInfo) bool {
-	if l.session == 0 {
-		return false
-	}
-	for _, p := range table {
-		if kept, wasSeen := l.known[p.pid]; wasSeen && kept.start == p.start && p.session == l.session {
-			return true
-		}
-	}
-	return false
 }
 
 // empty says that the table could be read and nothing of the terminal is in it: a table that could not be read says nothing.
@@ -346,6 +350,8 @@ type ladder struct {
 
 	// arrived, when set, is told of every step as it begins to wait for its turn (the tests' view of the order).
 	arrived func(sig syscall.Signal)
+	// queued, when set, is told of every step as it is about to ask for the delivery lock, after it has passed what it waits for first.
+	queued func(sig syscall.Signal)
 	// termDone is closed when the terminate step is over (delivered, or cancelled): the kill waits for it, so that the terminate always
 	// comes before it whenever it is pending.
 	termDone chan struct{}
@@ -400,6 +406,9 @@ func (l *ladder) step(sig syscall.Signal) {
 		<-l.termDone
 	case syscall.SIGTERM:
 		defer l.endTerm()
+	}
+	if l.queued != nil {
+		l.queued(sig)
 	}
 	l.delivery.Lock()
 	defer l.delivery.Unlock()
