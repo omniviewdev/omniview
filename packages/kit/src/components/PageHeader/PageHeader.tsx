@@ -4,10 +4,10 @@ import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
 import { KindTile, type KindTileTone } from '../KindTile';
-import { menuTrigger, useMenu } from '../Menu';
+import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
-import { isDisabled, overflowItems, type OverflowEntry } from './overflow';
+import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
@@ -86,6 +86,14 @@ export type PageHeaderProps = {
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
   /**
+   * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
+   * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
+   */
+  readonly extendMenu?: {
+    readonly present: boolean;
+    readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+  } | undefined;
+  /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
    * nothing below the header moves when it starts, ends, fails, retries or clears.
@@ -102,32 +110,38 @@ type OverflowProps = {
   readonly title: string;
   readonly entries: readonly OverflowEntry[];
   readonly visible: ReadonlySet<string>;
+  readonly extend: PageHeaderProps['extendMenu'];
 };
 
 /** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible }: OverflowProps) {
+function Overflow({ title, entries, visible, extend }: OverflowProps) {
   const name = `More actions for ${title}`;
   const latest = useRef({ entries, visible });
   useLayoutEffect(() => {
     latest.current = { entries, visible };
   }, [entries, visible]);
 
+  // An open menu is dismissed when what it draws changes: the header's own entries, and whether the caller has anything to add.
   const revision = JSON.stringify([
     title,
+    extend?.present === true,
     entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true]),
   ]);
   const id = useMenu(
-    () => overflowItems(entries, visible, (key) => {
-      const current = latest.current;
-      if (current.visible.has(key)) {
-        return;
-      }
+    () => {
+      const own = overflowItems(entries, visible, (key) => {
+        const current = latest.current;
+        if (current.visible.has(key)) {
+          return;
+        }
 
-      const entry = current.entries.find((candidate) => candidate.id === key);
-      if (entry !== undefined && !isDisabled(entry)) {
-        entry.onSelect();
-      }
-    }),
+        const entry = current.entries.find((candidate) => candidate.id === key);
+        if (entry !== undefined && !isDisabled(entry)) {
+          entry.onSelect();
+        }
+      });
+      return extend?.present === true ? withAdded(own, extend.items(own)) : own;
+    },
     revision,
   );
   return <IconButton icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
@@ -161,7 +175,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps. Overflow commands use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, extendMenu, operation, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -177,9 +191,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => ({ id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: command.disabledReason }));
   const entries = [...moved, ...(commands?.menu ?? [])];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
+  const hasMenu = hasOverflow || extendMenu?.present === true;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
-  const icons = (utility === undefined ? 0 : 1) + (hasOverflow ? 1 : 0);
+  const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   const hasLane = labelled.length + icons > 0;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
@@ -292,7 +307,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasOverflow ? <Overflow title={title} entries={entries} visible={visible} /> : null}
+            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} /> : null}
           </div>
         ) : null}
       </div>

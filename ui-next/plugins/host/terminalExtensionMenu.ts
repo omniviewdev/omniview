@@ -6,10 +6,10 @@ import { navigationOrigin, staleOrigin } from '../../shell/core/tabs/state';
 import { focusPage, focusPanel } from '../../shell/panel/focus';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '../contract/v1';
-import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand, ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';
+import { contributedMenu, withContributions, type Contributed, type MenuActs } from './extensionMenu';
 import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
-import { subscribeDetailTarget } from './detailMenuTarget';
 import type { ResourceShells } from './resourceShells';
 
 export type TerminalMenuOpening = {
@@ -27,13 +27,13 @@ export type TerminalExtensionMenu = {
 type Dependencies = {
   readonly shells: ResourceShells; readonly panel: PanelStore; readonly sessions: TerminalSessions; readonly authority: ExtensionAuthority;
   readonly tabs?: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
+  /** What a plugin is called, for the metadata of its items. */
+  readonly name: (plugin: string) => string;
   readonly evaluate?: typeof evaluateExtensionFeature;
 };
-const rowId = (binding: ExtensionBinding) => `extension:${binding.point}:${binding.offer}`;
-const same = (a: readonly ExtensionBinding[], b: readonly ExtensionBinding[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 
-/** The menu and its selected result own at most one adapter for this window. Opening native rows needs no I/O. */
-export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
+/** The menu and its selected result own at most one adapter for this window. Opening native rows needs no I/O. What a terminal adds to the shared composition (`extensionMenu.ts`) is the proof that the session is the resource's own shell. */
+export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = null, retire: (() => void) | undefined, serial = 0;
   function show(next: Snapshot) {
@@ -65,24 +65,18 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
       const { entry, route, connection, extensionScopeKey, verify } = bound;
       const launch = bound;
       const key = ++serial;
-      const visit = {}, holder = {};
+      const visit = {};
       const from = tabs && navigationOrigin(tabs.getSnapshot());
       const lifetime = new AbortController();
       const origin = Object.freeze({ surface, route, connection, extensionScopeKey }); // Exact owner input, not a spread of the private provenance.
-      let placement: ExtensionPlacement | undefined, demand: ExtensionDemand | undefined;
-      let bindings: readonly ExtensionBinding[] = [];
+      let tail: Contributed | undefined, stopTail: ((chosen?: string) => void) | undefined, placed: string | undefined;
       let phase: 'menu' | 'selected' | 'closed' = 'menu';
-      let chosen: ExtensionBinding | undefined, invoked = false, verified = false;
+      let chosen: ExtensionBinding | undefined, invoked = false, started = false, verified = false;
       let witness: ReturnType<typeof launch.witnessOf>;
       const verifyFacts = async () => witness !== undefined && await witness.verify(lifetime.signal);
-      let handed: ExtensionBinding | undefined;
       let update: ((items: readonly MenuItem[] | null) => void) | undefined;
       let navigation: ExtensionMenuNavigation | null = null;
       const stops: Array<() => void> = [];
-      let stopPoint: (() => void) | undefined;
-      const targetStops = new Map<string, () => void>();
-      const destinations = new Map<ExtensionBinding, ExtensionBinding>();
-      let stopDetail: (() => void) | undefined, stopVisit: (() => void) | undefined;
       const session = () => panel.selectors.session(panel.getSnapshot(), id);
       const current = () => {
         const state = panel.getSnapshot(), clicked = panel.selectors.session(state, id);
@@ -109,16 +103,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           stop();
         }
 
-        stopPoint?.(); for (const stop of targetStops.values()) {
-          stop();
-        }
-
-        targetStops.clear();
-        stopDetail?.(); stopVisit?.(); destinations.clear();
-        if (placement) {
-          authority.endPlacement(placement);
-        }
-
+        tail?.retire();
         if (retire === close) {
           retire = undefined; show(null);
         }
@@ -134,87 +119,55 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
       }
 
-      function targetOf(binding: ExtensionBinding) {
+      const selected = (binding: ExtensionBinding, demand: ExtensionDemand) => phase === 'selected' && chosen === binding && current() && authority.current(demand);
+
+      // The view a row names must be the owner's own sidebar or detail tab, and the window must be able to open it from this shell.
+      function destinationOf(binding: ExtensionBinding) {
         const d = binding.declaration;
         if (d.kind !== 'menu' || d.action.kind !== 'openView' || !d.action.point.startsWith(`${entry.id}/`)) {
           return undefined;
         }
 
-        const point = d.action.point;
-        const kind = authority.declaredPoint(point)?.declaration.placement;
-        return kind === 'sidebar' || kind === 'detail-tab' ? menuDestination(binding, authority.point(point), kind) : undefined;
-      }
-
-      function eligible(binding: ExtensionBinding) {
-        const d = binding.declaration;
-        if (!current() || d.kind !== 'menu') {
-          return false;
-        }
-
-        if (d.action.kind === 'info') {
-          return true;
-        }
-
-        const target = targetOf(binding);
-        if (!target) {
-          return false;
-        }
-
-        if (destinations.has(binding) && target !== destinations.get(binding)) {
-          return false;
-        }
-
+        const kind = authority.declaredPoint(d.action.point)?.declaration.placement;
+        const target = kind === 'sidebar' || kind === 'detail-tab' ? menuDestination(binding, authority.point(d.action.point), kind) : undefined;
         // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
-        if (binding === chosen && handed) {
-          return handed === target;
+        if (!target || (binding === chosen && started)) {
+          return target;
         }
 
         if (tabs && staleOrigin(tabs.getSnapshot(), from)) {
-          return false;
+          return undefined;
         }
 
-        return target.placement === 'sidebar' ? navigation?.canOpenSidebar(binding, connection) === true : navigation?.canOpenDetail(binding, launch) === true;
+        return (target.placement === 'sidebar' ? navigation?.canOpenSidebar(binding, connection) : navigation?.canOpenDetail(binding, launch)) === true ? target : undefined;
       }
 
-      function selected(binding: ExtensionBinding) {
-        return phase === 'selected' && chosen === binding && current() && placement !== undefined && authority.eligible(placement, eligible).includes(binding) && demand !== undefined && authority.current(demand);
-      }
-
-      async function select(binding: ExtensionBinding) {
-        if (invoked || chosen !== binding || phase !== 'selected') {
-          return;
-        }
-
-        invoked = true;
-        if (!placement || !current() || !authority.eligible(placement, eligible).includes(binding)) {
+      // The one choice of this opening. Capture the projection now, not after a round trip: changed predicates, fields, authority, or a replaced view that the row named, abort the demand.
+      async function select(binding: ExtensionBinding, demand: ExtensionDemand, destination?: ExtensionBinding) {
+        const d = binding.declaration;
+        if (invoked || phase !== 'selected' || d.kind !== 'menu') {
           close(); return;
         }
 
-        // Capture the projection now, not after a round trip. Changed predicates, fields or authority abort this demand.
-        demand = authority.beginDemand(placement, binding, eligible);
-        if (!demand || !selected(binding)) {
+        invoked = true; chosen = binding;
+        if (!selected(binding, demand)) {
           close(); return;
         }
 
         demand.signal.addEventListener('abort', close, { once: true });
-        const d = binding.declaration;
-        if (d.kind !== 'menu') {
-          close(); return;
-        }
-
         if (d.action.kind === 'info') {
           show({ opening, status: 'Loading information…' });
         }
 
         try {
-          if (!await verifyFacts() || !selected(binding)) {
+          if (!await verifyFacts() || !selected(binding, demand)) {
             close(); return;
           }
 
-          if (d.action.kind === 'openView') {
-            handed = destinations.get(binding);
-            const sourceCurrent = () => current() && !!demand && authority.current(demand);
-            if (!handed || !navigation || !(handed.placement === 'sidebar' ? navigation.openSidebar(binding, connection, sourceCurrent) : navigation.openDetail(binding, launch, sourceCurrent))) {
+          if (destination) {
+            started = true;
+            const sourceCurrent = () => current() && authority.current(demand);
+            if (!navigation || !(destination.placement === 'sidebar' ? navigation.openSidebar(binding, connection, sourceCurrent) : navigation.openDetail(binding, launch, sourceCurrent))) {
               close();
             }
 
@@ -222,13 +175,13 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           }
 
           const result = await evaluate(authority, demand, verifyFacts);
-          if (!selected(binding) || !await verifyFacts() || !selected(binding)) {
+          if (!selected(binding, demand) || !await verifyFacts() || !selected(binding, demand)) {
             close(); return;
           }
 
           show({ opening, status: 'text' in result ? result.text : 'Information unavailable.' });
         } catch {
-          if (selected(binding) && await verifyFacts() && selected(binding)) {
+          if (selected(binding, demand) && await verifyFacts() && selected(binding, demand)) {
             show({ opening, status: 'Information unavailable.' });
           } else {
             close();
@@ -236,94 +189,18 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
       }
 
-      function refresh() {
-        if (!current()) {
-          close(); return;
-        }
-
-        if (phase === 'selected') {
-          if (chosen && demand && !selected(chosen)) {
-            close();
-          }
-
-          return;
-        }
-
-        const targetPoints = new Set<string>();
-        let needsDetail = false;
-        const next = placement ? authority.eligible(placement, binding => {
-          const d = binding.declaration;
-          if (d.kind === 'menu' && d.action.kind === 'openView' && d.action.point.startsWith(`${entry.id}/`)) {
-            targetPoints.add(d.action.point);
-            if (authority.declaredPoint(d.action.point)?.declaration.placement === 'detail-tab') {
-              needsDetail = true;
-            }
-          }
-
-          return eligible(binding);
-        }) : [];
-        for (const [point, stop] of targetStops) {
-          if (!targetPoints.has(point)) {
-            stop(); targetStops.delete(point);
-          }
-        }
-
-        for (const point of targetPoints) {
-          if (!targetStops.has(point)) {
-            targetStops.set(point, authority.subscribePoint(point, refresh));
-          }
-        }
-
-        if (needsDetail) {
-          stopDetail ??= subscribeDetailTarget(authority, refresh);
-        } else {
-          stopDetail?.(); stopDetail = undefined;
-        }
-
-        if (tabs && targetPoints.size) {
-          stopVisit ??= tabs.subscribe(refresh);
-        } else {
-          stopVisit?.(); stopVisit = undefined;
-        }
-
-        if (same(bindings, next)) {
-          return;
-        }
-
-        // Never let a stale opening acquire a replacement for a row that was already offered.
-        if (bindings.some(row => !next.includes(row))) {
-          close(); return;
-        }
-
-        for (const row of next) {
-          if (!destinations.has(row)) {
-            const target = targetOf(row); if (target) {
-              destinations.set(row, target);
-            }
-          }
-        }
-
-        bindings = next;
-        const labels = new Map<string, number>();
-        for (const item of builtins) {
-          if ('label' in item && typeof item.label === 'string') {
-            labels.set(item.label, 1);
-          }
-        }
-
-        for (const { declaration: { label } } of bindings) {
-          labels.set(label, (labels.get(label) ?? 0) + 1);
-        }
-
-        const items: MenuItem[] = [...builtins, { id: 'extension:separator', kind: 'separator' }];
-        for (const row of bindings) {
-          items.push({ id: rowId(row), kind: 'action', label: labels.get(row.declaration.label) === 1 ? row.declaration.label : `${row.declaration.label} (${row.offer})`, onSelect: () => {
-            void select(row);
-          } });
-        }
-
-        update?.(items);
-      }
+      const acts: MenuActs = {
+        current,
+        name,
+        watch: changed => tabs?.subscribe(changed) ?? (() => undefined),
+        destination: destinationOf,
+        info: (binding, demand) => {
+          void select(binding, demand);
+        },
+        openView: (binding, demand, destination) => {
+          void select(binding, demand, destination);
+        },
+      };
 
       const opening: TerminalMenuOpening = { key, title: panel.selectors.sessionItem(panel.getSnapshot(), id)?.name ?? session()?.title ?? '', origin, useOutlet,
         publish(value, nav) {
@@ -333,17 +210,12 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
 
           navigation = nav;
           const point = value && `${entry.id}/${value.outlet.point}`;
-          const info = point && authority.declaredPoint(point);
-          if (value?.extensionScopeKey !== extensionScopeKey || !point || !info || info.sourceGeneration !== generation || info.declaration.placement !== 'context-menu') {
-            if (placement) {
+          if (value?.extensionScopeKey !== extensionScopeKey || !point || (placed !== undefined && placed !== point)) {
+            if (tail) {
               close();
             }
 
             return;
-          }
-
-          if (placement && placement.point !== point) {
-            close(); return;
           }
 
           const root = value.extensionRoot;
@@ -363,14 +235,21 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
             }
           }
 
-          placement = authority.setPlacement(holder, { point, owner: entry.id, placement: 'context-menu', scopeKey: extensionScopeKey, ready: true, visible: true,
-            subject: id, connection, visit, context: value.outlet.context });
-          if (!placement) {
-            close(); return;
+          // The first showing that offers something holds the lease. Each later showing places the owner's facts again, so that a change to them ends what they no longer allow, as a change to the record does by its witness.
+          if (tail) {
+            tail.replace(value.outlet.context);
+            return;
           }
 
-          stopPoint ??= authority.subscribePoint(point, refresh);
-          refresh();
+          tail = contributedMenu(authority, builtins, { owner: entry.id, ownerGeneration: generation, point, context: value.outlet.context, subject: id, connection, scopeKey: extensionScopeKey, visit }, acts);
+          if (tail) {
+            placed = point;
+            const merged = withContributions(builtins, tail);
+            update?.(merged.items);
+            stopTail = merged.subscribe(items => {
+              update?.(items);
+            });
+          }
         },
       };
       return { items: builtins, subscribe(notify) {
@@ -416,8 +295,8 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
 
         return (choice?: string) => {
           update = undefined;
-          chosen = choice === undefined ? undefined : bindings.find(row => rowId(row) === choice);
-          if (!chosen || phase !== 'menu' || !current()) {
+          stopTail?.(choice);
+          if (!tail?.items.some(item => item.id === choice) || phase !== 'menu' || !current()) {
             close(); return;
           }
 

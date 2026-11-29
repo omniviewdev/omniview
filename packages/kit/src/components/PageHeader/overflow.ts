@@ -1,4 +1,4 @@
-import type { MenuAction, MenuItem } from '../Menu';
+import type { MenuAction, MenuItem, MenuSource } from '../Menu';
 
 /**
  * One entry of the header's overflow menu, as a caller gives it (and as a secondary command that did not fit becomes). It reuses the
@@ -41,4 +41,23 @@ export function overflowItems(entries: readonly OverflowEntry[], visible: Readon
   }
 
   return items;
+}
+
+/**
+ * The overflow menu and what a caller adds to it: the added items come after every item of the header, the destructive ones too, behind one separator, so that they can neither reorder nor remove the header's own. A source keeps an open menu
+ * current: what it publishes replaces the added items and the header's own stay.
+ */
+export function withAdded(own: readonly MenuItem[], added: readonly MenuItem[] | MenuSource): readonly MenuItem[] | MenuSource {
+  const merge = (items: readonly MenuItem[]): readonly MenuItem[] => [...own, { kind: 'separator', id: 'added:separator' }, ...items];
+
+  if ('subscribe' in added) {
+    return {
+      items: merge(added.items),
+      subscribe: (update) => added.subscribe((items) => {
+        update(items && merge(items));
+      }),
+    };
+  }
+
+  return merge(added);
 }

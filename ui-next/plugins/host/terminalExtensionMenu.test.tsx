@@ -137,7 +137,7 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   const pending = Promise.withResolvers<ExtensionFeatureResult>();
   const evaluate = vi.fn<typeof evaluateExtensionFeature>().mockReturnValue(pending.promise);
   const tabs = staticTabs([{ title: 'Other resource', icon: 'box', path: ['Other'] }, { title: 'Another visit', icon: 'box', path: ['Next'] }]);
-  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, ...(realFeature ? {} : { evaluate }) });
+  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, name: plugin => `${plugin} plugin`, ...(realFeature ? {} : { evaluate }) });
   const openDetail = vi.fn<ExtensionMenuNavigation['openDetail']>((_row, _origin, allowed) => allowed());
   const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, onDetailReady: vi.fn() };
   const bindings = {
@@ -472,4 +472,37 @@ it('rejects a genuine row witness with the same UID but a different resource add
   expect(screen.queryByRole('menuitem', { name: 'Describe item' })).toBeNull();
   expect(w.transport.check.mock.calls.map(([, , proof]) => proof)).toEqual(['']);
   expect(w.evaluate).not.toHaveBeenCalled(); expect(w.transport.write).not.toHaveBeenCalled();
+});
+
+it('ends a chosen row, and shows no answer, when the owner changes the facts it was chosen for', async () => {
+  const w = await workspace(); open(w.tab(w.second)); fireEvent.click(await row());
+  await waitFor(() => {
+    expect(w.evaluate).toHaveBeenCalledTimes(1);
+  });
+  act(() => {
+    w.facts.set({ ...w.facts.getSnapshot(), mark: 'other' });
+  });
+  expect(w.evaluate.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => {
+    w.pending.resolve({ text: 'an answer for the old facts' });
+  });
+  expect(screen.queryByText('an answer for the old facts')).toBeNull();
+});
+
+it('closes the menu and opens nothing when the view a row named was replaced while its facts were being verified', async () => {
+  const w = await workspace('session-tab', false, true);
+  open(w.tab(w.second));
+  const choice = await screen.findByRole('menuitem', { name: 'Open inspection' });
+  const checking = Promise.withResolvers<boolean>();
+  w.transport.check.mockReturnValueOnce(checking.promise);
+  fireEvent.click(choice);
+  // Only the destination is replaced, not the row that names it: the contributor's view is the same offer under a new binding.
+  const point = w.authority.point.bind(w.authority);
+  vi.spyOn(w.authority, 'point').mockImplementation(name => (name === detailPoint ? point(name).map(binding => ({ ...binding })) : point(name)));
+  w.openDetail.mockImplementation(() => true);
+  await act(async () => {
+    checking.resolve(true);
+  });
+  expect(w.openDetail).not.toHaveBeenCalled();
+  expect(w.evaluate).not.toHaveBeenCalled();
 });

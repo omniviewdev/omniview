@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { MenuHost } from '../Menu';
+import { MenuHost, type MenuItem } from '../Menu';
 import { PageHeader, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
@@ -362,6 +362,52 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(screen.getAllByRole('separator')).toHaveLength(1);
     });
 
+    it('puts what the caller adds after every item of the header, the destructive ones too, behind one separator, and gives the caller the header\'s items to read', () => {
+      const add = vi.fn();
+      const seen: Array<readonly string[]> = [];
+      const items = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => {
+        seen.push(own.map((item) => item.id));
+        return [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: add }];
+      });
+      render(header({ extendMenu: { present: true, items }, commands: { menu: [
+        { id: 'delete', label: 'Delete', destructive: true, onSelect: noop },
+        { id: 'labels', label: 'Edit labels', onSelect: noop },
+      ] } }));
+      expect(items).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(seen).toEqual([['action:labels', 'separator:delete', 'action:delete']]);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'Delete', 'More from outside']);
+      expect(screen.getAllByRole('separator')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'More from outside' }));
+      expect(add).toHaveBeenCalledOnce();
+    });
+
+    it('draws the trigger for items that only the caller has, with no separator before them, and none when it has none', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const { rerender } = render(header({ extendMenu: { present: true, items } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['More from outside']);
+      expect(screen.queryByRole('separator')).toBeNull();
+      rerender(header({ extendMenu: { present: false, items } }));
+      expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
+      expect(items).toHaveBeenCalledOnce();
+    });
+
+    it('dismisses an open menu when the caller withdraws what it added, keeps the header\'s own items for the next opening, and asks the caller for nothing while it has nothing to add', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const commands = { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+      const { rerender } = render(header({ extendMenu: { present: true, items }, commands }));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menuitem', { name: 'More from outside' })).toBeTruthy();
+      rerender(header({ extendMenu: { present: false, items }, commands }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels']);
+      expect(items).toHaveBeenCalledOnce();
+    });
+
     it('draws an entry\'s icon, and a disabled entry with a reason keeps its focus, shows the reason and never activates', () => {
       const select = vi.fn();
       render(header({ commands: { menu: [
@@ -487,7 +533,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended'].sort(),
     );
   });
 

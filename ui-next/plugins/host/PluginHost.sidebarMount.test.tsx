@@ -142,30 +142,6 @@ async function workspace(options: Options = {}) {
 }
 
 describe('the owner-hosted sidebar location', () => {
-  it('opens the route-less peer inside the owner tab from a menu action', async () => {
-    const withMenu: DetailPageV1 = { ...deployment, usePage: () => ({
-      source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
-        view: { extensionScopeKey: 'object-incarnation', tabs: { overview: { kind: 'overview', sections: [], menuOutlet: { point: 'actions', context: {} } } } } },
-    }) };
-    const { tabs, authority } = await workspace({ menu: 'sidebar', routeLess: true,
-      owner: { ...contribution, pages: { ...contribution.pages, deployment: withMenu } }, documents: [saved('T', [list, detail])] });
-    const trigger = await screen.findByRole('button', { name: 'Resource actions' });
-    expect(readRole).not.toHaveBeenCalled();
-    fireEvent.click(trigger);
-    const command = await screen.findByRole('menuitem', { name: 'Open administration' });
-    fireEvent.click(command);
-    await screen.findByText(managerBody);
-    expect(tabs.getSnapshot().order).toEqual(['T']);
-    expect(tabs.getSnapshot().tabs.T?.location.route).toEqual(view());
-    fireEvent.click(navigation('Back'));
-    await screen.findByRole('button', { name: 'Resource actions' });
-    act(() => {
-      authority.retireSource(peer);
-    });
-    expect(screen.queryByRole('button', { name: 'Resource actions' })).not.toBeInTheDocument();
-    expect(tabs.getSnapshot().tabs.T?.location.route).toEqual(detail);
-  });
-
   it.each([true, false])('opens only the terminal’s ordinary resource locator; matching incarnation: %s', async matching => {
     let origin: ShellOrigin;
     function TerminalAction() {

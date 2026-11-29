@@ -59,7 +59,7 @@ function activeRoute(tabs: TabsStore): Route | undefined {
 }
 
 /** What a plugin is called: its contribution's name once it is ready, else the name its manifest gives it. */
-function nameOf(entries: readonly PluginEntry[], id: string): string | undefined {
+export function nameOf(entries: readonly PluginEntry[], id: string): string | undefined {
   const entry = entries.find((candidate) => candidate.id === id);
   return entry === undefined ? undefined : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }

@@ -78,11 +78,11 @@ export function detailMenuTarget(authority: ExtensionAuthority, origin: DetailOr
     return undefined;
   }
 
-  const { params } = scope.route;
+  const { identity, route: { params } } = scope;
   const incoming = origin.route.params;
   // A launch can retain additional private selectors. Never copy them into this page's route, or guess from its name alone.
   const matches = (key: string) => key === 'connection' || params[key] === ownData(incoming, key);
-  if (!matches(scope.identity.name) || scope.identity.facets?.some(key => !matches(key))) {
+  if (!identity || !matches(identity.name) || identity.facets?.some(key => !matches(key))) {
     return undefined;
   }
 
