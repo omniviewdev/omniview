@@ -62,7 +62,7 @@ func installExtension(t *testing.T, pm *pluginManager, id string, additional ...
 
 // signedArtifact signs the archive as the marketplace does and trusts the key: the registry client verifies the signature
 // of the checksum, and the host verifies the extracted archive against that checksum.
-func signedArtifact(t *testing.T, archive string) (data []byte, checksum, signature string) {
+func signedArtifact(t *testing.T, archive string) ([]byte, string, string) {
 	t.Helper()
 	data, err := os.ReadFile(archive)
 	require.NoError(t, err)
@@ -70,9 +70,8 @@ func signedArtifact(t *testing.T, archive string) (data []byte, checksum, signat
 	require.NoError(t, err)
 	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(publicKey)))
 	hash := sha256.Sum256(data)
-	checksum = hex.EncodeToString(hash[:])
-	signature = base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
-	return data, checksum, signature
+	checksum := hex.EncodeToString(hash[:])
+	return data, checksum, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
 }
 
 // installSignedExtension installs through the real registry client: the signature and the checksum of the download are
