@@ -38,6 +38,7 @@ const own: readonly MenuItem[] = [
   { kind: 'action', id: 'describe', label: 'Describe', onSelect: vi.fn() },
 ];
 
+const opens = (binding: ExtensionBinding) => binding.declaration.kind === 'menu' && binding.declaration.action.kind === 'openView';
 type Surface = { live: boolean; readonly watchers: Set<() => void>; readonly acts: MenuActs };
 function surface(over: Partial<MenuActs> = {}): Surface {
   const state: Surface = { live: true, watchers: new Set(), acts: {
@@ -48,7 +49,7 @@ function surface(over: Partial<MenuActs> = {}): Surface {
         state.watchers.delete(changed);
       };
     },
-    reach: () => true, info: vi.fn(), openView: vi.fn(), name: plugin => `${plugin} plugin`, ...over,
+    destination: binding => (opens(binding) ? binding : undefined), info: vi.fn(), openView: vi.fn(), name: plugin => `${plugin} plugin`, ...over,
   } };
   return state;
 }
@@ -139,19 +140,33 @@ describe('a choice', () => {
     expect(acts.openView).not.toHaveBeenCalled();
   });
 
-  it('offers an item that opens a view only while the surface can reach it, and gives it to the surface\'s act for views', async () => {
-    const reach = vi.fn(() => false);
-    const { acts } = surface({ reach });
+  it('offers an item that opens a view only while the surface has one to open, and gives the surface the view it named', async () => {
+    const reachable = { on: false };
+    const { acts } = surface({ destination: binding => (reachable.on && opens(binding) ? binding : undefined) });
     const { show, user, button } = await trigger([contributor('alpha', [{ id: 'show', label: 'Show', opens: true }, note('note', 'About')])], acts);
     await show();
     expect(drawn()).toEqual(['Copy name', 'Describe', 'About']);
     await user.keyboard('{Escape}');
-    reach.mockReturnValue(true);
+    reachable.on = true;
     await user.click(button);
     expect(drawn()).toEqual(['Copy name', 'Describe', 'About', 'Show']);
     await user.click(screen.getByRole('menuitem', { name: 'Show' }));
     expect(acts.openView).toHaveBeenCalledOnce();
+    const [binding, , destination] = vi.mocked(acts.openView).mock.calls[0];
+    expect(destination).toBe(binding);
     expect(acts.info).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing, and ends the lease, when the view an item named was replaced after the menu was offered', async () => {
+    let replaced = false;
+    const { acts } = surface({ destination: binding => (opens(binding) ? (replaced ? { ...binding } : binding) : undefined) });
+    const { show, user, authority } = await trigger([contributor('alpha', [{ id: 'show', label: 'Show', opens: true }])], acts);
+    const end = vi.spyOn(authority, 'endPlacement');
+    await show();
+    replaced = true;
+    await user.click(screen.getByRole('menuitem', { name: 'Show' }));
+    expect(acts.openView).not.toHaveBeenCalled();
+    expect(end).toHaveBeenCalledOnce();
   });
 
   it('does nothing for an item that is stale: its scope ended and no one was told', async () => {

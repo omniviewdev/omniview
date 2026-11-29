@@ -293,18 +293,15 @@ it('adds the contributor\'s items to the owner\'s header menu after its own, nam
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
-it('opens an independent destination from the header menu, and leaves out an item whose destination is withdrawn', async () => {
-  const { authority } = await mount();
+it('opens an independent destination from the header menu, and leaves out an item whose destination is not there', async () => {
+  const { set } = await mount();
   const user = userEvent.setup();
-  await act(async () => {
-    await authority.replaceSources([without(peer, ['inspect', 'show']), owner]);
-  });
+  // Other facts for the tabs make the destination ineligible and leave the menu its item: withdrawing the offer itself would make the decoder refuse the contributor, whose item names it.
+  set(ready({ ...view(), tabOutlet: { point: 'panels', context: { tag: 'other' } } }));
   await user.click(trigger());
   expect(drawn()).toEqual(['Copy name', 'Describe item']);
   await user.keyboard('{Escape}');
-  await act(async () => {
-    await authority.replaceSources([peer, owner]);
-  });
+  set(ready(view()));
   await user.click(trigger());
   await user.click(screen.getByRole('menuitem', { name: 'Show inspection' }));
   expect(await screen.findByText(/^Inspect /)).toBeVisible();

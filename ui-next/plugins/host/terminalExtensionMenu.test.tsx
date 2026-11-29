@@ -488,3 +488,21 @@ it('ends a chosen row, and shows no answer, when the owner changes the facts it 
   });
   expect(screen.queryByText('an answer for the old facts')).toBeNull();
 });
+
+it('closes the menu and opens nothing when the view a row named was replaced while its facts were being verified', async () => {
+  const w = await workspace('session-tab', false, true);
+  open(w.tab(w.second));
+  const choice = await screen.findByRole('menuitem', { name: 'Open inspection' });
+  const checking = Promise.withResolvers<boolean>();
+  w.transport.check.mockReturnValueOnce(checking.promise);
+  fireEvent.click(choice);
+  // Only the destination is replaced, not the row that names it: the contributor's view is the same offer under a new binding.
+  const point = w.authority.point.bind(w.authority);
+  vi.spyOn(w.authority, 'point').mockImplementation(name => (name === detailPoint ? point(name).map(binding => ({ ...binding })) : point(name)));
+  w.openDetail.mockImplementation(() => true);
+  await act(async () => {
+    checking.resolve(true);
+  });
+  expect(w.openDetail).not.toHaveBeenCalled();
+  expect(w.evaluate).not.toHaveBeenCalled();
+});

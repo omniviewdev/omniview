@@ -121,8 +121,10 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
     latest.current = { entries, visible };
   }, [entries, visible]);
 
+  // An open menu is dismissed when what it draws changes: the header's own entries, and whether the caller has anything to add.
   const revision = JSON.stringify([
     title,
+    extend?.present === true,
     entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true]),
   ]);
   const id = useMenu(
@@ -138,7 +140,7 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
           entry.onSelect();
         }
       });
-      return extend === undefined ? own : withAdded(own, extend.items(own));
+      return extend?.present === true ? withAdded(own, extend.items(own)) : own;
     },
     revision,
   );

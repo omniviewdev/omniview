@@ -393,6 +393,21 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(items).toHaveBeenCalledOnce();
     });
 
+    it('dismisses an open menu when the caller withdraws what it added, keeps the header\'s own items for the next opening, and asks the caller for nothing while it has nothing to add', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const commands = { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+      const { rerender } = render(header({ extendMenu: { present: true, items }, commands }));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menuitem', { name: 'More from outside' })).toBeTruthy();
+      rerender(header({ extendMenu: { present: false, items }, commands }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels']);
+      expect(items).toHaveBeenCalledOnce();
+    });
+
     it('draws an entry\'s icon, and a disabled entry with a reason keeps its focus, shows the reason and never activates', () => {
       const select = vi.fn();
       render(header({ commands: { menu: [

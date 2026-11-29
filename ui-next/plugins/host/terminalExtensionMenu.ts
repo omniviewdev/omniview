@@ -71,13 +71,12 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
       const origin = Object.freeze({ surface, route, connection, extensionScopeKey }); // Exact owner input, not a spread of the private provenance.
       let tail: Contributed | undefined, stopTail: ((chosen?: string) => void) | undefined, placed: string | undefined;
       let phase: 'menu' | 'selected' | 'closed' = 'menu';
-      let chosen: ExtensionBinding | undefined, handed: ExtensionBinding | undefined, invoked = false, verified = false;
+      let chosen: ExtensionBinding | undefined, invoked = false, started = false, verified = false;
       let witness: ReturnType<typeof launch.witnessOf>;
       const verifyFacts = async () => witness !== undefined && await witness.verify(lifetime.signal);
       let update: ((items: readonly MenuItem[] | null) => void) | undefined;
       let navigation: ExtensionMenuNavigation | null = null;
       const stops: Array<() => void> = [];
-      const destinations = new Map<ExtensionBinding, ExtensionBinding>();
       const session = () => panel.selectors.session(panel.getSnapshot(), id);
       const current = () => {
         const state = panel.getSnapshot(), clicked = panel.selectors.session(state, id);
@@ -105,7 +104,6 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
 
         tail?.retire();
-        destinations.clear();
         if (retire === close) {
           retire = undefined; show(null);
         }
@@ -123,8 +121,29 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
 
       const selected = (binding: ExtensionBinding, demand: ExtensionDemand) => phase === 'selected' && chosen === binding && current() && authority.current(demand);
 
-      // The one choice of this opening. Capture the projection now, not after a round trip: changed predicates, fields or authority abort the demand.
-      async function select(binding: ExtensionBinding, demand: ExtensionDemand) {
+      // The view a row names must be the owner's own sidebar or detail tab, and the window must be able to open it from this shell.
+      function destinationOf(binding: ExtensionBinding) {
+        const d = binding.declaration;
+        if (d.kind !== 'menu' || d.action.kind !== 'openView' || !d.action.point.startsWith(`${entry.id}/`)) {
+          return undefined;
+        }
+
+        const kind = authority.declaredPoint(d.action.point)?.declaration.placement;
+        const target = kind === 'sidebar' || kind === 'detail-tab' ? menuDestination(binding, authority.point(d.action.point), kind) : undefined;
+        // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
+        if (!target || (binding === chosen && started)) {
+          return target;
+        }
+
+        if (tabs && staleOrigin(tabs.getSnapshot(), from)) {
+          return undefined;
+        }
+
+        return (target.placement === 'sidebar' ? navigation?.canOpenSidebar(binding, connection) : navigation?.canOpenDetail(binding, launch)) === true ? target : undefined;
+      }
+
+      // The one choice of this opening. Capture the projection now, not after a round trip: changed predicates, fields, authority, or a replaced view that the row named, abort the demand.
+      async function select(binding: ExtensionBinding, demand: ExtensionDemand, destination?: ExtensionBinding) {
         const d = binding.declaration;
         if (invoked || phase !== 'selected' || d.kind !== 'menu') {
           close(); return;
@@ -145,10 +164,10 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
             close(); return;
           }
 
-          if (d.action.kind === 'openView') {
-            handed = destinations.get(binding);
+          if (destination) {
+            started = true;
             const sourceCurrent = () => current() && authority.current(demand);
-            if (!handed || !navigation || !(handed.placement === 'sidebar' ? navigation.openSidebar(binding, connection, sourceCurrent) : navigation.openDetail(binding, launch, sourceCurrent))) {
+            if (!navigation || !(destination.placement === 'sidebar' ? navigation.openSidebar(binding, connection, sourceCurrent) : navigation.openDetail(binding, launch, sourceCurrent))) {
               close();
             }
 
@@ -170,44 +189,16 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
       }
 
-      const choose = (binding: ExtensionBinding, demand: ExtensionDemand) => {
-        void select(binding, demand);
-      };
-
       const acts: MenuActs = {
         current,
         name,
         watch: changed => tabs?.subscribe(changed) ?? (() => undefined),
-        info: choose,
-        openView: choose,
-        // The destination must be the owner's own sidebar or detail tab, the one this row first named, and the window must be able to open it from this shell.
-        reach(binding) {
-          const d = binding.declaration;
-          if (d.kind !== 'menu' || d.action.kind !== 'openView' || !d.action.point.startsWith(`${entry.id}/`)) {
-            return false;
-          }
-
-          const kind = authority.declaredPoint(d.action.point)?.declaration.placement;
-          const target = kind === 'sidebar' || kind === 'detail-tab' ? menuDestination(binding, authority.point(d.action.point), kind) : undefined;
-          if (!target || (destinations.has(binding) && target !== destinations.get(binding))) {
-            return false;
-          }
-
-          // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
-          if (binding === chosen && handed) {
-            return handed === target;
-          }
-
-          if (tabs && staleOrigin(tabs.getSnapshot(), from)) {
-            return false;
-          }
-
-          const open = target.placement === 'sidebar' ? navigation?.canOpenSidebar(binding, connection) === true : navigation?.canOpenDetail(binding, launch) === true;
-          if (open) {
-            destinations.set(binding, target);
-          }
-
-          return open;
+        destination: destinationOf,
+        info: (binding, demand) => {
+          void select(binding, demand);
+        },
+        openView: (binding, demand, destination) => {
+          void select(binding, demand, destination);
         },
       };
 

@@ -53,20 +53,30 @@ function useHeaderMenu(scope: DetailScope | undefined, view: unknown, entries: r
     }
 
     const { authority } = scope;
-    // The tab of the strip on screen that an item names, as the function that selects it.
-    const tab = (binding: ExtensionBinding) => {
-      const { declaration } = binding;
-      const target = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
-      return target && detailMenuTarget(authority, scope, target.point, target.offer);
-    };
+    // The tab of the strip on screen that a view names, as the function that selects it.
+    const selectTab = (view: ExtensionBinding) => view.placement === 'detail-tab' ? detailMenuTarget(authority, scope, view.point, view.offer) : undefined;
 
     return {
       current: () => scope.current(),
       watch: changed => scope.watch(changed),
-      reach: binding => tab(binding) !== undefined || navigation?.canOpenSidebar(binding, scope.connection) === true,
+      destination: binding => {
+        const { declaration } = binding;
+        if (declaration.kind !== 'menu' || declaration.action.kind !== 'openView') {
+          return undefined;
+        }
+
+        const { point } = declaration.action;
+        const tab = menuDestination(binding, authority.point(point), 'detail-tab');
+        if (tab) {
+          return selectTab(tab) ? tab : undefined;
+        }
+
+        const sidebar = menuDestination(binding, authority.point(point), 'sidebar');
+        return sidebar && navigation?.canOpenSidebar(binding, scope.connection) ? sidebar : undefined;
+      },
       info: infoNotice(authority, notices.store, () => scope.current()),
-      openView: (binding, demand) => {
-        const select = tab(binding);
+      openView: (binding, demand, destination) => {
+        const select = selectTab(destination);
         const current = () => scope.current() && authority.current(demand);
         if (select) {
           select(current);

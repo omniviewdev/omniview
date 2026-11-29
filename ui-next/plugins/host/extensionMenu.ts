@@ -24,12 +24,13 @@ export type MenuOpening = {
 export type MenuActs = {
   /** Whether the scope the menu was opened in still stands. */
   readonly current: () => boolean;
-  /** Calls `changed` when what `current` and `reach` answer may be another answer. Answers the stop. */
+  /** Calls `changed` when what `current` and `destination` answer may be another answer. Answers the stop. */
   readonly watch: (changed: () => void) => () => void;
-  /** Whether choosing an item that opens a view can reach it now. */
-  readonly reach: (binding: ExtensionBinding) => boolean;
+  /** The view that an item which opens one names, as the surface can reach it now: the same object for as long as it is the same view. `undefined`: the item names none, or the surface cannot reach it. */
+  readonly destination: (binding: ExtensionBinding) => ExtensionBinding | undefined;
   readonly info: (binding: ExtensionBinding, demand: ExtensionDemand) => void;
-  readonly openView: (binding: ExtensionBinding, demand: ExtensionDemand) => void;
+  /** `destination` is the view the item named when the menu was offered, and the choice has checked that it is the one `destination(binding)` answers now. A surface that waits before it opens the view asks the demand again. */
+  readonly openView: (binding: ExtensionBinding, demand: ExtensionDemand, destination: ExtensionBinding) => void;
   /** What a contributor is called, for the metadata of each of its items. */
   readonly name: (contributor: string) => string;
 };
@@ -43,9 +44,9 @@ export type Contributed = MenuSource & {
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
 
-/** Whether an item can be offered now: its scope stands, and an item that opens a view has somewhere to open it. */
-export function menuScreen(acts: Pick<MenuActs, 'current' | 'reach'>): (binding: ExtensionBinding) => boolean {
-  return binding => acts.current() && binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'info' || acts.reach(binding));
+/** Whether an item can be offered now: its scope stands, and an item that opens a view has one to open. */
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination'>): (binding: ExtensionBinding) => boolean {
+  return binding => acts.current() && binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'info' || acts.destination(binding) !== undefined);
 }
 
 /**
@@ -66,7 +67,22 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     return undefined;
   }
 
-  const screen = menuScreen(acts);
+  const reachable = menuScreen(acts);
+  // An item that opens a view names the one it could reach when it was first offered, and opens that one or nothing: a view that was replaced since is another view. Every gate runs this screen: the listing, the choice and the demand that is waiting.
+  const named = new Map<ExtensionBinding, ExtensionBinding | undefined>();
+  const screen = (binding: ExtensionBinding) => {
+    if (!reachable(binding)) {
+      return false;
+    }
+
+    const now = acts.destination(binding);
+    if (!named.has(binding)) {
+      named.set(binding, now);
+    }
+
+    return named.get(binding) === now;
+  };
+
   const offered = authority.eligible(placement, screen);
   if (offered.length === 0) {
     authority.endPlacement(placement);
@@ -122,7 +138,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     if (declaration.kind === 'menu' && declaration.action.kind === 'info') {
       acts.info(binding, demand);
     } else {
-      acts.openView(binding, demand);
+      acts.openView(binding, demand, named.get(binding)!); // The screen passed: an item that opens a view names one.
     }
   };
 
