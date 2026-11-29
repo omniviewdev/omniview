@@ -9,9 +9,9 @@ import { systemJs } from './systemjs';
 // `assets/entry.js`, exactly where the old shell's is (docs/ui-next/slices/n19-plugin-seam.md, 1.2). Nothing here is specific to a plugin.
 //
 // Development: a plugin linked to its source tree is served by its own Vite dev server, whose Omniview preset (packages/omniviewdev-vite-plugin,
-// src/extensions/dev.ts) builds the page as the production build does, in watch mode, and answers it at `/__omniview/page/v1/`. That bundle goes through
-// the same SystemJS, the same shared registry and the same refusal of other imports as an installed one: a plugin in development is held to the
-// same rules as one that is installed, and an edit of its source reaches the window as a new generation (backend/pkg/plugin/extension_dev.go).
+// src/extensions/dev.ts) builds the page in watch mode, as a development-mode build (it imports `react/jsx-dev-runtime`, which `shared.ts` serves), and answers it
+// at `/__omniview/page/v1/`. That bundle goes through the same SystemJS, the same shared registry and the same refusal of other imports as an installed one: a plugin
+// in development is held to the same rules as one that is installed, and an edit of its source reaches the window as a new generation (backend/pkg/plugin/extension_dev.go).
 
 /** What the old shell allows an import (ui/features/plugins/core/types.ts: `importTimeoutMs`). */
 export const IMPORT_TIMEOUT_MS = 30_000;
