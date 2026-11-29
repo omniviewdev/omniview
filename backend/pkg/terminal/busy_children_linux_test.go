@@ -209,6 +209,62 @@ func TestBusyHelperProcess(t *testing.T) {
 	time.Sleep(10 * time.Minute)
 }
 
+// countJobs counts the jobs of jobGroups and says how many of them are stopped.
+func countJobs(shell procInfo, rows []procInfo) (int, int) {
+	stopped := 0
+	groups := jobGroups(shell, rows)
+	for _, g := range groups {
+		if g.stopped {
+			stopped++
+		}
+	}
+	return len(groups), stopped
+}
+
+// A worker that lives in a session of its own (the async worker of zsh prompt themes) and a setsid child are no jobs of the terminal.
+func TestAProcessInAnotherSessionIsNoJobOfTheShell(t *testing.T) {
+	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
+	worker := procInfo{pid: 150, ppid: 100, pgid: 150, session: 150, start: 9, tty: 0, state: 'S'}
+	jobs, _ := countJobs(shell, []procInfo{shell, worker})
+	assert.Zero(t, jobs)
+}
+
+func TestARealSessionLeaderWorkerAndASetsidChildAreNotJobsButARealJobIs(t *testing.T) {
+	m, info := busyManager(t)
+	dir := t.TempDir()
+	send(t, m, info.ID, "setsid -w sleep 61010 &")
+	send(t, m, info.ID, "(setsid sleep 61011 &) ; echo ready > "+filepath.Join(dir, "r"))
+	waitFile(t, filepath.Join(dir, "r"))
+	for range 20 {
+		got, err := m.Busy(info.ID)
+		require.NoError(t, err)
+		// `setsid -w sleep &` is one job of the shell (the setsid process, in its job's group and the shell's session) and its sleep is in another session.
+		assert.LessOrEqual(t, got.Jobs, 1, "the child that left the session is not a second job: %+v", got)
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := busyWhen(t, m, info.ID, holdingChildren(1, 0), "the setsid -w that the shell waits for is the one job")
+	assert.Equal(t, 1, got.Jobs)
+}
+
+// `exec zsh` in a bash profile: the shell at the pid is another shell, and at its prompt it holds nothing.
+func TestAShellThatExecsAnotherShellInItsProfileIsStillTheShellAtItsPrompt(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not on this machine")
+	}
+	bash, err := exec.LookPath("bash")
+	require.NoError(t, err)
+	home := quietHome(t)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("exec "+zsh+" -f\n"), 0o600))
+	m := newChunkManager(t, newChunkSink())
+	info, startErr := m.Start(Options{Command: []string{bash}}, nil)
+	require.NoError(t, startErr)
+	send(t, m, info.ID, "echo up-$((40+2))")
+	require.Eventually(t, func() bool { return processName(info.PID) == "zsh" }, 20*time.Second, 5*time.Millisecond, "the profile replaced bash with zsh")
+	got := busyWhen(t, m, info.ID, idleNow, "zsh at its prompt is the shell")
+	assert.Equal(t, CauseIdle, got.Cause)
+}
+
 // The rows of a table, by hand: the shell, its jobs and what is not a job. The fact is a function of the rows and of nothing else.
 func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
 	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
@@ -216,26 +272,26 @@ func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
 		return procInfo{pid: pid, ppid: ppid, pgid: pgid, session: 100, start: 9, tty: 0, state: state}
 	}
 	t.Run("a subshell in the shell's own group is not a job", func(t *testing.T) {
-		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 100, 'S')})
+		jobs, stopped := countJobs(shell, []procInfo{shell, row(101, 100, 100, 'S')})
 		assert.Zero(t, jobs)
 		assert.Zero(t, stopped)
 	})
 	t.Run("a job and the processes it started are one job", func(t *testing.T) {
-		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'S'), row(102, 101, 101, 'S'), row(103, 102, 101, 'S')})
+		jobs, stopped := countJobs(shell, []procInfo{shell, row(101, 100, 101, 'S'), row(102, 101, 101, 'S'), row(103, 102, 101, 'S')})
 		assert.Equal(t, 1, jobs)
 		assert.Zero(t, stopped)
 	})
 	t.Run("a group is stopped when every process of it is", func(t *testing.T) {
-		jobs, stopped := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'T'), row(102, 101, 101, 'T'), row(103, 100, 103, 'T'), row(104, 100, 103, 'S')})
+		jobs, stopped := countJobs(shell, []procInfo{shell, row(101, 100, 101, 'T'), row(102, 101, 101, 'T'), row(103, 100, 103, 'T'), row(104, 100, 103, 'S')})
 		assert.Equal(t, 2, jobs)
 		assert.Equal(t, 1, stopped)
 	})
 	t.Run("a process that is not a descendant of the shell is not below it", func(t *testing.T) {
-		jobs, _ := jobsBelow(shell, []procInfo{shell, row(200, 1, 200, 'S')})
+		jobs, _ := countJobs(shell, []procInfo{shell, row(200, 1, 200, 'S')})
 		assert.Zero(t, jobs)
 	})
 	t.Run("a zombie is not alive", func(t *testing.T) {
-		jobs, _ := jobsBelow(shell, []procInfo{shell, row(101, 100, 101, 'Z')})
+		jobs, _ := countJobs(shell, []procInfo{shell, row(101, 100, 101, 'Z')})
 		assert.Zero(t, jobs)
 	})
 }

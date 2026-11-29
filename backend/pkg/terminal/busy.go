@@ -45,10 +45,20 @@ func (s *session) replacedBy() string {
 	got := processName(s.cmd.Process.Pid)
 	want := filepath.Base(s.cmd.Path)
 	got = strings.TrimPrefix(got, "-")
-	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) {
+	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) || knownShell(got) {
 		return ""
 	}
 	return got
+}
+
+// knownShell says that a name is one of the shells the host starts: a shell that took the place of the shell (`exec zsh` in a bash profile) is the
+// shell at its prompt, not a program that holds the terminal.
+func knownShell(name string) bool {
+	switch name {
+	case "zsh", "bash", "fish", "sh", "dash", "ksh", "nu", "xonsh", "csh", "tcsh", "pwsh":
+		return true
+	}
+	return false
 }
 
 // withChildren adds the shell's live children to an answer that says nothing is held: a job below the shell makes the terminal busy, and a table that
@@ -151,6 +161,11 @@ func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
 		if _, isBelow := below[p.pid]; !isBelow || p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state) {
 			continue
 		}
+		// A process in another session is no job of this terminal's shell: a worker that lives in a session of its own (the async worker of a
+		// prompt theme) or a `setsid` child has left the terminal's job control.
+		if shell.session != 0 && p.session != shell.session {
+			continue
+		}
 		all, seen := live[p.pgid]
 		live[p.pgid] = (all || !seen) && stoppedState(p.state)
 	}
@@ -160,16 +175,4 @@ func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
 	}
 	slices.SortFunc(groups, func(a, b jobGroup) int { return a.pgid - b.pgid })
 	return groups
-}
-
-// jobsBelow counts the jobs of jobGroups and says how many of them are stopped.
-func jobsBelow(shell procInfo, rows []procInfo) (int, int) {
-	groups := jobGroups(shell, rows)
-	stopped := 0
-	for _, g := range groups {
-		if g.stopped {
-			stopped++
-		}
-	}
-	return len(groups), stopped
 }

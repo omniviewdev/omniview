@@ -113,6 +113,9 @@ run children-ignored busy.go '	if !ok {
 run job-name-lost busy.go '		out.Name = nameOf(groups[0].pgid)' '		_ = nameOf' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestTheFactAboutChildren'
 run command-not-busy channel_marks.go 'return Foreground{State: StateBusy, Cause: CauseCommand, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}' 'return fg' 'TestACommandRunsFromItsStartMarkToItsEndMark|TestMarksNeverRemoveWhatTheForegroundFactKnows' '^(TestOnlyOurNextPromptEndsACommandWhoseEndNeverCame)$'
 
+run other-session-counted busy.go '		if shell.session != 0 && p.session != shell.session {' '		if false {' 'TestAProcessInAnotherSessionIsNoJobOfTheShell|TestARealSessionLeaderWorkerAndASetsidChild'
+run exec-shell-is-foreground busy.go ' || knownShell(got) {' ' {' 'TestAShellThatExecsAnotherShellInItsProfile'
+
 wait
 if [ ! -s "$ORDER" ]; then echo "NO CONTROL MATCHES ONLY=$ONLY"; exit 2; fi
 fail=0

@@ -230,8 +230,10 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
     }
 
     try {
-      // The host's own fact: the shell at its prompt. A program (ssh, a container exec) or a host that cannot say is no place to look for a path.
-      if ((await feed.busy()).state !== 'idle') {
+      // The host's own fact: the shell at its prompt. A program (ssh, a container exec), a command or a host that cannot say is no place to look for a path. Jobs below the shell (stopped, in the background) leave the
+      // foreground to the shell's prompt: the rule is about the foreground.
+      const held = await feed.busy();
+      if (held.state !== 'idle' && !(held.state === 'busy' && held.cause === 'children')) {
         return [];
       }
     } catch {
