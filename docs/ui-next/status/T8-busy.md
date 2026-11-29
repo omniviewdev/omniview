@@ -35,5 +35,14 @@ A `:stop`ped vim, a stopped job and a background job read `idle`: closing the ta
 ## Backend catalog
 None.
 
+## Checks run (load average 12 to 27 on a shared box, other agents running)
+- `go test -race -short` of `backend/pkg/terminal/...` and `backend/pkg/plugin/exec/...`: green. `-short -count=3` without race: green.
+- Controls: `bash docs/ui-next/status/T8-busy/mutations.sh.txt`: 9 of 9, each caught by its own tests and undetected with them skipped (run in two batches after two declarations were corrected).
+- golangci-lint v2.15.0 `--new-from-patch` against #834: 0 issues. `task check:fmt-check`: ok. `task check:bindings-check`: ok (`BusyCause`, `cause`, `jobs`, `stopped`). `GOOS=darwin go vet`: ok.
+- tsc x3 (app, test, kit): clean. `pnpm lint`: 0 errors, 8 warnings (the same 8 as main). Terminal vitest (`ui-next/shell/panel/terminal`): 2880 of 2881; the one that fails, `flow.test.ts` hidden 10 MiB, times out under this load and passes alone (15 of 15).
+- Probe `SECTIONS=close` in WebKit and Chromium (FONT_DELAY_MS=40): `close.children` passes in both; control `children-idle` detected by `close.children` and NOT DETECTED with that assertion dropped. **`close.focus` fails here, on the base too** (axe `aria-required-children (1): ._sessionList`, run on #834's head in a scratch worktree: the same line, Chromium): not this change's; the 22 assertions pass with `ASSERTION_OFF=close.focus`.
+- Seam unit `terminal-core` (terminal, terminal-programs, terminal-reattach): PASS in WebKit and Chromium.
+- Not green here: the kit's `verify` and the root `pnpm test` fail on timeouts in files this change does not touch (vocabulary, table counts, centreList time zones, fuzz tests) at load 18 to 20; the vocabulary guard (`eslint/vocabulary.test.mjs`) timed out at 5 s and was not seen to pass: CI is its answer.
+
 ## Not verified
 - macOS (`proctable_darwin.go` and the `exec` check compile under `GOOS=darwin go vet`; they never ran on a Mac) and Windows (Busy says unknown/unsupported as before).
