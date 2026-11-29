@@ -116,6 +116,8 @@ run command-not-busy channel_marks.go 'return Foreground{State: StateBusy, Cause
 run other-session-counted busy.go '		if shell.session != 0 && p.session != shell.session {' '		if false {' 'TestAProcessInAnotherSessionIsNoJobOfTheShell|TestARealSessionLeaderWorkerAndASetsidChild'
 run exec-shell-is-foreground busy.go ' || knownShell(got) {' ' {' 'TestAShellThatExecsAnotherShellInItsProfile'
 
+run name-prefix-is-the-shell busy.go '	return got == want || ((len(got) == linuxCut || len(got) == darwinCut) && strings.HasPrefix(want, got))' '	return strings.HasPrefix(got, want) || strings.HasPrefix(want, got)' 'TestAProgramWhoseNameBeginsWithTheShellsIsNotTheShell|TestARealExecOfAProgramNamedForTheShell'
+
 wait
 if [ ! -s "$ORDER" ]; then echo "NO CONTROL MATCHES ONLY=$ONLY"; exit 2; fi
 fail=0

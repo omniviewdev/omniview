@@ -45,10 +45,18 @@ func (s *session) replacedBy() string {
 	got := processName(s.cmd.Process.Pid)
 	want := filepath.Base(s.cmd.Path)
 	got = strings.TrimPrefix(got, "-")
-	if got == "" || strings.HasPrefix(want, got) || strings.HasPrefix(got, want) || knownShell(got) {
+	if got == "" || sameProgram(got, want) || knownShell(got) {
 		return ""
 	}
 	return got
+}
+
+// sameProgram says that the name the system gives a process is the name of the file it was started from: exactly, or, where the system cuts the
+// name (Linux comm is 15 bytes, macOS 16), the first bytes of it when the name is as long as the cut. A name that only begins with the shell's
+// (`dash-worker` for `dash`) is another program.
+func sameProgram(got, want string) bool {
+	const linuxCut, darwinCut = 15, 16
+	return got == want || ((len(got) == linuxCut || len(got) == darwinCut) && strings.HasPrefix(want, got))
 }
 
 // knownShell says that a name is one of the shells the host starts: a shell that took the place of the shell (`exec zsh` in a bash profile) is the

@@ -248,9 +248,23 @@ func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 func openDescriptors(t *testing.T) int {
 	t.Helper()
 	waitForNoScan()
-	entries, err := os.ReadDir("/dev/fd")
-	require.NoError(t, err)
-	return len(entries)
+	count := func() int {
+		entries, err := os.ReadDir("/dev/fd")
+		require.NoError(t, err)
+		return len(entries)
+	}
+	// The terminal of an earlier test is closed by its cleanup, and the host closes its master a moment after the shell has been reaped: a reading
+	// taken in that moment counts descriptors that are on their way out. The reading is the one that stood still for several readings in a row.
+	last, steady := count(), 0
+	for deadline := time.Now().Add(5 * time.Second); steady < 5 && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+		if now := count(); now == last {
+			steady++
+		} else {
+			last, steady = now, 0
+		}
+	}
+	return last
 }
 
 // 2. HOW A SESSION ENDED.

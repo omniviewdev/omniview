@@ -265,6 +265,28 @@ func TestAShellThatExecsAnotherShellInItsProfileIsStillTheShellAtItsPrompt(t *te
 	assert.Equal(t, CauseIdle, got.Cause)
 }
 
+// The name of the process at the shell's pid is the shell's own only when it is the name of the file started (or its cut): a program whose name begins
+// with the shell's is another program.
+func TestAProgramWhoseNameBeginsWithTheShellsIsNotTheShell(t *testing.T) {
+	assert.True(t, sameProgram("dash", "dash"), "an exact name")
+	assert.False(t, sameProgram("dash-worker", "dash"), "a name that begins with the shell's")
+	assert.False(t, sameProgram("da", "dash"), "a name that is the beginning of the shell's")
+	long := "a-very-long-shell-name"
+	assert.True(t, sameProgram(long[:15], long), "a name cut at 15 bytes")
+	assert.False(t, sameProgram(long[:14], long), "a name cut at 14 is no cut the system makes")
+	assert.False(t, sameProgram("a-very-long-she-x", long))
+}
+
+func TestARealExecOfAProgramNamedForTheShellIsAProgramThatHoldsTheTerminal(t *testing.T) {
+	m, info := busyManager(t)
+	dir := t.TempDir()
+	worker := filepath.Join(dir, filepath.Base(sh(t))+"-worker")
+	require.NoError(t, os.Symlink("/bin/sleep", worker))
+	send(t, m, info.ID, "exec "+worker+" 61020")
+	got := busyWhen(t, m, info.ID, func(f Foreground) bool { return f.Cause == CauseForeground }, "a program that took the shell's place holds the terminal")
+	assert.Equal(t, filepath.Base(worker)[:min(15, len(filepath.Base(worker)))], got.Name[:min(15, len(got.Name))])
+}
+
 // The rows of a table, by hand: the shell, its jobs and what is not a job. The fact is a function of the rows and of nothing else.
 func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
 	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
