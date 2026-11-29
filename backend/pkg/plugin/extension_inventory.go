@@ -90,14 +90,15 @@ func publishesExtensions(id, origin string, meta config.PluginMeta) bool {
 // setExtensionLocked issues the generation of this load of rec, a random token nobody can reuse, and fences the
 // previous load of the plugin. A plugin that publishes no extensions, or any plugin under the startup override, gets none.
 // linked is what the dev server of a development link compiled before the load began; a link without one starts with
-// nothing compiled, and its watcher issues a new generation when the dev server answers.
+// nothing compiled, and its watcher issues a new generation when the dev server answers. A link that is turned off is never
+// the running load, so it has no snapshot and nothing watches it: enabling it again does not run it, a load does.
 func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord, linked *devExtension) {
 	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
 		pm.replaceExtensionLocked(rec.ID, nil)
 		return
 	}
 	switch {
-	case !devLinked(rec.DevMode, rec.DevPath):
+	case !devLinked(rec.DevMode, rec.DevPath) || !rec.Enabled:
 		linked = nil
 	case linked == nil:
 		linked = new(devExtension)

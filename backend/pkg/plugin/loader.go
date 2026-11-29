@@ -257,7 +257,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 
 	record.Phase = lifecycle.PhaseRunning
 	record.Backend = backend
-	// What the dev server of a development link compiled is fetched here, and no lock is held across the fetch.
+	// What the dev server of a development link compiled is fetched here, for at most devExtensionFirstWait, outside recordsMu and inside the plugin's operations lock.
 	linked := pm.devExtensionFor(record)
 	pm.recordsMu.Lock()
 	pm.records[id] = record

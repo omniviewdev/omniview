@@ -19,6 +19,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
@@ -796,4 +797,26 @@ func TestADevServerThatIsNotThePresetsIsAPageTheWindowCanTry(t *testing.T) {
 	require.Empty(t, next.Extension.Error)
 	require.NotEqual(t, row.Extension.Generation, next.Extension.Generation)
 	require.True(t, *next.HasPage)
+}
+
+// A link that is turned off is never the running load, so nothing watches it: a watcher that cannot find its load current only
+// asks, about once a second, for as long as the link stays as it is.
+func TestADisabledDevLinkKeepsNoWatcher(t *testing.T) {
+	stub := newViteStub(t)
+	stub.serve(t, true, "page-1", devAssets("v1"))
+	link := linkDevPlugin(t, stub)
+	require.Equal(t, 1, link.clock.running(), "a link that runs is watched")
+	require.NoError(t, link.pm.UnloadPlugin("flux"))
+	link.clock.watcher(t, 0).requireStopped(t, "its load was unloaded")
+
+	// The host starts again with the plugin turned off: it is loaded from the state that was persisted, which says so.
+	_, err := link.pm.LoadPlugin("flux", &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{ID: "flux", Enabled: false, DevMode: true, DevPath: link.source}})
+	require.NoError(t, err)
+	require.Equal(t, "Installed", listedPlugin(t, link.pm, "flux").Phase, "it is loaded as a plugin that is off")
+	link.pm.recordsMu.RLock()
+	off := link.pm.extensionInstalls["flux"]
+	link.pm.recordsMu.RUnlock()
+	require.NotNil(t, off)
+	require.Nil(t, off.snapshot, "it has no snapshot, and a watcher is started for an install that has one")
+	require.Zero(t, link.clock.running(), "so nothing watches it")
 }

@@ -218,9 +218,12 @@ func (pm *pluginManager) devExtensionLease(id, source string) (devLease, bool) {
 	return devLease{port: state.VitePort}, true
 }
 
-// devExtensionFor is the one fetch of a load of a development link. It runs before the load takes recordsMu, so no lock is
-// held across the network, and it waits at most devExtensionFirstWait: whatever it does not get, the watcher gets. A dev
-// server that is not the preset's is a state of the link, as it is for the watcher.
+// devExtensionFor is the one fetch of a load of a development link, and it waits at most devExtensionFirstWait for the dev
+// server: whatever it does not get, the watcher gets. recordsMu is not held across the network, but the plugin's own
+// operations lock is, because the load runs under it (LoadPlugin, ReloadManagedPlugin and the recovery of a crash all hold it
+// for the whole load): an unload, a stop or a reload of the same plugin waits behind a dev server that is slow to answer for up
+// to that long, and no operation on another plugin does. A dev server that is not the preset's is a state of the link, as it is
+// for the watcher.
 func (pm *pluginManager) devExtensionFor(rec *plugintypes.PluginRecord) *devExtension {
 	if pm.extensionsOff || !devLinked(rec.DevMode, rec.DevPath) || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
 		return nil
