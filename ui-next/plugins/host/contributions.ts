@@ -97,6 +97,28 @@ export function askedParams(route: Route, next: unknown): ParamsAsked {
   return { route: { plugin: route.plugin, contribution: route.contribution, params: Object.fromEntries([...kept, ...(connection === undefined ? [] : [['connection', connection] as const])]) } };
 }
 
+/**
+ * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. Plugin data, read as such and never trusted to its type. The plugin is not
+ * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`): the call is ignored, and the problem names what was wrong.
+ */
+export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: string, connection: string | undefined, target: unknown): ParamsAsked {
+  if (typeof target !== 'object' || target === null) {
+    return { problem: 'the target is not an object with a page' };
+  }
+
+  const page: unknown = Reflect.get(target, 'page');
+  if (typeof page !== 'string') {
+    return { problem: 'the target names no page' };
+  }
+
+  if (!Object.hasOwn(pages, page)) {
+    return { problem: `the plugin has no page "${page}"` };
+  }
+
+  const params: unknown = Reflect.get(target, 'params') ?? {};
+  return askedParams({ plugin, contribution: page, params: connection === undefined ? {} : { connection } }, params);
+}
+
 /** What the host reads of its plugins: the entries now, and a way to hear that they changed. `PluginStore` is one. */
 export type PluginSource = {
   readonly getSnapshot: () => readonly PluginEntry[];

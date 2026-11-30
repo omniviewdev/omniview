@@ -1,6 +1,9 @@
 // The native window accepts the same settings targets as the legacy shell. Keep the plugin's opaque id whole.
 export const pluginPageId = (id: string): string => `plugin/${id}`;
 
+/** The target that names one plugin's page of Settings: the address the native window takes, which the sheet reads the same way (`pageOfTarget`). The plugin's id is kept whole, whatever it holds. */
+export const pluginTarget = (id: string): string => `/settings?section=plugins&plugin=${encodeURIComponent(id)}`;
+
 /** The page a target names, or `undefined` when it names none. */
 export function pageOfTarget(target: string): string | undefined {
   const query = target.split('#', 1)[0]?.split('?', 2)[1];

@@ -1,5 +1,5 @@
 import { ErrorBody, LinkProvider } from '@omniviewdev/kit';
-import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { DetailPage, headingOf, ListPage, type PageMemory } from '../../page';
 import {
   createLogStreams,
@@ -18,6 +18,7 @@ import {
   LogsBody,
   normaliseRoute,
   platformOf,
+  pluginTarget,
   PORTS_TOOL,
   PORTS_TOOL_ID,
   revealPortsTool,
@@ -63,7 +64,7 @@ import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionsHostsOf } from './connectionsHost';
-import { askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
@@ -133,8 +134,8 @@ export type PluginHostProps = {
   readonly onRetryInventory: () => void;
   /** Closes the window, where the app has one of its own: what Command W does with no tab open, on a Mac. Absent in a browser tab. */
   readonly onCloseWindow?: (() => void) | undefined;
-  /** Shows the host's own Settings window, where the app has native windows: the gear, the palette's Settings and the chord ask it. Absent in a browser tab, where Settings is a sheet in the window. */
-  readonly openSettingsWindow?: (() => Promise<unknown>) | undefined;
+  /** Shows the host's own Settings window, where the app has native windows: the gear, the palette's Settings and the chord ask it, and a custom page asks it for its own plugin's page (`CustomPageContextV1.settings`), by a target (`/settings?section=plugins&plugin=<id>`). Absent in a browser tab, where Settings is a sheet in the window. */
+  readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined;
   /**
    * The window's bottom panel: its model. Default: the host makes one, from the panel the session saved, and it lives as long as the window does. One that is passed is the caller's as it stands:
    * the session saves it and does not restore into it.
@@ -325,7 +326,7 @@ function sidebarPageRoute(entry: PluginEntry | undefined, route: TabRoute | unde
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: (() => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null): Host {
   const frames = new Published<FrameV1>();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -781,6 +782,8 @@ type CustomProps = {
   /** What the window knows of its connections and the installed plugins: the menus the page registers are placed in the tab on screen, in the connection it is read in. */
   readonly hostConnections: HostConnections | undefined;
   readonly entries: readonly PluginEntry[];
+  /** The window's Settings: `context.settings.open` asks it for the page of this page's plugin. */
+  readonly settings: SettingsControl;
 };
 
 /**
@@ -788,9 +791,10 @@ type CustomProps = {
  * parameters (KL5, `RouteV1.params`, as a detail page is: the route's, as text) and, for a page read in no connection, no connection, whatever its route carries. The place a tab is at is its page and its parameters, but the page is drawn again from scratch only when its page or its connection
  * changes (`pageKeyOf`, KL7): a change of the parameters alone, by `setParams`, a link, an entry of the sidebar, Back or Forward, gives the same Body a new context. `setParams` changes the parameters of the route of the tab this page is in, as a link to the same page would, and does it in place:
  * `replace` (the default) takes the tab's history entry, `push` adds one (`navigate` and `replace` of the tab model, which decide the rest: the unsaved-changes question, the singleton rule, the page memory). A call is held to the page instance that made it: this plugin, this page and this connection of this tab, from the commit that draws the instance to the commit that takes it away, so a callback a page left behind (the page of another connection, a page drawn again by a reload of the tab or a return to it, a plugin that came back) changes nothing, and neither does a call from a page that is not on screen (a hidden page's effects are released).
+ * The same instance holds `openPage` and `settings.open` (LH1), which are made here and for this plugin alone: `openPage` opens a page of the plugin as a link to it does (`createLinkHandler`: the tab model decides where it lands, and its answer is not the page's to report), and a target that names a page the plugin does not have is ignored, with one line in the console; `settings.open` asks the window's Settings for the page of this plugin, which the host names.
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
-function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries }: CustomProps) {
+function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl }: CustomProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'custom') {
     throw new Error(`The plugin has no custom page "${pageId}"`);
@@ -809,11 +813,16 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
       drawn.current = false;
     };
   }, []);
+  // The route the tab is at now, when this instance of the page is where it is: this plugin, this page and this connection, drawn and on screen. What the page asks of the window (`setParams`, `openPage`, `settings.open`) is held to it, so a callback a page left behind finds none and does nothing.
+  const standing = useCallback((): Route | undefined => {
+    const at = tabs.selectors.tab(tabs.getSnapshot(), tabId)?.location.route;
+    return drawn.current && at?.plugin === entry.id && at.kind !== 'extension-view' && pageOf(contribution, at) === pageId && connectionOf(at) === drawnFor ? at : undefined;
+  }, [tabs, tabId, entry.id, contribution, pageId, drawnFor]);
   const setParams = useMemo<CustomPageContextV1['setParams']>(
     () => (next, options) => {
-      // A callback the page left behind is not this page's: its instance is gone, or the tab is at another plugin, page or connection now. The route the tab is at now, not the one this render was made for, is the one that changes.
-      const at = tabs.selectors.tab(tabs.getSnapshot(), tabId)?.location.route;
-      if (!drawn.current || at?.plugin !== entry.id || at.kind === 'extension-view' || pageOf(contribution, at) !== pageId || connectionOf(at) !== drawnFor) {
+      // The route the tab is at now, not the one this render was made for, is the one that changes.
+      const at = standing();
+      if (at === undefined) {
         return;
       }
 
@@ -829,12 +838,40 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         tabs.replace(tabId, asked.route);
       }
     },
-    [tabs, tabId, entry.id, contribution, pageId, drawnFor],
+    [tabs, tabId, entry.id, pageId, standing],
+  );
+  const openPage = useMemo<NonNullable<CustomPageContextV1['openPage']>>(
+    () => (target, options) => {
+      if (standing() === undefined) {
+        return;
+      }
+
+      const asked = askedPage(contribution.pages, entry.id, connection, target);
+      if ('problem' in asked) {
+        console.warn(`[plugins] ${entry.id} page ${pageId}: openPage was ignored: ${asked.problem}`);
+        return;
+      }
+
+      // The model's answer is not the page's to report, as a link's is not: a refusal (the plugin cannot serve it) changes nothing, and the page stays where it is.
+      tabs.open({ route: asked.route }, { how: options?.newTab === true ? 'new' : 'smart', source: 'page' });
+    },
+    [tabs, entry.id, contribution, pageId, connection, standing],
+  );
+  // Settings is asked for the page of this page's plugin, which the host names: the page names none.
+  const settings = useMemo<NonNullable<CustomPageContextV1['settings']>>(
+    () => ({
+      open: () => {
+        if (standing() !== undefined) {
+          settingsControl.open(pluginTarget(entry.id));
+        }
+      },
+    }),
+    [settingsControl, entry.id, standing],
   );
   const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin', page.title);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, extensions }),
-    [entry.id, pageId, connection, params, panelHost, connections, setParams, extensions],
+    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, settings, extensions }),
+    [entry.id, pageId, connection, params, panelHost, connections, setParams, openPage, settings, extensions],
   );
   const { Body } = page;
   return (
@@ -871,6 +908,8 @@ type HostPageProps = {
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
   /** The window's slot overlay switch, for the Extensions page. */
   readonly slots: SlotSwitch;
+  /** The window's Settings, for what a custom page asks of it (`context.settings`). */
+  readonly settings: SettingsControl;
 };
 
 type OwnerStateProps = Pick<HostPageProps, 'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'> & {
@@ -967,7 +1006,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots }: HostPageProps) {
+function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots, settings }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1003,7 +1042,7 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} />
+          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} />
         ) : (
           <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} />
         )}
@@ -1748,6 +1787,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               openPlugin={openPlugin}
               source={plugins}
               slots={host.slots}
+              settings={host.settings}
             />
           )}
         empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}

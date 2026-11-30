@@ -50,10 +50,10 @@ function closeWindow(): void {
 
 /**
  * Where the app has native windows Settings is a window of its own, the original application's (owner's ruling, 2026-11-22): the host shows it, creates it the first time, and focuses the one that is open when it is asked again (`OpenSettings`
- * with no target keeps where it was). A browser has none, and Settings is a sheet in the window.
+ * with no target keeps where it was). A target (`/settings?section=plugins&plugin=<id>`, `shell/settings/model/target.ts`) names the page it shows. A browser has none, and Settings is a sheet in the window.
  */
-async function showSettingsWindow(): Promise<void> {
-  await WindowClient.OpenSettings('');
+async function showSettingsWindow(target?: string): Promise<void> {
+  await WindowClient.OpenSettings(target ?? '');
 }
 
 /** The id of the forward a closed event of the host is about: its payload is the session, and its `id` is the only thing of it read here. */

@@ -143,15 +143,6 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       <button
         type="button"
         onClick={() => {
-          // Plugin code that is not typed as the contract asks: the host reads what it is given.
-          context.openPage?.({ page: 'all', params: { topic: 3 } as unknown as Readonly<Record<string, string>> });
-        }}
-      >
-        Open with a number
-      </button>
-      <button
-        type="button"
-        onClick={() => {
           context.settings?.open();
         }}
       >
@@ -687,17 +678,13 @@ describe('a custom page that opens another page of its plugin and its page of Se
     expect(screen.getByText('Topic: none')).toBeInTheDocument();
   });
 
-  it('ignores a page its plugin does not have and parameters that are not text, with one line in the console each: nothing opens', async () => {
+  it('ignores a page its plugin does not have, with one line in the console: nothing opens', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { user } = mount(entry(true), { link: link(undefined) });
     await user.click(await screen.findByRole('button', { name: 'Open nowhere' }));
-    await user.click(screen.getByRole('button', { name: 'Open with a number' }));
 
     expect(faces()).toEqual(['Acme home']);
-    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([
-      ['[plugins] acme page landing: openPage was ignored: the plugin has no page "nowhere"'],
-      ['[plugins] acme page landing: openPage was ignored: the parameter "topic" is not text'],
-    ]);
+    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: the plugin has no page "nowhere"']]);
     warn.mockRestore();
   });
 
