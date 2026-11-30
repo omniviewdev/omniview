@@ -66,9 +66,9 @@ function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   return { key: JSON.stringify([definition.protocol, definition.kind, pairs(fields), optional, schema, read]), fields, optional };
 }
 
-/** The offers whose code is the `features` module: sections and information menus. */
+/** The offers whose code is the `features` module: sections, information menus and commands. */
 export function featureExports(manifest: ExtensionManifest): string[] {
-  return manifest.offers.filter(offer => offer.kind === 'section' || (offer.kind === 'menu' && offer.action.kind === 'info')).map(offer => offer.id).sort();
+  return manifest.offers.filter(offer => offer.kind === 'section' || (offer.kind === 'menu' && (offer.action.kind === 'info' || offer.action.kind === 'command'))).map(offer => offer.id).sort();
 }
 
 /** The offers whose code is the `views` module. */

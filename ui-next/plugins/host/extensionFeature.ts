@@ -48,33 +48,53 @@ async function reserveSection(authority: ExtensionAuthority, signal: AbortSignal
   });
 }
 
-/** Validate only this exact result. Traps can invalidate authority; never read a getter, stringify a peer object or inspect an exception. */
-function scalarResult(raw: unknown, section: boolean, check: () => void): ExtensionFeatureResult {
+/** What `plainAnswer`'s `own` says of a member that is not an own, enumerable data property. */
+export const NOT_DATA = Symbol('not own data');
+
+/**
+ * The reader of an answer that must be exactly plain data, for what a contributor's function answers (a feature's text or label and value, a command's outcome): an object whose prototype is `Object.prototype` or none, read through its own keys and its own data properties, so that no getter,
+ * `toString` or `then` of the contributor's runs. `check` is called after each step that a trap of a proxy could use to withdraw the call, and throws when it was. `undefined` for anything that is not such an object; `own` is `NOT_DATA` for a member that is an accessor, inherited or not enumerable.
+ */
+export function plainAnswer(raw: unknown, check: () => void): { readonly keys: ReadonlyArray<string | symbol>; readonly own: (key: string) => unknown } | undefined {
   check();
   if (!raw || typeof raw !== 'object') {
-    throw unavailable();
+    return undefined;
   }
 
   const prototype: unknown = Object.getPrototypeOf(raw);
   check();
   if (prototype !== null && prototype !== Object.prototype) {
-    throw unavailable();
+    return undefined;
   }
 
   const keys = Reflect.ownKeys(raw);
   check();
+  return { keys, own: (key) => {
+    const entry = Object.getOwnPropertyDescriptor(raw, key);
+    check();
+    return entry?.enumerable && Object.hasOwn(entry, 'value') ? entry.value as unknown : NOT_DATA;
+  } };
+}
+
+/** Validate only this exact result. Traps can invalidate authority; never read a getter, stringify a peer object or inspect an exception. */
+function scalarResult(raw: unknown, section: boolean, check: () => void): ExtensionFeatureResult {
+  const answer = plainAnswer(raw, check);
+  if (!answer) {
+    throw unavailable();
+  }
+
+  const { keys, own } = answer;
   if (section ? keys.length !== 2 || !keys.includes('label') || !keys.includes('value') : keys.length !== 1 || keys[0] !== 'text') {
     throw unavailable();
   }
 
   function text(key: string, limit: number) {
-    const entry = Object.getOwnPropertyDescriptor(raw, key);
-    check();
-    if (!entry?.enumerable || !Object.hasOwn(entry, 'value') || typeof entry.value !== 'string' || entry.value.length > limit) {
+    const value = own(key);
+    if (typeof value !== 'string' || value.length > limit) {
       throw unavailable();
     }
 
-    return entry.value;
+    return value;
   }
 
   const result = section ? { label: text('label', 256), value: text('value', 4096) } : { text: text('text', 4096) };

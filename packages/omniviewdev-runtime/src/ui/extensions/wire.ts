@@ -25,7 +25,9 @@ type Point = Named & { readonly contract: Locator } & (
   | (Menu & { readonly placement: 'context-menu' })
   | (View & { readonly placement: 'detail-tab' | 'sidebar' })
 );
-type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string };
+/** What the host asks a person before it runs a command: words the manifest declares, drawn by the host before any code of the contributor runs. */
+type Confirm = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
+type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string } | { readonly kind: 'command'; readonly confirm?: Confirm };
 type Offer = Named & { readonly requests: readonly string[] } & (
   | Section
   | (Menu & { readonly action: Action })
@@ -46,7 +48,7 @@ type Manifest = {
 };
 
 // The packager and host import the same decoded data contract from this internal subpath.
-export type { Manifest as ExtensionManifest, Point as ExtensionPoint, Offer as ExtensionOffer, Binding as ExtensionEdge };
+export type { Manifest as ExtensionManifest, Point as ExtensionPoint, Offer as ExtensionOffer, Binding as ExtensionEdge, Confirm as ExtensionConfirm };
 
 type Obj = Record<string, unknown>;
 
@@ -210,6 +212,23 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   }
 }
 
+/** The longest each word of a confirmation may be, in UTF-16 units. */
+const CONFIRM_LIMITS = { title: 120, body: 1024, verb: 32 } as const;
+
+/** A command's confirmation is the host's question, in the manifest's words: a message names the offer and the member an author wrote. */
+function confirmation(value: unknown, offerId: string): asserts value is Confirm {
+  const of = `the confirmation of offer "${offerId}"`;
+  record(value, of, ['title', 'body', 'verb', 'destructive']);
+  for (const key of ['title', 'body', 'verb'] as const) {
+    const text = value[key];
+    if (typeof text !== 'string' || text.trim() === '' || text.length > CONFIRM_LIMITS[key]) {
+      fail(`${key} of ${of}`, `a nonblank string of at most ${CONFIRM_LIMITS[key]} UTF-16 units`);
+    }
+  }
+
+  if (value.destructive !== undefined && value.destructive !== true) fail(`destructive of ${of}`, 'true, or to be omitted');
+}
+
 function offer(value: unknown, at: string): asserts value is Offer {
   record(value, at, OFFER_MEMBERS);
   definition(value, at);
@@ -219,13 +238,17 @@ function offer(value: unknown, at: string): asserts value is Offer {
   }
   if (value.kind === 'menu') {
     const action = value.action;
-    record(action, `${at}.action`, ['kind', 'offer', 'point']);
-    if (action.kind === 'info') omitted(action, `${at}.action`, ['offer', 'point']);
+    record(action, `${at}.action`, ['kind', 'offer', 'point', 'confirm']);
+    if (action.kind === 'info') omitted(action, `${at}.action`, ['offer', 'point', 'confirm']);
     else if (action.kind === 'openView') {
+      omitted(action, `${at}.action`, ['confirm']);
       scopedId(action.point, `${at}.action.point`, false);
       segment(action.offer, `${at}.action.offer`);
       return; // An openView offer has no executable export.
-    } else fail(`${at}.action.kind`, 'info or openView');
+    } else if (action.kind === 'command') {
+      omitted(action, `${at}.action`, ['offer', 'point']);
+      if (action.confirm !== undefined) confirmation(action.confirm, String(value.id));
+    } else fail(`${at}.action.kind`, 'info, openView or command');
   } else omitted(value, at, ['action']);
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
 }

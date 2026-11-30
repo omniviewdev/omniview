@@ -116,6 +116,13 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResources');
       return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
     },
+    // The imperative twin of `useConnections`, for a command: asked once, as the contributor's plugin, and refused once its load is withdrawn. The copy is fenced per LOAD and not per run of a command, because it cannot tell which run a call comes from: after a command's deadline, its offer turned off
+    // or the connection to the host lost its `signal` aborts and `openPage` and `copyText` refuse, but a call that its code goes on to make here is refused only when the contributor's load is withdrawn (`extension-api-v1.md`, "Command").
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a refused call throws, as every other function of the copy does, and does not reject: async would change what the table of the copy's refusals says
+    listConnections: options => {
+      ready('listConnections');
+      return runtime.listConnections({ ...options, plugin: contributor });
+    },
     openLogStream: (request, options) => {
       ready('openLogStream');
       const stream = runtime.openLogStream({ ...request, plugin: contributor }, options);

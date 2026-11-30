@@ -7,7 +7,7 @@ import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
 import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { contributedMenu, rowActs, sidebarActs, withContributions, type Contributed } from './extensionMenu';
+import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { nameOf } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -23,7 +23,7 @@ type Opening = { readonly menu: Contributed; readonly point: string; readonly ke
 
 /**
  * The openings of a page's menus. A menu is made and shown in one call stack (the kit takes its items and subscribes to it at once), so a call that makes one and is followed by no showing was not a menu's opening: its lease is dropped by the next call or when the page goes, and it
- * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), and for a row the page its
+ * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one, but not a command that has not started (its question is showing, its code is loading), which holds its opening until it starts or its choice ends. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), and for a row the page its
  * object has (`detail`: a tab of that page can then be opened), or `own` as it is when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is
  * asked what the subject's outlet is now, and the facts are placed again or the opening ends.
  */
@@ -79,13 +79,8 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     return {
       items,
       subscribe: (update) => {
-        // The menu is on screen, so it is the one that lives.
-        for (const other of openings) {
-          if (other !== made) {
-            other.menu.retire();
-            openings.delete(other);
-          }
-        }
+        // The menu is on screen, so it is the one that lives, and the openings that hold a command that runs.
+        supersedeOthers(openings, made);
 
         made.shown = true;
         return subscribe(update);

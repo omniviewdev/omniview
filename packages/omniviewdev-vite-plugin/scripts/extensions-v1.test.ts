@@ -45,16 +45,23 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 11);
+  assert.equal(data.offers.length, 14);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
-  assert.deepEqual(data.bindings.slice(-3), [
+  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['gated-tab', 'gated-tool', 'loaded-tool'].includes(binding.offer)), [
     {offer:'gated-tab',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
     {offer:'gated-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'tier=one'}]},
     {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
   ]);
-  assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), []);
+  // A command is a feature export, with the confirmation it declares in the manifest's own words; one with no confirmation has none.
+  const commands = Object.fromEntries(data.offers.filter((offer: { action?: { kind: string } }) => offer.action?.kind === 'command').map((offer: { id: string; action: unknown }) => [offer.id, offer.action]));
+  assert.deepEqual(commands, {
+    probe: {kind:'command'}, refuse: {kind:'command'},
+    purge: {kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}},
+  });
+  assert.deepEqual(data.bindings.find((binding: { offer: string }) => binding.offer === 'purge'), {offer:'purge',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Task'}]});
+  assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), [RUNTIME]); // The commands read their own plugin's backend through the curated runtime entry.
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
@@ -116,6 +123,21 @@ test('wrong role, missing or surplus executable, type-only export and narrower h
   await assert.rejects(compile(root), /TS2344/);
   rmSync(path.join(root, 'src/features.ts'));
   await assert.rejects(compile(root), /expected src\/features.ts/);
+});
+
+test('a command takes the host\'s context and answers its outcome, and nothing else: the shape of a plain feature, a surplus member and an answer that is not an outcome fail before delivery', async () => {
+  const root = peerProject(base), featureFile = path.join(root, 'src/features.ts');
+  const refuse = "export async function refuse(_input: OfferInput<Offers['refuse']>): OfferResult<Offers['refuse']> { return {ok: false, reason: 'The fixture refuses on purpose.'}; }";
+  assert.ok(features.includes(refuse), 'the fixture\'s failing command is the one these variants replace');
+  for (const [change, what] of [
+    [features.replace('context: CommandContextV1', 'signal: AbortSignal').replace('context.signal', 'signal'), 'a plain feature\'s signal in the place of the context'],
+    [features.replace(refuse, "export function refuse() { return {ok: false as const, reason: 'no'}; }"), 'a plain object where a promise of an outcome is answered'],
+    [features.replace(refuse, "export async function refuse() { return {text: 'no'}; }"), 'the answer of an information item'],
+    [features.replace(refuse, "export async function refuse() { return {ok: true as const, message: 5}; }"), 'a message that is not text'],
+    [features.replace(refuse, "export async function refuse() { const answer = {ok: false as const, reason: 'no', retry: true}; return answer; }"), 'a member that an outcome does not have, in an answer whose type the function infers'],
+  ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
+  write(featureFile, features.replace(refuse, "export async function refuse(): OfferResult<Offers['refuse']> { return {ok: true}; }"));
+  await compile(root); // An outcome with no message is the SDK's own.
 });
 
 test('closed module graphs reject forbidden transitive imports, loaders, non-code assets and oversized modules', async () => {

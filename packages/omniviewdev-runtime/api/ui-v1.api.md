@@ -355,6 +355,14 @@ export function isCancelledError(error: unknown): boolean;
 export function jsonToValue(input: unknown): Value;
 
 // @public
+export function listConnections(input?: ListConnectionsOptions): Promise<Connection[]>;
+
+// @public (undocumented)
+export interface ListConnectionsOptions {
+    plugin?: string;
+}
+
+// @public
 export interface LogBatch {
     readonly dropped: number;
     readonly held: number;

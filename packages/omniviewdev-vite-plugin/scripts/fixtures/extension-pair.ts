@@ -108,15 +108,35 @@ const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], t
 const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
 const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
 const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool}});`;
+// Three commands, for what the owner calls a Task: none of its other menu items is (their facts say Thing), so these are all a Task's menu holds. One succeeds, which a check can hold for as long as it likes and which reads its own backend, one fails, and one asks first, as a command with no way back does.
+const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'kind', equals:'Task'}]}]} as const;
+const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
+const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
+const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge}});`;
 export const features = `import type plugin from './extension.js';
-import type {OfferInput, OfferResult} from '${SDK}';
+import type {CommandContextV1, OfferInput, OfferResult} from '${SDK}';
+import { listConnections } from '${RUNTIME}';
 import { build, format } from './private.js';
 Reflect.set(globalThis, '__packagerEvaluated', true);
 type Offers = typeof plugin.offers;
 export function note(input: OfferInput<Offers['note']>): OfferResult<Offers['note']> { return {text:\`\${input.manager ?? 'N/A'} (\${build})\`}; }
 export function fact(input: OfferInput<Offers['fact']>, signal: AbortSignal) { return {label:'Used',value:\`\${format(input.used)} (\${build})\`}; }
-export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }`;
+export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }
+// A check holds this command for as long as it likes: it runs while the promise the check puts in \`__commandGate\` is pending (with none it goes on at once), and says that the host gave up when it did.
+export async function probe(input: OfferInput<Offers['probe']>, context: CommandContextV1): OfferResult<Offers['probe']> {
+  const run = Number(Reflect.get(globalThis, '__commandSeen') ?? 0) + 1;
+  Reflect.set(globalThis, '__commandSeen', run); // The code has been given the facts: a check waits for this before it moves the page or the facts.
+  await Reflect.get(globalThis, '__commandGate');
+  if (context.signal.aborted) return {ok: false, reason: 'The host gave up the run.'};
+  const own = await listConnections({});
+  return {ok: true, message: \`Probed \${input.manager ?? 'nothing'} (\${build}) #\${String(run)}: its own backend serves \${own.map(each => each.name).join(', ')}\`};
+}
+export async function refuse(_input: OfferInput<Offers['refuse']>): OfferResult<Offers['refuse']> { return {ok: false, reason: 'The fixture refuses on purpose.'}; }
+export async function purge(input: OfferInput<Offers['purge']>): OfferResult<Offers['purge']> {
+  const own = await listConnections({});
+  return {ok: true, message: \`Purged \${input.manager ?? 'nothing'}: \${String(own.length)} connection stays with its own backend\`};
+}`;
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
 import { useConnectionReadiness, useConnections } from '${RUNTIME}';

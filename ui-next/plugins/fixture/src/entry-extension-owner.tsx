@@ -6,7 +6,8 @@ import { laneOf } from './lane';
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
 // that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. The menu point of the detail page's header is placed in the rows of the list (the row's
-// facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). The list says where each row's page is (`rowDetail`, EX7c), so that an item that opens a tab opens the row's own page with that tab selected: the list's rows are keyed by the thing's name and its page names a thing by its uid, as a plugin whose rows are keyed by a read does, so `rowDetail` states the uid in its `key`, and the page states the tab points it places (`tabPoints`). Its process is the connections fixture's
+// facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). The list says where each row's page is (`rowDetail`, EX7c), so that an item that opens a tab opens the row's own page with that tab selected: the list's rows are keyed by the thing's name and its page names a thing by its uid, as a plugin whose rows are keyed by a read does, so `rowDetail` states the uid in its `key`, and the page states the tab points it places (`tabPoints`). A second list, the tasks, is the place of the
+// contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
 type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
@@ -145,6 +146,45 @@ function useCapabilities({ route, connections }: SidebarContextV1): Readonly<Rec
   }, [loaded, rows, route.connection]);
 }
 
+type Task = { readonly name: string; readonly manager: string };
+// Two tasks with another manager each, and the header of the list a third: the contributor's commands are told the facts of the place they were chosen in, so what each says of its manager is how the check tells the three apart.
+const TASKS: readonly Task[] = [
+  { name: 'compile', manager: 'tools' },
+  { name: 'deploy', manager: 'cluster' },
+];
+/** The facts a task gives the owner's menu point, in a row and in the header of the list: a `Task` has no `tags`. */
+/** What a task is, in the facts of its menus. A check changes it (`window.__fixtureTaskKind`) to take the commands out of a row's menu while one of them runs: a Task is what the contributor's commands are for. */
+const taskKind = { value: 'Task' };
+Reflect.set(window, '__fixtureTaskKind', (kind: string) => {
+  taskKind.value = kind;
+});
+const taskFacts = ({ manager }: Task) => ({ kind: taskKind.value, manager, tags: [] as readonly string[] });
+const TASK_COLUMNS: ReadonlyArray<DataTableColumn<Task>> = [
+  { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Text>{row.name}</Text>, sortKey: (row) => row.name },
+  { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
+];
+
+function useTasks({ route }: ContextV1): ListPageViewV1<Task> {
+  const source = useMemo<ListSource<Task>>(() => ({ state: { kind: 'ready' }, rows: TASKS, complete: true, refreshing: false, refresh: refreshNothing }), []);
+  return { frame: { tab: { title: 'Tasks', icon: 'box' }, path: [PLUGIN_NAME, 'Tasks'], scope: laneOf(route.connection) }, source, headerMenuOutlet: { point: 'actions', context: taskFacts({ name: 'all', manager: 'fleet' }) } };
+}
+
+const tasksPage = {
+  kind: 'list',
+  definition: {
+    title: 'Tasks',
+    nouns: { one: 'Task', other: 'Tasks' },
+    columns: TASK_COLUMNS,
+    lines: 1,
+    getRowKey: (row) => row.name,
+    searchText: (row) => `${row.name} ${row.manager}`.toLowerCase(),
+    commands: { menu: [{ id: 'export', label: 'Export tasks', onSelect: () => undefined }] },
+    rowMenu: () => [{ kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined }],
+    rowOutlet: (row) => ({ point: 'actions', context: taskFacts(row) }),
+  },
+  usePage: useTasks,
+} satisfies ListPageV1<Task>;
+
 const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
 
 /**
@@ -184,6 +224,6 @@ export const contributionV1 = {
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage },
+  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, tasks: tasksPage },
   home: 'things',
 } satisfies ContributionV1;

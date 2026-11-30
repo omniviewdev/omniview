@@ -8,7 +8,7 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogStream'];
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogStream', 'listConnections'];
 const PASSED = ['isCancelledError', 'jsonToValue', 'parseAppError', 'valueToJSON'];
 
 function entry() {

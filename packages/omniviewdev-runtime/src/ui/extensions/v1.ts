@@ -122,7 +122,13 @@ type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
   readonly point: PointRef<P>;
   readonly when: OneToFour<Match<P['fields'], K>>;
 };
-type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string };
+/**
+ * What the host asks a person before it runs a command, in words the manifest declares: the question is the host's, drawn before any code of the contributor runs, so a command can neither skip it nor change how it looks. `destructive` draws the confirm command in the danger
+ * tone and starts the focus on Cancel. The words are bounded: `title` at most 120 UTF-16 units, `body` 1,024 and `verb` 32, none blank.
+ */
+export type CommandConfirmV1 = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
+type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
+  | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 };
 type Options<P extends Protocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
@@ -142,7 +148,9 @@ type CheckedTarget<P extends Protocol, T> = T extends { readonly point: infer Re
   : T extends PointRef ? BoundPoint<P, T> : never;
 type CheckedAction<A> = A extends { readonly kind: 'openView'; readonly point: infer Ref extends PointRef }
   ? Declaration<A, 'kind' | 'offer' | 'point'> & { readonly point: CheckedPoint<Ref> }
-  : Declaration<A, 'kind'>;
+  : A extends { readonly kind: 'command'; readonly confirm: infer C }
+    ? Declaration<A, 'kind' | 'confirm'> & { readonly confirm: Declaration<C, keyof CommandConfirmV1> }
+    : Declaration<A, 'kind'>;
 type RequestTargets = { readonly requests: readonly string[]; readonly targets: readonly unknown[] };
 type CheckedTargets<P extends Protocol, K extends Key<P['fields']>, Targets extends readonly unknown[]> = {
   readonly [I in keyof Targets]: Target<P, K> & CheckedTarget<P, Targets[I]>
@@ -185,10 +193,26 @@ export function definePlugin<const D extends Plugin>(descriptor: D & Declaration
 
 /** The host can grant any subset of the requested fields. A match does not make a prop required. */
 export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>;
-/** Only scalar features return data. Views mount as components; openView has no executable export. */
+/** Only scalar features and commands return data. Views mount as components; openView has no executable export. */
 export type OfferResult<O extends Offer> = O extends { readonly protocol: { readonly kind: 'section' } } ? Values<FactSchema>
   : O extends { readonly protocol: { readonly kind: 'menu' }; readonly action: { readonly kind: 'info' } } ? { readonly text: string }
+  : O extends { readonly protocol: { readonly kind: 'menu' }; readonly action: { readonly kind: 'command' } } ? Promise<CommandResultV1>
   : never;
+
+// The platform's `AbortSignal`, wherever the author's project has one (the DOM or the Node types). This file is checked with neither, so it cannot name the type; where the project has none the member is `never`.
+type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } } ? S : never;
+/**
+ * What the host hands a command besides the facts of the point. It is all a command can do to the window: the owner's page, credentials and connection are not here, and what a command reads of its own plugin it reads through `@omniviewdev/runtime/ui/v1`.
+ * `signal` aborts when the host gives up the run (its contributor was reloaded or removed, the page it was chosen in is no longer on screen, the owner's facts changed, or 60 s passed). `openPage` opens the contributor's OWN page in a new tab that does not
+ * take the focus, so that a command which answers some time after it was chosen never takes the person off the page it was chosen in (`connection` is the connection it is read in), and throws when the contributor has no such page. `copyText` puts at most 64 KiB on the clipboard.
+ */
+export type CommandContextV1 = {
+  readonly signal: Signal;
+  readonly openPage: (page: string, params?: Readonly<Record<string, string>>, connection?: string) => void;
+  readonly copyText: (text: string) => Promise<void>;
+};
+/** How a command ended. The host tells the person: `message` (else "<label> finished.") or `reason`, each at most 512 characters, as a notice in the contributor's name. */
+export type CommandResultV1 = { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly reason: string };
 
 type Related<F extends Fields> = { readonly state: 'unavailable' | 'loading' | 'failed' } | {
   readonly state: 'ready';

@@ -23,11 +23,13 @@
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 
-// The connection a page reads through: its readiness, and the list of the plugin's connections.
+// The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).
 export { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 export type { ConnectionReadiness, ConnectionReadinessPhase, UseConnectionReadinessOptions } from '../hooks/connection/useConnectionReadiness';
 export { useConnections } from '../hooks/connection/useConnections';
 export type { UseConnectionsOptions } from '../hooks/connection/useConnections';
+export { listConnections } from './listConnections';
+export type { ListConnectionsOptions } from './listConnections';
 export type {
   Connection,
   ConnectionAutoConnect,

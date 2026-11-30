@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { makeNotices, type Fixture } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
+import { commandsOf, type CommandChosen } from './extensionCommand';
 import { contributedMenu, infoNotice, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
@@ -20,11 +21,11 @@ const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinary
     { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: locator('actions') },
     { ...panel, id: 'panels', label: 'Panels', placement: 'detail-tab', contract: locator('panels') },
   ] }) };
-/** `opens`: the item opens a view (its contributor's `panel`, bound to the owner's tab point) and not information. `only`: the item is for this `tag` alone. */
-type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly only?: string };
+/** `opens`: the item opens a view (its contributor's `panel`, bound to the owner's tab point) and not information. `command`: the item runs the contributor's code. `only`: the item is for this `tag` alone. */
+type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly only?: string };
 function contributor(id: string, items: readonly Item[]): ExtensionSource {
   const offers = items.map(item => ({ ...menu, id: item.id, label: item.label, requests: ['tag'],
-    action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : { kind: 'info' } }));
+    action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : item.command ? { kind: 'command' } : { kind: 'info' } }));
   const view = items.some(item => item.opens);
   return { id, generation: `${id}-life`, ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
@@ -340,5 +341,224 @@ describe('information told as a notice', () => {
       answer.resolve({ text: 'late' });
     });
     expect(told(f)).toEqual([]);
+  });
+});
+
+describe('a command item', () => {
+  const task = (id: string, label: string): Item => ({ id, label, command: true });
+  /** The acts of a surface that runs commands: the window's record, and a run that the test ends when it likes. */
+  const running = () => {
+    const run = vi.fn<(binding: ExtensionBinding, demand: ExtensionDemand, chosen: CommandChosen) => void>();
+    return { run, release: () => {
+      run.mock.calls.at(-1)![2].release(); 
+    }, acts: (authority: ExtensionAuthority): MenuActs => ({ ...surface().acts, command: { commands: commandsOf(authority), run } }) };
+  };
+
+  /** Another showing of the same menu, as another page or another visit of it makes one: it is made and chosen from, no kit menu is opened. */
+  const opening = (authority: ExtensionAuthority, acts: MenuActs, scopeKey = 'first') => contributedMenu(authority, own, { ...openingOf(), scopeKey }, acts)!;
+  const openingOf = (): MenuOpening => ({ owner: 'owner', ownerGeneration: 'owner-life', point: 'owner/actions', context: { tag: 'on' }, subject: 'owner', connection: 'west', scopeKey: 'first', visit: {} });
+  const choose = (menu: Contributed, label: string) => {
+    (menu.items.find(item => 'label' in item && item.label === label) as Extract<MenuItem, { kind: 'action' }>).onSelect();
+  };
+
+  it('is offered only where the surface runs commands, and listing it runs nothing', async () => {
+    const { run, acts } = running();
+    const without = await trigger([contributor('alpha', [task('run', 'Run it'), note('note', 'About')])], surface().acts);
+    await without.show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About']);
+    await without.user.keyboard('{Escape}');
+    cleanup();
+    const { show } = await trigger([contributor('alpha', [task('run', 'Run it'), note('note', 'About')])], acts);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'About', 'Run it']);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('asks the surface to run it with the exact demand, once, and offers it disabled, saying so, while it runs, in a menu opened again', async () => {
+    const { run, acts } = running();
+    const { show, user } = await trigger([contributor('alpha', [task('run', 'Run it')])], acts);
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'Run it' }));
+    expect(run).toHaveBeenCalledOnce();
+    const [binding, demand] = run.mock.calls[0];
+    expect([binding.offer, demand.input]).toEqual(['alpha/run', { tag: 'on' }]);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run it']);
+    const item = screen.getByRole('menuitem', { name: 'Run it' });
+    expect([item.getAttribute('aria-disabled'), item.getAttribute('aria-description')]).toEqual(['true', 'Running…; alpha plugin']);
+    await user.click(item);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a second choice of an item that runs, from whichever menu makes it, and lets a run of another item and of another subject go on beside it', async () => {
+    const { run, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it'), task('other', 'Run other')])]);
+    const acts = surfaceActs(authority);
+    const [first, second, third] = [opening(authority, acts), opening(authority, acts), opening(authority, acts, 'second')];
+    choose(first, 'Run it');
+    choose(second, 'Run it');
+    expect(run).toHaveBeenCalledOnce();
+    choose(second, 'Run other');
+    choose(third, 'Run it'); // The same item for another subject is another item.
+    expect(run.mock.calls.map(([binding]) => binding.offer)).toEqual(['alpha/run', 'alpha/other', 'alpha/run']);
+  });
+
+  it('draws an open menu again when a run begins or ends in another menu, so that the item says so while the menu is open', async () => {
+    const { run, release, acts: surfaceActs } = running();
+    const { show, authority, user } = await trigger([contributor('alpha', [task('run', 'Run it')])], surfaceActs);
+    const elsewhere = opening(authority, surfaceActs(authority));
+    await show();
+    expect(screen.getByRole('menuitem', { name: 'Run it' })).not.toHaveAttribute('aria-disabled');
+    act(() => {
+      choose(elsewhere, 'Run it');
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('menuitem', { name: 'Run it' })).toHaveAttribute('aria-disabled', 'true');
+    });
+    expect(screen.getByRole('menu')).toBeVisible();
+    expect(run).toHaveBeenCalledOnce();
+    act(() => {
+      release();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('menuitem', { name: 'Run it' })).not.toHaveAttribute('aria-disabled');
+    });
+    await user.keyboard('{Escape}');
+  });
+
+  it('holds its opening until it starts: another menu opened ends an idle opening and not this one, and the end of its demand ends it, with the item busy until the run ends', async () => {
+    const { run, release, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
+    const acts = surfaceActs(authority);
+    const key = JSON.stringify(['owner/actions', 'alpha/run', 'alpha-life', 'owner', 'west', 'first']);
+    const [idle, held, other] = [opening(authority, acts, 'idle'), opening(authority, acts), opening(authority, acts, 'other')];
+    choose(held, 'Run it');
+    for (const menu of [idle, held, other]) {
+      menu.supersede();
+    }
+
+    expect([idle.live(), held.live(), other.live()]).toEqual([false, true, false]);
+    const [, demand] = run.mock.calls[0];
+    expect(demand.signal.aborted).toBe(false);
+    authority.endDemand(demand); // The run started, or its choice ended: the demand is over.
+    expect([held.live(), commandsOf(authority).running(key)]).toEqual([false, true]); // The opening is over; the run and its item are not.
+    release();
+    expect(commandsOf(authority).running(key)).toBe(false);
+  });
+
+  it.each([
+    ['the run starting, which ends its demand', (authority: ExtensionAuthority, demand: ExtensionDemand) => {
+      authority.endDemand(demand);
+    }],
+    ['its contributor being withdrawn', (authority: ExtensionAuthority) => {
+      authority.retireSource('alpha');
+    }],
+  ])('ends the opening with its demand, which %s ends, and leaves the item busy until the run ends', async (_what, end) => {
+    const { run, release, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
+    const held = opening(authority, surfaceActs(authority));
+    const key = JSON.stringify(['owner/actions', 'alpha/run', 'alpha-life', 'owner', 'west', 'first']);
+    choose(held, 'Run it');
+    expect([held.live(), commandsOf(authority).running(key)]).toEqual([true, true]);
+    end(authority, run.mock.calls[0][1]);
+    expect([held.live(), commandsOf(authority).running(key)]).toEqual([false, true]);
+    release();
+    expect(commandsOf(authority).running(key)).toBe(false);
+  });
+
+  it('ends its demand when the owner changes the facts it was chosen for, and not when the facts it asked for stay: a surface whose run ends with its demand lets the item go', async () => {
+    const run = vi.fn<(binding: ExtensionBinding, demand: ExtensionDemand, chosen: CommandChosen) => void>((_binding, demand, chosen) => {
+      demand.signal.addEventListener('abort', chosen.release, { once: true });
+    });
+    const { show, user, opened } = await trigger([contributor('alpha', [task('run', 'Run it')])], authority => ({ ...surface().acts, command: { commands: commandsOf(authority), run } }));
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'Run it' }));
+    const [, demand] = run.mock.calls[0];
+    act(() => {
+      opened()?.replace({ tag: 'on' });
+    });
+    expect(demand.signal.aborted).toBe(false);
+    act(() => {
+      opened()?.replace({ tag: 'other' });
+    });
+    expect(demand.signal.aborted).toBe(true);
+    await show();
+    expect(screen.getByRole('menuitem', { name: 'Run it' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('hands the surface what the command was chosen for: the key of its scope, or the words the surface gave', async () => {
+    const { run, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
+    const acts = surfaceActs(authority);
+    choose(opening(authority, acts, 'first-row'), 'Run it');
+    choose(contributedMenu(authority, own, { ...openingOf(), scopeKey: 'uid-1', about: 'Terminal one' }, acts)!, 'Run it');
+    expect(run.mock.calls.map(([, , chosen]) => chosen.about)).toEqual(['first-row', 'Terminal one']);
+  });
+
+  it('keys a run by its contributor\'s load: the same item of a load that replaced it is another item, and runs', async () => {
+    const { run, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
+    const acts = surfaceActs(authority);
+    choose(opening(authority, acts), 'Run it');
+    await authority.replaceSources([owner, { ...contributor('alpha', [task('run', 'Run it')]), generation: 'alpha-two' }]);
+    choose(opening(authority, acts), 'Run it');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no place on the foreground lane: it runs beside the information a person chooses next, and chosen while information is being read it leaves that alone', async () => {
+    const { run, acts: surfaceActs } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it'), note('note', 'About')])]);
+    const acts = surfaceActs(authority);
+    choose(opening(authority, acts, 'one'), 'Run it');
+    choose(opening(authority, acts, 'two'), 'About');
+    const [, command] = run.mock.calls[0];
+    const [, information] = vi.mocked(acts.info).mock.calls[0];
+    expect([command.signal.aborted, information.signal.aborted]).toEqual([false, false]);
+    choose(opening(authority, acts, 'three'), 'Run it'); // The same item for another subject, while the information is still being read.
+    expect([command.signal.aborted, information.signal.aborted, run.mock.calls.length]).toEqual([false, false, 2]);
+  });
+
+  it('shows at most three commands of one contributor, as it does any item', async () => {
+    const { acts } = running();
+    const { show } = await trigger([contributor('alpha', ['a', 'b', 'c', 'd'].map(id => task(id, `Run ${id}`)))], acts);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run a', 'Run b', 'Run c']);
+  });
+
+  it('leaves nothing running when its choice cannot begin a demand: a stale item does nothing, and the item is not left disabled', async () => {
+    const stale = surface();
+    const { run } = running();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
+    const acts: MenuActs = { ...stale.acts, command: { commands: commandsOf(authority), run } };
+    const menu = opening(authority, acts);
+    stale.live = false;
+    choose(menu, 'Run it');
+    expect(run).not.toHaveBeenCalled();
+    stale.live = true;
+    choose(opening(authority, acts), 'Run it');
+    expect(run).toHaveBeenCalledOnce(); // The refused choice did not leave the item running.
+  });
+
+  it('is never offered once a person turned its offer off, and is offered again when they turn it on', async () => {
+    const { acts } = running();
+    const { show, authority, user } = await trigger([contributor('alpha', [task('run', 'Run it'), task('other', 'Run other')])], acts);
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['alpha/run']) });
+    });
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run other']);
+    await user.keyboard('{Escape}');
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set() });
+    });
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run other', 'Run it']); // In the authority's order, by the qualified offer: `alpha/other` comes before `alpha/run`.
   });
 });

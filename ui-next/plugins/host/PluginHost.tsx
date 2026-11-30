@@ -68,6 +68,7 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
+import { ExtensionCommandQuestion } from './ExtensionCommandQuestion';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { useViewNavigation, type OpenView } from './useViewNavigation';
 import { homePage } from './homePage';
@@ -367,7 +368,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
   const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation });
   const panelHosts = panelHostsOf(logs, forwarding, shells);
-  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, name: (plugin) => nameOf(plugins.getSnapshot(), plugin) ?? plugin }) : undefined;
+  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, notices: notices.store, name: (plugin) => nameOf(plugins.getSnapshot(), plugin) ?? plugin }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
@@ -1233,6 +1234,16 @@ function useSidebarMenuNavigation(
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
         return true;
       },
+      openPage(contributor, page, params, connection) {
+        const entry = plugins.getSnapshot().find(candidate => candidate.id === contributor);
+        if (entry?.phase !== 'ready' || !Object.hasOwn(entry.contribution.pages, page)) {
+          return false;
+        }
+
+        // In the background: a command answers some time after it was chosen, and must not take the person to another page, which would also end the run, since the page it was chosen in would no longer be on screen.
+        openView({ plugin: contributor, contribution: page, params: connection === undefined ? params : { ...params, connection } }, 'background', 'menu');
+        return true;
+      },
     };
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
@@ -1737,6 +1748,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {navigationDialog}
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
+      {authority === null ? null : <ExtensionCommandQuestion authority={authority} />}
     </ExtensionMenuNavigationContext.Provider>
   );
 }

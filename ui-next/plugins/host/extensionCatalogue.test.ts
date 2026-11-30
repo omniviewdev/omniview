@@ -256,3 +256,30 @@ describe('what the authority tells, and whom', () => {
     a.dispose();
   });
 });
+
+describe('what a menu item does', () => {
+  const menuPoint = { kind: 'menu', protocol: 'owner/menu@1', fields: {}, id: 'actions', label: 'Actions', placement: 'context-menu', contract: { ...locator, export: 'actions' } } as const satisfies ExtensionPoint;
+  const base = { kind: 'menu', protocol: 'owner/menu@1', fields: {}, requests: [] } as const;
+  const tool = { ...panel, id: 'tool', label: 'Tool', requests: [] } as const satisfies ExtensionOffer;
+  const offers = [
+    { ...base, id: 'about', label: 'About', action: { kind: 'info' } },
+    { ...base, id: 'open', label: 'Open', action: { kind: 'openView', point: 'owner/side', offer: 'tool' } },
+    { ...base, id: 'run', label: 'Run', action: { kind: 'command' } },
+    { ...base, id: 'ask', label: 'Ask', action: { kind: 'command', confirm: { title: 'Ask', body: 'Sure?', verb: 'Ask' } } },
+    { ...base, id: 'wipe', label: 'Wipe', action: { kind: 'command', confirm: { title: 'Wipe', body: 'Gone.', verb: 'Wipe', destructive: true } } },
+    tool,
+  ] as const satisfies readonly ExtensionOffer[];
+  const ownerOfMenus = source('owner', [menuPoint, side], [], [], { name: 'Owner' });
+  const peerOfMenus = source('peer', [], offers, [...offers.filter(o => o.id !== 'tool').map(o => ({ offer: o.id, target: 'owner/actions' })), { offer: 'tool', target: 'owner/side' }], { name: 'Peer' });
+
+  it('lists the kind of a menu item, and for a command whether it asks first and whether that question is a destructive one, and nothing of a card or a view', async () => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([ownerOfMenus, peerOfMenus]);
+    expect(entriesOf(a, 'owner/actions').map(e => [e.offer, e.action])).toEqual([
+      ['peer/about', { kind: 'info' }], ['peer/ask', { kind: 'command', confirm: { destructive: false } }], ['peer/open', { kind: 'openView' }],
+      ['peer/run', { kind: 'command' }], ['peer/wipe', { kind: 'command', confirm: { destructive: true } }],
+    ]);
+    expect(entriesOf(a, 'owner/side').map(e => [e.offer, 'action' in e])).toEqual([['peer/tool', false]]);
+    a.dispose();
+  });
+});

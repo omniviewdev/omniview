@@ -1,6 +1,6 @@
 import { TabPanel, Tabs, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { DetailFocus } from './DetailFocus';
@@ -10,7 +10,7 @@ import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './d
 import { bindingLabel, detailTabPoint, headerMenuPoint, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import { contributedMenu, menuScreen, sidebarActs, type Contributed, type MenuActs } from './extensionMenu';
+import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type MenuActs } from './extensionMenu';
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
 import { nameOf } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -40,13 +40,13 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
 /**
  * A page's header menu, extended with what contributors offer for the point the owner placed there (`adapter` is the owner's outlet member: a detail view's, an overview's or a list's `headerMenuOutlet`). The kit's overflow takes `present` while it renders, so that a header with no
  * item of its own still draws its trigger for these alone, and `items` each time the menu opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or
- * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again, a scope that ends and a page that goes end the one before, and the owner's facts, when they change, are placed again in the one that lives.
+ * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again ends the one before, unless a command it chose is running, which holds it until it ends; a scope that ends and a page that goes end every one, and the owner's facts, when they change, are placed again in the ones that live.
  * A window with no notices has nowhere to tell information and extends nothing.
  */
 export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[]): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
-  const opening = useRef<{ readonly menu: Contributed; readonly point: string } | undefined>(undefined);
+  const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
@@ -85,8 +85,8 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => subscribeDetailTarget(scope.authority, rescan) }] : [], [scope, outlet, acts]);
   const { displayed } = useDetailPoints(scope, requests);
   const items = useCallback((own: readonly MenuItem[]) => {
-    opening.current?.menu.retire();
-    opening.current = undefined;
+    supersedeOthers(openings);
+
     if (!scope || !outlet || !acts) {
       return [];
     }
@@ -95,24 +95,30 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
       owner: scope.owner, ownerGeneration: scope.generation, point: outlet.point, context: outlet.context, subject: scope.subject,
       connection: scope.connection, scopeKey: scope.extensionScopeKey, visit: scope.visit,
     }, acts);
-    opening.current = menu && { menu, point: outlet.point };
-    return menu ?? [];
-  }, [scope, outlet, acts]);
-  useLayoutEffect(() => () => {
-    opening.current?.menu.retire();
-  }, [scope]);
-  useLayoutEffect(() => {
-    const open = opening.current;
-    if (!open) {
-      return;
+    if (menu) {
+      openings.add({ menu, point: outlet.point });
     }
 
-    if (outlet?.point === open.point) {
-      open.menu.replace(outlet.context);
-    } else {
+    return menu ?? [];
+  }, [openings, scope, outlet, acts]);
+  useLayoutEffect(() => () => {
+    for (const open of openings) {
       open.menu.retire();
     }
-  }, [outlet]);
+
+    openings.clear();
+  }, [openings, scope]);
+  useLayoutEffect(() => {
+    for (const open of openings) {
+      if (!open.menu.live()) {
+        openings.delete(open);
+      } else if (outlet?.point === open.point) {
+        open.menu.replace(outlet.context);
+      } else {
+        open.menu.retire();
+      }
+    }
+  }, [openings, outlet]);
   return scope && outlet && acts ? { present: displayed.length > 0, items } : undefined;
 }
 

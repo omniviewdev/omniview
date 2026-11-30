@@ -103,11 +103,15 @@ type Demand = {
 
 /** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (`EDGE_WINDOW`, `SOURCE_LIMIT`); `off`, one that a person turned off. */
 export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
+/** A command that has started: the signal that says when it must stop, and its own end (`ExtensionAuthority.beginRun`). */
+export type ExtensionRun = { readonly signal: AbortSignal; readonly end: () => void };
 export type CatalogueEntry = {
   readonly point: string;
   readonly offer: string;
   readonly label: string;
   readonly version?: string;
+  /** What a menu item does (`info`, `openView` or `command`), and for a command whether it asks first and whether that question is a destructive one; nothing for a card or a view. For the Extensions page and the Plugins page, which list the commands a plugin adds. */
+  readonly action?: { readonly kind: 'info' | 'openView' | 'command'; readonly confirm?: { readonly destructive: boolean } };
   readonly state: ExtensionState;
   /** Why it is not active; empty when it is. */
   readonly sentence: string;
@@ -191,6 +195,8 @@ export class ExtensionAuthority {
   readonly #placements = new Map<string, Set<Lease>>();
   readonly #demands = new WeakMap<ExtensionDemand, Demand>();
   #foreground?: Demand;
+  /** The commands that have started (`beginRun`): each ends with its contributor's load, with its offer being turned off, or by its own end. */
+  readonly #runs = new Set<{ readonly offer: string; readonly controller: AbortController }>();
   /** The loads that were withdrawn since the last refresh: their signals end once every demand bound to them is fenced. */
   readonly #ending: AbortController[] = [];
   #selectedView?: Demand;
@@ -338,6 +344,13 @@ export class ExtensionAuthority {
     }
 
     this.#switches = { enabled: next.enabled, disabled: new Set(next.disabled) };
+    // A command that has started is out of every menu, and a person turning its offer off, or every offer, is the one thing left that says it must stop.
+    for (const run of [...this.#runs]) {
+      if (this.#off(run.offer) !== undefined) {
+        run.controller.abort();
+      }
+    }
+
     // The catalogue is made from the index of sources and edges, so it changes even when no point of it was ever read.
     this.#changed();
     this.#refresh(new Set(this.#cache.keys()));
@@ -564,8 +577,9 @@ export class ExtensionAuthority {
       this.#retire(previous, abort);
     }
 
-    // Refreshing an already committed Body uses its resident role. Do not displace an independent live menu choice.
-    const foreground = binding.declaration.kind !== 'section' && !update?.committed;
+    // Refreshing an already committed Body uses its resident role. Do not displace an independent live menu choice. A command runs beside whatever the person does next: it takes no place on the foreground lane, so another choice neither ends it nor waits for it.
+    const command = binding.declaration.kind === 'menu' && binding.declaration.action.kind === 'command';
+    const foreground = binding.declaration.kind !== 'section' && !command && !update?.committed;
     if (foreground && this.#foreground) {
       this.#retire(this.#foreground, abort);
     }
@@ -636,6 +650,36 @@ export class ExtensionAuthority {
     if (demand) {
       this.#cancel(demand);
     }
+  }
+
+  /**
+   * A chosen command STARTS when its code is about to be given the facts: from then on it depends on nothing it was chosen in. The menu may close; the page, the tab or the connection may change; the facts it asked for may change (a command may flip the very fact that gates its own offer).
+   * Only its contributor's load ending (a reload, an update, an uninstall, the window going) and its offer being turned off, or every offer, stop it, which the answer's `signal` says; `end` is the run's own end. The demand is the choice and ends here, with the lease it came from.
+   * Nothing when the choice no longer stands at this moment, or the load it was issued from is not the contributor's now.
+   */
+  beginRun(token: ExtensionDemand): ExtensionRun | undefined {
+    const demand = this.#demands.get(token);
+    const scope = this.contributorOf(token.binding);
+    if (!demand || !scope || scope.signal.aborted || !this.#check(token, false)) {
+      return undefined;
+    }
+
+    const run = { offer: token.binding.offer, controller: new AbortController() };
+    const stop = () => {
+      run.controller.abort();
+    };
+
+    scope.signal.addEventListener('abort', stop, { once: true });
+    this.#runs.add(run);
+    this.#cancel(demand);
+    return Object.freeze({
+      signal: run.controller.signal,
+      end: () => {
+        scope.signal.removeEventListener('abort', stop);
+        this.#runs.delete(run);
+        run.controller.abort();
+      },
+    });
   }
 
   dispose(): void {
@@ -1006,7 +1050,11 @@ export class ExtensionAuthority {
 
   #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string): CatalogueEntry {
     const { version } = peer.source.row;
-    return { point, offer, label: said(peer.edge.offer.label), ...(version ? { version } : {}), state, sentence };
+    const declared = peer.edge.offer;
+    const action = declared.kind === 'menu'
+      ? { kind: declared.action.kind, ...(declared.action.kind === 'command' && declared.action.confirm ? { confirm: { destructive: declared.action.confirm.destructive === true } } : {}) }
+      : undefined;
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */

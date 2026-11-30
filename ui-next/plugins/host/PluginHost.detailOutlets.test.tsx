@@ -660,3 +660,165 @@ it('isolates one contributor load failure and preserves an independently install
   expect(tab('Overview')).toBe(ownerTab);
   expect(tab('Peer panel (peer/inspect)')).toBe(sibling);
 });
+
+// THE COMMAND ACTION (EX8) on a detail page's header: a contributor `cmd` with three commands beside the standard one, whose code the test holds at a gate. Everything else is the real window: the page, the kit's menu, the host's notices and its dialog.
+const commandOffers = [
+  { ...mp, id: 'run', label: 'Run it', requests: ['tag'], action: { kind: 'command' } },
+  { ...mp, id: 'wipe', label: 'Wipe it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } },
+  { ...mp, id: 'fail', label: 'Fail it', requests: [], action: { kind: 'command' } },
+] as const;
+const commander: ExtensionSource = { id: 'cmd', generation: 'cmd-life', ordinaryReady: false,
+  manifest: JSON.stringify({ schemaVersion: 1, id: 'cmd', points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ offer: offer.id, target: 'owner/actions', ...(offer.id === 'run' ? { when: [{ field: 'tag', equals: 'enabled' }] } : {}) })) }) };
+const commandCode = `System.register([],function(ex){return {execute:function(){
+  ex('run',function(p,c){return __command('run',p,c);});
+  ex('wipe',function(p,c){return __command('wipe',p,c);});
+  ex('fail',function(p,c){return __command('fail',p,c);});
+}};});`;
+const command = vi.fn<(name: string, input: Readonly<Record<string, unknown>>, context: { readonly signal: AbortSignal }) => unknown>();
+
+async function mountCommander() {
+  vi.stubGlobal('__command', command);
+  command.mockReset().mockReturnValue({ ok: true });
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
+    return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
+  });
+  const mounted = await mount();
+  readAsset.mockImplementation((id: string, _generation: string, role: string) => assetRead(role === 'features' ? (id === 'cmd' ? commandCode : features) : views));
+  await act(async () => {
+    await mounted.authority.replaceSources([peer, commander, owner]);
+  });
+  return mounted;
+}
+
+/** The held run of the next command: `gate` is what the contributor's code answers when the test lets it. */
+function holding() {
+  const gate = Promise.withResolvers<unknown>();
+  command.mockReturnValueOnce(gate.promise);
+  return gate;
+}
+
+const item = (name: string) => screen.getByRole('menuitem', { name });
+const COMMAND_MENU = ['Copy name', 'Fail it', 'Run it', 'Wipe it', 'Describe item', 'Show inspection'];
+
+it('runs a command chosen in the owner\'s header menu: the item says that it runs while it does, a menu opened meanwhile does not end it, and its message is the contributor\'s notice', async () => {
+  const { notices } = await mountCommander();
+  const gate = holding();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  expect(drawn()).toEqual(COMMAND_MENU);
+  expect(item('Run it')).toHaveAttribute('aria-description', 'cmd');
+  await user.click(item('Run it'));
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledOnce();
+  });
+  expect(command.mock.calls[0].slice(0, 2)).toEqual(['run', { tag: 'enabled' }]);
+  await user.click(trigger());
+  expect(item('Run it')).toHaveAttribute('aria-disabled', 'true');
+  expect(item('Run it')).toHaveAttribute('aria-description', 'Running…; cmd');
+  await user.click(item('Run it'));
+  expect(command).toHaveBeenCalledOnce();
+  await user.keyboard('{Escape}');
+  expect(told(notices())).toEqual([]);
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Ran with enabled' });
+  });
+  expect(told(notices())).toEqual([['cmd', 'Run it · first', 'Ran with enabled', 'info']]);
+  await user.click(trigger());
+  expect(item('Run it')).not.toHaveAttribute('aria-disabled');
+});
+
+it('asks first, in the host\'s own dialog, for a command that declares a question: Cancel runs nothing, and its verb runs it, in the danger tone with the focus on Cancel', async () => {
+  const { notices } = await mountCommander();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(item('Wipe it'));
+  const dialog = await screen.findByRole('dialog', { name: 'Wipe the cache', description: 'Everything it holds is lost.' });
+  expect(within(dialog).getByText('From cmd · first')).toBeVisible();
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(within(dialog).getByRole('button', { name: 'Wipe' })).toHaveAttribute('data-ov-tone', 'danger');
+  expect(command).not.toHaveBeenCalled();
+  expect(readAsset.mock.calls.filter(([, , role]) => role === 'features')).toEqual([]); // None of the contributor's code was read to ask.
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog', { name: 'Wipe the cache' })).toBeNull();
+  expect([command.mock.calls.length, told(notices())]).toEqual([0, []]);
+  await user.click(trigger());
+  expect(item('Wipe it')).not.toHaveAttribute('aria-disabled'); // A person who cancelled leaves nothing running.
+  await user.click(item('Wipe it'));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Wipe the cache' })).getByRole('button', { name: 'Wipe' }));
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Wipe it · first', 'Wipe it finished.', 'info']]);
+  });
+  expect(command.mock.calls.map(([name]) => name)).toEqual(['wipe']);
+});
+
+it('tells a command that failed as an error, with its reason, and records it against its offer', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { notices, authority } = await mountCommander();
+  command.mockReturnValueOnce({ ok: false, reason: 'The cache is locked.' });
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(item('Fail it'));
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Fail it · first', 'The cache is locked.', 'error']]);
+  });
+  expect([...authority.diagnostics.getSnapshot().records.values()].flatMap(record => record.failure ? [record.failure.sentence] : [])).toEqual(['cmd › Fail it failed in owner › Item actions: The cache is locked.']);
+});
+
+it('tells nothing of a started command whose contributor was withdrawn: its signal is aborted and what it answers is dropped', async () => {
+  const mounted = await mountCommander();
+  const gate = holding();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(item('Run it'));
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledOnce();
+  });
+  await act(async () => {
+    await mounted.authority.replaceSources([peer, owner]);
+  });
+  await waitFor(() => {
+    expect(command.mock.calls[0][2].signal.aborted).toBe(true);
+  });
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Late' });
+  });
+  expect(told(mounted.notices())).toEqual([]);
+});
+
+it.each([
+  ['the owner changing the very fact that gates its offer, which takes the item out of the menu', async ({ set }: Awaited<ReturnType<typeof mountCommander>>) => {
+    set(ready(view('first', { tag: 'changed' })));
+  }],
+  ['the page leaving its connection', async ({ changeConnection }: Awaited<ReturnType<typeof mountCommander>>) => {
+    changeConnection('east');
+  }],
+])('tells what a started command came to wherever the person is by then, titled with the item and what it was chosen for: %s changes nothing', async (_what, move) => {
+  const mounted = await mountCommander();
+  const gate = holding();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(item('Run it'));
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledOnce();
+  });
+  await act(async () => {
+    await move(mounted);
+  });
+  expect(command.mock.calls[0][2].signal.aborted).toBe(false);
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Done anyway' });
+  });
+  expect(told(mounted.notices())).toEqual([['cmd', 'Run it · first', 'Done anyway', 'info']]);
+});
+
+it('does not run a command whose contributor was withdrawn after the menu listed it', async () => {
+  const { authority } = await mountCommander();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  const stale = item('Run it');
+  await act(async () => {
+    await authority.replaceSources([peer, owner]);
+  });
+  fireEvent.click(stale);
+  expect(command).not.toHaveBeenCalled();
+});

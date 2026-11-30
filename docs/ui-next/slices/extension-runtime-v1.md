@@ -305,6 +305,33 @@ already contains native actions. One composition serves both. A source may offer
   contributor-local view offer in the **same owner's** workspace. Check source and destination
   bindings, both grants and each placement independently. The menu grant cannot supply view
   inputs, related-read permission or a route. A known-ineligible target is not offered.
+- **`command`:** the one action that runs a contributor's code to do something, so the host frames
+  it from the choice to the notice (EX8, `host/extensionCommand.ts`). Listing and opening run
+  nothing. When the offer declares a question the host asks it first, in its own dialog: the
+  manifest's words, the item, the contributor's name and what it was chosen for, through the text
+  gate, before any code of the contributor is read; Cancel, Close and Escape end the choice with
+  nothing run and nothing said. The code then runs once, with the facts of the point and
+  `{signal, openPage, copyText}` (at most eight pages and one copy for a run; the notice says in the
+  host's own words, first, when it copied) and nothing else, linked to the contributor's bound
+  runtime copy (A29), under a 60 s deadline. Its outcome is validated as exact data (`{ok,
+  message?}` or `{ok: false, reason}`, ≤512 units; no getter runs and no `then` is asked), told as a
+  notice in the contributor's name titled with the item and what it was chosen for and, for
+  `ok: false`, a throw, an invalid answer and the deadline, recorded as a failure of
+  `<plugin>/<offer>`. An item runs once at a time in the window (`commandsOf`, keyed by the
+  contributor's load, the offer and the subject's scope): it is offered disabled ("Running…") in
+  every menu, open or later, wherever the person has gone, a second choice is ignored, and the same
+  item for another subject runs beside it. **Until it starts** (the person answered, the surface
+  verified what it must: `ExtensionAuthority.beginRun`) a command holds its menu opening
+  (`Contributed.supersede`) and depends on the choice: its contributor, offer, facts and page, or
+  nothing runs and nothing is said. **From then on** it depends on none of that: the demand and the
+  lease end, switching tabs, leaving the page and a change of the requested facts (the very fact
+  that gates its own offer included) change nothing, and four things stop it: its contributor's
+  load ending, its offer (or every offer) being turned off, the window's connection to the host
+  being lost and regained, and the deadline. The first three are silent (its `signal` aborts,
+  `openPage` and `copyText` refuse); the deadline is told. The runtime copy is fenced per load, not
+  per run. `openPage` opens only a page of the contributor's own plugin, in a background tab. A
+  terminal asks, verifies the facts and starts in its one menu opening; the next menu opened there
+  ends a command that has not started and nothing ends one that has.
 
 A sidebar destination uses its owner mount in the source's verified owner scope. A detail
 destination needs the owner's verified resource locator and incarnation. If already on that

@@ -2,7 +2,7 @@
 import {
   defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer,
   menuOutlet, outlet, tabOutlet, utilizationV1,
-  type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
+  type CommandContextV1, type CommandResultV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
@@ -47,9 +47,12 @@ const menuOpts = {
 } as const;
 const info = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' } });
 const open = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
+// A command runs contributor code when it is chosen; it may declare the confirmation that the host asks first, in words and not in code.
+const run = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command' } });
+const wipe = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } });
 const usage = defineOffer(section.protocol, { label: 'Usage', requests: ['used', 'capacity'], targets: [section] });
 const fact = defineOffer(privateFact, { label: 'Fact', requests: ['name'], targets: [privateSection] });
-const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, usage, fact } });
+const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, usage, fact } });
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
 const onTag = { field: 'tags', includes: 'on' } as const;
 const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
@@ -74,6 +77,10 @@ export type ContractChecks = [
   Assert<Same<OfferResult<Peer['info']>, { readonly text: string }>>,
   Assert<Same<OfferResult<Peer['inspected']>, never>>,
   Assert<Same<OfferResult<Peer['open']>, never>>,
+  Assert<Same<OfferResult<Peer['run']>, Promise<CommandResultV1>>>,
+  Assert<Same<OfferResult<Peer['wipe']>, Promise<CommandResultV1>>>,
+  Assert<Same<ViewProps<Peer['run']>, never>>,
+  Assert<Same<OfferInput<Peer['wipe']>, { readonly kind?: string; readonly count?: number }>>,
   Assert<Same<ViewProps<Peer['info']>, never>>,
   Assert<Same<keyof ViewProps<Peer['open-tool']>, 'input'>>,
   Assert<Same<keyof ViewProps<Peer['open-tool']>['input'], never>>,
@@ -88,6 +95,12 @@ export type ContractChecks = [
 
 export const factFeature = (input: OfferInput<Peer['usage']>): OfferResult<Peer['usage']> => ({ label: 'Used', value: String(input.used ?? 'Unavailable') });
 export const infoFeature = (input: OfferInput<Peer['info']>): OfferResult<Peer['info']> => ({ text: input.kind ?? 'Unknown' });
+export const runCommand = async (input: OfferInput<Peer['run']>, context: CommandContextV1): OfferResult<Peer['run']> => {
+  context.openPage('settings', { kind: input.kind ?? '' });
+  await context.copyText(input.kind ?? '');
+  return { ok: true };
+};
+export const wipeCommand = async (): OfferResult<Peer['wipe']> => ({ ok: true, message: 'Wiped.' });
 export function presentation({ related: answer }: ViewProps<Peer['related']>) {
   if (answer.state === 'ready') return answer.rows.map((row) => row.name);
   // @ts-expect-error Data is absent while unavailable, loading or failed.
@@ -193,6 +206,18 @@ const extraAction = { kind: 'info', point: sidebar, offer: 'open-tool' } as cons
 defineMenuOffer(menu.protocol, { ...menuOpts, action: extraAction });
 // @ts-expect-error An openView destination must be a view point.
 defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'openView', point: menu, offer: 'open-tool' } });
+// @ts-expect-error A confirmation says what is asked, with a title, a body and a verb.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe' } } });
+// @ts-expect-error A confirmation has no member besides the words and the tone the host draws.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe', icon: 'trash' } } });
+// @ts-expect-error The tone is destructive, or the confirmation does not say.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe', destructive: false } } });
+// @ts-expect-error A command opens no view: it names no destination.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', point: sidebar, offer: 'open-tool' } });
+// @ts-expect-error Only a command has a confirmation.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe' } } });
+// @ts-expect-error A command answers its outcome asynchronously and takes the host's context, which a plain feature does not.
+export const syncCommand: typeof runCommand = (_input: OfferInput<Peer['run']>, _context: string) => ({ ok: true });
 // @ts-expect-error An openView action names a local view offer, not an info offer.
 definePlugin({ id: 'peer', offers: { open, 'open-tool': info } });
 // @ts-expect-error An absent local destination offer cannot be opened.
