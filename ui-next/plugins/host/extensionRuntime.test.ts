@@ -1,0 +1,204 @@
+import * as real from '@omniviewdev/runtime/ui/v1';
+import { describe, expect, it, vi, type Mock } from 'vitest';
+import { contributorRuntime, type RuntimeCalls } from './extensionRuntime';
+
+// The copy as a unit, against spies in the place of the entry's functions that take a plugin ID: what the copy is made of, what it refuses and what it counts. That every call of the real hooks is addressed to the contributor is read from the wire, in `ExtensionView.runtime.test.tsx`.
+const CONTRIBUTOR = 'peer';
+const OWNER = 'workspace';
+const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
+
+/** Every function of the entry that reads or opens something of a plugin. */
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogStream'];
+const PASSED = ['isCancelledError', 'jsonToValue', 'parseAppError', 'valueToJSON'];
+
+function entry() {
+  const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
+  const spies: Record<string, Mock<(...args: unknown[]) => unknown>> = Object.fromEntries(BOUND.map(name => [name, vi.fn<(...args: unknown[]) => unknown>(() => (name === 'openLogStream' ? stream() : { called: name }))]));
+  const runtime: typeof real = { ...real, ...spies };
+  return { runtime, spies, stream };
+}
+
+function copy(scope: { backend?: boolean; controller?: AbortController } = {}) {
+  const { controller = new AbortController(), backend } = scope;
+  const calls: RuntimeCalls = { calls: 0, failed: 0 };
+  const made = entry();
+  return { ...made, controller, calls, copy: contributorRuntime(CONTRIBUTOR, made.runtime, { signal: controller.signal, backend, calls }) as Record<string, (...args: unknown[]) => unknown> };
+}
+
+describe('the curated entry as a contributor sees it', () => {
+  it('never hands on the caller’s own options: a getter or a frozen object is read once, and what the entry receives holds the contributor as plain data', () => {
+    const { copy: seen, spies } = copy();
+    let reads = 0;
+    const tricky = { get pluginID() {
+      reads++;
+      return reads === 1 ? OWNER : 'another';
+    }, enabled: true };
+    seen.useConnectionReadiness(tricky);
+    seen.useConnectionReadiness(Object.freeze({ pluginID: OWNER }));
+    const [[first], [second]] = spies.useConnectionReadiness.mock.calls as Array<[Record<string, unknown>]>;
+    expect(reads).toBe(1);
+    expect(first).not.toBe(tricky);
+    for (const sent of [first, second]) {
+      expect(Object.getOwnPropertyDescriptor(sent, 'pluginID')).toMatchObject({ value: CONTRIBUTOR, writable: true });
+    }
+
+    expect(Object.getOwnPropertyDescriptor(tricky, 'pluginID')?.get).toBeTypeOf('function');
+  });
+
+  it('holds exactly the entry’s own names, each bound, passed or copied, and withholds the accessor of an owner’s native root', () => {
+    // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v1.test.ts`).
+    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, 'ErrorTypes', 'extensionRootOf'].sort());
+    const { copy: seen, runtime } = copy();
+    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, 'ErrorTypes'].sort());
+    for (const name of BOUND) {
+      expect(seen[name], name).not.toBe((runtime as unknown as Record<string, unknown>)[name]);
+    }
+
+    for (const name of PASSED) {
+      expect(seen[name], name).toBe((real as unknown as Record<string, unknown>)[name]);
+    }
+  });
+
+  it('leads nowhere from the copy to the entry: no prototype, no accessor of a native root, nothing the entry’s own', () => {
+    const { copy: seen } = copy();
+    const ours = Object.getOwnPropertyNames(seen);
+    expect(Object.getPrototypeOf(seen)).toBeNull();
+    expect(ours).not.toContain('extensionRootOf');
+    expect('extensionRootOf' in seen).toBe(false);
+    expect(seen.extensionRootOf).toBeUndefined();
+    expect(Reflect.get(seen, 'extensionRootOf')).toBeUndefined();
+    expect({ ...seen }.extensionRootOf).toBeUndefined();
+    const unbound = new Set(Object.values(real));
+    expect(Object.entries(seen).filter(([, value]) => unbound.has(value)).map(([name]) => name).sort()).toEqual(PASSED.slice().sort());
+  });
+
+  it('cannot be changed: no member replaced, added or removed, and no prototype set', () => {
+    const { copy: seen } = copy();
+    expect(Object.isFrozen(seen)).toBe(true);
+    expect(() => {
+      seen.useConnections = real.useConnections as never;
+    }).toThrow(TypeError);
+    expect(() => {
+      seen.extensionRootOf = real.extensionRootOf as never;
+    }).toThrow(TypeError);
+    expect(() => {
+      delete seen.useResources;
+    }).toThrow(TypeError);
+    expect(() => Object.setPrototypeOf(seen, real)).toThrow(TypeError);
+    expect(Object.getOwnPropertyDescriptor(seen, 'useConnections')?.writable).toBe(false);
+  });
+
+  it('gives a frozen copy of the error names, not the object that every plugin and the host share', () => {
+    const { copy: seen } = copy();
+    const names = seen.ErrorTypes as unknown as typeof real.ErrorTypes;
+    expect(names).toEqual(real.ErrorTypes);
+    expect(names).not.toBe(real.ErrorTypes);
+    expect(Object.isFrozen(names)).toBe(true);
+  });
+
+  it('answers nothing once its load is withdrawn: every call is refused with a sentence, counted, and reaches nothing', () => {
+    const { copy: seen, spies, controller, calls } = copy();
+    for (const name of BOUND) {
+      seen[name]({ connection: 'c' });
+    }
+
+    const before = BOUND.map(name => spies[name].mock.calls.length);
+    controller.abort();
+    for (const name of BOUND) {
+      expect(() => seen[name]({ connection: 'c' }), name).toThrow(WITHDRAWN);
+    }
+
+    expect(BOUND.map(name => spies[name].mock.calls.length)).toEqual(before);
+    expect([calls.calls, calls.failed]).toEqual([BOUND.length * 2, BOUND.length]);
+    expect(PASSED.every(name => typeof seen[name] === 'function')).toBe(true);
+  });
+
+  it('refuses every call of a plugin that has no backend, with the sentence that says so, and answers the helpers and a plugin that does not say', () => {
+    const none = copy({ backend: false });
+    for (const name of BOUND) {
+      expect(() => none.copy[name]({}), name).toThrow('It has no backend, so it has no data to read.');
+      expect(none.spies[name]).not.toHaveBeenCalled();
+    }
+
+    expect(none.copy.jsonToValue('x')).toEqual({ kind: 'string', value: 'x' });
+    for (const backend of [true, undefined]) {
+      const some = copy({ backend });
+      for (const name of BOUND) {
+        some.copy[name]({});
+        expect(some.spies[name], String(backend)).toHaveBeenCalledTimes(1);
+      }
+    }
+  });
+
+  it('closes the log streams it opened when its load ends, once, and a stream that cannot be closed costs no other its close', async () => {
+    const { copy: seen, spies, controller, stream } = copy();
+    const [a, b, c] = [stream(), stream(), stream()];
+    a.close.mockImplementation(() => {
+      throw new Error('cannot close');
+    });
+    b.close.mockImplementation(async () => Promise.reject(new Error('refused')));
+    for (const opened of [a, b, c]) {
+      spies.openLogStream.mockReturnValueOnce(opened);
+      seen.openLogStream({ connection: 'c' });
+    }
+
+    expect([a, b, c].map(({ close }) => close.mock.calls.length)).toEqual([0, 0, 0]);
+    controller.abort();
+    controller.abort();
+    await Promise.resolve();
+    expect([a, b, c].map(({ close }) => close.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it('counts every call of a hook, of a function a hook handed back and of openLogStream, keeps the latest by name and time, and counts the helpers as nothing', () => {
+    const { copy: seen, calls, spies } = copy();
+    spies.useConnectionReadiness.mockReturnValue({ connect: vi.fn() });
+    seen.useConnections({});
+    seen.useConnections({});
+    seen.openLogStream({ connection: 'c' });
+    expect(calls).toMatchObject({ calls: 3, failed: 0, last: { call: 'openLogStream' } });
+    const readiness = seen.useConnectionReadiness({ connectionID: 'c' }) as { connect: () => void };
+    readiness.connect();
+    for (const name of PASSED) {
+      seen[name]('x');
+    }
+
+    expect(calls).toMatchObject({ calls: 5, failed: 0, last: { call: 'useConnectionReadiness.connect' } });
+    expect(typeof calls.last?.at).toBe('number');
+  });
+
+  it('hands back one twin for each original function, which does what the original does until the load is withdrawn and then answers nothing', () => {
+    const { copy: seen, spies, controller } = copy();
+    const connect = vi.fn(() => 'connected');
+    spies.useConnectionReadiness.mockImplementation(() => ({ phase: 'connected', connect }));
+    const [first, second] = [seen.useConnectionReadiness({}), seen.useConnectionReadiness({})] as Array<{ connect: () => string }>;
+    expect(first.connect).toBe(second.connect);
+    expect(first.connect).not.toBe(connect);
+    expect(first.connect()).toBe('connected');
+    expect(connect).toHaveBeenCalledOnce();
+    controller.abort();
+    expect(() => first.connect()).toThrow(WITHDRAWN);
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
+  it('wraps a plain result as far as its members’ members, reads no member before the contributor does, and hands back what is not a plain object as it is', () => {
+    const { copy: seen, spies } = copy();
+    const task = vi.fn();
+    let reads = 0;
+    const resources = { refetch: task, deeper: { again: { task } }, get data() {
+      reads++;
+      return [task];
+    } };
+    const [list, error, when, map] = [[task], new Error('x'), new Date(0), new Map()];
+    spies.useResources.mockReturnValue({ resources, task, list, error, when, map });
+    const result = seen.useResources({}) as { resources: typeof resources; task: unknown; list: unknown; error: unknown; when: unknown; map: unknown };
+    expect(reads).toBe(0);
+    expect(result.task).not.toBe(task);
+    expect(result.resources.refetch).not.toBe(task);
+    expect(result.resources).toBe(result.resources);
+    expect(result.resources.deeper).toBe(resources.deeper);
+    expect(result.resources.data).toEqual([task]);
+    expect(reads).toBe(1);
+    expect([result.list, result.error, result.when, result.map]).toEqual([list, error, when, map]);
+    expect([result.list === list, result.error === error, result.when === when, result.map === map]).toEqual([true, true, true, true]);
+  });
+});

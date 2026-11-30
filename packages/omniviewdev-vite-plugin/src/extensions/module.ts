@@ -5,13 +5,15 @@ import ts from 'typescript';
 import { fail, type Role, type Watch } from './data';
 import { localFile, publishedTypes } from './resolve';
 
-const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit'];
+/** The curated runtime entry: a view or a feature reads its own plugin's data through it, and the host links the import to a copy bound to the contributor (A29). No other path of the runtime is allowed in either. */
+const runtime = '@omniviewdev/runtime/ui/v1';
+const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 
 /** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
 export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch): Promise<string> {
   const entry = realpathSync(path.join(root, 'src', role.source));
-  const allowed = new Set(role.source === 'views.tsx' ? productionViews : []);
+  const allowed = new Set(role.source === 'views.tsx' ? productionViews : [runtime]);
   if (development && role.source === 'views.tsx') {
     allowed.add('react/jsx-dev-runtime');
   }
@@ -24,7 +26,7 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
   function resolve(specifier: string, importer: string): string {
     const file = localFile(specifier, importer, root, options, false);
     if (path.dirname(file) === path.join(root, 'src') && roleEntries.includes(path.basename(file)) && file !== entry) {
-      fail(`${role.source}: cannot import another extension or page entry`);
+      fail(`${role.source}: cannot import another extension or page entry ('${specifier}')`);
     }
 
     return file;
@@ -41,6 +43,12 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
           const source = node.moduleSpecifier.text;
           if (allowed.has(source)) {
             publishedTypes(source, sf.fileName, options);
+            // The copy that the host links to this import has no accessor of the owner's native root (A29): refuse the name here, where a build says so, and not at run time with a TypeError.
+            const clause = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+            const named: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[] = clause && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) ? clause.elements : [];
+            if (source === runtime && named.some(element => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'extensionRootOf')) {
+              fail(`${role.source}: '${source}' gives a contribution no extensionRootOf: the handle of the owner's native root stays with the owner's own page`);
+            }
           } else {
             resolve(source, sf.fileName);
           }

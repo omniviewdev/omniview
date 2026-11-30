@@ -14,6 +14,8 @@ export type InstalledPlugin = {
   readonly hasPage?: boolean | null;
   readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
   readonly metadata: { readonly name: string; readonly version?: string };
+  /** What the plugin's process serves: `ui` alone, or none, is a plugin with no process. Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else. */
+  readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
 };
 

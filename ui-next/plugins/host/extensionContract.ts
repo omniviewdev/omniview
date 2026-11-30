@@ -15,6 +15,8 @@ export type ExtensionSource = {
   readonly version?: string;
   /** The host could not read the manifest of this load (`extension.error`): the source is refused with this sentence and `manifest` is not decoded. */
   readonly error?: string;
+  /** Whether the plugin has a process that serves data (any capability but `ui`), as the inventory says. A contribution's data calls are refused for one that has none; when the inventory does not say, the host is asked and answers. */
+  readonly backend?: boolean;
 };
 
 export type DeclaredExtensionPoint = {

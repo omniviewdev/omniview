@@ -4,6 +4,7 @@ import {
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
 import { line } from '../../shell/core/notices/text';
+import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
@@ -60,6 +61,10 @@ type Source = {
   refusal?: string;
   pending?: Promise<void>;
   prepared?: PreparedSource;
+  /** Ends when the window withdraws this load of the plugin (`contributorOf`): what runs for the contributor's code stops with it. */
+  readonly life: AbortController;
+  /** What the contributor's code asked of its runtime during this load (`backendCalls`). */
+  readonly calls: RuntimeCalls;
 };
 type Published = { readonly point: PreparedPoint; readonly source: Source };
 type Offered = { readonly edge: PreparedEdge; readonly source: Source };
@@ -177,6 +182,8 @@ export class ExtensionAuthority {
   readonly #placements = new Map<string, Set<Lease>>();
   readonly #demands = new WeakMap<ExtensionDemand, Demand>();
   #foreground?: Demand;
+  /** The loads that were withdrawn since the last refresh: their signals end once every demand bound to them is fenced. */
+  readonly #ending: AbortController[] = [];
   #selectedView?: Demand;
   #viewVisit = 0;
   readonly #updatedViews = new WeakMap<ExtensionDemand, { readonly visit: number; readonly committed: boolean }>();
@@ -243,7 +250,7 @@ export class ExtensionAuthority {
           }
         }
       } else {
-        source = { row: { ...row }, ordinaryReady: row.ordinaryReady, refused: false };
+        source = { row: { ...row }, ordinaryReady: row.ordinaryReady, refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
         this.#sources.set(row.id, source);
         if (row.error === undefined) {
           source.pending = this.#prepare(source);
@@ -305,6 +312,28 @@ export class ExtensionAuthority {
   /** Static catalogue data only. Absence, a declaration or an empty point is never an activation request. */
   declaredPoint(point: string): DeclaredExtensionPoint | undefined {
     return this.#points.get(point)?.point.info; 
+  }
+
+  /**
+   * The load of the contributor that a binding was issued from, as the contributor's own code sees it: a signal that ends when the window withdraws that load (a reload, an update, an uninstall, the window going), whether the plugin has a process to read data from, and the count of what it
+   * asks of its runtime. Nothing once the window no longer has that load.
+   */
+  contributorOf(binding: ExtensionBinding): RuntimeScope | undefined {
+    const source = this.#sources.get(binding.offer.slice(0, binding.offer.indexOf('/')));
+    return source?.prepared && source.row.generation === binding.contributorGeneration ? { signal: source.life.signal, backend: source.row.backend, calls: source.calls } : undefined;
+  }
+
+  /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): live, and published to nobody, as a time is. For the Extensions page, which reads it when it draws. Nothing for a plugin that has no source. */
+  backendCalls(id: string): Readonly<RuntimeCalls> | undefined {
+    return this.#sources.get(id)?.calls;
+  }
+
+  /** The runtime told the window that a read failed for this contributor's view (`ExtensionView` tells it under the contributor's name): counted for the load the binding was issued from, if the window still has it. */
+  countFailure(binding: ExtensionBinding): void {
+    const calls = this.contributorOf(binding)?.calls;
+    if (calls) {
+      calls.failed++;
+    }
   }
 
   point(point: string): readonly ExtensionBinding[] {
@@ -645,6 +674,8 @@ export class ExtensionAuthority {
   }
 
   #withdraw(source: Source, dirty: Set<string>): void {
+    this.#ending.push(source.life);
+
     if (!source.prepared) {
       return;
     }
@@ -799,6 +830,11 @@ export class ExtensionAuthority {
     // All affected rows and signals' authority are fenced before even the first reentrant abort listener or subscriber.
     for (const controller of abort) {
       controller.abort();
+    }
+
+    // The loads that ended come last: what ran for them is stopped once every demand bound to them is fenced.
+    for (const life of this.#ending.splice(0)) {
+      life.abort();
     }
 
     // What was recorded of a binding that is gone is dropped once every demand is fenced: a listener of the records must never come before the fence.

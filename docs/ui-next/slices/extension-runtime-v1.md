@@ -273,6 +273,18 @@ let that provider (or any owner panel, connection or navigation context) reach t
 Theme and kit presentation can be shared; a contributed kit `Link` must neither emit an
 owner-scoped href nor navigate as the owner. Use local view controls for graph/table drill-in.
 
+The one thing that a Body may reach beyond its props is its **own** plugin's data (A29): its import of
+`@omniviewdev/runtime/ui/v1` is linked to a copy made for that load of the contributor
+([`extensionRuntime.ts`](../../../ui-next/plugins/host/extensionRuntime.ts)), never to the entry that the
+owners' pages share, in which every plugin ID is the contributor's. The Body is rendered with the window's
+query cache (its keys start with that plugin ID) and with **no** plugin context, so an ancestor's plugin ID
+cannot take the place of the forced one. A call after the load was withdrawn is refused (so is a function a hook
+handed back, such as `connect` or `refetch`), a log stream it opened is closed with the load, and a plugin with no
+process has nothing to call: the host says so in the sentence that attributes the failure (`It has no backend, so
+it has no data to read.`). The host counts each load's calls, its refusals and the failed reads that the runtime tells
+the activity centre of (shown there under the contributor's name), and the latest call: `ExtensionAuthority.backendCalls`,
+which the Extensions page (EX5b) is to show. It records nothing else of them.
+
 Deselect, hide, lose authority or change object incarnation: unmount the Body and fence its reads.
 On loss of the selected row return to the last valid owner subtab, else the owner's default.
 Restore focus there if the removed panel held it. A remembered in-window choice may restore only
