@@ -50,7 +50,7 @@
   "scripts": {
     "generate": "node scripts/generate.ts",
     "generate:check": "node scripts/generate.ts --check",
-    "build": "pnpm run generate && vite build && tsc -p tsconfig.build.json && node scripts/check-dist.ts",
+    "build": "pnpm run generate && vite build && node scripts/build-declarations.ts && node scripts/check-dist.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "vitest run",

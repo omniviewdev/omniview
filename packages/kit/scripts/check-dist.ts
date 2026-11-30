@@ -1,5 +1,6 @@
 /**
- * Run after the build: what the package ships must be what the package says it ships.
+ * Run after the build: what the package ships must be what the package says it ships. It reads the directory the build wrote to, which is `dist` unless a
+ * managed workspace stages it elsewhere (`outputDirectory`); the messages name the path the package ships.
  *
  *   - `exports` holds exactly `.`, `./examples` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
@@ -15,10 +16,14 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
+import { outputDirectory } from './outputDirectory.ts';
 import { checkPublished, type PublishedManifest } from './published.ts';
 import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from './stylesheet.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = outputDirectory(root);
+/** `dist/x`, or `./dist/x` as the manifest names it, is `x` in the directory this build wrote to. */
+const inDist = (target: string): string => path.join(dist, target.replace(/^(?:\.\/)?dist\//, ''));
 const problems: string[] = [];
 
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
@@ -36,10 +41,10 @@ const targets = [
 ];
 for (const target of targets) {
   assert.equal(typeof target, 'string');
-  await stat(path.join(root, target as string)).catch(() => problems.push(`exports target ${String(target)} does not exist`));
+  await stat(inDist(target as string)).catch(() => problems.push(`exports target ${String(target)} does not exist`));
 }
 
-const entries = await readdir(path.join(root, 'dist'), { recursive: true });
+const entries = await readdir(dist, { recursive: true });
 for (const entry of entries.filter((name) => name.endsWith('.map'))) {
   problems.push(`dist/${entry} ships a source map`);
 }
@@ -50,7 +55,7 @@ const scripts = [
   { file: 'dist/examples.js', external: ['@omniviewdev/kit'] },
 ];
 for (const { file, external } of scripts) {
-  const script = await readFile(path.join(root, file), 'utf8');
+  const script = await readFile(inDist(file), 'utf8');
   // Any script that renders JSX went through the React Compiler (an empty registry has no component to compile).
   if (script.includes('react/jsx-runtime') && !script.includes('react/compiler-runtime')) {
     problems.push(`${file} was not compiled by the React Compiler`);
@@ -67,19 +72,19 @@ for (const { file, external } of scripts) {
   }
 }
 
-const declarations = await readFile(path.join(root, 'dist/index.d.ts'), 'utf8');
+const declarations = await readFile(inDist('dist/index.d.ts'), 'utf8');
 if (/\.css['"]/.test(declarations)) {
   problems.push('dist/index.d.ts imports CSS; declarations must be plain TypeScript');
 }
 
 // The plugin-facing entry carries no example: plugins load it as a singleton, and an example is never API.
-const rootScript = await readFile(path.join(root, 'dist/index.js'), 'utf8');
+const rootScript = await readFile(inDist('dist/index.js'), 'utf8');
 const rootExports = (/^export \{([^}]*)\};?\s*$/m.exec(rootScript)?.[1] ?? '').split(',').map((entry) => entry.trim().split(/\s+as\s+/).at(-1));
 if (rootExports.includes('examples') || /^export[^;]*\bexamples\b[^;]*;/m.test(declarations) || /kit\/examples|\.examples/.test(rootScript)) {
   problems.push('the root entry carries an example; examples belong to the "./examples" entry only');
 }
 
-const css = await readFile(path.join(root, 'dist/styles.css'), 'utf8');
+const css = await readFile(inDist('dist/styles.css'), 'utf8');
 const order = declaredLayerOrder(await readFile(path.join(root, 'src/styles/layers.css'), 'utf8'));
 problems.push(...checkStylesheet(css, order));
 const defined = definedTokens(css);
@@ -99,7 +104,7 @@ const fontManifest = JSON.parse(await readFile(path.join(root, 'fonts/manifest.j
 const named = fontFiles(css);
 assert.deepEqual(named, fontManifest.faces.map((face) => face.file).sort(), 'the stylesheet must name exactly the fonts of fonts/manifest.json');
 for (const face of fontManifest.faces) {
-  const shipped = await readFile(path.join(root, 'dist/fonts', face.file)).catch(() => undefined);
+  const shipped = await readFile(inDist(`dist/fonts/${face.file}`)).catch(() => undefined);
   if (shipped === undefined) {
     problems.push(`dist/fonts/${face.file} does not exist`);
   } else if (createHash('sha256').update(shipped).digest('hex') !== face.sha256) {
