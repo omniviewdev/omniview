@@ -26,7 +26,7 @@ A **point** is a place an owner publishes. An **outlet** places it in a live vie
 | Role | File | Imports |
 |---|---|---|
 | Owner's contract publisher | A small npm package, packed on its own | Value builders from `@omniviewdev/runtime/ui/extensions/v1`; the points are its named root exports. |
-| Owner's page author | The owner's `ui/src/entry.ts` and page hooks | The points; the pure outlet builders `outlet`, `tabOutlet`, `menuOutlet`; `extensionRootOf` from `@omniviewdev/runtime/ui/v1`, **in owner code only**. |
+| Owner's page author | The owner's `ui/src/entry.ts` and page hooks | The points; the pure outlet builders `outlet`, `tabOutlet`, `menuOutlet`; `extensionRootOf` and `pluginData` (the owner's own saved data) from `@omniviewdev/runtime/ui/v1`, **in owner code only**. |
 | Owner's descriptor | `ui/src/extension.ts` | `definePlugin({ id, points })` with the points imported from the package root. |
 | Contributor's descriptor | `ui/src/extension.ts` | The points from the owner's package root, exact version; the `define*` offer builders. No owner page or backend import. |
 | Features | `ui/src/features.ts` | Types only from the SDK; `@omniviewdev/runtime/ui/v1` and nothing else of the runtime. |
@@ -233,7 +233,7 @@ A view or feature that imports `@omniviewdev/runtime/ui/v1` is not linked to the
 - every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`) and `openLogStream`'s `request.plugin` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
 - `listConnections({ plugin? })` is `useConnections` for code that is not a component (a command): asked once, as your plugin;
 - the pure helpers (`isCancelledError`, `jsonToValue`, `parseAppError`, `valueToJSON`) and a frozen `ErrorTypes` are passed through;
-- `extensionRootOf` is absent, and a build that imports it is refused by name. The owner's connection ID is a fact only when its point publishes it;
+- `extensionRootOf` is absent, and a build that imports it is refused by name. `pluginData` (an owner's own saved data) is absent too: the packager does not refuse its import, and a call of it fails in your view, which its boundary contains. The owner's connection ID is a fact only when its point publishes it;
 - a plugin with no backend (the capability `ui` alone) has nothing to read: the call fails with "It has no backend, so it has no data to read.", which the host attributes to your offer;
 - when your load is withdrawn (reload, update, uninstall, the window going) the copy answers "Its load was withdrawn, so it can read nothing more.", so does every function a hook handed you (`connect`, `retry`, `refresh`, `refetch`), and a log stream you opened is closed. A view that merely unmounts keeps no hook running; close a stream you opened in the effect that opened it;
 - the host counts your calls per load (how many, how many were refused or failed, the latest by name and time) for the Extensions page. A failure a hook hands you as state (`error`, `phase: 'error'`) is yours to show and is not counted.

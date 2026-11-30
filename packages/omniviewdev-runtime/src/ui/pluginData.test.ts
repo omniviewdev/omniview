@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Told = { readonly data: unknown };
 const host = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ const store = () => pluginData({ pluginID: 'acme', key: `pins-${String(++keys)}`
 const settled = async (target: PluginData, phase: string) => vi.waitFor(() => expect(target.getSnapshot().phase).toBe(phase));
 
 beforeEach(() => {
+  revisions = 0;
   stored = { value: null, revision: '' };
   told = [];
   reconnected = [];
@@ -50,7 +51,6 @@ beforeEach(() => {
   offEvent.mockReset();
   offReconnect.mockReset();
 });
-afterEach(() => vi.restoreAllMocks());
 
 describe('pluginData', () => {
   it('reads when the first subscriber arrives, once for all of them, and is one store for each plugin and key', async () => {
@@ -69,7 +69,10 @@ describe('pluginData', () => {
     await settled(first, 'ready');
     expect(host.snapshot).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`);
     expect(first.getSnapshot()).toEqual({ phase: 'ready', value: { pins: ['a'] }, revision: 'r1' });
-    expect(first.getSnapshot()).toBe(first.getSnapshot());
+    // A read that finds what the store holds changes nothing and tells nobody.
+    const held = first.getSnapshot();
+    await first.refresh();
+    expect(first.getSnapshot()).toBe(held);
     expect(listener).toHaveBeenCalledTimes(1);
     stop();
     stopSecond();
@@ -93,10 +96,14 @@ describe('pluginData', () => {
     expect(host.swap).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`, '', { count: 1 });
     expect(target.getSnapshot()).toEqual({ phase: 'ready', value: { count: 1 }, revision: 'r1' });
 
-    const failure = new Error('the host could not write');
-    host.swap.mockRejectedValueOnce(failure);
-    expect(await target.swap('r1', { count: 2 })).toEqual({ kind: 'failed', error: failure });
-    expect(target.getSnapshot()).toEqual({ phase: 'ready', value: { count: 1 }, revision: 'r1' });
+    // A write that failed half way: the host answers an error and holds the value all the same, and the store says what the host holds.
+    const failure = new Error('the host could not finish');
+    host.swap.mockImplementationOnce(async () => {
+      write({ count: 2 });
+      throw failure;
+    });
+    expect(await target.swap('r1', { count: 3 })).toEqual({ kind: 'failed', error: failure });
+    expect(target.getSnapshot()).toEqual({ phase: 'ready', value: { count: 2 }, revision: 'r2' });
     stop();
   });
 
@@ -134,13 +141,14 @@ describe('pluginData', () => {
     stop();
   });
 
-  it('reads again when the host tells of its key and when the events connection comes back, hears nothing of another key, and lets go with its last subscriber', async () => {
+  it('listens before it first reads, reads again when the host tells of its key and when the events connection comes back, hears nothing of another key, and lets go with its last subscriber', async () => {
     const target = store();
     const listener = vi.fn();
     const stop = target.subscribe(listener);
     await settled(target, 'ready');
     expect(host.on).toHaveBeenCalledExactlyOnceWith('plugin/data/changed', expect.any(Function));
     expect(host.reconnect).toHaveBeenCalledOnce();
+    expect(host.on.mock.invocationCallOrder[0]).toBeLessThan(host.snapshot.mock.invocationCallOrder[0]!);
 
     write('from another window');
     for (const data of [{ pluginID: 'acme', key: 'other' }, { pluginID: 'beta', key: `pins-${String(keys)}` }, null, undefined, 'acme', {}]) tell(data);

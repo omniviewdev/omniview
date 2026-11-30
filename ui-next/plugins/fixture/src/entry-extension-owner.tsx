@@ -209,7 +209,9 @@ async function press(store: PluginData): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const held = store.getSnapshot();
     const next = (typeof held.value === 'number' ? held.value : 0) + 1;
-    if ((await store.swap(held.revision, next)).kind !== 'conflict') return;
+    if ((await store.swap(held.revision, next)).kind !== 'conflict') {
+      return;
+    }
   }
 }
 
@@ -219,7 +221,13 @@ function LobbyPresses({ store }: { readonly store: PluginData }) {
   return (
     <Stack gap={8}>
       <Notice live="status">{`Presses: ${count}`}</Notice>
-      <Button onClick={() => void press(store)}>Press</Button>
+      <Button
+        onClick={() => {
+          void press(store);
+        }}
+      >
+        Press
+      </Button>
     </Stack>
   );
 }

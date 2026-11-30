@@ -497,6 +497,46 @@ export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 
 // @public
 export function parseAppError(error: unknown): AppError;
 
+// @public
+export interface PluginData {
+    readonly getSnapshot: () => PluginDataSnapshot;
+    readonly refresh: () => Promise<void>;
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly swap: (expectedRevision: string, value: unknown) => Promise<PluginDataSwap>;
+}
+
+// @public
+export function pluginData(input: PluginDataOptions): PluginData;
+
+// @public
+export interface PluginDataOptions {
+    readonly key: string;
+    readonly pluginID: string;
+}
+
+// @public
+export type PluginDataPhase = 'loading' | 'ready' | 'error';
+
+// @public
+export interface PluginDataSnapshot {
+    readonly phase: PluginDataPhase;
+    readonly revision: string;
+    readonly value: unknown;
+}
+
+// @public
+export type PluginDataSwap = {
+    readonly kind: 'swapped';
+} | {
+    readonly kind: 'conflict';
+} | {
+    readonly kind: 'refused';
+    readonly reason: 'not-json' | 'too-large';
+} | {
+    readonly kind: 'failed';
+    readonly error: unknown;
+};
+
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
 

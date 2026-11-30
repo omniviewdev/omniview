@@ -575,7 +575,9 @@ func main() {
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 	toolsController := tools.NewController(log, resourceBoundary)
 
-	dataController := data.NewController(log, stateDir)
+	dataController := data.NewController(log, stateDir, func(change data.Changed) {
+		app.Event.Emit(data.ChangedEvent, change)
+	})
 
 	// Initialize per-plugin log manager for capturing plugin process stderr.
 	// Created here so it can be bound to Wails for UI access.

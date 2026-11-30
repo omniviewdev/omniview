@@ -72,6 +72,7 @@ describe('the curated entry as a contributor sees it', () => {
       expect(Reflect.get(seen, name), name).toBeUndefined();
       expect({ ...seen }[name], name).toBeUndefined();
     }
+
     const unbound = new Set(Object.values(real));
     expect(Object.entries(seen).filter(([, value]) => unbound.has(value)).map(([name]) => name).sort()).toEqual(PASSED.slice().sort());
   });
@@ -87,6 +88,7 @@ describe('the curated entry as a contributor sees it', () => {
         seen[name] = (real as unknown as Record<string, never>)[name]!;
       }, name).toThrow(TypeError);
     }
+
     expect(() => {
       delete seen.useResources;
     }).toThrow(TypeError);

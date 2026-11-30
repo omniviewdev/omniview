@@ -27,6 +27,15 @@ type Snapshot struct {
 	Revision string `json:"revision"`
 }
 
+// ChangedEvent is what the host tells every window after a write changed a key of a plugin's data. A window that shows the key reads it again.
+const ChangedEvent = "plugin/data/changed"
+
+// Changed names the key that a successful write changed. It holds no value: the window asks the store for it.
+type Changed struct {
+	PluginID string `json:"pluginID"`
+	Key      string `json:"key"`
+}
+
 // Controller provides a JSON key-value store for plugins to persist arbitrary data.
 // Each key is stored as a separate JSON file under <stateRoot>/plugins/{pluginID}/data/.
 type Controller interface {
@@ -43,9 +52,10 @@ type Controller interface {
 var _ Controller = (*controller)(nil)
 
 type controller struct {
-	mu     sync.Mutex
-	logger logging.Logger
-	state  PluginDataState
+	mu      sync.Mutex
+	logger  logging.Logger
+	state   PluginDataState
+	changed func(Changed)
 }
 
 // PluginDataState is the app state surface the controller needs.
@@ -60,10 +70,23 @@ type PluginDataState interface {
 // CompareAndSwap) create plugin data directories on demand; reads (Get,
 // GetSnapshot, Keys) only open directories that already exist, so a missing
 // directory reads as an empty store.
-func NewController(logger logging.Logger, state PluginDataState) Controller {
+//
+// changed is told of every key that a successful write changed (a swap that
+// was refused, a delete of nothing and a failed write change none), once the
+// write is committed and the store is free again, so that a window reads the new
+// value and a slow window never holds up the next write. It may be nil.
+func NewController(logger logging.Logger, state PluginDataState, changed func(Changed)) Controller {
 	return &controller{
-		logger: logger.Named("DataController"),
-		state:  state,
+		logger:  logger.Named("DataController"),
+		state:   state,
+		changed: changed,
+	}
+}
+
+// tell passes a changed key on. The callers run it after they have released mu.
+func (c *controller) tell(pluginID, key string) {
+	if c.changed != nil {
+		c.changed(Changed{PluginID: pluginID, Key: key})
 	}
 }
 
@@ -132,14 +155,25 @@ func (c *controller) read(pluginID, key string) (any, []byte, error) {
 	return value, data, nil
 }
 
-func (c *controller) Set(pluginID, key string, value any) error {
+func (c *controller) Set(pluginID, key string, value any) (err error) {
+	// Registered before the lock is taken, so it runs after the lock is released.
+	defer func() {
+		if err == nil {
+			c.tell(pluginID, key)
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.write(pluginID, key, value)
 }
 
 // CompareAndSwap writes only when expectedRevision matches the current raw JSON.
-func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
+func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (swapped bool, err error) {
+	defer func() {
+		if swapped {
+			c.tell(pluginID, key)
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, data, err := c.read(pluginID, key)
@@ -191,6 +225,12 @@ func (c *controller) write(pluginID, key string, value any) error {
 }
 
 func (c *controller) Delete(pluginID, key string) error {
+	removed := false
+	defer func() {
+		if removed {
+			c.tell(pluginID, key)
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	logger := c.logger.With(logging.Any("pluginID", pluginID), logging.Any("key", key))
@@ -207,6 +247,7 @@ func (c *controller) Delete(pluginID, key string) error {
 		return err
 	}
 
+	removed = true
 	return nil
 }
 

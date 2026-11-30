@@ -202,6 +202,12 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // the Settings page of its own plugin, and no other. A contributor never reaches them (decision A29): a contributed view is given its `input` (and `related`), a card and an information item their input and a signal, and a command its `CommandContextV1` (`signal`, `openPage` for the contributor's own pages, in the
 // background, and `copyText`); the page context is made in one place, for the owner's Body. `openPage` is bounded as a command's is (at most 16 parameters, each name and value at most 1,024 characters) and opens at most 8 new tabs from one page in any second: a page that loops opens a handful and is told once in the console, and a call beyond either bound is ignored.
 //
+// A plugin's own saved data (LH2) is minor, and it is not a member of the contribution: it is a NEW NAME of the curated runtime entry a bundle imports (`../loader/specifiers.ts`), `pluginData({ pluginID, key })` of `@omniviewdev/runtime/ui/v1`, which gives a store of one JSON value under a key of the
+// plugin's own saved data in the host (`{ subscribe, getSnapshot, swap, refresh }`: read on the first subscriber, written by compare-and-swap on the revision that was read, and read again when the host tells every window `plugin/data/changed` or the events connection comes back). (1) Nothing that exists is
+// removed, renamed or given another meaning: the entry has one name more, and the host's data service, which the store is made of, has no new method. (2) Every bundle written before it is admitted and drawn as before: a bundle that never imports the name is unchanged. (3) Rule (3) turns round, as for
+// `ctx.panel`: there is nothing in the artifact for an older admission to refuse, and a host that predates the name has an entry without it, so a plugin that needs it tests for it (`typeof pluginData === 'function'`) and hides what depends on it, and is never drawn wrong. A contributor never has it: the
+// copy of the entry that the host links to a contribution leaves the name out (`../host/extensionRuntime.ts`). Any plugin's code can name another plugin's ID, because the host's data service does not check who asks: accepted, and minimisation only (R10, docs/ui-next/decisions.md).
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
