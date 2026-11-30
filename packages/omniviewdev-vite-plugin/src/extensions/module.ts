@@ -8,6 +8,11 @@ import { localFile, publishedTypes } from './resolve';
 /** The curated runtime entry: a view or a feature reads its own plugin's data through it, and the host links the import to a copy bound to the contributor (A29). No other path of the runtime is allowed in either. */
 const runtime = '@omniviewdev/runtime/ui/v1';
 const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
+/** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
+const withheldNames: Readonly<Record<string, string>> = {
+  extensionRootOf: 'the handle of the owner\'s native root stays with the owner\'s own page',
+  pluginData: 'a plugin\'s own saved data stays with the plugin\'s own pages',
+};
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 
 /** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
@@ -43,11 +48,13 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
           const source = node.moduleSpecifier.text;
           if (allowed.has(source)) {
             publishedTypes(source, sf.fileName, options);
-            // The copy that the host links to this import has no accessor of the owner's native root (A29): refuse the name here, where a build says so, and not at run time with a TypeError.
+            // The copy that the host links to this import leaves those names out: refuse them here, where a build says so, and not at run time with a TypeError.
             const clause = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
             const named: ReadonlyArray<ts.ImportSpecifier | ts.ExportSpecifier> = clause && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) ? clause.elements : [];
-            if (source === runtime && named.some(element => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'extensionRootOf')) {
-              fail(`${role.source}: '${source}' gives a contribution no extensionRootOf: the handle of the owner's native root stays with the owner's own page`);
+            const refused = source === runtime ? named.find(element => !element.isTypeOnly && Object.hasOwn(withheldNames, (element.propertyName ?? element.name).text)) : undefined;
+            if (refused) {
+              const name = (refused.propertyName ?? refused.name).text;
+              fail(`${role.source}: '${source}' gives a contribution no ${name}: ${withheldNames[name]}`);
             }
           } else {
             resolve(source, sf.fileName);

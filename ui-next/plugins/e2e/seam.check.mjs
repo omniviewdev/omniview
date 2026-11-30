@@ -206,6 +206,8 @@
 //      The contributor's three COMMANDS (EX8) are in the menus of the owner's list of tasks, which hold nothing else of the contributor: a held command is offered disabled while it runs and is told, as the contributor's notice, the facts of the row or the header it was chosen in and what the contributor's own backend serves; the one that refuses is an error notice and an error of Problems;
 //      the destructive one asks in the host's dialog first (Cancel runs nothing and tells nothing, the verb runs it); a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire (SEAM_SHOTS=<dir> writes `extensions-command-busy`, `-result` and `-dialog` for the engine).
 //      The owner's lobby, a custom page read in no connection, has the three open verbs of a page (LH1): "Settings" opens Settings on the owner's own page (its process declares one setting), "Open page" opens the owner's `note` page with its parameter in the tab on screen, and "New window" says the host's sentence in a browser, which has one window, and opens no tab. Server mode only: the native Settings window and a new window are not run.
+//      The owner's own SAVED DATA (LH2, step 9; the fixture's `LobbyPresses`): the owner's lobby counts its presses in a key of its own store through `pluginData` of the curated runtime entry. A press says 1, a page that is loaded again says 1 (the host holds the count, the page does not), and a second window, a second page of the host opened afterwards and
+//      never loaded again, says 2 after a press in the first: the host told every window `plugin/data/changed` and the second window read the key again. The contributor's copy of the entry has no such name (the unit test of `extensionRuntime.ts` holds it). Controls: `presses-saved`, `presses-kept`, `presses-follow`, each hiding the readout of the window it reads.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -577,6 +579,9 @@ const EXTENSIONS_CONTROLS = {
   'command-names-told': /the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it/,
   'command-withdrawn': /a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire/,
   'command-gone': /after the uninstall the menu of a task's row and the header menu hold the owner's items alone/,
+  'presses-saved': /a press in the owner's lobby is kept by the host through the owner's own saved data: the lobby says 1/,
+  'presses-kept': /after the page is loaded again the owner's lobby still says 1: the count is in the host's store and not in the page/,
+  'presses-follow': /a second window follows a press made in the first with no reload: it says 2 and is the page that was never loaded again/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -14836,6 +14841,7 @@ async function checkExtensions(browser, engine, binary, work) {
   };
   const [OWNER, PEER] = [EXTENSION_OWNER_ID, EXTENSION_PEER_ID];
   let page;
+  let lobbyWindow;
   try {
     page = await freshPage(browser, host.base);
     PAGE_LABELS.set(page, "the window of scenario x, opened at the extension owner's list");
@@ -16178,11 +16184,61 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([await refusal().count(), (await problemRows()).filter(NO_BACKEND_ROW).length], [1, 1], `${engine}: a contributor with no backend is told so, by the host, in the tab and in Problems`),
     );
     if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    // 9. THE OWNER'S SAVED DATA (LH2): the owner's lobby counts its presses in a key of its own store, through `pluginData` of `@omniviewdev/runtime/ui/v1` (a name the contributor's copy of the entry does not have). A press is kept by the host: the lobby says 1, says 1 after the page is loaded
+    // again, and a second window, a second page of the host that is opened afterwards and never loaded again, follows a press made in the first: the host tells every window `plugin/data/changed` and the window reads the key again.
+    const lobbyReadout = (target) => target.getByRole('status').filter({ hasText: /^Presses: / });
+    const lobbySays = async (target) => lobbyReadout(target).allTextContents();
+    const lobbySaying = async (target, words) => waitUntil(`the lobby to say ${words}`, async () => JSON.stringify(await lobbySays(target)) === JSON.stringify([words]), 30_000);
+    const lobbyPress = async () => page.getByRole('button', { name: 'Press', exact: true }).click();
+    /** The readout's perturbation, by its markup: a locator by role stops finding an element that the perturbation took out of the accessibility tree. */
+    const lobbyHidden = (target) => hiding(target.locator('[role="status"]:visible', { hasText: /^Presses: / }));
+    await open(page, host.base, `#/${OWNER}/lobby`);
+    await lobbySaying(page, 'Presses: 0');
+    await page.evaluate(() => {
+      window.__lobbyLoad = 'before';
+    });
+    await lobbyPress();
+    await lobbySaying(page, 'Presses: 1');
+    const savedHidden = lobbyHidden(page);
+    await asserting('presses-saved', savedHidden.perturb, savedHidden.undo, async () => assert.deepEqual(await lobbySays(page), ['Presses: 1'], `${engine}: a press in the owner's lobby is kept by the host through the owner's own saved data: the lobby says 1`));
+    // The page is loaded again: `/` has no fragment, so going there is a load of a new document (a hash change would keep this one), and the lobby is asked for again. The load cuts the calls the old document has in flight (its own read after the press), which an engine reports as a page error
+    // ("due to access control checks" in WebKit): it is the page's going away and not the lobby's, so it is the one kind of error that this load may add, and any other still fails the scenario.
+    const beforeLoad = errors.length;
+    await open(page, host.base);
+    await open(page, host.base, `#/${OWNER}/lobby`);
+    await lobbySaying(page, 'Presses: 1');
+    errors.splice(beforeLoad, errors.length - beforeLoad, ...errors.slice(beforeLoad).filter((message) => !CUT_BY_A_RELOAD.test(message)));
+    const keptHidden = lobbyHidden(page);
+    await asserting(
+      'presses-kept',
+      keptHidden.perturb,
+      keptHidden.undo,
+      async () => assert.deepEqual([await lobbySays(page), await page.evaluate(() => window.__lobbyLoad)], [['Presses: 1'], undefined], `${engine}: after the page is loaded again the owner's lobby still says 1: the count is in the host's store and not in the page`),
+    );
+    lobbyWindow = await freshPage(browser, host.base);
+    PAGE_LABELS.set(lobbyWindow, "the second window of scenario x, opened at the owner's lobby and never loaded again");
+    lobbyWindow.on('pageerror', (error) => errors.push(error.message));
+    await open(lobbyWindow, host.base, `#/${OWNER}/lobby`);
+    await lobbySaying(lobbyWindow, 'Presses: 1');
+    await lobbyWindow.evaluate(() => {
+      window.__lobbyWindow = 'second';
+    });
+    await lobbyPress();
+    await lobbySaying(page, 'Presses: 2');
+    await lobbySaying(lobbyWindow, 'Presses: 2');
+    const followedHidden = lobbyHidden(lobbyWindow);
+    await asserting(
+      'presses-follow',
+      followedHidden.perturb,
+      followedHidden.undo,
+      async () => assert.deepEqual([await lobbySays(lobbyWindow), await lobbyWindow.evaluate(() => window.__lobbyWindow)], [['Presses: 2'], 'second'], `${engine}: a second window follows a press made in the first with no reload: it says 2 and is the page that was never loaded again`),
+    );
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
     verdict(engine);
   } finally {
     if (page !== undefined && !page.isClosed()) await page.close();
+    if (lobbyWindow !== undefined && !lobbyWindow.isClosed()) await lobbyWindow.close();
     host.child.kill();
     await untilExited(exited);
   }

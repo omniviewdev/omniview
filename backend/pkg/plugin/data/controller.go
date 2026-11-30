@@ -1,6 +1,7 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,6 +28,38 @@ type Snapshot struct {
 	Revision string `json:"revision"`
 }
 
+// maxValueBytes is the most that CompareAndSwap stores under a key: 8 MiB of the value's compact JSON text. It is a limit of the host's own, to keep one write from filling memory and disk, and it is
+// deliberately far above the 512 KiB that the runtime's pluginData refuses a value at before it asks: the previous UI's usePluginData writes its functional updates through CompareAndSwap, and what it
+// stores there (folder images as data URLs) can pass 512 KiB. Set is not bounded, for the same reason. Tighten both when the previous UI is removed.
+const maxValueBytes = 8 * 1024 * 1024
+
+// ErrValueTooLarge is what CompareAndSwap answers for a value over maxValueBytes. Nothing is written.
+var ErrValueTooLarge = errors.New("the value is over the 8 MiB that the host's plugin data holds under one key")
+
+// checkSize refuses a value whose compact JSON text is over maxValueBytes. HTML is not escaped, so the count is the one a page's JSON.stringify makes.
+func checkSize(value any) error {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return err
+	}
+	// Encode ends the text with a newline.
+	if text.Len()-1 > maxValueBytes {
+		return ErrValueTooLarge
+	}
+	return nil
+}
+
+// ChangedEvent is what the host tells every window after a write changed a key of a plugin's data. A window that shows the key reads it again.
+const ChangedEvent = "plugin/data/changed"
+
+// Changed names the key that a successful write changed. It holds no value: the window asks the store for it.
+type Changed struct {
+	PluginID string `json:"pluginID"`
+	Key      string `json:"key"`
+}
+
 // Controller provides a JSON key-value store for plugins to persist arbitrary data.
 // Each key is stored as a separate JSON file under <stateRoot>/plugins/{pluginID}/data/.
 type Controller interface {
@@ -43,9 +76,10 @@ type Controller interface {
 var _ Controller = (*controller)(nil)
 
 type controller struct {
-	mu     sync.Mutex
-	logger logging.Logger
-	state  PluginDataState
+	mu      sync.Mutex
+	logger  logging.Logger
+	state   PluginDataState
+	changed func(Changed)
 }
 
 // PluginDataState is the app state surface the controller needs.
@@ -60,10 +94,23 @@ type PluginDataState interface {
 // CompareAndSwap) create plugin data directories on demand; reads (Get,
 // GetSnapshot, Keys) only open directories that already exist, so a missing
 // directory reads as an empty store.
-func NewController(logger logging.Logger, state PluginDataState) Controller {
+//
+// changed is told of every key that a successful write changed (a swap that
+// was refused, a delete of nothing and a failed write change none), once the
+// write is committed and the store is free again, so that a window reads the new
+// value and a slow window never holds up the next write. It may be nil.
+func NewController(logger logging.Logger, state PluginDataState, changed func(Changed)) Controller {
 	return &controller{
-		logger: logger.Named("DataController"),
-		state:  state,
+		logger:  logger.Named("DataController"),
+		state:   state,
+		changed: changed,
+	}
+}
+
+// tell passes a changed key on. The callers run it after they have released mu.
+func (c *controller) tell(pluginID, key string) {
+	if c.changed != nil {
+		c.changed(Changed{PluginID: pluginID, Key: key})
 	}
 }
 
@@ -133,13 +180,32 @@ func (c *controller) read(pluginID, key string) (any, []byte, error) {
 }
 
 func (c *controller) Set(pluginID, key string, value any) error {
+	if err := c.set(pluginID, key, value); err != nil {
+		return err
+	}
+	c.tell(pluginID, key)
+	return nil
+}
+
+func (c *controller) set(pluginID, key string, value any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.write(pluginID, key, value)
 }
 
-// CompareAndSwap writes only when expectedRevision matches the current raw JSON.
+// CompareAndSwap writes only when expectedRevision matches the current raw JSON, and only a value of at most maxValueBytes.
 func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
+	if err := checkSize(value); err != nil {
+		return false, err
+	}
+	swapped, err := c.compareAndSwap(pluginID, key, expectedRevision, value)
+	if swapped {
+		c.tell(pluginID, key)
+	}
+	return swapped, err
+}
+
+func (c *controller) compareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, data, err := c.read(pluginID, key)
@@ -191,23 +257,32 @@ func (c *controller) write(pluginID, key string, value any) error {
 }
 
 func (c *controller) Delete(pluginID, key string) error {
+	removed, err := c.remove(pluginID, key)
+	if removed {
+		c.tell(pluginID, key)
+	}
+	return err
+}
+
+// remove reports whether it removed a file: a delete of a key that is not there changes nothing.
+func (c *controller) remove(pluginID, key string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	logger := c.logger.With(logging.Any("pluginID", pluginID), logging.Any("key", key))
 
 	root, err := c.state.PluginData(pluginID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = root.Remove(key + ".json"); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return false, nil
 		}
 		logger.Errorw(context.Background(), "failed to delete data file", "error", err)
-		return err
+		return false, err
 	}
 
-	return nil
+	return true, nil
 }
 
 func (c *controller) Keys(pluginID string) ([]string, error) {

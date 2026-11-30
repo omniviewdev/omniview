@@ -16,7 +16,7 @@
 //      older host's entry lacks the name and a plugin that imports it gets `undefined`, so a plugin that needs a newer name says which host
 //      version has it. Anything else is `./v2`.
 //
-// The values are the owner's data accessors and helpers, the log stream and the opaque native-root accessor. No component, no router, no raw RPC.
+// The values are the owner's data accessors and helpers, the log stream, a plugin's own saved data and the opaque native-root accessor. No component, no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
@@ -106,6 +106,11 @@ export type {
   AppErrorShellSource,
 } from '../errors/types';
 export { isCancelledError, parseAppError } from '../errors/parseAppError';
+
+// A plugin's own saved data (LH2): a JSON value under a key of the plugin's store in the host, read on the first subscriber, swapped on the revision that was read, and followed across windows (`./pluginData` says how it works). A MINOR addition, on the terms of rule 4: a host
+// that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry never has it (`ui-next/plugins/host/extensionRuntime.ts`).
+export { pluginData } from './pluginData';
+export type { PluginData, PluginDataOptions, PluginDataPhase, PluginDataSnapshot, PluginDataSwap } from './pluginData';
 
 // The log viewer's data contract (P1b-1): opens a log session for a target and returns a framework-free store of its lines and its status, with the
 // bounds, the pause and the drop counts a viewer needs (src/logStream.ts says how it works).
