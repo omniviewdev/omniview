@@ -18,7 +18,7 @@
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
-//   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document
+//   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -593,11 +593,17 @@ async function lane(browser, url, where) {
   await context.close();
 }
 
-// ---- the filters in force: removing a chip by keyboard never drops the focus to the document --------------------------------------------------
+// ---- the filters in force: removing a chip by keyboard never drops the focus to the document; with no toolbar it goes to the region of the rows --------
 async function applied(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
-  const active = () => page.evaluate(() => (document.activeElement?.matches('input[type="search"]') ? 'the search' : (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName)));
+  const active = () =>
+    page.evaluate(() => {
+      const element = document.activeElement;
+      if (element?.matches('input[type="search"]')) return 'the search';
+      if (element?.matches('[role="region"][tabindex]')) return `the region of ${element.closest('[data-example]')?.getAttribute('data-example')}`;
+      return element?.getAttribute('aria-label') ?? element?.tagName;
+    });
   const load = async () => {
     await page.goto(`${url}&part=DataView`, { waitUntil: 'load' });
     await page.waitForSelector('[data-example="DataView/AppliedFilters"]');
@@ -617,7 +623,19 @@ async function applied(browser, url, where) {
   await example.getByRole('button', { name: 'Clear filters' }).focus();
   await page.keyboard.press('Enter');
   await expectFocus('after Clear filters', 'the search');
-  report.notes.push(`${where} applied: the focus follows a removed chip and a cleared row`);
+  const bare = page.locator('[data-example="DataView/AppliedFiltersNoToolbar"]');
+  const rows = 'the region of DataView/AppliedFiltersNoToolbar';
+  await load();
+  await bare.getByRole('button', { name: 'Remove Search: api' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after the first chip was removed', 'Remove Group: checkout');
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after the last chip was removed', rows);
+  await load();
+  await bare.getByRole('button', { name: 'Clear filters' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after Clear filters', rows);
+  report.notes.push(`${where} applied: the focus follows a removed chip and a cleared row, to the rows with no toolbar`);
   await context.close();
 }
 

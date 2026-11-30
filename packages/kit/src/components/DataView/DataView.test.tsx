@@ -340,13 +340,14 @@ const appliedItems = (onRemove: (id: string) => void = () => undefined) =>
   }));
 
 /** A caller that keeps the filters in force and takes one off when its chip says so. `selected` is the strip's choice: a prop that changes, so that the view is rendered again without a filter changing. */
-function Narrowing({ toolbar, selected = null }: { readonly toolbar?: ReactNode; readonly selected?: string | null }) {
+function Narrowing({ toolbar, selected = null, state }: { readonly toolbar?: ReactNode; readonly selected?: string | null; readonly state?: DataViewState }) {
   const [ids, setIds] = useState<readonly string[]>(APPLIED_LABELS.map(([id]) => id));
   const items = appliedItems((id) => {
     setIds((current) => current.filter((candidate) => candidate !== id));
   }).filter((item) => ids.includes(item.id));
   return view({
     ...(toolbar === undefined ? {} : { toolbar }),
+    ...(state === undefined ? {} : { state }),
     quickFilters: { ...FILTERS, selected },
     applied: {
       items,
@@ -474,6 +475,34 @@ describe('DataView, the filters in force', () => {
       press(screen.getByRole('button', { name: 'Clear filters' }));
       expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
       expect(document.activeElement).toBe(search());
+    });
+
+    describe('with no toolbar, to the region of the rows', () => {
+      const takeAll = () => {
+        press(remove('Folder: Payments'));
+        press(remove('Search: api'));
+        press(remove('Platform: Cloud A'));
+      };
+
+      it('moves to the table region when the last chip is taken off', () => {
+        render(<Narrowing toolbar={null} />);
+        takeAll();
+        expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+        expect(document.activeElement?.contains(screen.getByRole('table'))).toBe(true);
+      });
+
+      it('moves to the table region from the clear command', () => {
+        render(<Narrowing toolbar={null} />);
+        press(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+      });
+
+      it('moves to the body when it is the region, as with no table to be one', () => {
+        render(<Narrowing toolbar={null} state={{ kind: 'loading' }} />);
+        press(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+      });
     });
 
     it('moves nothing for a press that did not focus the control, as a pointer does in WebKit', () => {
@@ -666,7 +695,7 @@ describe('the examples of DataView', () => {
 
   it('has an example for the rows and for every state', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['AppliedFilters', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews', 'ToolbarLane'].sort(),
+      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews', 'ToolbarLane'].sort(),
     );
   });
 

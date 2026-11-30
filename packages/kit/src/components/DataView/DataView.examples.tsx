@@ -141,9 +141,11 @@ type PaneProps = {
   readonly initialGroups?: readonly string[] | undefined;
   /** Draws the search and the groups in force as chips under the toolbar, with the command that clears them, in place of the toolbar's own Clear filters. */
   readonly applied?: boolean | undefined;
+  /** Draws no toolbar: with the chips as the only controls of the header, the focus of the last chip taken off goes to the region of the rows. */
+  readonly toolbarless?: boolean | undefined;
 };
 
-function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false }: PaneProps) {
+function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false }: PaneProps) {
   const [draft, setDraft] = useState(initialSearch);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
@@ -256,7 +258,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
           label="Items"
           header={header}
           quickFilters={quickFilters}
-          toolbar={toolbar}
+          toolbar={toolbarless ? undefined : toolbar}
           applied={inForce}
           cards={{ groups: groupsOf(rows), getKey: getRowKey, renderCard }}
           footer={footer}
@@ -267,7 +269,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
           label="Items"
           header={header}
           quickFilters={quickFilters}
-          toolbar={toolbar}
+          toolbar={toolbarless ? undefined : toolbar}
           applied={inForce}
           table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true }}
           footer={footer}
@@ -325,6 +327,9 @@ export const ToolbarLane = () => <Pane initialGroups={[]} switchable />;
 
 /** The filters in force are chips under the toolbar: each takes itself off, with the focus moving on to the next chip, and Clear filters takes them all off. A group is chosen, which the strip does not hold, so no chip of the strip is pressed. */
 export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSearch="api" applied switchable />;
+
+/** The same filters in force with no toolbar: the chips are the only controls of the header, so when the last is taken off, or Clear filters is used, the focus goes to the rows' region and not to the page. */
+export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
 
 /** Nothing to list, with the one action that leads out of it under the line. */
 export const EmptyWithAction = () => (

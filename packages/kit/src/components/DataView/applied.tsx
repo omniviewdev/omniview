@@ -19,7 +19,7 @@ type Leaving = { readonly control: Element; readonly index: number };
 
 /**
  * The focus goes with the control that held it: once that control is gone, to the Remove of the chip that took its place, else the one before it, else the
- * toolbar's search, and never to the document. Focus that was somewhere else, or went there meanwhile, stays (a pointer press that did not focus the control,
+ * toolbar's search, else the view's named region (the table, or the body that stands for it), and never to the document. Focus that was somewhere else, or went there meanwhile, stays (a pointer press that did not focus the control,
  * as WebKit's buttons do not). Returns what the row calls just before it acts.
  */
 export function useHandOn(view: RefObject<HTMLElement | null>): (index: number) => void {
@@ -38,7 +38,12 @@ export function useHandOn(view: RefObject<HTMLElement | null>): (index: number) 
 
     const chips = [...(view.current?.querySelectorAll<HTMLElement>('[data-ov-part="chips"] button') ?? [])];
     const toolbar = view.current?.querySelector('[data-ov-block="toolbar"]');
-    (chips[Math.min(was.index, chips.length - 1)] ?? toolbar?.querySelector<HTMLElement>('input[type="search"]') ?? toolbar?.querySelector<HTMLElement>('button, input, a[href]'))?.focus();
+    (
+      chips[Math.min(was.index, chips.length - 1)] ??
+      toolbar?.querySelector<HTMLElement>('input[type="search"]') ??
+      toolbar?.querySelector<HTMLElement>('button, input, a[href]') ??
+      view.current?.querySelector<HTMLElement>('[data-ov-part="body"][tabindex], [data-ov-part="body"] [role="region"][tabindex]')
+    )?.focus();
   });
 
   return (index) => {
