@@ -91,7 +91,7 @@
     overscroll-behavior: contain;
   }
 
-  /* The body is a tab stop when it holds anything, so that facts longer than the box can be scrolled from the keyboard (axe `scrollable-region-focusable`): its focus is drawn inside it, as a tab panel's is. */
+  /* The body is a tab stop while its content overflows it, so that the facts can be scrolled from the keyboard (axe `scrollable-region-focusable`): its focus is drawn inside it, as a tab panel's is. */
   .body:focus-visible {
     outline: 2px solid var(--ov-accent);
     outline-offset: -2px;
@@ -111,6 +111,23 @@
   .chips > li {
     min-width: 0;
     max-width: 100%;
+  }
+
+  /* A text value with its Copy button after it. The button is the row size (24 px) and takes back the padding of the row (the density token), so a row with a Copy button is as high as one without; a long value wraps
+     beside it. */
+  .copyable {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .copyable > button {
+    flex: none;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), not a step of the spacing scale */
+    margin-block: calc(-1 * var(--ov-row-pad));
   }
 
   /* The footer, the lane of the commands (the mock's `.ft`): 12 px in from the edge, at the end, wrapping, 12 px apart, and a labelled command at least 72 px wide. */

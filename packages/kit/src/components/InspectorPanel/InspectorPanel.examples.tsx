@@ -11,7 +11,7 @@ function Region({ children }: { readonly children: ReactNode }) {
   return <div className={styles.region}>{children}</div>;
 }
 
-/** The quick view of a thing: its icon and title, the state and a few words under it, facts as text, as an identifier and as a list of chips, a value that is missing as the dash, the primary action, and the owner's menu (registered once with `useMenu`, which the window's `MenuHost` opens) behind More actions. */
+/** The quick view of a thing: its icon and title, the state and a few words under it, facts as text, as an identifier with its Copy button and as a list of chips, a value that is missing as the dash, the primary action, and the owner's menu (registered once with `useMenu`, which the window's `MenuHost` opens) behind More actions. */
 export const Default = () => {
   const menu = useMenu([
     { kind: 'action', id: 'open-tab', label: 'Open in new tab', onSelect: noop },
@@ -30,13 +30,14 @@ export const Default = () => {
           { label: 'Kind', value: 'Deployment' },
           { label: 'Version', value: '1.8.2' },
           { label: 'Region', value: 'north-1' },
-          { label: 'Identifier', value: 'i-02048ad7d2f67a78c', mono: true },
+          { label: 'Identifier', value: 'i-02048ad7d2f67a78c', mono: true, copyLabel: 'identifier' },
           { label: 'Owner' },
           { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
           { label: 'Created', value: '2026-11-13 08:42' },
         ]}
         primary={{ label: 'Open', icon: 'arrow-right', onSelect: noop }}
         menu={{ id: menu, key: 'orders-api' }}
+        onCopy={noop}
         onClose={noop}
       />
     </Region>
@@ -70,7 +71,24 @@ export const WithNotice = () => (
   </Region>
 );
 
-/** More than the box holds: the header and the footer stay where they are and the body scrolls. A long title and a long meta line wrap, a long value breaks inside its line, and a long list of chips wraps in rows. The primary action cannot run yet: it keeps its button and says why. */
+/** The primary action's own request is in flight: it says so at once (`aria-busy`) and its glyph becomes the loader after a second. The button keeps its place and its label. */
+export const PrimaryBusy = () => (
+  <Region>
+    <InspectorPanel
+      title="billing-worker"
+      icon="server"
+      status={{ role: 'progress', label: 'Retrying' }}
+      rows={[
+        { label: 'Kind', value: 'Worker' },
+        { label: 'Region', value: 'north-2' },
+      ]}
+      primary={{ label: 'Retry', icon: 'refresh', busy: true, onSelect: noop }}
+      onClose={noop}
+    />
+  </Region>
+);
+
+/** More than the box holds: the header and the footer stay where they are and the body scrolls, and it is a Tab stop only now. A long title and a long meta line wrap, a long value breaks inside its line, and a long list of chips wraps in rows. The primary action cannot run yet: it keeps its button and says why. */
 export const LongContent = () => (
   <Region>
     <InspectorPanel
@@ -80,7 +98,7 @@ export const LongContent = () => (
       status={{ role: 'progress', label: 'Updating' }}
       rows={[
         { label: 'Kind', value: 'Deployment' },
-        { label: 'Image', value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest', mono: true },
+        { label: 'Image', value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest', mono: true, copyLabel: 'image' },
         { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.' },
         { label: 'Owner', value: 'The platform team of the checkout group' },
         { label: 'Labels', value: ['checkout', 'backend', 'stable', 'tier-1', 'team-platform', 'region-north', 'cost-4410', 'tracing-enabled', 'canary-off', 'owner-checkout-platform-team', 'release-train-27'] },
@@ -90,6 +108,7 @@ export const LongContent = () => (
       ]}
       notice={{ tone: 'info', title: 'Rolling out.', message: 'Two of three replicas run the new version. The rollout ends in about a minute.' }}
       primary={{ label: 'Open', icon: 'arrow-right', disabledReason: 'The rollout is not finished.', onSelect: noop }}
+      onCopy={noop}
       onClose={noop}
     />
   </Region>

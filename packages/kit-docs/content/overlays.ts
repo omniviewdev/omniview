@@ -98,11 +98,12 @@ export const entries = {
     category: 'Layout',
     summary: 'InspectorPanel is the quick view of one thing for a window’s right-hand region: a header, a key-value body, a notice, and a footer with one primary action and a menu.',
     guidance: [
-      'It is data only: pass a title and onClose, and optionally an icon, a meta line, a status, rows, a notice, a primary action and a menu. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark; the region that presents it owns those, and Escape and the focus.',
-      'A row value is text, or a list of short texts drawn as chips that wrap. An absent or empty value shows the dash named for the label. Use mono for an identifier; it applies to text, not to a list.',
-      'status takes the platform’s own word and a role, as the state of PageHeader does. The notice sits under the facts, in a tone, for what needs a sentence.',
-      'primary is the one filled command; give it a disabledReason when it cannot run, and it stays a Tab stop. menu names a menu the owner registered with useMenu: pass its id and the key of this thing. The panel registers nothing, and the window’s MenuHost opens it.',
-      'Close asks through onClose; the panel never closes itself and takes no Escape. The body is a Tab stop when it holds anything, so facts longer than the box can be scrolled from the keyboard, and the header and the footer stay in place.',
+      'It is data only: pass a title and onClose, and optionally an icon, a meta line, a status, rows, a notice, a primary action, a menu and onCopy. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark.',
+      'The region that presents it does what the panel leaves out: it names itself (the landmark), takes the focus on an element of its own (tabIndex -1) when the panel opens, closes on Escape pressed from inside it, and gives the focus back to the opener when it closes. The panel takes no key and handles no focus.',
+      'A row value is text, or a list of short texts drawn as chips that wrap. An absent or empty value shows the dash named for the label. Use mono for an identifier; it applies to text, not to a list. Give a text row a copyLabel ("connection ID") and the panel one onCopy: the row gets a Copy button named "Copy connection ID", and the caller copies.',
+      'status takes the platform’s own word and a role, as the state of PageHeader does. The notice sits under the facts, in a tone, for what needs a sentence. It is not a live region: a record swapped in later is not announced, so announce it where that matters.',
+      'primary is the one filled command; give it a disabledReason when it cannot run, and it stays a Tab stop; busy says its request is in flight. menu names a menu the owner registered with useMenu: pass its id and the key of this thing. The panel registers nothing, and the window’s MenuHost opens it.',
+      'Close asks through onClose; the panel never closes itself. The body is a Tab stop, a group named by the title, only while its content overflows it, so facts longer than the box can be scrolled from the keyboard; the header and the footer stay in place.',
     ],
   },
   ConfirmDialog: {

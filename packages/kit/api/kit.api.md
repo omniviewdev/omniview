@@ -561,7 +561,7 @@ export function InspectorPanel(input: InspectorPanelProps): JSX.Element;
 // @public
 export type InspectorPanelMenu = {
     readonly id: string;
-    readonly key?: string | undefined;
+    readonly key: string;
 };
 
 // @public
@@ -582,6 +582,7 @@ export type InspectorPanelProps = {
     readonly notice?: InspectorPanelNotice | undefined;
     readonly primary?: FormAction | undefined;
     readonly menu?: InspectorPanelMenu | undefined;
+    readonly onCopy?: ((value: string) => void) | undefined;
 } & DataAttributes;
 
 // @public
@@ -589,6 +590,7 @@ export type InspectorPanelRow = {
     readonly label: string;
     readonly value?: string | readonly string[] | undefined;
     readonly mono?: boolean | undefined;
+    readonly copyLabel?: string | undefined;
 };
 
 // @public

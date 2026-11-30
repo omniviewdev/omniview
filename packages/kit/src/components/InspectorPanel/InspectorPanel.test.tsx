@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { InspectorPanel, type InspectorPanelProps } from './InspectorPanel';
 import * as examples from './InspectorPanel.examples';
@@ -13,6 +13,11 @@ const noop = () => undefined;
 // jsdom lays nothing out, so what the stylesheet must say is asserted from its rules, and what a browser paints from it is looked at in WebKit and Chromium (the parts page, at both test viewports).
 const css = await readFile(path.join(import.meta.dirname, 'InspectorPanel.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('InspectorPanel', () => {
   it('is named by its title, an h2, and draws an icon, a meta line and a status only when it is given them', () => {
@@ -65,20 +70,72 @@ describe('InspectorPanel', () => {
     expect(seen).toHaveBeenCalledWith('Escape', false);
   });
 
-  it('makes a body that holds something a Tab stop, a region named by the title, between Close and the primary action, so that long facts can be scrolled from the keyboard; an empty body is none', () => {
-    const { container, rerender } = render(<InspectorPanel title="orders-api" onClose={noop} rows={[{ label: 'Region', value: 'north-1' }]} primary={{ label: 'Open', onSelect: noop }} />);
-    const body = screen.getByRole('region', { name: 'orders-api' });
-    expect(body.getAttribute('data-ov-part')).toBe('body');
+  it('makes the body a Tab stop, a group named by the title, only while its content overflows it, and watches the body and what is in it', () => {
+    const watchers: Array<{ readonly callback: () => void; readonly observed: Element[]; disconnected: boolean }> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly watcher: (typeof watchers)[number];
+        constructor(callback: () => void) {
+          this.watcher = { callback, observed: [], disconnected: false };
+          watchers.push(this.watcher);
+        }
+
+        observe(element: Element) {
+          this.watcher.observed.push(element);
+        }
+
+        disconnect() {
+          this.watcher.disconnected = true;
+        }
+      },
+    );
+    let tall = false;
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => (tall ? 400 : 100));
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200);
+
+    const { container, rerender, unmount } = render(<InspectorPanel title="orders-api" onClose={noop} rows={[{ label: 'Region', value: 'north-1' }]} primary={{ label: 'Open', onSelect: noop }} />);
+    const body = container.querySelector<HTMLElement>('[data-ov-part="body"]')!;
+    // A short body has nothing to scroll: no stop, no group.
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(body.hasAttribute('tabindex')).toBe(false);
+
+    // The body and each thing in it are watched: the region gives the body another height, or the record has more facts.
+    const watcher = watchers.at(-1)!;
+    expect(watcher.observed).toHaveLength(1 + body.children.length);
+    expect(watcher.observed).toContain(body);
+    expect(watcher.observed).toContain(body.firstElementChild);
+
+    tall = true;
+    act(() => {
+      watcher.callback();
+    });
+    expect(screen.getByRole('group', { name: 'orders-api' })).toBe(body);
     expect(body.tabIndex).toBe(0);
     expect(screen.getByRole('button', { name: 'Close' }).compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(body.compareDocumentPosition(screen.getByRole('button', { name: 'Open' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // A notice alone is something; no rows and no notice is nothing.
-    rerender(<InspectorPanel title="orders-api" onClose={noop} notice={{ message: 'Nothing to show.' }} />);
-    expect(screen.getByRole('region', { name: 'orders-api' }).tabIndex).toBe(0);
-    rerender(<InspectorPanel title="orders-api" onClose={noop} rows={[]} />);
-    expect(screen.queryByRole('region')).toBeNull();
-    expect(container.querySelector('[data-ov-part="body"]')?.hasAttribute('tabindex')).toBe(false);
+    tall = false;
+    act(() => {
+      watcher.callback();
+    });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(body.hasAttribute('tabindex')).toBe(false);
+
+    // A new record is watched by a new observer, which has its children: the old one is gone.
+    rerender(<InspectorPanel title="orders-api" onClose={noop} rows={[{ label: 'Region', value: 'north-2' }]} notice={{ message: 'More to know.' }} />);
+    expect(watcher.disconnected).toBe(true);
+    const renewed = watchers.at(-1)!;
+    expect(renewed).not.toBe(watcher);
+    expect(renewed.observed).toHaveLength(1 + body.children.length);
+
+    unmount();
+    expect(renewed.disconnected).toBe(true);
+
+    // Read before the first paint: a body that overflows when it is first drawn is a stop at once, with no change of size to wait for.
+    tall = true;
+    render(<InspectorPanel title="billing-worker" onClose={noop} rows={[{ label: 'Region', value: 'north-1' }]} />);
+    expect(screen.getByRole('group', { name: 'billing-worker' }).tabIndex).toBe(0);
   });
 
   it('lists the facts as a key-value list: text, text in the code face, short texts as chips, and a dash named for what is missing', () => {
@@ -99,15 +156,40 @@ describe('InspectorPanel', () => {
     const values = [...container.querySelectorAll('dd')];
     expect(values.at(0)?.textContent).toBe('north-1');
     expect(values.at(1)?.firstElementChild?.tagName).toBe('SPAN');
-    // A list is chips, one to an item, and the code face is for text: it is not applied to a list.
+    // A list is chips, one to an item, in a list that says so (a list with no markers is not one to VoiceOver otherwise), and a chip that is cut shows its whole text in a tip. The code face is for text: it is not applied to a list.
     const labels = values.at(2)!;
     expect(labels.firstElementChild?.tagName).toBe('UL');
-    expect(within(labels).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['checkout', 'backend']);
+    expect(labels.firstElementChild?.getAttribute('role')).toBe('list');
+    const items = within(labels).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(['checkout', 'backend']);
+    expect(items.every((item) => item.firstElementChild?.hasAttribute('data-ov-clip'))).toBe(true);
     expect(screen.getByRole('img', { name: 'No owner' })).toBeDefined();
     expect(screen.getByRole('img', { name: 'No groups' })).toBeDefined();
   });
 
-  it('draws the notice after the facts, in its tone with its title, and nothing without one', () => {
+  it('puts a Copy button, named for its copyLabel, after a text value and hands the value to onCopy; none without onCopy, or for a list or a missing value', () => {
+    const onCopy = vi.fn();
+    const rows = [
+      { label: 'Identifier', value: 'i-02048ad7', mono: true, copyLabel: 'identifier' },
+      { label: 'Labels', value: ['checkout'], copyLabel: 'labels' },
+      { label: 'Owner', copyLabel: 'owner' },
+      { label: 'Region', value: 'north-1' },
+    ];
+    const { rerender } = render(<InspectorPanel title="orders-api" onClose={noop} rows={rows} onCopy={onCopy} />);
+    const copy = screen.getByRole('button', { name: 'Copy identifier' });
+    expect(copy.getAttribute('data-ov-variant')).toBe('ghost');
+    expect(copy.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('copy');
+    expect(copy.closest('dd')?.textContent).toBe('i-02048ad7');
+    fireEvent.click(copy);
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onCopy).toHaveBeenCalledWith('i-02048ad7');
+    expect(screen.getAllByRole('button', { name: /^Copy / })).toHaveLength(1);
+
+    rerender(<InspectorPanel title="orders-api" onClose={noop} rows={rows} />);
+    expect(screen.queryByRole('button', { name: /^Copy / })).toBeNull();
+  });
+
+  it('draws the notice after the facts, in its tone with its title, and nothing without one; it is not a live region', () => {
     const { container, rerender } = render(
       <InspectorPanel
         title="orders-api"
@@ -119,6 +201,7 @@ describe('InspectorPanel', () => {
     const notice = container.querySelector('[data-ov-part="notice"]')!;
     expect(notice.getAttribute('data-ov-tone')).toBe('error');
     expect(notice.textContent).toBe('Cannot reach it. The address did not answer.');
+    expect(notice.hasAttribute('role')).toBe(false);
     expect(container.querySelector('dl')!.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector('[data-ov-part="body"]')?.contains(notice)).toBe(true);
 
@@ -161,6 +244,13 @@ describe('InspectorPanel', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('says at once that the request of the primary action is in flight', () => {
+    const { rerender } = render(<InspectorPanel title="orders-api" onClose={noop} primary={{ label: 'Retry', onSelect: noop, busy: true }} />);
+    expect(screen.getByRole('button', { name: 'Retry' }).getAttribute('aria-busy')).toBe('true');
+    rerender(<InspectorPanel title="orders-api" onClose={noop} primary={{ label: 'Retry', onSelect: noop }} />);
+    expect(screen.getByRole('button', { name: 'Retry' }).hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('has closed props: data only, no className, no style, no elements', () => {
     // Types only: these are never rendered.
     // @ts-expect-error className is not a prop of a kit part
@@ -169,7 +259,9 @@ describe('InspectorPanel', () => {
     const element: InspectorPanelProps = { title: 'x', onClose: noop, rows: [{ label: 'a', value: <b>x</b> }] };
     // @ts-expect-error the status role is one of the seven of the design
     const role: InspectorPanelProps = { title: 'x', onClose: noop, status: { role: 'done', label: 'x' } };
-    expect([withClass, element, role]).toHaveLength(3);
+    // @ts-expect-error a menu names the thing it is for, as the menu of a card does
+    const menu: InspectorPanelProps = { title: 'x', onClose: noop, menu: { id: 'menu-1' } };
+    expect([withClass, element, role, menu]).toHaveLength(4);
   });
 
   it('renders every example with its heading and a Close button, and axe finds no violation in it', async () => {
@@ -190,6 +282,7 @@ describe('the InspectorPanel stylesheet', () => {
     expect(rule('.header').flex).toBe('0 0 auto');
     expect(rule('.footer').flex).toBe('0 0 auto');
     expect(rule('.body')).toMatchObject({ flex: '1 1 auto', 'min-height': '0', overflow: 'auto' });
+    expect(rule('.copyable > button')['margin-block']).toBe('calc(-1 * var(--ov-row-pad))');
   });
 
   it('sits in the components layer, and only there', () => {

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
@@ -20,9 +20,11 @@ export type InspectorPanelRow = {
   readonly value?: string | readonly string[] | undefined;
   /** The text in the code face (an identifier). Not applied to a list. */
   readonly mono?: boolean | undefined;
+  /** Puts a Copy button after a text value, named "Copy <copyLabel>" ("Copy connection ID"), as the Copy button of a `PageHeader` fact is. It calls the panel's `onCopy` with the value. Not applied to a list or to a missing value. */
+  readonly copyLabel?: string | undefined;
 };
 
-/** A message about the thing, in a box tinted by its tone, under the facts. */
+/** A message about the thing, in a box tinted by its tone, under the facts. It is not a live region. */
 export type InspectorPanelNotice = {
   /** Default `info`. A tone is never the only cue: the glyph and the words carry it. */
   readonly tone?: NoticeTone | undefined;
@@ -36,7 +38,7 @@ export type InspectorPanelMenu = {
   /** What `useMenu` returned. */
   readonly id: string;
   /** Names the thing this panel shows to the menu's resolver, as the key of a row does. */
-  readonly key?: string | undefined;
+  readonly key: string;
 };
 
 export type InspectorPanelProps = {
@@ -58,20 +60,42 @@ export type InspectorPanelProps = {
   readonly primary?: FormAction | undefined;
   /** More commands for the thing, in a menu of the owner's: a trigger in the footer, after the primary. */
   readonly menu?: InspectorPanelMenu | undefined;
+  /** The caller copies, as for a `PageHeader` fact: the kit reaches no clipboard. Called with the value of a row that has a `copyLabel`; without it there is no Copy button. */
+  readonly onCopy?: ((value: string) => void) | undefined;
 } & DataAttributes;
 
-/** The rows of the key-value list: a list of texts becomes chips, and an empty one is a missing value. */
-function factRows(rows: readonly InspectorPanelRow[]): readonly KeyValueRow[] {
-  return rows.map(({ label, value, mono }) => {
+/** The rows of the key-value list: a list of texts becomes chips, an empty one is a missing value, and a text with a `copyLabel` gets its Copy button. */
+function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProps['onCopy']): readonly KeyValueRow[] {
+  return rows.map(({ label, value, mono, copyLabel }) => {
     if (typeof value === 'string' || value === undefined) {
-      return { label, value, mono };
+      return {
+        label,
+        mono,
+        value:
+          copyLabel === undefined || onCopy === undefined || value === undefined || value === '' ? (
+            value
+          ) : (
+            <span className={styles.copyable}>
+              {value}
+              <IconButton
+                icon="copy"
+                label={`Copy ${copyLabel}`}
+                variant="ghost"
+                size="row"
+                onClick={() => {
+                  onCopy(value);
+                }}
+              />
+            </span>
+          ),
+      };
     }
 
     return {
       label,
       value:
         value.length === 0 ? undefined : (
-          <ul className={styles.chips}>
+          <ul className={styles.chips} role="list">
             {value.map((text, index) => (
               <li key={`${String(index)}:${text}`}>
                 <Chip data-ov-clip="">{text}</Chip>
@@ -88,16 +112,48 @@ function factRows(rows: readonly InspectorPanelRow[]): readonly KeyValueRow[] {
  * body (a key-value list of facts and a notice under it) that is the one thing that scrolls, and a footer for the primary action and a menu trigger. It is data only: the owner hands it text and lists of text, and the
  * part lays them out (no render props). A new record replaces the old by changing the props, and the elements stay where they are.
  *
- * It fills the box it is given and draws nothing around it: the region that presents it owns the width, the edge, the landmark and its name, the focus and the keys. As `SheetFrame` does, it asks to close through
- * `onClose` and does nothing else: Escape is the region's, so the part never takes it. Close is the first control; the body, when it holds anything, is a Tab stop of its own, a region named by the title (a scroller
- * that holds no control could not be scrolled from the keyboard otherwise); then come the primary action, which says why when it cannot run, and the menu trigger. The menu is the owner's (`useMenu`): the trigger only names it.
+ * It fills the box it is given and draws nothing around it, so the region that presents it does what the part leaves out: it names itself (the landmark: the part has none, its body is a plain group), takes the focus
+ * on an element of its own (`tabIndex={-1}`) when the panel opens, closes on Escape pressed from inside it (the part takes no key, and a key it does not handle goes on up to the region), and gives the focus back to
+ * the opener when it closes. As `SheetFrame` does, the part asks to close through `onClose` and does nothing else. The notice is not a live region: a record swapped in later is not announced, and the owner says it
+ * where that matters. Close is the first control. The body is a Tab stop, a group named by the title, only while its content overflows it (a scroller that holds no control could not be scrolled from the keyboard
+ * otherwise); then come the primary action, which says why when it cannot run, and the menu trigger. The menu is the owner's (`useMenu`): the trigger only names it.
  *
  * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function InspectorPanel({ title, onClose, icon, meta, status, rows, notice, primary, menu, ...rest }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, icon, meta, status, rows, notice, primary, menu, onCopy, ...rest }: InspectorPanelProps) {
   const titleId = useId();
   const hasMeta = meta !== undefined && meta !== '';
-  const hasBody = (rows !== undefined && rows.length > 0) || notice !== undefined;
+  const body = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+
+  // Whether the content overflows the body: read before the first paint, and again when the body or anything in it changes size (the region gives it another height, a record with more facts). The observer
+  // is made again with the record, because what it watches is the body's children.
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (element === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      setScrolls(element.scrollHeight > element.clientHeight);
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) {
+      observer.observe(child);
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [rows, notice]);
+
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="inspector-panel">
       <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined ? undefined : 'true'}>
@@ -128,8 +184,8 @@ export function InspectorPanel({ title, onClose, icon, meta, status, rows, notic
           }}
         />
       </div>
-      <div className={styles.body} data-ov-part="body" role={hasBody ? 'region' : undefined} aria-labelledby={hasBody ? titleId : undefined} tabIndex={hasBody ? 0 : undefined}>
-        {rows === undefined ? null : <KeyValue rows={factRows(rows)} />}
+      <div ref={body} className={styles.body} data-ov-part="body" role={scrolls ? 'group' : undefined} aria-labelledby={scrolls ? titleId : undefined} tabIndex={scrolls ? 0 : undefined}>
+        {rows === undefined ? null : <KeyValue rows={factRows(rows, onCopy)} />}
         {notice === undefined ? null : (
           <Notice tone={notice.tone} title={notice.title}>
             {notice.message}
