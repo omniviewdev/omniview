@@ -405,6 +405,9 @@ func (a *relatedReadAdmission) readPage(ctx context.Context, read extensionread.
 			scopeCovered = false
 		}
 	}
+	if refusal, refused := checkRelatedPage(page, a.contract.Row, permitted); refused {
+		return refusal // Before any Get: a page that cannot be disclosed is not worth verifying.
+	}
 	proof.verifyCitations(page, permitted)
 	return projectRelatedPage(page, a.contract.Row, permitted, func() bool { return scopeCovered && !proof.limited }, proof.admit)
 }

@@ -116,6 +116,7 @@ type pluginState struct {
 	metadataAvailable        bool
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
+	evidence                 evidenceBounds
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {

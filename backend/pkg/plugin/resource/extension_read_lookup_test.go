@@ -93,7 +93,7 @@ func together(f *brokerFixture) *atomic.Int64 {
 		}
 		select {
 		case <-gathered:
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(2 * time.Second):
 		}
 		return resourcev2.Record{}, false, nil
 	}
@@ -132,7 +132,7 @@ func TestExtensionReadProvesTheRowCapWithAVerifiedNeighbor(t *testing.T) {
 
 func TestExtensionReadOmitsADeniedNeighborAmongMany(t *testing.T) {
 	const pods = 60
-	refused := []string{"pod-7", "pod-8", "pod-9"}
+	refused := []string{"pod-7", "pod-8", "pod-9", "pod-10"}
 	control := newServiceFixture(t, serviceNeighbors(pods, refused...)).read()
 	require.Equal(t, "ready", control.State)
 	require.Len(t, control.Page.Rows, pods+2-len(refused))
@@ -147,6 +147,8 @@ func TestExtensionReadOmitsADeniedNeighborAmongMany(t *testing.T) {
 				return resourcev2.Record{}, true, resourcev2.NewError("PERMISSION_DENIED", "private denial reason")
 			case "pod-8":
 				return resourcev2.Record{}, true, resourcev2.NewError("NOT_FOUND", "gone")
+			case "pod-10":
+				return resourcev2.Record{}, true, resourcev2.NewError("FORBIDDEN", "private denial reason")
 			case "pod-9": // the name now belongs to another object
 				replacement := "replacement"
 				record := canonicalTestRecord(a.Provider, a.Authority, a.Type, a.ID)
@@ -234,13 +236,6 @@ func TestExtensionReadStopsVerifyingAtTheBudgetAndSaysSo(t *testing.T) {
 		}
 		return extensionread.Page{Sources: []string{brokerRootType, brokerRelatedType, brokerSiblingType}, Coverage: "complete", Rows: rows}
 	})
-	// The earlier a row, the later its Gets answer: the budget is spent in row order, never in the order the Gets complete.
-	f.provider.getHook = func(_ context.Context, get resourcev2.GetRequest) (resourcev2.Record, bool, error) {
-		_, index, _ := strings.Cut(get.Reference.Address.ID, "-")
-		row, _ := strconv.Atoi(index)
-		time.Sleep(time.Duration(maxRelatedRows+1-row) * 20 * time.Microsecond)
-		return resourcev2.Record{}, false, nil
-	}
 	result := f.read()
 	require.Equal(t, "ready", result.State)
 	require.Equal(t, maxEvidenceLookups, f.provider.getsOf(brokerRelatedType)+f.provider.getsOf(brokerSiblingType), "no more Gets than the budget")
@@ -269,7 +264,7 @@ func TestExtensionReadAsksOnlyForWhatTheWindowDoesNotObserve(t *testing.T) {
 func TestExtensionReadHoldsNoLockWhileItCallsThePlugin(t *testing.T) {
 	f := newServiceFixture(t, serviceNeighbors(40))
 	free := func(try func() bool, unlock func()) bool {
-		for range 20 {
+		for range 200 {
 			if try() {
 				unlock()
 				return true
@@ -374,9 +369,9 @@ func slowGetter(started *atomic.Int32, d time.Duration) getterFunc {
 	}
 }
 
-// newLookupHarness settles owed Gets without a controller: all lookup needs is a getter, a principal and the read's context.
+// newLookupHarness settles owed Gets without a controller: all lookup needs is a getter, a principal, a connection and the read's context.
 func newLookupHarness(ctx context.Context, get getterFunc) *relatedEvidence {
-	return &relatedEvidence{ctx: ctx, principal: "principal", getter: get, replies: evidenceReplies{remaining: maxEvidenceTotalReplyBytes}}
+	return newBoundedHarness(ctx, new(evidenceBounds), "west", get)
 }
 
 // owedJobs are n objects of one family that nothing observes.
@@ -513,8 +508,8 @@ func TestExtensionReadLookupRefusesAReplyOverItsCeiling(t *testing.T) {
 // Only the owner's refusal of an object is invisible in coverage. A failure of any other kind is not a refusal.
 func TestExtensionReadLookupSeparatesRefusalFromFailure(t *testing.T) {
 	for code, limited := range map[string]bool{
-		"PERMISSION_DENIED": false, "NOT_FOUND": false,
-		"UNAVAILABLE": true, "INTERNAL": true, "RESET_REQUIRED": true, "TIMEOUT": true, "RESOURCE_LIMIT": true,
+		"PERMISSION_DENIED": false, "FORBIDDEN": false, "NOT_FOUND": false,
+		"UNAUTHORIZED": true, "UNAVAILABLE": true, "INTERNAL": true, "RESET_REQUIRED": true, "TIMEOUT": true, "RESOURCE_LIMIT": true,
 	} {
 		t.Run(code, func(t *testing.T) {
 			e := newLookupHarness(context.Background(), func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {

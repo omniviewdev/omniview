@@ -95,16 +95,9 @@ func relatedStringBytes(value string) (int, bool) {
 // one more independently admitted candidate. An examined but unreadable family
 // makes coverage partial, not truncated and not an assertion that it was empty.
 func projectRelatedPage(page extensionread.Page, schema map[string]string, permitted map[string]bool, covered func() bool, admit func(resourcev2.ResourceReference) bool) ExtensionReadResult {
-	if len(page.Rows) > maxRelatedRows+1 || len(page.Sources) > maxRelatedSources ||
-		(page.Coverage != readCoveragePartial && page.Coverage != readCoverageComplete) {
-		return failedRead()
-	}
-	sources, readable := relatedPageSources(page.Sources, permitted)
-	if sources == nil {
-		return failedRead()
-	}
-	if readable == 0 {
-		return unavailableRead()
+	sources, readable, refused := relatedPageHeader(page, permitted)
+	if refused != "" {
+		return ExtensionReadResult{State: refused, Page: nil}
 	}
 	// An individual denial is indistinguishable from no candidate at all.
 	// Only the independent scope proofs and exhausted work can limit coverage.
@@ -135,6 +128,44 @@ func relatedPageSources(declarations []string, permitted map[string]bool) (map[s
 		}
 	}
 	return sources, readable
+}
+
+// relatedPageHeader holds what a page must satisfy whatever its rows cite: its limits, a coverage word, and sources that
+// the read declared and was granted at least one of. A refusal names the state it discloses: failed for a page the owner
+// had no business sending, unavailable when no declared family was readable.
+func relatedPageHeader(page extensionread.Page, permitted map[string]bool) (map[string]bool, int, string) {
+	if len(page.Rows) > maxRelatedRows+1 || len(page.Sources) > maxRelatedSources ||
+		(page.Coverage != readCoveragePartial && page.Coverage != readCoverageComplete) {
+		return nil, 0, readStateFailed
+	}
+	sources, readable := relatedPageSources(page.Sources, permitted)
+	switch {
+	case sources == nil:
+		return nil, 0, readStateFailed
+	case readable == 0:
+		return nil, 0, readStateUnavailable
+	}
+	return sources, readable, ""
+}
+
+// checkRelatedPage refuses, before a single citation is verified, a page that no citation could make disclosable: one
+// over a limit, one that names sources the read was not granted, one whose row cites nothing or too much, or one whose
+// row is not the contract's scalar shape. The last two hold for every row whatever it cites, so the answer never depends
+// on what the person may read.
+func checkRelatedPage(page extensionread.Page, schema map[string]string, permitted map[string]bool) (ExtensionReadResult, bool) {
+	if _, _, refused := relatedPageHeader(page, permitted); refused != "" {
+		return ExtensionReadResult{State: refused, Page: nil}, true
+	}
+	for i := range page.Rows {
+		candidate := &page.Rows[i]
+		if len(candidate.Evidence) == 0 || len(candidate.Evidence) > maxRelatedEvidence {
+			return failedRead(), true
+		}
+		if _, valid := scalarRowBytes(candidate.Row, schema); !valid {
+			return failedRead(), true
+		}
+	}
+	return ExtensionReadResult{State: "", Page: nil}, false
 }
 
 func measureRelatedRows(rows []extensionread.Candidate, schema map[string]string, sources map[string]bool, admit func(resourcev2.ResourceReference) bool, sizes []int) (int, bool) {

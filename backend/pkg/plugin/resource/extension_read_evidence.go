@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -12,7 +13,7 @@ import (
 )
 
 // No resource body leaves an evidence check. A citation is admitted by the host's own policy, then by what the window
-// already observes, then by one exact Get (extension_read_lookup.go).
+// already observes or verified a moment ago, then by one exact Get (extension_read_lookup.go).
 const relatedSourceProbePageSize = 64
 
 type evidenceFamily struct {
@@ -52,6 +53,7 @@ type relatedEvidence struct {
 	families   map[string]*evidenceFamily
 	checked    map[evidenceKey]*checkedEvidence
 	replies    evidenceReplies
+	bounds     *evidenceBounds
 	lookups    int
 	limited    bool
 }
@@ -63,7 +65,7 @@ func newRelatedEvidence(ctx context.Context, ctrl *controller, owner string, roo
 		ctrl: ctrl, ctx: ctx, owner: owner, principal: req.Principal().Owner(), root: root, route: route,
 		generation: gen, catalog: catalog, getter: getter, families: make(map[string]*evidenceFamily),
 		checked: make(map[evidenceKey]*checkedEvidence), replies: evidenceReplies{mu: sync.Mutex{}, remaining: maxEvidenceTotalReplyBytes},
-		lookups: 0, limited: false,
+		bounds: &gen.evidence, lookups: 0, limited: false,
 	}
 }
 
@@ -225,13 +227,18 @@ func (e *relatedEvidence) screen(ref resourcev2.ResourceReference) (*checkedEvid
 		entry.allowed = true
 		return entry, nil
 	}
+	memo := e.verification(key, *ref.Incarnation)
+	if e.bounds.isVerified(memo, time.Now()) {
+		entry.allowed = true // This person verified this very object on this connection a moment ago.
+		return entry, nil
+	}
 	if e.getter == nil || e.lookups >= maxEvidenceLookups {
 		e.limited = true // Only reached after admitting the subject for this exact object.
 		return entry, nil
 	}
 	e.lookups++
 	entry.pending = true
-	return entry, &lookupJob{entry: entry, ctx: ctx, get: get, family: f, allowed: false, limited: false}
+	return entry, &lookupJob{entry: entry, ctx: ctx, get: get, family: f, memo: memo, allowed: false, limited: false, at: time.Time{}}
 }
 
 func (e *relatedEvidence) observations(f *evidenceFamily, key string, entry *checkedEvidence) bool {
@@ -241,6 +248,12 @@ func (e *relatedEvidence) observations(f *evidenceFamily, key string, entry *che
 		}
 	}
 	return true
+}
+
+// verification is how this read's person, connection and configuration name an object they verified.
+func (e *relatedEvidence) verification(address, incarnation string) verifiedCitation {
+	epoch, _ := e.ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
+	return verifiedCitation{principal: e.principal, connection: e.route.Connection, epoch: epoch.Epoch, address: address, incarnation: incarnation}
 }
 
 // admit answers one citation, settling the one Get it may owe. Citations of a page are settled together beforehand by
@@ -254,20 +267,15 @@ func (e *relatedEvidence) admit(ref resourcev2.ResourceReference) bool {
 }
 
 // verifyCitations screens the citations of every candidate the page can disclose, in row order, then settles the Gets
-// they owe together. A candidate stops at its first refused citation, as admission does, so a refusal costs no Get for
-// the objects behind it. The budget is spent in this order, not in the order the Gets complete.
+// they owe together. A candidate stops at its first citation that is refused before any Get (the host's policy, a
+// conflicting observation, an exhausted budget, a family the read was not granted): the objects behind it cost no Get.
+// A refusal by the owner arrives with its Get and saves none. The budget is spent in this order, not in the order the
+// Gets complete. The page has passed checkRelatedPage, so its shape is known good before a single Get is made.
 func (e *relatedEvidence) verifyCitations(page extensionread.Page, permitted map[string]bool) {
-	sources, readable := relatedPageSources(page.Sources, permitted)
-	if sources == nil || readable == 0 || len(page.Rows) > maxRelatedRows+1 {
-		return // The page is refused before any citation is read.
-	}
+	sources, _ := relatedPageSources(page.Sources, permitted)
 	var owed []*lookupJob
 	for i := range page.Rows {
-		candidate := &page.Rows[i]
-		if len(candidate.Evidence) == 0 || len(candidate.Evidence) > maxRelatedEvidence {
-			break // The page fails at this row and no later row is read.
-		}
-		owed = e.screenCandidate(candidate, sources, owed)
+		owed = e.screenCandidate(&page.Rows[i], sources, owed)
 	}
 	e.lookup(owed)
 }
