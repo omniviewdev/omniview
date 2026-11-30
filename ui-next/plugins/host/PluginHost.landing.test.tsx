@@ -898,6 +898,22 @@ describe('a custom page that shows a quick view', () => {
     expect(calls.closed).toEqual(['alpha', 'beta']);
   });
 
+  it('draws nothing in a window too narrow for the region and calls onClose, as the person\'s close would', async () => {
+    const wide = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    try {
+      const { user } = mount(entry(true), { link: link(undefined) });
+      await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+
+      await waitFor(() => {
+        expect(calls.closed).toEqual(['alpha']);
+      });
+      expect(screen.queryByRole('complementary')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+    }
+  });
+
   it('refuses a record that is not admitted with one line in the console and draws nothing: the record on screen goes with it', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { user } = mount(entry(true), { link: link(undefined) });

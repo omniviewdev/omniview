@@ -479,7 +479,7 @@ export type CustomPageContextV1 = ContextV1 & {
    */
   readonly settings?: { readonly open: () => void } | undefined;
   /**
-   * The quick view of one thing the page shows (LH4c), in the window's right region beside the page. `show(record)` draws the record on the kit's `InspectorPanel`, labelled by its title, and a new record replaces the old in place: the region is not drawn again and the focus does not move. `show(null)` drops it. Call it from a person's action or an effect, never while rendering. A record that is not admitted
+   * The quick view of one thing the page shows (LH4c), in the window's right region beside the page. `show(record)` draws the record on the kit's `InspectorPanel`, labelled by its title, and a new record replaces the old in place: the region is not drawn again and the focus does not move. `show(null)` drops it. Call it from a person's action or from `useEffect`, never while rendering. A record that is not admitted
    * (`InspectRecordV1` says the bounds) is refused with one line in the console and nothing is drawn: the record on screen is dropped too. The quick view is dropped, and `onClose` is NOT called, when the page, its connection or its tab changes (the page is hidden or drawn again); the person's Close and Escape drop it and call `onClose`, and so does a window narrower than 1,024 px, which cannot draw it. A call is held to the
    * page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen, so a callback a page left behind is refused, and the record's own callbacks the same. Absent on a host that predates it: a plugin tests for it.
    */
