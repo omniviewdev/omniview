@@ -52,6 +52,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
     List: async () => Promise.resolve([{ name: 'main' }]),
     OpenSettings: async () => Promise.resolve(),
   },
+  SettingsService: { GetSnapshot: async () => Promise.resolve({ categories: {} }) },
 }));
 
 vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({

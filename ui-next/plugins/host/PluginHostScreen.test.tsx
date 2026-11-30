@@ -1,10 +1,14 @@
 import { Browser } from '@omniviewdev/runtime/runtime';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalsOptions } from '../../shell';
 import type { TerminalChannels } from '../../shell/panel/terminal/channel';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from '../../shell/panel/terminal/localShell';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
+import { category, setting } from '../../shell/settings/model/testing';
+import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
@@ -35,6 +39,10 @@ const world = vi.hoisted(() => {
     openExternal: vi.fn<(...args: unknown[]) => Promise<void>>(),
     /** The runtime's `Events.On`, which the screen's lifecycle listeners and its networker's closed feed subscribe through. */
     on: vi.fn<(name: string, callback: (event: { readonly data?: unknown }) => void) => () => void>(),
+    /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
+    settings: vi.fn<() => Promise<unknown>>(),
+    /** The authority the screen made, as the host was given it. */
+    authority: undefined as ExtensionAuthority | undefined,
   };
 });
 
@@ -52,6 +60,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   // the host's opener: the screen gives the Terminal tool this one, never the runtime's own browser call
   openExternalURL: async (...args: unknown[]) => world.openExternal(...args),
   NetworkerClient: { StartResourcePortForwardingSession: async (...args: unknown[]) => world.start(...args), ClosePortForwardSession: async (...args: unknown[]) => world.close(...args) },
+  SettingsService: { GetSnapshot: async () => world.settings(), Commit: async () => Promise.reject(new Error('the screen writes no setting')) },
 }));
 
 vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
@@ -70,6 +79,7 @@ vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inven
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
     world.given.push(props);
+    world.authority = useContext(ExtensionAuthorityContext) ?? undefined;
     return null;
   },
 }));
@@ -89,6 +99,8 @@ beforeEach(() => {
   world.close.mockReset();
   world.on.mockReset();
   world.on.mockImplementation(() => () => undefined);
+  world.settings.mockReset();
+  world.settings.mockResolvedValue({ categories: {} });
   vi.mocked(Browser.OpenURL).mockResolvedValue(undefined);
   world.openExternal.mockResolvedValue(undefined);
 });
@@ -98,6 +110,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   world.slots.clear();
   world.given.length = 0;
+  vi.useRealTimers();
+  world.authority = undefined;
   world.inventory = { plugins: [], state: 'ready', retry: () => undefined };
 });
 
@@ -388,5 +402,81 @@ describe('the plugins the screen holds for the window', () => {
     expect(drawn()?.plugins?.getSnapshot()).toEqual([]);
     // Dropping a plugin's modules asks the loader, which the store imports when it first needs it: the test does not end before that import has.
     await vi.dynamicImportSettled();
+  });
+});
+
+// EX5a: what a person turned off. The screen reads it from the host's settings beside the first paint and tells it to the authority, which places no contribution until it has been told: the window is drawn at once, and nothing a person turned off is placed first and taken back. The
+// host's answer is what the test says; the authority is the screen's own, as the host was given it.
+describe('the switches of extension points that the screen tells the authority (EX5a)', () => {
+  const locator = { package: '@unit/points', version: '1.0.0', export: 'tabs' };
+  const view = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
+  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true,
+    manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [{ ...view, id: 'tabs', placement: 'detail-tab', label: 'Tabs', contract: locator }], offers: [], bindings: [] }) };
+  const peer: ExtensionSource = { id: 'peer', generation: 'one', ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: ['detail', 'more'].map((id) => ({ ...view, id, label: id, requests: [] })),
+      bindings: ['detail', 'more'].map((offer) => ({ offer, target: 'owner/tabs' })) }) };
+
+  /** The host's snapshot of its own settings, with what a person turned off. */
+  const turned = (enabled: boolean, disabled: readonly string[]) => ({ categories: { extensions: category('extensions', 'Extensions', '', 'LuPuzzle', [
+    setting('enabled', 'toggle', 'Plugin extensions', '', enabled),
+    setting('disabled', 'text', 'Turned-off extensions', '', JSON.stringify(disabled)),
+  ]) } });
+
+  /** Gives the two plugins to the authority the screen made, and reads what it places at the owner's point. */
+  const give = async (): Promise<void> => world.authority?.replaceSources([owner, peer]);
+  const offers = (): readonly string[] => world.authority?.point('owner/tabs').map((binding) => binding.offer) ?? [];
+
+  it('draws the host at once, places nothing until the host has said what is off, and then places only what is not', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    world.settings.mockReturnValue(answer.promise);
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    await give();
+    expect(offers()).toEqual([]);
+    await act(async () => {
+      answer.resolve(turned(true, ['peer/more']));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(offers()).toEqual(['peer/detail']);
+    });
+  });
+
+  it('places everything when the host does not say within a deadline: a host that cannot be asked turns nothing off', async () => {
+    vi.useFakeTimers();
+    world.settings.mockReturnValue(new Promise(() => undefined));
+    render(<PluginHostScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await give();
+    expect(offers()).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1400);
+    });
+    expect(offers()).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(offers()).toEqual(['peer/detail', 'peer/more']);
+  });
+
+  it('are told again when the host says its settings changed, whoever changed them, and places everything when the host says that nothing is off', async () => {
+    world.settings.mockResolvedValue(turned(true, []));
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    await give();
+    await waitFor(() => {
+      expect(offers()).toEqual(['peer/detail', 'peer/more']);
+    });
+    world.settings.mockResolvedValue(turned(true, ['peer/more']));
+    world.on.mock.calls.find(([name]) => name === 'settings/changed')?.[1]({ data: { kind: 'host' } });
+    await waitFor(() => {
+      expect(offers()).toEqual(['peer/detail']);
+    });
   });
 });

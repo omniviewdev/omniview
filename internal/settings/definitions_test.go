@@ -16,12 +16,14 @@ func TestDefinitionsUseModeSpecificTelemetryDefaults(t *testing.T) {
 	for _, isDev := range []bool{false, true} {
 		var definition settings.Category
 		categories := Definitions(isDev)
-		require.Len(t, categories, 6)
+		var ids []string
 		for _, category := range categories {
+			ids = append(ids, category.ID)
 			if category.ID == "telemetry" {
 				definition = category
 			}
 		}
+		require.Subset(t, ids, []string{"general", "appearance", "terminal", "editor", "developer", "telemetry"})
 		defaults := telemetry.DefaultConfig(isDev)
 		for id, expected := range map[string]any{
 			"enabled": defaults.Enabled, "traces": defaults.Traces,

@@ -9,6 +9,7 @@ import { openExternal } from './openExternal';
 import { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { createHostExtensionSettings } from './extensionSettings';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
@@ -122,14 +123,17 @@ const loadWindowNotices = async (): Promise<LoadedNotices> => loadNotices(notice
  *
  * The window's saved session is read beside all of that, and the host is drawn once it has: its tabs, the rail's choice and the panel are the first frame, so nothing is drawn and then moved. The read
  * is bounded (`READ_DEADLINE_MS`) and never fails, so the window is never held back by it for longer than that, and never blank for good. The capabilities of the window's terminals are read from the tab's own storage (`loadAppTerminalChannels`: synchronous, never failing), so that the terminals the window left are found from the first frame.
+ *
+ * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places no contribution until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
  */
 export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
-  const [authority] = useState(() => new ExtensionAuthority());
+  const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
+  const [extensionSettings] = useState(() => createHostExtensionSettings());
   const inventory = useInstalledPlugins(extensionWindow);
   const link = useHashLink();
   const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly terminals: TerminalsOptions } | undefined>(undefined);
@@ -144,6 +148,25 @@ export function PluginHostScreen() {
   // What the host says of a plugin that stops (`plugin/unloaded`: its process crashed, it is reloading, uninstalled or turned off) and of one that runs again (`plugin/state_change`): the store drops what the
   // window drew from the plugin and loads it again from its files, with no reload of the window (decision A21, P1b3c-01). The inventory above only ever adds.
   useEffect(() => listenForLifecycle(store, Events), [store]);
+
+  // What a person turned off is told to the authority as soon as the host has said it, or after a deadline with nothing off, and each time the host's settings change, in this window or in another. Until the first call the authority places no contribution, and the window is drawn all the same.
+  useEffect(() => {
+    let current = true;
+    const apply = () => {
+      authority.setSwitches(extensionSettings.getSnapshot());
+    };
+
+    const stop = extensionSettings.subscribe(apply);
+    void extensionSettings.settled().then(() => {
+      if (current) {
+        apply();
+      }
+    });
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [authority, extensionSettings]);
 
   useEffect(() => {
     let current = true;

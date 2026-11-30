@@ -137,10 +137,26 @@ describe('what is not drawn, and why', () => {
     ]);
   });
 
-  it('still omits the native terminal application until its discovery-backed picker exists', () => {
-    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication']);
+  it('omits by name only what has a reason of its own: the native terminal application, until its discovery-backed picker exists, and the list of turned-off extensions', () => {
+    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled']);
     expect(kindOf('terminal.nativeApplication')).toBeUndefined();
     expect(reason('terminal.nativeApplication')).toBe('picker');
+  });
+
+  it('draws the switch of every extension before the developer page, and leaves out the list of the ones turned off: for the host, and for nobody else\'s setting of that name', () => {
+    const extensions = category('extensions', 'Extensions', 'What plugins add to other plugins\' pages', 'LuPuzzle', [
+      setting('enabled', 'toggle', 'Plugin extensions', 'Let plugins add tabs, menu items, sections and pages to other plugins.', true),
+      setting('disabled', 'text', 'Turned-off extensions', 'Managed on the Extensions page.', '[]'),
+    ]);
+    const one = modelOf({ categories: { ...REAL.categories, extensions } });
+    expect(one.pages.map((page) => page.id)).toEqual(['appearance', 'general', 'editor', 'terminal', 'telemetry', 'extensions', 'developer']);
+    expect(one.pages.find((page) => page.id === 'extensions')).toMatchObject({ title: 'Extensions', icon: 'LuPuzzle', fields: ['extensions.enabled'] });
+    expect(one.schema.sections.find((section) => section.id === 'extensions')?.fields[0]).toMatchObject({ kind: 'boolean', label: 'Plugin extensions', default: true });
+    expect(one.initial['extensions.disabled']).toBeUndefined();
+    expect(one.notDrawn).toContainEqual({ id: 'extensions.disabled', reason: 'elsewhere' });
+    const theirs = modelOf({ categories: { plugin: category('plugin', 'Acme', '', '', [setting('extensions.disabled', 'text', 'Their own list', '', 'a')]) } }, { kind: 'plugin', pluginId: 'acme' });
+    expect(theirs.pages[0]?.fields).toEqual(['extensions.disabled']);
+    expect(theirs.notDrawn).toEqual([]);
   });
 
   it('leaves out a setting that is for developers: none of the host\'s core settings is, and no flag says developer mode is on here', () => {

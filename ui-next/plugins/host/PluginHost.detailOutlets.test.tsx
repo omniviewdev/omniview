@@ -339,6 +339,23 @@ it('dismisses an open header menu when a contributor is withdrawn, and gives the
   expect(drawn()).toEqual(['Copy name']);
 });
 
+it('dismisses an open header menu when a person turns off an offer it lists, and gives the focus back to its trigger', async () => {
+  const { authority } = await mount();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set(['peer/describe']) });
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+  await waitFor(() => {
+    expect(trigger()).toHaveFocus();
+  });
+  await user.click(trigger());
+  expect(drawn()).toEqual(['Copy name', 'Show inspection']);
+});
+
 it('ends an open header menu with the object it was opened for', async () => {
   const { set } = await mount();
   const user = userEvent.setup();
@@ -418,6 +435,68 @@ it('draws the ⋯ for an item that opens a tab and nothing else once the strip i
   await mount({ ...view('connection', scope, true), commands: undefined }, 'overview', alone);
   await act(async () => Promise.resolve());
   expect(screen.queryByRole('button', { name: /^More actions for / })).toBeNull();
+});
+
+it('leaves out what a person turned off and draws it again when they turn it on: a tab, a card and a menu item, with the siblings and the owner\u2019s page as they were, and no reload', async () => {
+  const { authority, tabs } = await mount(view('first', scope, true));
+  const strip = screen.getByRole('tablist', { name: 'Item sections' });
+  const names = () => within(strip).getAllByRole('tab').map(face => face.textContent);
+  const everything = ['Overview', 'Activity', 'Owner reserved', 'Peer panel (peer/inspect)', 'Peer panel (peer/notes)'];
+  const user = userEvent.setup();
+  const menu = async () => {
+    await user.click(trigger());
+    const items = drawn();
+    await user.keyboard('{Escape}');
+    return items;
+  };
+
+  expect(names()).toEqual(everything);
+  expect(await screen.findByRole('heading', { name: 'Usage' })).toBeVisible();
+  expect(await menu()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
+  const page = tabs.getSnapshot().tabs.T;
+
+  // One offer of each kind is off: the siblings of each stay. The tab that is left has no other of its name, so it is not told apart by its offer.
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes', 'peer/usage', 'peer/describe']) });
+  });
+  expect(names()).toEqual([...everything.slice(0, 3), 'Peer panel']);
+  expect(screen.queryByRole('heading', { name: 'Usage' })).toBeNull();
+  expect(await menu()).toEqual(['Copy name', 'Show inspection']);
+
+  // Every extension is off: the owner's page is what it is with no contributor.
+  act(() => {
+    authority.setSwitches({ enabled: false, disabled: new Set(['peer/notes']) });
+  });
+  expect(names()).toEqual(everything.slice(0, 3));
+  expect(screen.getByRole('heading', { name: 'Owner facts' })).toBeVisible();
+  expect(await menu()).toEqual(['Copy name']);
+
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set() });
+  });
+  await waitFor(() => {
+    expect(names()).toEqual(everything);
+  });
+  expect(await screen.findByRole('heading', { name: 'Usage' })).toBeVisible();
+  expect(await menu()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
+  const after = tabs.getSnapshot().tabs.T;
+  expect([after.location, after.history]).toEqual([page.location, page.history]);
+});
+
+it('takes a mounted tab away when its offer is turned off, and does not select it again when it is turned on', async () => {
+  const { authority } = await mount();
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes']) });
+  });
+  expect(screen.queryByText(/^Peer notes/)).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Peer panel (peer/notes)' })).toBeNull();
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set() });
+  });
+  expect(await screen.findByRole('tab', { name: 'Peer panel (peer/notes)' })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.queryByText(/^Peer notes/)).toBeNull();
 });
 
 it('caps visible cards across points in owner order without displacing surviving cards or owner content', async () => {

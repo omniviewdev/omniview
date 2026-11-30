@@ -10,7 +10,7 @@ import { HOST_SCOPE, type HostCategory, type HostSetting, type HostSnapshot, typ
  * The pages of the Core group in the design's order (ch16 S124: "Core order is deliberate"). The host sends its categories alphabetical by id, and has no order of its own to send: the design's table is the order. A category the
  * table does not know follows these, by label, so nothing a host adds is lost.
  */
-const PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'developer'] as const;
+const PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'] as const;
 
 export const THEME_FIELD = 'appearance.theme';
 const TEXT_SIZE = 'appearance.textSize';
@@ -21,10 +21,10 @@ const appearanceOrder = (id: string): number => {
   return index < 0 ? APPEARANCE_ORDER.length : index;
 };
 
-/** The native terminal application needs a discovery-backed picker, not a free-form bundle ID. */
-export const NOT_DRAWN: Readonly<Record<string, 'picker'>> = Object.freeze({ 'terminal.nativeApplication': 'picker' });
+/** What is left out by name: the native terminal application needs a discovery-backed picker, not a free-form bundle ID; the list of turned-off extensions is not a text to type (the Extensions page of the shell is to keep it, one switch at a time). */
+export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Object.freeze({ 'terminal.nativeApplication': 'picker', 'extensions.disabled': 'elsewhere' });
 
-export type NotDrawnReason = 'picker' | 'developer' | 'type' | 'presence';
+export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';
 
 export type NotDrawn = { readonly id: string; readonly reason: NotDrawnReason };
 
@@ -185,8 +185,9 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       }
 
       const wireKey = host ? `${entry.id}.${key}` : key;
-      if (host && Object.hasOwn(NOT_DRAWN, wireKey)) {
-        notDrawn.push({ id: wireKey, reason: 'picker' });
+      const reason = host && Object.hasOwn(NOT_DRAWN, wireKey) ? NOT_DRAWN[wireKey] : undefined;
+      if (reason !== undefined) {
+        notDrawn.push({ id: wireKey, reason });
         continue;
       }
 

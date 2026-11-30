@@ -101,7 +101,7 @@ type Demand = {
   token?: ExtensionDemand;
 };
 
-/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (`EDGE_WINDOW`, `SOURCE_LIMIT`). */
+/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (`EDGE_WINDOW`, `SOURCE_LIMIT`); `off`, one that a person turned off. */
 export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
 export type CatalogueEntry = {
   readonly point: string;
@@ -136,9 +136,15 @@ export type ExtensionCatalogue = {
 export type ExtensionRefusals = {
   /** The plugins whose manifest could not be used, with the host's sentence. */
   readonly refusedSources: ReadonlyMap<string, string>;
-  /** The offers built against another definition than their owner's, in the order of the catalogue. */
+  /** The offers built against another definition than their owner's, in the order of the catalogue. An offer that a person turned off is not a problem, and is not among them. */
   readonly refusedOffers: readonly CatalogueEntry[];
 };
+
+/** What a person turned off, in Settings and on the Extensions page: every extension, or some offers by their qualified IDs. Nothing is off until it is said, and nothing asks. */
+export type ExtensionSwitches = { readonly enabled: boolean; readonly disabled: ReadonlySet<string> };
+
+export const sameSwitches = (a: ExtensionSwitches, b: ExtensionSwitches): boolean =>
+  a.enabled === b.enabled && a.disabled.size === b.disabled.size && [...a.disabled].every(offer => b.disabled.has(offer));
 
 const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
 const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), limited: new Set() };
@@ -149,6 +155,9 @@ const SURFACE_LIMIT = { 'overview-section': 4, 'detail-tab': 4, 'context-menu': 
  */
 export const SOURCE_LIMIT = { 'overview-section': 3, 'detail-tab': 3, 'context-menu': 3, sidebar: 8 } as const;
 const EDGE_WINDOW = 32;
+/** What the catalogue says of an offer that a person turned off, and of every offer while they turned all of them off. */
+const OFFER_OFF = 'Turned off on the Extensions page.';
+const ALL_OFF = 'All extensions are turned off.';
 /** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
 const said = (text: string): string => line(text, 256);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
@@ -195,6 +204,8 @@ export class ExtensionAuthority {
   #announced = 0;
   #failures = 0;
   #scheduled = false;
+  /** What a person turned off: nothing, until `setSwitches` is told. `undefined`: not known yet (`awaitSwitches`), and no contribution is placed until it is. */
+  #switches: ExtensionSwitches | undefined = { enabled: true, disabled: new Set() };
 
   readonly #stopDiagnostics = this.diagnostics.subscribe(() => {
     const { failures } = this.diagnostics.getSnapshot();
@@ -203,6 +214,13 @@ export class ExtensionAuthority {
       this.#changed();
     }
   });
+
+  /** A window that reads the switches from the host asks to `awaitSwitches`: until `setSwitches` is first told, no row of any point is made, so that nothing a person turned off is drawn for the moment the host takes to say so. */
+  constructor(options: { readonly awaitSwitches?: boolean } = {}) {
+    if (options.awaitSwitches === true) {
+      this.#switches = undefined;
+    }
+  }
 
   /** Replace the complete Running set. A source with another generation, or none, is withdrawn with everything bound to it before anything is awaited, and so is one whose replacement does not decode. */
   async replaceSources(rows: readonly ExtensionSource[]): Promise<void> {
@@ -307,6 +325,22 @@ export class ExtensionAuthority {
 
     source.ordinaryReady = ready;
     this.#refresh(new Set(source.prepared?.points.map(point => point.info.point)));
+  }
+
+  /**
+   * What a person turned off. An offer that is off, and every offer while all of them are, is no row of its point: what was bound to it is withdrawn as a retired generation's is (its demands abort, a placement stops showing it, a view mounted from it is unavailable), and
+   * turning it on again brings it back as installing it would, with no reload of the window. The sources, the declared points and the owner's placements stay, so that the catalogue says what is off and the owner's own page is as it was.
+   * A window that waits for the switches (`awaitSwitches`) places nothing until the first call, whatever it says.
+   */
+  setSwitches(next: ExtensionSwitches): void {
+    if (this.#disposed || (this.#switches !== undefined && sameSwitches(next, this.#switches))) {
+      return;
+    }
+
+    this.#switches = { enabled: next.enabled, disabled: new Set(next.disabled) };
+    // The catalogue is made from the index of sources and edges, so it changes even when no point of it was ever read.
+    this.#changed();
+    this.#refresh(new Set(this.#cache.keys()));
   }
 
   /** Static catalogue data only. Absence, a declaration or an empty point is never an activation request. */
@@ -719,9 +753,14 @@ export class ExtensionAuthority {
     const rows = new Map<string, Row>();
     const taken = new Map<Source, number>();
     const limited = new Set<string>();
-    if (owner && byOffer) {
+    const switches = this.#switches;
+    if (owner && byOffer && switches?.enabled) {
       // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, up to `EDGE_WINDOW` for each contributor. No predicate is evaluated here.
       for (const name of [...byOffer.keys()].sort()) {
+        if (switches.disabled.has(name)) {
+          continue; // Turned off: never considered, so it takes no place of its contributor's window.
+        }
+
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
@@ -970,6 +1009,20 @@ export class ExtensionAuthority {
     return { point, offer, label: said(peer.edge.offer.label), ...(version ? { version } : {}), state, sentence };
   }
 
+  /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
+  #off(offer: string): string | undefined {
+    const switches = this.#switches;
+    if (switches === undefined) {
+      return undefined;
+    }
+
+    if (!switches.enabled) {
+      return ALL_OFF;
+    }
+
+    return switches.disabled.has(offer) ? OFFER_OFF : undefined;
+  }
+
   /** Why an offer cannot be used at a point whose owner declares another definition of its protocol, in the names of the plugins; nothing when it fits. */
   #mismatch(peer: Offered, published: Published): string | undefined {
     const { offer } = peer.edge;
@@ -1005,7 +1058,7 @@ export class ExtensionAuthority {
       for (const name of [...edges.keys()].sort()) {
         const peer = edges.get(name)!;
         const sentence = this.#mismatch(peer, published);
-        if (sentence !== undefined) {
+        if (sentence !== undefined && this.#off(name) === undefined) {
           refused.push(this.#entry(point, name, peer, 'refused', sentence));
         }
       }
@@ -1034,7 +1087,11 @@ export class ExtensionAuthority {
         const row = snapshot.rows.get(name);
         let state: ExtensionState = 'active';
         let sentence = this.#mismatch(peer, published) ?? '';
-        if (sentence !== '') {
+        const off = this.#off(name);
+        if (off !== undefined) {
+          state = 'off';
+          sentence = off;
+        } else if (sentence !== '') {
           state = 'refused';
         } else if (!snapshot.owner) {
           state = 'waiting';
@@ -1081,8 +1138,10 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point)!;
       for (const name of [...edges.keys()].sort()) {
         const peer = edges.get(name)!;
-        waiting.push(this.#entry(point, name, peer, 'waiting',
-          `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`));
+        const off = this.#off(name);
+        waiting.push(off === undefined
+          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`)
+          : this.#entry(point, name, peer, 'off', off));
       }
     }
 
