@@ -132,17 +132,22 @@ export function fact(input: OfferInput<Offers['fact']>, signal: AbortSignal) { r
 export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }
 // The zone is a fact the owner may not know: the card says so when the key is not there, which it tells from an empty zone, so that a fact that is not known is never a fact that is empty.
 export function zone(input: OfferInput<Offers['zone']>): OfferResult<Offers['zone']> { return {label:'Zone',value:\`\${Object.hasOwn(input, 'zone') ? String(input.zone) : 'not known'} (\${build})\`}; }
-// A check holds this command for as long as it likes: it runs while the promise the check puts in \`__commandGate\` is pending (with none it goes on at once), and says that the host gave up when it did.
-export async function probe(input: OfferInput<Offers['probe']>, context: CommandContextV1): OfferResult<Offers['probe']> {
+// A check holds this command for as long as it likes: it runs while the promise the check puts in \`__commandGate\` is pending (with none it goes on at once). Each run says that it began (\`__commandSeen\`) and that it ended, however it ended (\`__commandEnded\`): a check that lets a held run go
+// waits for its end, and reads what the host did with it after, instead of waiting for a time.
+export async function probe(input: OfferInput<Offers['probe']>, _context: CommandContextV1): OfferResult<Offers['probe']> {
   const run = Number(Reflect.get(globalThis, '__commandSeen') ?? 0) + 1;
   Reflect.set(globalThis, '__commandSeen', run); // The code has been given the facts: a check waits for this before it moves the page or the facts.
-  await Reflect.get(globalThis, '__commandGate');
-  if (context.signal.aborted) return {ok: false, reason: 'The host gave up the run.'};
-  const own = await listConnections({});
-  return {ok: true, message: \`Probed \${input.manager ?? 'nothing'} (\${build}) #\${String(run)}: its own backend serves \${own.map(each => each.name).join(', ')}\`};
+  try {
+    await Reflect.get(globalThis, '__commandGate');
+    const own = await listConnections({}); // Let go after its contributor was withdrawn it asks all the same, and its own copy of the runtime refuses: nothing of it reaches the wire, which is what a check reads.
+    return {ok: true, message: \`Probed \${input.manager ?? 'nothing'} (\${build}) #\${String(run)}: its own backend serves \${own.map(each => each.name).join(', ')}\`};
+  } finally {
+    Reflect.set(globalThis, '__commandEnded', run);
+  }
 }
 export async function refuse(_input: OfferInput<Offers['refuse']>): OfferResult<Offers['refuse']> { return {ok: false, reason: 'The fixture refuses on purpose.'}; }
 export async function purge(input: OfferInput<Offers['purge']>): OfferResult<Offers['purge']> {
+  Reflect.set(globalThis, '__purgeSeen', Number(Reflect.get(globalThis, '__purgeSeen') ?? 0) + 1); // A check reads that a command whose question was not confirmed never began.
   const own = await listConnections({});
   return {ok: true, message: \`Purged \${input.manager ?? 'nothing'}: \${String(own.length)} connection stays with its own backend\`};
 }`;
