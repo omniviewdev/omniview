@@ -21,8 +21,10 @@ export type QuickFiltersProps = {
   readonly total?: number | undefined;
   /** The state filters, in order, after All. The strip always starts with All, so the caller never lists it. */
   readonly filters: readonly QuickFilter[];
-  /** The id of the selected filter, or null for All. An id that names no filter is All too: exactly one chip is always pressed. */
+  /** The id of the selected filter, or null for All. An id that names no filter is All too: with nothing else narrowing the list, exactly one chip is pressed. */
   readonly selected: string | null;
+  /** The list is narrowed by something this strip does not hold (a folder, a saved view): All is not pressed either, so with no filter selected no chip is. Absent, All is pressed for no filter. */
+  readonly narrowed?: boolean | undefined;
   /**
    * The chip that was activated: its filter's id, or null for All. Called for the chip that is already selected as well; whether that
    * clears the filter is the caller's rule. The strip is controlled and changes nothing itself.
@@ -35,13 +37,13 @@ export type QuickFiltersProps = {
  * the user's words. It is one tab stop (Left and Right move, Home and End go to the ends). Props are closed: no `className`, no
  * `style`; `data-*` passes through. The counts are the caller's: the strip prints them as they come and adds nothing up.
  */
-export function QuickFilters({ label, total, filters, selected, onSelect, ...rest }: QuickFiltersProps) {
+export function QuickFilters({ label, total, filters, selected, narrowed = false, onSelect, ...rest }: QuickFiltersProps) {
   const active = selected !== null && filters.some((filter) => filter.id === selected) ? selected : null;
 
   return (
     <RovingGroup {...dataAttributes(rest)} label={label} kind="row" gap={8} wrap align="center">
       <Chip
-        pressed={active === null}
+        pressed={active === null && !narrowed}
         count={total}
         onClick={() => {
           onSelect(null);

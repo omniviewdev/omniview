@@ -51,11 +51,31 @@
     max-width: 100%;
   }
 
-  /* Let search give width to filters before the toolbar needs a second line. */
-  .toolbar:has(input[type='search']) {
+  /* Let search give width to filters before the toolbar needs a second line. A lane with an end group is the next rule's. */
+  .toolbar:has(input[type='search']):not(:has([data-ov-end])) {
     flex: 1 1 12em;
     min-width: min(12em, 100%);
     max-width: min(280px, 100%);
+  }
+
+  /* A lane with an end group (a view switch, the columns) takes what the strip leaves of the line, or the whole line under it when its controls do not fit beside it: the controls
+     flow from the start, the end group sits at the end, and the lane wraps only when the pane itself is too narrow for them. Its search is 280 px at most, as everywhere. */
+  .toolbar:has([data-ov-end]) {
+    flex: 1 1 auto;
+  }
+
+  .toolbar :has(> input[type='search']) {
+    max-width: 280px;
+  }
+
+  /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
+  .applied {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
   }
 
   /* The body holds the table, whose own region scrolls. A skeleton or a notice has no region of its own, so the body is it, and scrolls. */

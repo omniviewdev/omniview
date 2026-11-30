@@ -22,7 +22,10 @@ type ToggleChip = ChipContent & {
   readonly onRemove?: undefined;
 };
 type RemovableChip = ChipContent & {
-  /** Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. */
+  /**
+   * Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. The chip is gone when the caller drops it, and
+   * the focus goes with it: a caller whose Remove may hold the focus hands it on (the row of applied filters of a `DataView` does), or the document gets it.
+   */
   readonly onRemove: () => void;
   readonly onClick?: undefined;
   readonly pressed?: undefined;
