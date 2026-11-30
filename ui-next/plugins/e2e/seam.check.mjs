@@ -15899,10 +15899,21 @@ async function checkExtensions(browser, engine, binary, work) {
       purgedNotice.undo,
       async () => assert.deepEqual([await messages(purged), askedOfPeer.length - askedBeforePurge], [['Purged cluster: 1 connection stays with its own backend'], 1], `${engine}: its verb runs the command and its answer is told, after it asked the contributor's backend once`),
     );
+    // The control puts the row's key in the title of the notice, and its undo gives back what the PRODUCT had put there (saved before the perturbation), never the title that the assertion expects: a notice that the host titled with the key must still fail the check that follows the undo.
+    const toldTitle = { was: null };
     await asserting(
       'command-names-told',
-      async () => page.evaluate((key) => document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', `Info: Purge cache · ${key}`), DEPLOY_KEY),
-      async () => page.evaluate(() => document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', 'Info: Purge cache · deploy')),
+      async () => {
+        toldTitle.was = await page.evaluate((key) => {
+          const notice = document.querySelector('[role="status"][aria-label^="Info: Purge cache"]');
+          const was = notice?.getAttribute('aria-label') ?? null;
+          notice?.setAttribute('aria-label', `Info: Purge cache · ${key}`);
+          return was;
+        }, DEPLOY_KEY);
+      },
+      async () => page.evaluate((was) => {
+        if (was !== null) document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', was);
+      }, toldTitle.was),
       async () => assert.deepEqual((await labelsOf(purged)).map((label) => [label, label.includes('row:')]), [['Info: Purge cache · deploy', false]], `${engine}: the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it`),
     );
 
