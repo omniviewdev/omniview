@@ -239,15 +239,14 @@ type Host = {
 
 /**
  * The window's connections: the store over the runtime's calls (kept current for as long as the window is on screen: `attach`), the connections used last (HM2: made from the tabs the window came back with, and kept current by the route of
- * the tab on screen, `connections/recents.ts`), and the actions that choose one. The store lists the plugins that are ready.
+ * the tab on screen, `connections/recents.ts`), and the actions that choose one. The store follows the connections of every plugin the window has, ready or not: the host tells their list whatever their page is doing.
  */
 function makeConnections(api: ConnectionsApi | undefined, tabs: TabsStore, plugins: PluginSource, viewBinding: (route: ExtensionViewRoute) => ExtensionBinding | undefined): HostConnections | undefined {
   if (api === undefined) {
     return undefined;
   }
 
-  // A plugin that is not ready when the list is read is followed when it is (`onPlugins`): a window that nothing else happens in makes no other read, and would miss the sync that a rename made in another window tells.
-  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])), onPlugins: (listener) => plugins.subscribe(listener) });
+  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().map((entry) => entry.id), onPlugins: (listener) => plugins.subscribe(listener) });
   const recents = createRecents();
   recents.seed(usesOf(tabs.getSnapshot()));
   return { store, recents, actions: createConnectionActions({ tabs, plugins, connections: store, viewBinding }) };

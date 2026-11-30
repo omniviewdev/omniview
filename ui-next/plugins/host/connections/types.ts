@@ -23,6 +23,8 @@ export type HostConnection = {
   readonly labels?: Readonly<Record<string, string>> | undefined;
   /** What a person reads. Never empty and never the key. */
   readonly name: string;
+  /** The host gave it no name: `name` is then a placeholder a person reads, and says nothing of what a page calls the connection. Absent when it has one. */
+  readonly unnamed?: true | undefined;
   readonly state: ConnectionState;
   /** Why the last start failed, in one line the host made safe to show. Absent unless the state is a failure the host saw. */
   readonly reason: string | undefined;
