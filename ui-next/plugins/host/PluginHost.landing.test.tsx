@@ -135,6 +135,16 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       <button
         type="button"
         onClick={() => {
+          for (let count = 0; count < 10; count += 1) {
+            context.openPage?.({ page: 'all' }, { newTab: true });
+          }
+        }}
+      >
+        Open ten new tabs
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           context.openPage?.({ page: 'nowhere' });
         }}
       >
@@ -161,6 +171,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
             }}
           >
             {`Open ${connection.name}`}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void connections.open(connection.key, { newWindow: true }).then(said);
+            }}
+          >
+            {`Open ${connection.name} in a window`}
           </button>
           <button
             type="button"
@@ -769,5 +787,48 @@ describe('the words of a sidebar on a page read in no connection', () => {
 
     const landing = within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
     expect(landing.getByRole('heading', { level: 2, name: 'Connections' })).toBeInTheDocument();
+  });
+});
+
+// What a page opens in a loop (LH1): the new tabs of one page are bounded, and told once.
+describe('a custom page that opens new tabs in a loop', () => {
+  it('opens at most eight from one page in a second, and says so once in the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open ten new tabs' }));
+
+    await waitFor(() => {
+      expect(faces()).toHaveLength(9);
+    });
+    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: at most 8 new tabs a second']]);
+    warn.mockRestore();
+  });
+});
+
+// Where the app has no window to open (a browser), a connection opened in a window is refused BEFORE it is started (LH1): the landing's open says the sentence, and Home's Shift click is the same call (`actions.go`).
+describe('a connection opened in a window where the app has none', () => {
+  it('is refused by the landing\'s open before the connection is started: the page says the sentence, nothing starts and no tab opens', async () => {
+    const { user, host } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open north in a window' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Last answer')).toHaveTextContent('A new window opens in the desktop app.');
+    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 20);
+    await act(async () => promise);
+    expect(host.api.start).not.toHaveBeenCalled();
+    expect(faces()).toEqual(['Acme home']);
+  });
+
+  it('is refused by Home\'s Shift click before the connection is started: nothing starts and no tab opens', async () => {
+    const { host } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) });
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Connections' })).getByRole('button', { name: /^north/ }), { shiftKey: true });
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 20);
+    await act(async () => promise);
+    expect(host.api.start).not.toHaveBeenCalled();
+    expect(faces()).toEqual(['Home']);
   });
 });

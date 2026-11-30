@@ -46,6 +46,9 @@ const warn = (what: string) => (error: unknown): void => {
   console.warn(`[window] ${what}`, error);
 };
 
+/** What a person is told where the app has no window to open: a browser serves one window. */
+export const NO_WINDOWS = 'A new window opens in the desktop app.';
+
 /**
  * The tab model with windows, made once where the window's store is made. The model hands `how: 'window'` back because it has no windows (`open.ts`): here a destination opens in a new window that starts with
  * that one tab, and an open singleton moves there (after the window exists, so a failure loses nothing). A tab leaves for another window only once that window has adopted it (`windows`). A last tab that leaves
@@ -57,7 +60,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
       ...tabs,
       open: (destination, options) => {
         const result = tabs.open(destination, options);
-        return result.status === 'window' ? { status: 'refused', reason: 'unavailable', message: 'A new window opens in the desktop app.' } : result;
+        return result.status === 'window' ? { status: 'refused', reason: 'unavailable', message: NO_WINDOWS } : result;
       },
     };
   }

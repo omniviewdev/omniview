@@ -200,7 +200,7 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // refused a member it does not know, so a host that predates them reads `newTab` alone and leaves `openPage` and `settings` absent from the Body's context, which a plugin that uses them tests for, as it tests for `setParams` (`newWindow` has no member of its own to test for: a host that has it has `openPage` as
 // well, so a plugin that offers a new window offers it where `context.openPage` is there). The two members are for a person's action (a press, a menu item), where the kit's `Link` cannot be put, and name no plugin: the host binds them to the plugin whose page calls, so a page opens a page of its own plugin and
 // the Settings page of its own plugin, and no other. A contributor never reaches them (decision A29): a contributed view is given its `input` (and `related`), a card and an information item their input and a signal, and a command its `CommandContextV1` (`signal`, `openPage` for the contributor's own pages, in the
-// background, and `copyText`); the page context is made in one place, for the owner's Body.
+// background, and `copyText`); the page context is made in one place, for the owner's Body. `openPage` is bounded as a command's is (at most 16 parameters, each name and value at most 1,024 characters) and opens at most 8 new tabs from one page in any second: a page that loops opens a handful and is told once in the console, and a call beyond either bound is ignored.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -395,7 +395,7 @@ export type ConnectionOpenOptionsV1 = {
   readonly newTab?: boolean | undefined;
   /**
    * Opens the page in a window of its own, as an `Open in new window` item says (LH1): the new window has the page as its one tab, whether or not a tab shows it already. It wins over `newTab`. Only the desktop app has windows to open: in a browser, which has one, nothing opens and the open is answered
-   * `{ ok: false, reason: 'A new window opens in the desktop app.' }`, after the host started the connection, as it does for any open. Absent or `false`: `newTab` says. It has no member to test for, but a host that has it has `CustomPageContextV1.openPage` too.
+   * `{ ok: false, reason: 'A new window opens in the desktop app.' }` BEFORE the connection is started, so nothing is started for a window that cannot open. Absent or `false`: `newTab` says. It has no member to test for, but a host that has it has `CustomPageContextV1.openPage` too.
    */
   readonly newWindow?: boolean | undefined;
 };
@@ -454,8 +454,8 @@ export type CustomPageContextV1 = ContextV1 & {
   /**
    * Opens another page of THIS plugin (LH1), as a link to it would, for a person's action (a press, a menu item) where the kit's `Link` cannot be put. `target.page` is a key of the plugin's `pages` and `target.params` the route parameters it opens with, text only and never `connection` (the connection a page is read in is the host's;
    * a page of a connection opens in the one this page is read in, and where this page is read in none the window completes the route as it completes any that names none). The plugin is not in the target: the host binds the call to the plugin whose page makes it, so no other plugin's page can be named. It lands where a link
-   * does: by default as the open model's smart open (a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab. A page the plugin does not have, and parameters that are not text, are a developer's error, CONTAINED: the call is ignored with one line in the
-   * console (`[plugins] <plugin> page <page>: openPage was ignored: <why>`) and throws nothing. A call is held to the page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen. Absent on a host that predates it: a plugin tests for it.
+   * does: by default as the open model's smart open (a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab, at most 8 from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth new tab in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
+   * console (`[plugins] <plugin> page <page>: openPage was ignored: <why>`; a burst of refused tabs says it once) and throws nothing. A call is held to the page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen. Absent on a host that predates it: a plugin tests for it.
    */
   readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
   /**

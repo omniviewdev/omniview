@@ -576,4 +576,13 @@ describe('askedPage', () => {
       expect(askedPage(pages, 'acme', 'north-1', target), JSON.stringify(target)).toEqual({ problem });
     }
   });
+
+  it('holds the parameters to the bounds of a contributed command\'s openPage: sixteen, and a name or a value of 1,024 characters at most', () => {
+    const sixteen = Object.fromEntries(Array.from({ length: 16 }, (_, at) => [`p${String(at)}`, 'x'.repeat(1024)]));
+
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: sixteen })).toHaveProperty('route');
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ...sixteen, extra: 'x' } })).toEqual({ problem: 'the parameters are more than 16' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { topic: 'x'.repeat(1025) } })).toEqual({ problem: 'the parameter "topic" is longer than 1024 characters' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ['n'.repeat(1025)]: 'x' } })).toEqual({ problem: `the parameter "${'n'.repeat(64)}" is longer than 1024 characters` });
+  });
 });

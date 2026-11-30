@@ -65,6 +65,7 @@ import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionsHostsOf } from './connectionsHost';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
@@ -840,6 +841,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, tabId, entry.id, pageId, standing],
   );
+  // At most `MAX_NEW_TABS` new tabs from this page in any second (`openLimits.ts`): a page that loops over `openPage` with `newTab` opens a handful and is told once.
+  const [newTabs] = useState(() => createBurst(MAX_NEW_TABS, NEW_TAB_WINDOW_MS));
   const openPage = useMemo<NonNullable<CustomPageContextV1['openPage']>>(
     () => (target, options) => {
       if (standing() === undefined) {
@@ -852,10 +855,22 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         return;
       }
 
+      const newTab = options?.newTab === true;
+      if (newTab) {
+        const { allowed, first } = newTabs();
+        if (!allowed) {
+          if (first) {
+            console.warn(`[plugins] ${entry.id} page ${pageId}: openPage was ignored: at most ${String(MAX_NEW_TABS)} new tabs a second`);
+          }
+
+          return;
+        }
+      }
+
       // The model's answer is not the page's to report, as a link's is not: a refusal (the plugin cannot serve it) changes nothing, and the page stays where it is.
-      tabs.open({ route: asked.route }, { how: options?.newTab === true ? 'new' : 'smart', source: 'page' });
+      tabs.open({ route: asked.route }, { how: newTab ? 'new' : 'smart', source: 'page' });
     },
-    [tabs, entry.id, contribution, pageId, connection, standing],
+    [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
   // Settings is asked for the page of this page's plugin, which the host names: the page names none.
   const settings = useMemo<NonNullable<CustomPageContextV1['settings']>>(
