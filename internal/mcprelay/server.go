@@ -911,10 +911,13 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 				}
 			}
 			if !cfg.ConnectionEnabled(t.PluginID, id, t) {
-				return errorResult(fmt.Sprintf(
-					"tool %s is not permitted on connection %s (%s) by the Omniview AI Tools policy",
-					t.MCPName, r.shownName(ctx, t, resolved), id,
-				)), nil
+				// Only a connection the client may target is named. For one the policy blocks the client is told the ID it gave and
+				// nothing else: not the name a person gave it, and not the source's.
+				subject := id
+				if cfg.ConnectionAccess(t.PluginID, id) {
+					subject = fmt.Sprintf("%s (%s)", r.shownName(ctx, t, resolved), id)
+				}
+				return errorResult(fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", t.MCPName, subject)), nil
 			}
 			delete(args, connectionIDArg)
 			connection = &resolved

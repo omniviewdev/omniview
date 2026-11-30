@@ -1312,3 +1312,39 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	require.Equal(t, "Production", relay.shownName(ctx, ToolInfo{PluginID: "flux"}, connection), "a plugin that has no such connection keeps the name it has")
 	require.Equal(t, "Dev", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, sdktypes.Connection{ID: "dev", Name: "Dev"}), "and so does a connection nobody named")
 }
+
+// A denial names a connection only when the client may target it. For one the policy blocks, own or borrowed, the text holds the ID the
+// client gave and neither the name a person gave it nor the source's: a client that guesses an ID learns nothing of the connection.
+func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T) {
+	h := newHarness(t)
+	fake, ok := h.relay.connections.(*fakeConnections)
+	require.True(t, ok)
+	fake.shown = map[string]string{"kubernetes/prod": "Live line"}
+	h.tools.mu.Lock()
+	h.tools.plugins["flux"] = tools.PluginTools{
+		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
+		Tools: []sdktools.Descriptor{{
+			Name: "reconcile", Scope: sdktools.ScopeConnection, ConnectionOwner: "kubernetes", InputSchema: sdktools.ObjectSchema(nil),
+		}},
+	}
+	h.tools.mu.Unlock()
+	h.relay.borrowedConnections = func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
+		return []sdktypes.Connection{{ID: "prod", Name: "kind-prod"}, {ID: "test", Name: "kind-test"}}, nil
+	}
+	h.relay.mu.Lock()
+	h.relay.cfg.Global.Preset = PresetAll
+	h.relay.mu.Unlock()
+	require.NoError(t, h.service.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess("flux", "prod", AccessBlocked))
+	h.relay.resync()
+	session := h.connect(t, nil)
+
+	for _, tool := range []string{"kubernetes_list_namespaces", "flux_reconcile"} {
+		text, isError := callText(t, session, tool, map[string]any{"connection_id": "prod"})
+		require.True(t, isError, tool)
+		require.Equal(t, "tool "+tool+" is not permitted on connection prod by the Omniview AI Tools policy", text)
+		for _, name := range []string{"Live line", "Production", "kind-prod"} {
+			require.NotContains(t, text, name, tool)
+		}
+	}
+}
