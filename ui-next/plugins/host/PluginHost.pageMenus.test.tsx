@@ -89,8 +89,10 @@ const itemRoute = (name: string) => ({ plugin: 'owner', contribution: 'item', pa
 const boardRoute = { plugin: 'owner', contribution: 'board', params: { connection: 'west' } };
 const landingRoute = { plugin: 'owner', contribution: 'landing', params: {} };
 
+/** What the board's card says its menu is about unless a test gives another thing: the name of its row. `undefined` is a call that gives no `about` at all. */
+const ROW_NAME = Symbol('the name of the row');
 /** What the board last asked of the host: the helper it was given and what it answered, to tell the page's own items given back as they were from a new list. */
-const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined; about: unknown } = { extensions: undefined, last: undefined, notices: undefined, about: undefined };
+const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined; about: unknown } = { extensions: undefined, last: undefined, notices: undefined, about: ROW_NAME };
 /** How many times the list's data hook was called. */
 const counts = { usePage: 0 };
 
@@ -125,7 +127,8 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   probe.notices = useNotices().store;
   const card = useMenu((key) => {
     probe.extensions = extensions;
-    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN, probe.about === undefined ? ROWS.find((row) => row.key === key)?.name : probe.about as string) ?? OWN;
+    const about = probe.about === ROW_NAME ? ROWS.find((row) => row.key === key)?.name : probe.about;
+    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN, about as string | undefined) ?? OWN;
     return probe.last;
   });
   const page = useMenu(() => extensions?.menu({ point: 'actions', context: { tag: 'on' } }, 'board', OWN) ?? OWN);
@@ -319,7 +322,7 @@ beforeEach(() => {
   counts.usePage = 0;
   probe.extensions = undefined;
   probe.last = undefined;
-  probe.about = undefined;
+  probe.about = ROW_NAME;
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
   readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
 });
@@ -1100,16 +1103,17 @@ it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surfa
   expect(readAsset.mock.calls.filter(([id, , role]) => id === 'cmd' && role === 'features')).toHaveLength(1);
 });
 
-it.each([
-  ['says nothing of it', () => undefined],
+const NO_ROW = '[plugins] owner page items: its rowLabel failed, so a command chosen in a row names no row';
+it.each<[string, () => unknown, string | undefined]>([
+  ['says nothing of it', () => undefined, undefined],
   ['throws', () => {
     throw new Error('it broke');
-  }],
-  ['gives what is not text', () => 42],
-  ['gives text longer than a name may be', () => 'x'.repeat(257)],
-  ['gives words that are nothing once the host has cleaned them', () => '\u200b\u202e '],
-])('says no row, and never the row\'s key, when the list %s', async (_what, label) => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  }, 'it broke'],
+  ['gives what is not text', () => 42, 'its answer is not text of at most 256 characters'],
+  ['gives text longer than a name may be', () => 'x'.repeat(257), 'its answer is not text of at most 256 characters'],
+  ['gives words that are nothing once the host has cleaned them', () => '\u200b\u202e ', undefined],
+])('says no row, and never the row\'s key, when the list %s, and says its error only for an answer that is no text of a name\'s length', async (_what, label, fault) => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   rowLabel.mockImplementation(label);
   const { notices } = await commanding(() => {
     openRow('alpha');
@@ -1118,6 +1122,7 @@ it.each([
   await waitFor(() => {
     expect(told(notices())).toEqual([['cmd', 'Run it', 'Run it finished.', 'info']]);
   });
+  expect(error.mock.calls.map(([message, cause]) => [message, cause instanceof Error ? cause.message : cause])).toEqual(fault === undefined ? [] : [[NO_ROW, fault]]);
 });
 
 it('says once for the list, naming what is wrong, that its rowLabel failed, and not for a row it has no name for', async () => {
@@ -1139,7 +1144,13 @@ it('says once for the list, naming what is wrong, that its rowLabel failed, and 
   expect(error).not.toHaveBeenCalled();
 });
 
-it.each<[string, unknown]>([['not text', 42], ['longer than a name may be', 'x'.repeat(257)]])('says once for the page, naming what is wrong, that the about of its menu is %s, and a command chosen in it names the page and never the key', async (_what, about) => {
+const NO_ABOUT = '[plugins] owner page board: the about it gives its menu is not text of at most 256 characters, so a command chosen in it names the page';
+it.each<[string, unknown, string, boolean]>([
+  ['gives none, so the menu is about the page', undefined, 'Run it · Board', false],
+  ['gives words that are nothing once the host has cleaned them, a name that says nothing and not an omission, so the menu is about nothing', '\u200b\u202e ', 'Run it', false],
+  ['gives what is not text, which is its error, so the menu is about the page', 42, 'Run it · Board', true],
+  ['gives text longer than a name may be, which is its error, so the menu is about the page', 'x'.repeat(257), 'Run it · Board', true],
+])('a card of a custom page that %s tells a command chosen in it as the notice titled with the item and what it is about, and says its error once', async (_what, about, title, fault) => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   probe.about = about;
   const { notices } = await commanding(() => {
@@ -1147,11 +1158,10 @@ it.each<[string, unknown]>([['not text', 42], ['longer than a name may be', 'x'.
   }, 'board');
   await userEvent.setup().click(runIt());
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Run it · Board', 'Run it finished.', 'info']]);
+    expect(told(notices())).toEqual([['cmd', title, 'Run it finished.', 'info']]);
   });
-  expect(error.mock.calls.filter(([message]) => String(message).includes('the about it gives its menu')).map(([message]) => message)).toEqual(['[plugins] owner page board: the about it gives its menu is not text of at most 256 characters, so a command chosen in it names the page']);
-  openCard('Card b');
-  expect(error.mock.calls.filter(([message]) => String(message).includes('the about it gives its menu'))).toHaveLength(1);
+  openCard('Card b'); // The same page again: what it said is not said twice.
+  expect(error.mock.calls).toEqual(fault ? [[NO_ABOUT]] : []);
 });
 
 const askOffer = { ...mp, id: 'ask', label: 'Ask it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Ask the cluster', body: 'It changes nothing.', verb: 'Ask' } } } as const;
