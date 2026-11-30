@@ -44,6 +44,9 @@ type Service interface {
 	ImportConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
 	ResetConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
 	RemoveConnection(ctx context.Context, pluginID string, connectionID string) error
+	// RenameConnection gives a connection the name a person typed, or the source's own name back when name is empty. The name is kept by
+	// the host and told to windows only (connection_names.go).
+	RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error
 
 	OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error)
 	SyncSourceView(ctx context.Context, pluginID, viewID string) error

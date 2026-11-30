@@ -146,6 +146,9 @@ func (s *ServiceWrapper) ResetConnectionProfile(ctx context.Context, pluginID st
 func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, connectionID string) error {
 	return s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
 }
+func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
+	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
+}
 func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error) {
 	return s.Ctrl.OpenSourceView(s.realmContext(ctx), pluginID, request)
 }

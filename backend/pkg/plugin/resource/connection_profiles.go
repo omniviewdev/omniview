@@ -776,5 +776,10 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 	}
 	defer finishResource(ctx, &retErr)
 	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
+	if err == nil {
+		// The connection is out of the plugin's list, and the name a person gave it goes with it. It is erased after the removal and
+		// outside the profile lock: a rename checks that the connection is listed under the names' lock, so it cannot put the name back.
+		c.names.forget(pluginID, connectionID)
+	}
 	return err
 }

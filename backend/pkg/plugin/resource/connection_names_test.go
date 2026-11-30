@@ -201,9 +201,8 @@ func writeNamesFile(t *testing.T, ctrl *controller, plugin, content string) stri
 	return path
 }
 
-// newLoggedController is a controller whose log a test reads, with the plugin "p1" registered over a source of the connections given.
-// Nothing is loaded.
-func newLoggedController(t *testing.T, listed ...types.Connection) (*controller, *logtest.RecordingSink) {
+// newLoggedController is a controller whose log a test reads. No plugin is started on it.
+func newLoggedController(t *testing.T) (*controller, *logtest.RecordingSink) {
 	t.Helper()
 	sink, logger := recordingLogger()
 	svc := appstate.NewTestService(t)
@@ -212,8 +211,23 @@ func newLoggedController(t *testing.T, listed ...types.Connection) (*controller,
 	ctrl.emitter = newRecordingEmitter()
 	t.Cleanup(ctrl.actions.stopAll)
 	t.Cleanup(ctrl.lastKnown.close)
-	registerMockPlugin(ctrl, failurePlugin, connectionOverlayTestProvider(listed...))
 	return ctrl, sink
+}
+
+// startPlugin starts the plugin "p1" as the host does when it loads it, on a backend whose source lists the connections given.
+func startPlugin(t *testing.T, ctrl *controller, listed ...types.Connection) {
+	t.Helper()
+	provider := integrationProvider("pods")
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		loaded := make([]types.Connection, len(listed))
+		for i, connection := range listed {
+			loaded[i] = resourcev2.CloneConnection(connection)
+		}
+		return loaded, nil
+	}
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
+	require.NoError(t, ctrl.OnPluginStart(failurePlugin, defaultMeta(), backend))
+	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(failurePlugin, defaultMeta())) })
 }
 
 // namesLogged is the lines of the log that are about the names the host keeps.
@@ -478,10 +492,9 @@ func TestAnUnusableNamesFileFailsClosedToTheSourceNames(t *testing.T) {
 		{"more names than the host keeps", string(tooManyJSON)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctrl, sink := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"))
+			ctrl, sink := newLoggedController(t)
 			path := writeNamesFile(t, ctrl, failurePlugin, tc.content)
-			_, err := ctrl.LoadConnections(testInvocationContext(), failurePlugin)
-			require.NoError(t, err)
+			startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"))
 
 			for range 3 {
 				require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
@@ -505,11 +518,10 @@ func TestAnUnusableNamesFileFailsClosedToTheSourceNames(t *testing.T) {
 // A file that cannot be read at all (here the name is taken by a directory) is not moved aside and is not replaced: the list says the
 // source's names, one line says why however often it is read, and a name given is refused, so that what is there is never lost.
 func TestANamesFileThatCannotBeReadIsLeftAlone(t *testing.T) {
-	ctrl, sink := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctrl, sink := newLoggedController(t)
 	path := namesFilePath(t, ctrl, failurePlugin)
 	require.NoError(t, os.MkdirAll(path, 0o700))
-	_, err := ctrl.LoadConnections(testInvocationContext(), failurePlugin)
-	require.NoError(t, err)
+	startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"))
 
 	for range 3 {
 		require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
@@ -721,7 +733,7 @@ func TestNamingAConnectionDoesNotStartItAgain(t *testing.T) {
 }
 
 func TestTheHostKeepsAtMostAsManyNamesAsItsLimit(t *testing.T) {
-	ctrl, _ := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctrl, _ := newLoggedController(t)
 	ctx := testInvocationContext()
 	names := make(map[string]string, 4096)
 	for i := range 4095 {
@@ -729,8 +741,7 @@ func TestTheHostKeepsAtMostAsManyNamesAsItsLimit(t *testing.T) {
 	}
 	names["c2"] = "South"
 	writeNamesFile(t, ctrl, failurePlugin, mustJSON(t, map[string]any{"version": 1, "names": names}))
-	_, err := ctrl.LoadConnections(ctx, failurePlugin)
-	require.NoError(t, err)
+	startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
 	require.Equal(t, "South", listedByID(t, ctrl, failurePlugin, "c2").Name, "a file at the limit is read")
 
 	var app *apperror.AppError
@@ -751,4 +762,78 @@ func mustJSON(t *testing.T, value any) string {
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
 	return string(encoded)
+}
+
+// A write that fails changes nothing: not the list, not the file, and no window is told. A rename that took effect is a name saved,
+// though the directory it is in could not be synced.
+func TestAWriteThatFailsChangesNothing(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctx := testInvocationContext()
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
+	path := namesFilePath(t, h.ctrl, failurePlugin)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	events := h.emitter.CountEvents(failurePlugin + "/connection/sync")
+
+	h.ctrl.names.write = func(*appstate.ScopedRoot, string, []byte) (bool, error) { return false, errors.New("the disk is full") }
+	var app *apperror.AppError
+	require.ErrorAs(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "South"), &app)
+	require.Equal(t, "INTERNAL", app.Code)
+	require.Equal(t, "North", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Equal(t, events, h.emitter.CountEvents(failurePlugin+"/connection/sync"))
+
+	h.ctrl.names.write = func(root *appstate.ScopedRoot, name string, data []byte) (bool, error) {
+		committed, writeErr := writeStoreFile(root, name, data)
+		require.True(t, committed)
+		require.NoError(t, writeErr)
+		return true, errors.New("the directory could not be synced")
+	}
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "South"))
+	require.Equal(t, "South", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	require.Equal(t, map[string]string{"c1": "South"}, storedNames(t, path))
+}
+
+// The file has a size limit, which a file that is past it is moved aside for and a name that would make the file past it is refused
+// for. The limit is lowered so that the smallest input that crosses it is small.
+func TestTheNamesFileHasALimitOfSize(t *testing.T) {
+	ctrl, _ := newLoggedController(t)
+	ctrl.names.maxFileBytes = 200
+	path := writeNamesFile(t, ctrl, failurePlugin, `{"version":1,"names":{"c1":"`+strings.Repeat("x", 200)+`"}}`)
+	startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"))
+	require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
+	moved, err := filepath.Glob(path + ".invalid.*")
+	require.NoError(t, err)
+	require.Len(t, moved, 1)
+
+	var app *apperror.AppError
+	require.ErrorAs(t, ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", strings.Repeat("雪", 100)), &app)
+	require.Equal(t, "RESOURCE_LIMIT", app.Code)
+	require.NoFileExists(t, path)
+	require.NoError(t, ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", "North"))
+}
+
+// A list says what is saved and never waits for a write that is running.
+func TestAListDoesNotWaitForAWriteThatIsRunning(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctx := testInvocationContext()
+	entered, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
+	var once sync.Once
+	h.ctrl.names.write = func(root *appstate.ScopedRoot, name string, data []byte) (bool, error) {
+		once.Do(func() { close(entered) })
+		<-release
+		return writeStoreFile(root, name, data)
+	}
+	renamed := make(chan error, 1)
+	go func() { renamed <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North") }()
+	<-entered
+
+	require.Equal(t, "kind-dev", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	letGo()
+	require.NoError(t, <-renamed)
+	require.Equal(t, "North", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
 }

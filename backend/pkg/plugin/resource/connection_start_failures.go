@@ -108,7 +108,7 @@ func (c *controller) announceStartFailure(
 		name = listedName
 	}
 
-	c.emitter.Emit(EventConnectionStatus, ConnectionStatusPayload{
+	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       string(status),
