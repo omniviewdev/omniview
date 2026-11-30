@@ -345,8 +345,8 @@ func TestEveryAnswerToAWindowSaysTheName(t *testing.T) {
 	}
 
 	// The list a window reads is in the order its names sort in.
-	listed, err := h.ctrl.ListConnections(ctx, failurePlugin)
-	require.NoError(t, err)
+	listed, listErr := h.ctrl.ListConnections(ctx, failurePlugin)
+	require.NoError(t, listErr)
 	require.Equal(t, []string{"c2", "c1"}, []string{listed[0].ID, listed[1].ID})
 
 	t.Run("StartConnection and its event", func(t *testing.T) {
@@ -503,8 +503,8 @@ func TestAnUnusableNamesFileFailsClosedToTheSourceNames(t *testing.T) {
 			require.Len(t, said, 1, "one line, however often it is listed")
 			require.NotContains(t, said[0], "North", "the file's text is never logged")
 
-			moved, err := filepath.Glob(path + ".invalid.*")
-			require.NoError(t, err)
+			moved, globErr := filepath.Glob(path + ".invalid.*")
+			require.NoError(t, globErr)
 			require.Len(t, moved, 1)
 			require.NoFileExists(t, path)
 
@@ -683,8 +683,8 @@ func TestTheNameIsNotGivenToThePluginsBackend(t *testing.T) {
 	profiles, err := h.ctrl.ListConnectionProfiles(ctx, failurePlugin)
 	require.NoError(t, err)
 	for _, profile := range profiles {
-		encoded, err := json.Marshal(profile)
-		require.NoError(t, err)
+		encoded, marshalErr := json.Marshal(profile)
+		require.NoError(t, marshalErr)
 		require.NotContains(t, string(encoded), secret, "a person who edits a profile edits the source's configuration")
 	}
 }

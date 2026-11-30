@@ -313,11 +313,12 @@ func (n *connectionNames) set(pluginID, connectionID, name string, listed func()
 // happened, and a name that is left is only what the connection will be called if it ever comes back.
 func (n *connectionNames) forget(pluginID, connectionID string) {
 	_, err := n.set(pluginID, connectionID, "", func() bool { return false })
-	var notFound *apperror.AppError
-	if err != nil && !(errors.As(err, &notFound) && notFound.Type == apperror.TypeConnectionNotFound) {
-		n.logger.Warnw(context.Background(), "the name of a removed connection could not be erased from the saved connection names",
-			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	var missing *apperror.AppError
+	if err == nil || (errors.As(err, &missing) && missing.Type == apperror.TypeConnectionNotFound) {
+		return
 	}
+	n.logger.Warnw(context.Background(), "the name of a removed connection could not be erased from the saved connection names",
+		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 }
 
 // persist makes names the file of the plugin's store: all of it, or no file for no names.
@@ -418,23 +419,29 @@ func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 // connection, or gives the source's own name back when name is empty. The name is trimmed and is one line of 1 to 120 characters
 // with no control character. It is kept by the host and is not sent to the plugin. Windows are told with the plugin's connection/sync
 // event. It takes neither the profile lock nor the plugin lock, and changes nothing else of the connection.
-func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionID, name string) (retErr error) {
+func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.RenameConnection",
 		attribute.String("plugin_id", pluginID),
 		attribute.String("connection_id", connectionID),
 	)
-	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.RenameConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
-	if err != nil {
-		return err
+	target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
+	ctx, err := c.admit(ctx, "resource.RenameConnection", target)
+	if err == nil {
+		err = c.renameConnection(ctx, pluginID, connectionID, name)
+		finishResource(ctx, &err)
 	}
-	defer finishResource(ctx, &retErr)
+	end(&err)
+	return err
+}
+
+// renameConnection is RenameConnection once the call is admitted.
+func (c *controller) renameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	if connectionID == "" || !utf8.ValidString(connectionID) {
 		return resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
-	name, err = checkConnectionName(name)
+	name, err := checkConnectionName(name)
 	if err != nil {
 		return err
 	}
