@@ -2,6 +2,18 @@
 
 The new UI library of Omniview (`docs/ui-next/AGENTS.md` is the steering document; read it first). This file is the rule for part authors.
 
+## Depending on the kit from a plugin
+
+The kit is published to npm as `@omniviewdev/kit`, by the same workflow, with the same version and the same dist-tag as `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` (`latest` for a stable release, `nightly`, `feature-<slug>`). Depend on it by version, or by dist-tag while the new UI is on its channel:
+
+```sh
+pnpm add @omniviewdev/kit@feature-ui-next
+```
+
+Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
+
+The package ships the root entry and the stylesheet only. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true`, which waits for the licensing of `LICENSING.md` (tracker row N16).
+
 ## Adding a part: add a directory, never edit the root barrel
 
 Parallel pull requests each add a part, so no file may list every part by hand. The public entry and the examples registry are **generated from the part directories**:

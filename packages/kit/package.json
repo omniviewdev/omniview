@@ -3,13 +3,19 @@
   "version": "0.7.4",
   "description": "Omniview component library: tokens, themes and the parts the new UI is built from.",
   "license": "Apache-2.0",
-  "private": true,
+  "author": "Omniview",
   "type": "module",
   "sideEffects": [
     "**/*.css"
   ],
   "files": [
     "dist",
+    "!dist/examples.js",
+    "!dist/examples.d.ts",
+    "!dist/generated/examples.d.ts",
+    "!dist/components/**/*.examples.d.ts",
+    "!dist/components/LogView/ExampleStage.d.ts",
+    "!dist/components/LogView/syntheticFeed.d.ts",
     "LICENSE",
     "NOTICE"
   ],
@@ -25,6 +31,22 @@
     "./styles.css": "./dist/styles.css"
   },
   "types": "./dist/index.d.ts",
+  "repository": {
+    "type": "git",
+    "directory": "packages/kit",
+    "url": "https://github.com/omniviewdev/omniview.git"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./styles.css": "./dist/styles.css"
+    }
+  },
   "scripts": {
     "generate": "node scripts/generate.ts",
     "generate:check": "node scripts/generate.ts --check",
