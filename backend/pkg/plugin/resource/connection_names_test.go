@@ -837,3 +837,54 @@ func TestAListDoesNotWaitForAWriteThatIsRunning(t *testing.T) {
 	require.NoError(t, <-renamed)
 	require.Equal(t, "North", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
 }
+
+// gatedEmitter holds the first event whose key ends in hold until the test lets it go, after the payload of that event was built.
+type gatedEmitter struct {
+	*recordingEmitter
+	hold    string
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (e *gatedEmitter) Emit(key string, data ...any) {
+	if strings.HasSuffix(key, e.hold) {
+		held := false
+		e.once.Do(func() { held = true })
+		if held {
+			close(e.entered)
+			<-e.release
+		}
+	}
+	e.recordingEmitter.Emit(key, data...)
+}
+
+// Two events that carry the list cannot cross: a refresh of the source builds its event, a rename gives a name while that event waits
+// to be emitted, and the event that comes last is the one that says the name.
+func TestTheLastOfTwoEventsThatCrossSaysTheLatestName(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctx := testInvocationContext()
+	gate := &gatedEmitter{recordingEmitter: h.emitter, hold: "/connection/sync", entered: make(chan struct{}), release: make(chan struct{}), once: sync.Once{}}
+	h.ctrl.emitter = gate
+	letGo := sync.OnceFunc(func() { close(gate.release) })
+	t.Cleanup(letGo)
+	h.ctrl.pluginsMu.RLock()
+	state := h.ctrl.plugins[failurePlugin]
+	h.ctrl.pluginsMu.RUnlock()
+	browser, ok := state.provider.(resourcev2.ConnectionBrowser)
+	require.True(t, ok)
+	refreshed := make(chan error, 1)
+	go func() {
+		_, err := h.ctrl.refreshWatchedConnections(ctx, failurePlugin, browser, state)
+		refreshed <- err
+	}()
+	<-gate.entered
+
+	renamed := make(chan error, 1)
+	go func() { renamed <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North prod") }()
+	require.Eventually(t, func() bool { return h.ctrl.names.of(failurePlugin)["c1"] == "North prod" }, 10*time.Second, time.Millisecond)
+	letGo()
+	require.NoError(t, <-refreshed)
+	require.NoError(t, <-renamed)
+	require.Equal(t, "North prod", syncedNames(t, h.emitter, failurePlugin)["c1"], "the event that came last says the name the person gave")
+}
