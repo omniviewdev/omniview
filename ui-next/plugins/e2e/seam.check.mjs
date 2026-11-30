@@ -495,6 +495,10 @@ const PORTS_CONTROLS = {
 // The negative controls of scenario x, the extension pair on the real host (EX3). As in n to w each is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. A perturbation is a fault planted in what the assertion reads, never in the product: a decoy
 // in the page (`data-decoy`), one element put out of the accessibility tree (`aria-hidden`), a file in the host's state root that the host did not write, or the record of the generation the check keeps. One is a fact of the host and not a fault of the page: `stale-contract` installs the contributor built against the owner's own contract in the place of
 // the one whose offer was refused, and that offer then draws its card. One run serves them all (SEAM_CONTROL=extensions); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out, and the perturbation must then pass undetected.
+// What a control of x is held to (EX11). (a) Its fault is MADE by its perturbation, outside the assertion that can be removed: an assertion that reads through a flag, or that makes the scenario itself, takes the fault with it under SEAM_REMOVE, and "passes undetected" then says nothing. A menu lives only while it is read, so the fault of a menu
+// control is planted in the menu that its perturbation opens (`inMenu`), which the assertion reads next. (b) Its undo gives back what the perturbation FOUND (a value saved by it, or the element itself), never the value that the assertion expects: a page that was wrong before the control must still fail the check that follows the undo. (c) Its assertion
+// pins the identity or the exact text of what it reads, not how many of a role there are: a menu that is to be closed is that menu's element, and what is asked is whether it is still in the document. (d) The perturbation changes what the assertion reads: in a control run `asserting` passes the assertion just before the perturbation, it fails with its words
+// under it, and it passes again after the undo.
 const EXTENSIONS_CONTROLS = {
   'none-first': /before the contributor is installed the page draws none of its contributions/,
   appears: /the contributor installed from a local archive is drawn at the owner's points/,
@@ -14817,7 +14821,15 @@ async function checkExtensions(browser, engine, binary, work) {
     return [pair.owner];
   });
   const exited = new Promise((resolve) => host.child.once('exit', resolve));
-  const { asserting, verdict } = withControls(EXTENSIONS_GROUP, EXTENSIONS_CONTROLS);
+  const { asserting: control, verdict } = withControls(EXTENSIONS_GROUP, EXTENSIONS_CONTROLS);
+  /**
+   * A control is proved in three runs of its assertion: it passes just BEFORE the perturbation (so that what fails under the perturbation is what the perturbation did, and a perturbation that changed nothing the assertion reads is not "detected" by a page that was already wrong), fails with ITS words under
+   * it, and passes again after the undo. SEAM_REMOVE leaves the assertion out of all three, and the perturbation must then be made and pass undetected.
+   */
+  const asserting = async (name, perturb, undo, assertion) => {
+    if ((CONTROL === EXTENSIONS_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
+    await control(name, perturb, undo, assertion);
+  };
   const [OWNER, PEER] = [EXTENSION_OWNER_ID, EXTENSION_PEER_ID];
   let page;
   try {
@@ -14846,30 +14858,49 @@ async function checkExtensions(browser, engine, binary, work) {
     /** The page of a connection, whose owner has no menu item of its own: what the contributor adds is all of its header menu. */
     const ALONE_MENU = ['Describe', 'Open'];
     const moreActions = () => page.getByRole('button', { name: /^More actions for / });
-    /** What a control of the header menu adds to it: an item that is nothing of the product's (`data-decoy`), planted once the menu is open and put away with the markup of every control. */
-    const decoy = { on: false };
-    const decoyItem = {
+    /**
+     * The menu on screen. A menu lives only while a person reads it, so a control of a menu makes its fault in an OPEN menu: its perturbation opens the menu that the assertion reads FIRST, the way the assertion does, plants the fault in it and leaves it open (`left`). The assertion takes that menu
+     * in the place of opening one, and the undo puts it away. The fault is made whether or not the assertion that must see it is there (SEAM_REMOVE): a flag that the reading consumed would be skipped with the reading, and the control would pass undetected for want of a fault.
+     */
+    const menu = page.getByRole('menu');
+    const left = { open: false };
+    const opened = async (open) => {
+      if (left.open) left.open = false;
+      else await open();
+      await menu.waitFor({ timeout: 30_000 });
+    };
+    const inMenu = (open, fault, made) => ({
       perturb: async () => {
-        decoy.on = true;
+        await open();
+        await menu.waitFor({ timeout: 30_000 });
+        await fault();
+        assert.ok(await made(), `${engine}: the control's fault is in the open menu that its assertion reads`);
+        left.open = true;
       },
       undo: async () => {
-        decoy.on = false;
+        left.open = false;
+        if ((await menu.count()) > 0) {
+          await page.keyboard.press('Escape');
+          await menu.waitFor({ state: 'detached', timeout: 30_000 });
+        }
+
         await unplant();
       },
-    };
-    /** A menu as a person reads it: opened by `open` (the pointer or the keys), its items in order (a dash for each separator), put away with the keyboard. */
+    });
+    /** What a control of a menu adds to it: an item that is nothing of the product's (`data-decoy`), planted in the open menu, and put away with the markup of every control. */
+    const decoyIn = (open) => inMenu(open, async () => plant('[role="menu"]', '<div role="menuitem" aria-label="Delete" data-decoy></div>'), async () => (await menu.getByRole('menuitem', { name: 'Delete', exact: true }).count()) === 1);
+    /** A menu as a person reads it: opened by `open` (the pointer or the keys) unless a control opened it, its items in order (a dash for each separator), put away with the keyboard. */
     const readMenu = async (open) => {
-      await open();
-      const menu = page.getByRole('menu');
-      await menu.waitFor({ timeout: 30_000 });
-      if (decoy.on) await plant('[role="menu"]', '<div role="menuitem" aria-label="Delete" data-decoy></div>');
+      await opened(open);
       const items = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.getAttribute('aria-label'))));
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached', timeout: 30_000 });
       return items;
     };
     /** The page header's menu, opened with the pointer. */
-    const headerMenu = async () => readMenu(async () => moreActions().click());
+    const headerOpener = async () => moreActions().click();
+    const headerMenu = async () => readMenu(headerOpener);
+    const headerDecoy = decoyIn(headerOpener);
     const reaches = async (shape, what) => waitUntil(what, async () => JSON.stringify(await drawn()) === JSON.stringify(shape), 30_000);
     /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
     const drawnAs = async (build, what) => {
@@ -14881,18 +14912,33 @@ async function checkExtensions(browser, engine, binary, work) {
     const plant = async (selector, html) => page.locator(selector).first().evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), html);
     const unplant = async () => page.evaluate(() => document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()));
     const DECOY_TABS = '<div role="tablist" aria-label="Thing sections" data-decoy><div role="tab">Edges</div></div>';
-    /** A perturbation that puts one element of the page out of the accessibility tree (`aria-hidden`), and its undo, which puts the attribute back as the control found it. */
-    const hiding = (locator) => {
+    /**
+     * A perturbation that sets one attribute of one element of the page (`null` takes it away), and its undo, which gives the element the value the control FOUND (saved by the perturbation, never the value the assertion expects), by the element itself: a selector may no longer match it once the attribute is
+     * changed. `hiding` puts an element out of the accessibility tree (`aria-hidden`).
+     */
+    const marking = (locator, attribute, to) => {
+      let element;
       let was = null;
-      const set = async (next) => locator.evaluate((element, to) => (to === null ? element.removeAttribute('aria-hidden') : element.setAttribute('aria-hidden', to)), next);
+      const set = async (next) => element.evaluate((node, [name, value]) => (value === null ? node.removeAttribute(name) : node.setAttribute(name, value)), [attribute, next]);
       return {
         perturb: async () => {
-          was = await locator.getAttribute('aria-hidden');
-          await set('true');
+          element = await locator.elementHandle();
+          was = await element.getAttribute(attribute);
+          await set(to);
         },
         undo: async () => set(was),
       };
     };
+    const hiding = (locator) => marking(locator, 'aria-hidden', 'true');
+    /**
+     * A menu that is on screen is THE menu, by its element: what a control of a menu that closes asks of the page is whether that element is still in the document, not how many menus there are. `closed` waits for the element to leave the document and says nothing when it never does: the assertion
+     * that follows says it, in its own words. The perturbation of such a control puts the element that the host took out of the document back in it, and its undo takes it out again.
+     */
+    const closed = async (element) => page.waitForFunction((node) => !node.isConnected, element, { timeout: 30_000 }).catch(() => undefined);
+    const reopening = (element) => ({
+      perturb: async () => element.evaluate((node) => document.body.append(node)),
+      undo: async () => element.evaluate((node) => node.remove()),
+    });
     /** What the host says of a plugin: its record, or nothing for one it does not have, which it says in its own words (a 422 that names the plugin as not found): any other answer fails the check. `generation` is the one of its current load, which is all a source of extension points is to the window besides its manifest. */
     const listed = async (id) => {
       const { status, text } = await tryBound(host.base, PLUGIN_SERVICE, 'GetPlugin', id);
@@ -14941,7 +14987,7 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => assert.deepEqual(await drawn(), BASELINE, `${engine}: before the contributor is installed the page draws none of its contributions: the owner's two tabs and its facts, no card and no sidebar group of the contributor`),
     );
-    await asserting('menu-own', decoyItem.perturb, decoyItem.undo, async () => assert.deepEqual(await headerMenu(), OWN_MENU, `${engine}: before the contributor is installed the owner's page header has its own two menu items and nothing else`));
+    await asserting('menu-own', headerDecoy.perturb, headerDecoy.undo, async () => assert.deepEqual(await headerMenu(), OWN_MENU, `${engine}: before the contributor is installed the owner's page header has its own two menu items and nothing else`));
 
     // 1. THE INSTALL from a local archive: the contributions are drawn at the owner's points, live, with no page reload, and the host published only a generation and a manifest for the source.
     await install(pair.archives.first, 'the first archive, a local file');
@@ -15147,13 +15193,12 @@ async function checkExtensions(browser, engine, binary, work) {
       overList.undo,
       async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Spare/.test(row) && /Over the limit/.test(row) && /can show at most 3 of its offers there at a time, and Broken, Edges and Gated come before it and apply wherever it does\./.test(row) && !/Shows when/.test(row)), `${engine}: the Extensions page lists the contributor's fourth tab as over the limit, with the limit and the tabs that come before it, and not as showing where its condition holds`),
     );
-    // What the page does not list is said on the page: its view's marker is renamed by the control, so that what the assertion reads of the view is not found.
-    const viewOff = async () => page.evaluate(() => document.querySelector('[data-ext-part="view"]')?.setAttribute('data-ext-part', 'view-off'));
-    const viewOn = async () => page.evaluate(() => document.querySelector('[data-ext-part="view-off"]')?.setAttribute('data-ext-part', 'view'));
+    // What the page does not list is said on the page: its view's marker is renamed by the control, so that what the assertion reads of the view is not found, and named again as it was found.
+    const viewMarker = marking(page.locator('[data-ext-part="view"]').first(), 'data-ext-part', 'view-off');
     await asserting(
       'extensions-running-only',
-      viewOff,
-      viewOn,
+      viewMarker.perturb,
+      viewMarker.undo,
       async () => assert.ok((await page.locator('[data-ext-part="view"]').allInnerTexts()).some((text) => text.includes('Only a running plugin\u2019s extensions are listed.')), `${engine}: the Extensions page says that only running plugins are listed`),
     );
     await narrow('edges', 'Edges');
@@ -15189,13 +15234,12 @@ async function checkExtensions(browser, engine, binary, work) {
     const tabsBox = layer.locator('[data-ext-box][data-ext-points="fixture-x-owner/tabs"][data-ext-filled]');
     await tabsBox.waitFor({ timeout: 30_000 });
     const legend = layer.locator('[data-ext-part="legend"]');
-    // What a control of the overlay perturbs: the layer's marker, which every assertion about it reads through, taken off and put back.
-    const layerOff = async () => page.evaluate(() => document.querySelector('[data-extension-overlay]')?.removeAttribute('data-extension-overlay'));
-    const layerOn = async () => page.evaluate(() => document.querySelector('[data-ext-part="legend"]')?.parentElement?.setAttribute('data-extension-overlay', ''));
+    // What a control of the overlay perturbs: the layer's marker, which every assertion about it reads through, taken off the element that has it and given back to that element.
+    const layerMarker = marking(layer, 'data-extension-overlay', null);
     await asserting(
       'slots-pill',
-      layerOff,
-      layerOn,
+      layerMarker.perturb,
+      layerMarker.undo,
       async () => {
         const [name = ''] = await legend.locator('[data-ext-part="expand"]').allInnerTexts();
         const lists = await legend.getByRole('heading').count();
@@ -15208,8 +15252,8 @@ async function checkExtensions(browser, engine, binary, work) {
     const tabsRow = legend.locator(`[data-ext-row="${number}"]`);
     await asserting(
       'slots-labelled',
-      layerOff,
-      layerOn,
+      layerMarker.perturb,
+      layerMarker.undo,
       async () => {
         const [filled = ''] = await legend.locator(`[data-ext-row="${number}"]`).allInnerTexts();
         const empty = await legend.locator('[data-ext-row] [data-ext-state="empty"]').filter({ hasText: 'fixture-x-owner/legacy' }).count();
@@ -15218,10 +15262,12 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     await tabsRow.hover();
     await waitUntil('the outline of the place of the hovered row to light', async () => (await tabsBox.getAttribute('data-ext-active')) !== null, 30_000);
+    // The lit outline of the hovered row's place, taken off (React has it lit for as long as the row is hovered) and given back: what the assertion reads is the outline, not the layer it is in.
+    const outline = marking(tabsBox, 'data-ext-active', null);
     await asserting(
       'slots-row-lights-outline',
-      layerOff,
-      layerOn,
+      outline.perturb,
+      outline.undo,
       async () => {
         const lit = await layer.locator(`[data-ext-box][data-ext-n="${number}"][data-ext-active]`).count();
         assert.ok(lit === 1, `${engine}: hovering a row of the overlay's legend lights the outline of its place (${String(lit)} of 1 lit)`);
@@ -15229,10 +15275,11 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     await layer.locator(`[data-ext-badge="${number}"]`).hover();
     await waitUntil('the row of the hovered badge to light', async () => (await tabsRow.getAttribute('data-ext-active')) !== null, 30_000);
+    const rowLit = marking(tabsRow, 'data-ext-active', null);
     await asserting(
       'slots-badge-lights-row',
-      layerOff,
-      layerOn,
+      rowLit.perturb,
+      rowLit.undo,
       async () => {
         const lit = await legend.locator(`[data-ext-row="${number}"][data-ext-active]`).count();
         assert.ok(lit === 1, `${engine}: hovering the badge of a place lights its row in the overlay's legend (${String(lit)} of 1 lit)`);
@@ -15253,10 +15300,30 @@ async function checkExtensions(browser, engine, binary, work) {
       document.querySelector('[data-shell-region="island"]')?.append(holder);
     });
     await waitUntil('the overlay to number three hundred planted places', async () => (await layer.locator('[data-ext-badge]').count()) >= 300, 30_000);
+    // The fault the assertion names, made in the page: one badge laid over another. The overlay's own layout is left alone and the second badge is moved with `translate`, which the undo gives back as the control found it (an inline style that was empty).
+    const overlapped = (() => {
+      let moved;
+      let was = '';
+      return {
+        perturb: async () => {
+          const [first, second] = await layer.locator('[data-ext-badge]').elementHandles();
+          moved = second;
+          was = await second.evaluate((badge) => badge.style.translate);
+          await second.evaluate((badge, over) => {
+            const a = over.getBoundingClientRect();
+            const b = badge.getBoundingClientRect();
+            badge.style.translate = `${String(a.left - b.left)}px ${String(a.top - b.top)}px`;
+          }, first);
+        },
+        undo: async () => moved.evaluate((badge, value) => {
+          badge.style.translate = value;
+        }, was),
+      };
+    })();
     await asserting(
       'slots-clear',
-      layerOff,
-      layerOn,
+      overlapped.perturb,
+      overlapped.undo,
       async () => {
         const read = await page.evaluate(() => {
           const rect = (element) => {
@@ -15290,10 +15357,15 @@ async function checkExtensions(browser, engine, binary, work) {
     await windowTab(/^alpha/).focus();
     await legend.locator('[data-ext-part="off"]').click();
     await layer.waitFor({ state: 'detached', timeout: 30_000 });
+    // The control takes the focus away from where the overlay's own control gave it back, and its undo gives it to the element that had it when the control was made, never to the tab that the assertion expects.
+    const focused = { was: null };
     await asserting(
       'slots-focus-returns',
-      async () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur()),
-      async () => windowTab(/^alpha/).focus(),
+      async () => {
+        focused.was = await page.evaluateHandle(() => document.activeElement);
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      },
+      async () => focused.was.evaluate((element) => element instanceof HTMLElement && element.focus()),
       async () => {
         const held = await windowTab(/^alpha/).evaluate((tab) => tab === document.activeElement);
         assert.ok(held, `${engine}: turning the overlay off with its own control gives the focus back to where it was (the window's tab that had it, and not another tab or the document)`);
@@ -15404,16 +15476,20 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => assert.deepEqual([await notice().count(), await tool('one').count(), await tool('two').count()], [1, 0, 0], `${engine}: a view mounted from the old generation is withdrawn by the update: it says View unavailable and runs no code of the new generation`),
     );
-    const evidence = { old: before };
+    // What the host says of the two generations is asked HERE, outside the assertion that can be removed, and the assertion compares what it was told. The control's fault is an answer that is wrong, the old generation's module read, made whether or not the assertion that must see it is there
+    // and put back as the host gave it. (The check's own reads, a 200 or the host's words for a refusal, fail the check before any control.)
+    const fence = { old: await readable(before), current: await readable(second) };
+    let fenced;
     await asserting(
       'update-fence',
       async () => {
-        evidence.old = second;
+        fenced = fence.old;
+        fence.old = true;
       },
       async () => {
-        evidence.old = before;
+        fence.old = fenced;
       },
-      async () => assert.deepEqual([await readable(evidence.old), await readable(second)], [false, true], `${engine}: after the update the old generation's module is refused and the new one's is read`),
+      async () => assert.deepEqual([fence.old, fence.current], [false, true], `${engine}: after the update the old generation's module is refused and the new one's is read`),
     );
     await page.getByRole('region', { name: 'Extension view' }).getByRole('button', { name: 'Retry' }).click();
     await tool('two').waitFor({ timeout: 30_000 });
@@ -15449,10 +15525,10 @@ async function checkExtensions(browser, engine, binary, work) {
       'uninstall-withdraws',
       async () => {
         await plant('main', DECOY_TABS);
-        await decoyItem.perturb();
+        await headerDecoy.perturb();
       },
-      decoyItem.undo,
-      async () => assert.deepEqual([await drawn(), await headerMenu(), (await listed(PEER)) === undefined, await readable(third)], [BASELINE, OWN_MENU, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
+      headerDecoy.undo,
+      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(third)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
     const fourth = await issue(PEER, 'the same archive installed again');
@@ -15485,18 +15561,18 @@ async function checkExtensions(browser, engine, binary, work) {
       'owner-back',
       async () => {
         await edgesTab.perturb();
-        await decoyItem.perturb();
+        await headerDecoy.perturb();
       },
       async () => {
+        await headerDecoy.undo();
         await edgesTab.undo();
-        await decoyItem.undo();
       },
-      async () => assert.deepEqual([await drawn(), await headerMenu(), await generationOf(PEER), ownerAfter !== ownerBefore], [shown('one'), SHOWN_MENU, fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
+      async () => assert.deepEqual([await headerMenu(), await drawn(), await generationOf(PEER), ownerAfter !== ownerBefore], [SHOWN_MENU, shown('one'), fourth, true], `${engine}: with the owner back the contributions are drawn again, the contributor has the generation it had and the owner a new one`),
     );
     // The page of a connection, whose owner gives its header menu no item of its own: the ⋯ was unreachable then. It is drawn for the contributor's items alone.
     await open(page, host.base, `#/${OWNER}/overview?connection=${NORTH_KEY}`);
     await moreActions().waitFor({ timeout: 30_000 });
-    await asserting('menu-alone', decoyItem.perturb, decoyItem.undo, async () => assert.deepEqual(await headerMenu(), ALONE_MENU, `${engine}: the page of a connection, whose owner gives its header menu no item of its own, draws the ⋯ for the contributor's items alone`));
+    await asserting('menu-alone', headerDecoy.perturb, headerDecoy.undo, async () => assert.deepEqual(await headerMenu(), ALONE_MENU, `${engine}: the page of a connection, whose owner gives its header menu no item of its own, draws the ⋯ for the contributor's items alone`));
 
     // 6. THE OTHER CONNECTION: south has no label, so its facts are `loaded` alone. Its sidebar lists `Loaded tools`, which tests that the facts arrived (the entry that would be missing if they had not), and `Tools`, and not `Gated tools`, which tests a label it does not have.
     assert.equal((await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, SOUTH_KEY)).status, 'CONNECTED', `${engine}: the owner's second connection started`);
@@ -15559,14 +15635,19 @@ async function checkExtensions(browser, engine, binary, work) {
     await page.reload({ waitUntil: 'load' });
     await page.getByRole('link', { name: 'alpha', exact: true }).click();
     await reaches(WITHOUT_EDGES, 'a window opened afterwards to draw every contribution but the one offer that was turned off');
+    // The watcher's own record is saved by the control and given back by its undo: a window that drew the tab before the control must still fail the check that follows the undo, which a record reset to the false that the assertion expects would not.
+    const watched = { was: false };
     await asserting(
       'switch-kept',
-      async () => plant('main', DECOY_TABS),
+      async () => {
+        watched.was = await page.evaluate(() => window.__edgesEverDrawn === true);
+        await plant('main', DECOY_TABS);
+      },
       async () => {
         await unplant();
-        await page.evaluate(() => {
-          window.__edgesEverDrawn = false;
-        });
+        await page.evaluate((was) => {
+          window.__edgesEverDrawn = was;
+        }, watched.was);
       },
       async () => assert.deepEqual([await drawn(), await page.evaluate(() => window.__edgesEverDrawn === true)], [WITHOUT_EDGES, false], `${engine}: a window opened after an offer was turned off never draws it, not even for a moment: the setting is the host's, and the window reads it before it places anything`),
     );
@@ -15583,26 +15664,28 @@ async function checkExtensions(browser, engine, binary, work) {
     const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
     const ROW_BETA = [...ROW_OWN, '—', 'Show edges'];
     const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
-    const rowMenu = async (name, how) => readMenu(async () => {
+    const rowOpener = (name, how) => async () => {
       if (how === 'keyboard') {
         await thing(name).focus();
         await page.keyboard.press('Shift+F10');
       } else {
         await thing(name).click({ button: 'right' });
       }
-    });
+    };
+    const rowMenu = async (name, how) => readMenu(rowOpener(name, how));
+    const alphaDecoy = decoyIn(rowOpener('alpha', 'pointer'));
     await thing('gamma').waitFor({ timeout: 30_000 });
     await waitUntil("the first thing's row to open the contributor's items after the owner's", async () => JSON.stringify(await rowMenu('alpha', 'pointer')) === JSON.stringify(ROW_SHOWN), 30_000);
     await asserting(
       'row-menu',
-      decoyItem.perturb,
-      decoyItem.undo,
+      alphaDecoy.perturb,
+      alphaDecoy.undo,
       async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await rowMenu('beta', 'pointer'), await rowMenu('gamma', 'keyboard')], [ROW_SHOWN, ROW_BETA, ROW_SHOWN], `${engine}: a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row (a right click on the first thing, Shift+F10 on the third), and the second thing, whose manager the two items are not for, its own item and the contributor's other one, which is`),
     );
     await asserting(
       'list-header',
-      decoyItem.perturb,
-      decoyItem.undo,
+      headerDecoy.perturb,
+      headerDecoy.undo,
       async () => assert.deepEqual(await headerMenu(), ['Export things', '—', 'Describe', 'Open'], `${engine}: the owner's list adds the contributor's two items to its header menu after its own`),
     );
     const tabsBefore = await windowTabs();
@@ -15653,8 +15736,8 @@ async function checkExtensions(browser, engine, binary, work) {
     await waitUntil("the board's header menu to open the contributor's items after the owner's", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Describe', 'Open']), 30_000);
     await asserting(
       'board-menus',
-      decoyItem.perturb,
-      decoyItem.undo,
+      headerDecoy.perturb,
+      headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha'), await cardMenu('beta')], [['Sort board', '—', 'Describe', 'Open'], ['Pin to board', '—', 'Describe', 'Open'], ['Pin to board']], `${engine}: the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card, and none to the second thing's, through the helper the page is given`),
     );
     // The same body read in NO connection, the lobby (a custom page of scope plugin, which is what a landing is): the plugin's sidebar is not mounted for it, so the contributor's item that opens its tool has nowhere to open and is not offered, and its information item is, in the header's menu and in a card's.
@@ -15663,8 +15746,8 @@ async function checkExtensions(browser, engine, binary, work) {
     await waitUntil("the lobby's card menu to offer the contributor's information item after the owner's", async () => JSON.stringify(await cardMenu('alpha')) === JSON.stringify(['Pin to board', '—', 'Describe']), 30_000);
     await asserting(
       'lobby-menus',
-      decoyItem.perturb,
-      decoyItem.undo,
+      headerDecoy.perturb,
+      headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Describe'], ['Pin to board', '—', 'Describe']], `${engine}: the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu and not the item that opens its tool, which has no sidebar to open in`),
     );
     // THE SWITCHES on these surfaces (EX5a): the contributor's information item turned off through the host's settings leaves every menu that lists it. With a row's menu open, that menu closes by itself (the item it listed is withdrawn); the menu of a row, the list's header menu, the
@@ -15672,20 +15755,21 @@ async function checkExtensions(browser, engine, binary, work) {
     const itemsOff = async (...offers) => switchTo({ 'extensions.disabled': JSON.stringify(offers.map((offer) => `${PEER}/${offer}`)) });
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await thing('alpha').click({ button: 'right' });
-    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await menu.waitFor({ timeout: 30_000 });
+    const switchedMenu = await menu.elementHandle();
     await itemsOff('note');
-    await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
+    await closed(switchedMenu);
     await asserting(
       'switch-menu-closes',
-      async () => plant('main', '<div role="menu" data-decoy></div>'),
-      unplant,
-      async () => assert.equal(await page.getByRole('menu').count(), 0, `${engine}: the menu of a row that was open when the offer it lists was turned off is closed`),
+      reopening(switchedMenu).perturb,
+      reopening(switchedMenu).undo,
+      async () => assert.equal(await switchedMenu.evaluate((node) => node.isConnected), false, `${engine}: the menu of a row that was open when the offer it lists was turned off is closed`),
     );
     await waitUntil("the row's menu to leave out the item that was turned off", async () => JSON.stringify(await rowMenu('alpha', 'pointer')) === JSON.stringify([...ROW_OWN, '—', 'Open']), 30_000);
     await asserting(
       'switch-row-menus',
-      decoyItem.perturb,
-      decoyItem.undo,
+      alphaDecoy.perturb,
+      alphaDecoy.undo,
       async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [[...ROW_OWN, '—', 'Open'], ['Export things', '—', 'Open']], `${engine}: with the information item turned off the menu of a row and the list's header menu hold the owner's items and the contributor's other item alone`),
     );
     await open(page, host.base, `#/${OWNER}/board?connection=${SOUTH_KEY}`);
@@ -15693,27 +15777,28 @@ async function checkExtensions(browser, engine, binary, work) {
     await waitUntil("the board's header menu to leave out the item that was turned off", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Open']), 30_000);
     await asserting(
       'switch-board-menus',
-      decoyItem.perturb,
-      decoyItem.undo,
+      headerDecoy.perturb,
+      headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Open'], ['Pin to board', '—', 'Open']], `${engine}: with the information item turned off the board, a custom page, holds the owner's items and the contributor's other item alone in its header menu and in a card's menu`),
     );
     await itemsOff();
     await waitUntil("the board's header menu to list the item again", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Describe', 'Open']), 30_000);
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await thing('alpha').click({ button: 'right' });
-    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await menu.waitFor({ timeout: 30_000 });
+    const uninstalledMenu = await menu.elementHandle();
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
-    await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
+    await closed(uninstalledMenu);
     await asserting(
       'row-closes',
-      async () => plant('main', '<div role="menu" data-decoy></div>'),
-      unplant,
-      async () => assert.equal(await page.getByRole('menu').count(), 0, `${engine}: the menu of a row that was open when the contributor was uninstalled is closed`),
+      reopening(uninstalledMenu).perturb,
+      reopening(uninstalledMenu).undo,
+      async () => assert.equal(await uninstalledMenu.evaluate((node) => node.isConnected), false, `${engine}: the menu of a row that was open when the contributor was uninstalled is closed`),
     );
     await asserting(
       'row-own',
-      decoyItem.perturb,
-      decoyItem.undo,
+      alphaDecoy.perturb,
+      alphaDecoy.undo,
       async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [ROW_OWN, ['Export things']], `${engine}: after the uninstall the menu of a row and the list's header menu hold the owner's items alone`),
     );
 
@@ -15738,12 +15823,14 @@ async function checkExtensions(browser, engine, binary, work) {
     await task('deploy').waitFor({ timeout: 30_000 });
     const COMMANDS = ['Probe backend', 'Purge cache', 'Refuse'];
     const TASK_ROW_MENU = ['Copy name', '—', ...COMMANDS];
-    const taskMenu = async (name) => readMenu(async () => task(name).click({ button: 'right' }));
+    const taskOpener = (name) => async () => task(name).click({ button: 'right' });
+    const taskMenu = async (name) => readMenu(taskOpener(name));
+    const compileDecoy = decoyIn(taskOpener('compile'));
     await waitUntil("the tasks' header menu to offer the contributor's commands after the owner's", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Export tasks', '—', ...COMMANDS]), 30_000);
     await asserting(
       'command-menus',
-      decoyItem.perturb,
-      decoyItem.undo,
+      headerDecoy.perturb,
+      headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await taskMenu('compile'), await taskMenu('deploy')], [['Export tasks', '—', ...COMMANDS], TASK_ROW_MENU, TASK_ROW_MENU], `${engine}: the owner's tasks list adds the contributor's three commands to its header menu and to the menu of each row, after the owner's items, and none of the items that are for a thing`),
     );
     const shoot = async (name) => {
@@ -15761,52 +15848,43 @@ async function checkExtensions(browser, engine, binary, work) {
     };
     const inRow = async (row, name) => chooseIn(async () => task(row).click({ button: 'right' }), name);
     const inHeader = async (name) => chooseIn(async () => moreActions().click(), name);
-    /** An item of a menu as a person reads it: whether it is disabled and whether it says that it runs. A control tampers with what the open menu says (`tamper`), which it must see. */
-    const tamper = { mode: 'none' };
-    const stateOf = async (open, name, shot) => {
-      await open();
-      const menu = page.getByRole('menu');
-      await menu.waitFor({ timeout: 30_000 });
-      if (tamper.mode !== 'none') {
-        await page.evaluate((mode) => {
-          for (const item of document.querySelectorAll('[role="menu"] [role="menuitem"]')) {
-            if (mode === 'free') {
-              item.removeAttribute('aria-disabled');
-              item.removeAttribute('aria-description');
-            } else {
-              item.setAttribute('aria-disabled', 'true');
-              item.setAttribute('aria-description', 'Running…');
-            }
-          }
-        }, tamper.mode);
-      }
-
+    /** An item of a menu as a person reads it: whether it is disabled and whether it says that it runs. */
+    const itemState = async (name) => {
       const item = menu.getByRole('menuitem', { name, exact: true });
-      const state = [(await item.getAttribute('aria-disabled')) === 'true', ((await item.getAttribute('aria-description')) ?? '').startsWith('Running…')];
+      return [(await item.getAttribute('aria-disabled')) === 'true', ((await item.getAttribute('aria-description')) ?? '').startsWith('Running…')];
+    };
+    const stateOf = async (open, name, shot) => {
+      await opened(open);
+      const state = await itemState(name);
       if (shot !== undefined) await shoot(shot);
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached', timeout: 30_000 });
       return state;
     };
-    const probeOf = (row, shot) => stateOf(async () => task(row).click({ button: 'right' }), 'Probe backend', shot);
+    const probeOf = (row, shot) => stateOf(taskOpener(row), 'Probe backend', shot);
     const messages = (notice) => notice.locator('[data-notices-part="message"]').allTextContents();
     const probed = page.getByRole('status', { name: /^Info: Probe backend/ });
     const labelsOf = async (locator) => locator.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-    const tamperWith = (mode) => ({
-      perturb: async () => {
-        tamper.mode = mode;
-      },
-      undo: async () => {
-        tamper.mode = 'none';
-      },
-    });
+    /** What a control of a command's item says: the open menu is made to tell that the command is free (`free`) or that it runs (`busy`), whatever it was, in the menu that the assertion reads first. */
+    const saying = (open, mode) => inMenu(open, async () => page.evaluate((to) => {
+      for (const item of document.querySelectorAll('[role="menu"] [role="menuitem"]')) {
+        if (to === 'free') {
+          item.removeAttribute('aria-disabled');
+          item.removeAttribute('aria-description');
+        } else {
+          item.setAttribute('aria-disabled', 'true');
+          item.setAttribute('aria-description', 'Running…');
+        }
+      }
+    }, mode), async () => JSON.stringify(await itemState('Probe backend')) === JSON.stringify(mode === 'free' ? [false, false] : [true, true]));
     await hold();
     const askedBefore = askedOfPeer.length;
     await inRow('deploy', 'Probe backend');
+    const sayingFree = saying(taskOpener('deploy'), 'free');
     await asserting(
       'command-busy',
-      tamperWith('free').perturb,
-      tamperWith('free').undo,
+      sayingFree.perturb,
+      sayingFree.undo,
       async () => assert.deepEqual([await probeOf('deploy', 'busy'), await probeOf('compile'), await stateOf(async () => moreActions().click(), 'Probe backend')], [[true, true], [false, false], [false, false]], `${engine}: a command that runs is offered disabled, saying that it runs, in the menu of the row it was chosen in and in no other, in a menu opened while it runs`),
     );
     assert.equal(askedOfPeer.length, askedBefore, `${engine}: the command that is held at its gate has asked its backend nothing yet`);
@@ -15821,10 +15899,11 @@ async function checkExtensions(browser, engine, binary, work) {
       rowNotice.undo,
       async () => assert.deepEqual([await labelsOf(probed), await messages(probed), askedOfPeer.length - askedBefore], [['Info: Probe backend · deploy'], ['Probed cluster (one) #1: its own backend serves tarn'], 1], `${engine}: a command chosen in the menu of a row is told, as the contributor's notice, with the facts of that row and what the contributor's own backend serves, after it asked that backend once`),
     );
+    const sayingBusy = saying(taskOpener('deploy'), 'busy');
     await asserting(
       'command-free',
-      tamperWith('busy').perturb,
-      tamperWith('busy').undo,
+      sayingBusy.perturb,
+      sayingBusy.undo,
       async () => assert.deepEqual(await probeOf('deploy'), [false, false], `${engine}: once it has answered the command is offered again, not disabled and not saying that it runs`),
     );
     await inHeader('Probe backend');
@@ -15917,10 +15996,15 @@ async function checkExtensions(browser, engine, binary, work) {
       dialogBox.undo,
       async () => assert.deepEqual([await dialog.getByText('Everything the peer cached is lost.').count(), await dialog.getByText('From Seam Extension Peer').count(), await dialog.getByRole('button', { name: 'Purge', exact: true }).count(), askedOfPeer.length - askedBeforePurge], [1, 1, 1, 0], `${engine}: a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything`),
     );
+    // The control moves the focus off Cancel, and its undo gives it back to the element that had it when the control was made, never to the button that the assertion expects: a dialog that put the focus elsewhere must still fail the check that follows the undo.
+    const dialogFocus = { was: null };
     await asserting(
       'command-danger',
-      async () => page.evaluate(() => document.querySelector('dialog[open] button[aria-label="Close"]')?.focus()),
-      async () => page.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Cancel')?.focus()),
+      async () => {
+        dialogFocus.was = await page.evaluateHandle(() => document.activeElement);
+        await page.evaluate(() => document.querySelector('dialog[open] button[aria-label="Close"]')?.focus());
+      },
+      async () => dialogFocus.was.evaluate((element) => element instanceof HTMLElement && element.focus()),
       async () => assert.deepEqual(await page.evaluate(() => [document.activeElement?.textContent?.trim(), [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Purge')?.getAttribute('data-ov-tone')]), ['Cancel', 'danger'], `${engine}: the dialog of a destructive command has the focus on Cancel and its verb in the danger tone`),
     );
     // The row is named by what its list calls it (`rowLabel`: `deploy`), and never by its key: the tasks' rows are keyed by a hash that no person reads (`row:` and 64 hex), as the rows of a list keyed by a read are.
@@ -15985,8 +16069,8 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     await asserting(
       'command-gone',
-      decoyItem.perturb,
-      decoyItem.undo,
+      compileDecoy.perturb,
+      compileDecoy.undo,
       async () => assert.deepEqual([await taskMenu('compile'), await headerMenu()], [['Copy name'], ['Export tasks']], `${engine}: after the uninstall the menu of a task's row and the header menu hold the owner's items alone`),
     );
 
