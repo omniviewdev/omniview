@@ -6,6 +6,7 @@ import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand, ExtensionRu
 import { messageOf, tell } from './extensionDiagnostics';
 import { plainAnswer } from './extensionFeature';
 import { loadExtensionFeature, type Feature } from './extensionRoleLoader';
+import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 
 // A command is a contributor's code that runs because a person chose a menu item. The host asks first when the offer declares a question (in the manifest's words, in its own dialog), runs the code with the facts of the point and the few things the host offers
 // (`CommandContextV1`), gives up after a deadline, and tells what came of it. Until the run STARTS (the person answered, the surface verified what it must) it depends on the choice: its contributor, its offer, the facts it asked for and the page it was chosen in must stand, or nothing runs
@@ -18,9 +19,6 @@ export const COMMAND_DEADLINE_MS = 60_000;
 const MAX_TEXT = 512;
 /** The most text `copyText` puts on the clipboard, in bytes. */
 const MAX_COPY = 64 * 1024;
-/** What `openPage` takes of the parameters of a page: how many, and how long each is. */
-const MAX_PARAMS = 16;
-const MAX_PARAM = 1024;
 /** The most pages one run may open. */
 const MAX_OPEN = 8;
 const DEADLINE = Symbol('command deadline');

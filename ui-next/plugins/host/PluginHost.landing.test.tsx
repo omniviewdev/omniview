@@ -116,6 +116,48 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Ask for a number
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'all', params: { topic: 'alpha' } });
+        }}
+      >
+        Open all
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'all' }, { newTab: true });
+        }}
+      >
+        Open all in a new tab
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          for (let count = 0; count < 10; count += 1) {
+            context.openPage?.({ page: 'all' }, { newTab: true });
+          }
+        }}
+      >
+        Open ten new tabs
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'nowhere' });
+        }}
+      >
+        Open nowhere
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.settings?.open();
+        }}
+      >
+        Open settings
+      </button>
       <Link to={{ page: 'landing', params: { filter: 'connected' } }}>Link to connected</Link>
       <Link to={{ page: 'all' }}>Link to all</Link>
       <p role="status">{view.loaded ? `${String(view.connections.length)} connections` : 'Reading the connections…'}</p>
@@ -133,6 +175,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
           <button
             type="button"
             onClick={() => {
+              void connections.open(connection.key, { newWindow: true }).then(said);
+            }}
+          >
+            {`Open ${connection.name} in a window`}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               void connections.disconnect(connection.key).then(said);
             }}
           >
@@ -145,11 +195,12 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** A second page of the plugin that is read in no connection, with a state of its own. */
-function All() {
+function All({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
   return (
     <section aria-label="Acme all">
       <h1>Acme all</h1>
+      <p>{`Topic: ${context.route.params.topic ?? 'none'}`}</p>
       <input
         aria-label="Search all"
         value={typed}
@@ -162,16 +213,16 @@ function All() {
   );
 }
 
-/** What a page of a connection was last given to change its own parameters with: a test keeps the call a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined } = { setParams: undefined };
+/** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings'] } = { setParams: undefined, openPage: undefined, settings: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams } = context;
+  const { setParams, openPage, settings } = context;
   useEffect(() => {
-    given.setParams = setParams;
-  }, [setParams]);
+    Object.assign(given, { setParams, openPage, settings });
+  }, [setParams, openPage, settings]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -191,6 +242,14 @@ function Settings({ context }: { readonly context: CustomPageContextV1 }) {
         }}
       >
         Show the logs
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'settings', params: { tab: 'metrics' } }, { newTab: true });
+        }}
+      >
+        Open this page in a new tab
       </button>
       <Link to={{ page: 'settings', params: { connection: SOUTH } }}>Show south</Link>
     </section>
@@ -586,31 +645,89 @@ describe('a custom page that changes its own parameters', () => {
   });
 
   it('holds a call to the page that made it: one a page of another connection left behind, and one from before the page was drawn again, change nothing; the page that is drawn can', async () => {
-    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    const openSettingsWindow = vi.fn(async (_target?: string) => undefined);
+    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, openSettingsWindow });
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
-    const left = given.setParams;
+    const left = { ...given };
+    // What a callback a page left behind does, if the host did not hold it: change the parameters, go to another page, ask for Settings.
+    const callLeft = () => {
+      act(() => {
+        left.setParams?.({ tab: 'logs' });
+        left.openPage?.({ page: 'all' });
+        left.settings?.open();
+      });
+    };
 
     // The tab goes to the page of south, in place (Alt is "here"): north's page is drawn no more, and a call it left behind finds the tab in south's.
     fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
     expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
-    act(() => {
-      left?.({ tab: 'logs' });
-    });
+    callLeft();
     expect(screen.getByText('Tab: none')).toBeInTheDocument();
 
-    // Back is north's page again, drawn anew: the callback of the page that was is still not its own.
+    // Back is north's page again, drawn anew: the callbacks of the page that was are still not its own.
     await user.click(back());
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
-    act(() => {
-      left?.({ tab: 'logs' });
-    });
+    callLeft();
     expect(screen.getByText('Tab: none')).toBeInTheDocument();
+    expect(faces()).toHaveLength(1);
+    expect(openSettingsWindow).not.toHaveBeenCalled();
 
     act(() => {
       given.setParams?.({ tab: 'logs' });
     });
     expect(await screen.findByText('Tab: logs')).toBeInTheDocument();
     expect(screen.getByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    act(() => {
+      given.openPage?.({ page: 'all' });
+      given.settings?.open();
+    });
+    expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
+    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+});
+
+// A custom page opens things of its own plugin (LH1): another page of it, as a link would, and the window's Settings on its page. The host binds both to the plugin whose page calls.
+describe('a custom page that opens another page of its plugin and its page of Settings', () => {
+  it('goes to the page as a link does, with its parameters: in the tab on screen, with Back to the page it left, and in a new tab when asked', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open all' }));
+
+    expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
+    expect(screen.getByText('Topic: alpha')).toBeInTheDocument();
+    expect(faces()).toEqual(['Acme all']);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: 'Open all in a new tab' }));
+
+    await waitFor(() => {
+      expect(faces()).toEqual(['Acme home', 'Acme all']);
+    });
+    expect(screen.getByText('Topic: none')).toBeInTheDocument();
+  });
+
+  it('ignores a page its plugin does not have, with one line in the console: nothing opens', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open nowhere' }));
+
+    expect(faces()).toEqual(['Acme home']);
+    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: the plugin has no page "nowhere"']]);
+    warn.mockRestore();
+  });
+
+  it('shows the window\'s Settings on the page of the plugin whose page asks, which the host names: the page names none', async () => {
+    const openSettingsWindow = vi.fn(async (_target?: string) => undefined);
+    const { user } = mount(entry(true), { link: link(undefined), openSettingsWindow });
+    await user.click(await screen.findByRole('button', { name: 'Open settings' }));
+
+    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('opens a page of a connection in the connection the calling page is read in', async () => {
+    const { user } = mount(entry(true), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    await user.click(await screen.findByRole('button', { name: 'Open this page in a new tab' }));
+
+    expect(await screen.findByText('Tab: metrics')).toBeInTheDocument();
+    expect(faces()).toHaveLength(2);
   });
 });
 
@@ -670,5 +787,48 @@ describe('the words of a sidebar on a page read in no connection', () => {
 
     const landing = within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
     expect(landing.getByRole('heading', { level: 2, name: 'Connections' })).toBeInTheDocument();
+  });
+});
+
+// What a page opens in a loop (LH1): the new tabs of one page are bounded, and told once.
+describe('a custom page that opens new tabs in a loop', () => {
+  it('opens at most eight from one page in a second, and says so once in the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open ten new tabs' }));
+
+    await waitFor(() => {
+      expect(faces()).toHaveLength(9);
+    });
+    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: at most 8 new tabs a second']]);
+    warn.mockRestore();
+  });
+});
+
+// Where the app has no window to open (a browser), a connection opened in a window is refused BEFORE it is started (LH1): the landing's open says the sentence, and Home's Shift click is the same call (`actions.go`).
+describe('a connection opened in a window where the app has none', () => {
+  it('is refused by the landing\'s open before the connection is started: the page says the sentence, nothing starts and no tab opens', async () => {
+    const { user, host } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Open north in a window' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Last answer')).toHaveTextContent('A new window opens in the desktop app.');
+    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 20);
+    await act(async () => promise);
+    expect(host.api.start).not.toHaveBeenCalled();
+    expect(faces()).toEqual(['Acme home']);
+  });
+
+  it('is refused by Home\'s Shift click before the connection is started: nothing starts and no tab opens', async () => {
+    const { host } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) });
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Connections' })).getByRole('button', { name: /^north/ }), { shiftKey: true });
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 20);
+    await act(async () => promise);
+    expect(host.api.start).not.toHaveBeenCalled();
+    expect(faces()).toEqual(['Home']);
   });
 });

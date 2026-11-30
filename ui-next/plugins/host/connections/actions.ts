@@ -3,6 +3,7 @@ import { navigationOrigin, type ExtensionViewRoute } from '../../../shell/core/t
 import type { ExtensionBinding } from '../extensionAuthority';
 import { connectionOf, readsNoConnection, type PluginSource } from '../contributions';
 import type { PluginEntry } from '../pluginStore';
+import { NO_WINDOWS } from '../windows';
 import type { ConnectionsStore } from './store';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
@@ -142,6 +143,11 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
   };
 
   const go: ConnectionActions['go'] = async (plugin, key, options) => {
+    // A window the app cannot open is refused BEFORE the connection is started: nothing is asked of a connection for a window that will not open. The tab store has `windows` only where the app has them (`withWindows`).
+    if (options.how === 'window' && tabs.windows === undefined) {
+      return { ok: false, reason: NO_WINDOWS };
+    }
+
     const outcome = await connections.connect(plugin, key);
     if (outcome.status === 'failed') {
       return { ok: false, reason: outcome.reason };

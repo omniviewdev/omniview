@@ -34,7 +34,7 @@ type World = {
   readonly move: (to: Route | undefined) => void;
 };
 
-function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }): World {
+function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }, windowed = false): World {
   let current = first;
   const connect = vi.fn(async () => outcome);
   const navigate = vi.fn(() => ({ status: 'done', id: 't1' }));
@@ -43,6 +43,8 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
     getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current } } } }),
     navigate,
     open,
+    // Where the app has windows its tab store says so; a browser's has none (`withWindows`).
+    windows: windowed ? {} : undefined,
   } as unknown as TabsStore;
   const plugins = { getSnapshot: () => [entry], subscribe: () => () => undefined };
   const actions = createConnectionActions({ tabs, plugins, connections: { connect } as unknown as ConnectionsStore });
@@ -196,5 +198,23 @@ describe('going to a connection from anywhere', () => {
     await other.actions.goOrSwitch('acme', 'south');
     expect(other.open).toHaveBeenCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'palette' });
     expect(other.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('going to a connection in a window of its own', () => {
+  it('is refused before the connection is started where the app has no window to open, in the sentence a person reads: nothing starts and nothing opens', async () => {
+    const w = world(undefined);
+
+    await expect(w.actions.go('acme', 'north', { how: 'window', source: 'landing' })).resolves.toEqual({ ok: false, reason: 'A new window opens in the desktop app.' });
+    expect(w.connect).not.toHaveBeenCalled();
+    expect(w.open).not.toHaveBeenCalled();
+  });
+
+  it('starts the connection and asks the open model for the window where the app has windows', async () => {
+    const w = world(undefined, undefined, true);
+
+    await expect(w.actions.go('acme', 'north', { how: 'window', source: 'home' })).resolves.toEqual({ ok: true });
+    expect(w.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+    expect(w.open).toHaveBeenCalledExactlyOnceWith({ route: { plugin: 'acme', contribution: 'items', params: { connection: 'north' } } }, { how: 'window', source: 'home' });
   });
 });

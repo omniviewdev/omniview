@@ -4,7 +4,7 @@ import type { CustomPageV1, FrameV1, OverviewPageV1 } from '../contract/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
-import { createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
 import { HOME_ROUTE } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -552,5 +552,37 @@ describe('a plugin with a landing', () => {
 
     expect(complete?.(route('slow', HOME_PAGE), nowhere)).toEqual(route('slow', HOME_PAGE));
     expect(complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(HOME_ROUTE);
+  });
+});
+
+// What a custom page asks for with `context.openPage` (LH1): a page of its own plugin, in the connection it is read in. Plugin data, never trusted to its type.
+describe('askedPage', () => {
+  const { pages } = acme();
+
+  it('is a page of the plugin with the parameters that are text, in the connection the page is read in, and in none for a page read in none', () => {
+    expect(askedPage(pages, 'acme', 'north-1', { page: 'widgets', params: { sort: 'name', empty: '' } })).toEqual({ route: { plugin: 'acme', contribution: 'widgets', params: { sort: 'name', connection: 'north-1' } } });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: null })).toEqual({ route: { plugin: 'acme', contribution: 'widgets', params: {} } });
+  });
+
+  it('is a problem, never a route, for a target that names no page of this plugin and for a parameter that is not text or names the connection: the call is ignored', () => {
+    for (const [target, problem] of [
+      [undefined, 'the target is not an object with a page'],
+      [{ params: {} }, 'the target names no page'],
+      [{ page: 'toString' }, 'the plugin has no page "toString"'],
+      [{ page: 'nowhere' }, 'the plugin has no page "nowhere"'],
+      [{ page: 'widgets', params: { sort: 3 } }, 'the parameter "sort" is not text'],
+      [{ page: 'widgets', params: { connection: 'south-2' } }, 'the parameters hold "connection", which is not a parameter: it is the connection the page is read in, and a call never changes it'],
+    ] as const) {
+      expect(askedPage(pages, 'acme', 'north-1', target), JSON.stringify(target)).toEqual({ problem });
+    }
+  });
+
+  it('holds the parameters to the bounds of a contributed command\'s openPage: sixteen, and a name or a value of 1,024 characters at most', () => {
+    const sixteen = Object.fromEntries(Array.from({ length: 16 }, (_, at) => [`p${String(at)}`, 'x'.repeat(1024)]));
+
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: sixteen })).toHaveProperty('route');
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ...sixteen, extra: 'x' } })).toEqual({ problem: 'the parameters are more than 16' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { topic: 'x'.repeat(1025) } })).toEqual({ problem: 'the parameter "topic" is longer than 1024 characters' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ['n'.repeat(1025)]: 'x' } })).toEqual({ problem: `the parameter "${'n'.repeat(64)}" is longer than 1024 characters` });
   });
 });

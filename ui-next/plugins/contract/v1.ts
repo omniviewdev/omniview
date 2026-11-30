@@ -195,6 +195,13 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // say, is no longer said for it is no name (a command chosen in a row of such a list says no row). (2) Every bundle written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter for new members, as for `rowOutlet`: a host that predates them admits a bundle that has them and says the key, as it
 // did. The host that ships them refuses a `rowLabel` that is not a function by name.
 //
+// The open verbs of a custom page (LH1) are minor, on the terms of the landing's seams (KL7): `ConnectionOpenOptionsV1` gains ONE NEW optional member, `newWindow`, and a custom page's context TWO that the host fills in, `openPage` and `settings`. (1) Nothing that exists is removed, renamed or given another
+// meaning: an open that says no `newWindow` is what it was, and a page that never reads the two members is as it was. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter for new members, as for `setParams`: admission never
+// refused a member it does not know, so a host that predates them reads `newTab` alone and leaves `openPage` and `settings` absent from the Body's context, which a plugin that uses them tests for, as it tests for `setParams` (`newWindow` has no member of its own to test for: a host that has it has `openPage` as
+// well, so a plugin that offers a new window offers it where `context.openPage` is there). The two members are for a person's action (a press, a menu item), where the kit's `Link` cannot be put, and name no plugin: the host binds them to the plugin whose page calls, so a page opens a page of its own plugin and
+// the Settings page of its own plugin, and no other. A contributor never reaches them (decision A29): a contributed view is given its `input` (and `related`), a card and an information item their input and a signal, and a command its `CommandContextV1` (`signal`, `openPage` for the contributor's own pages, in the
+// background, and `copyText`); the page context is made in one place, for the owner's Body. `openPage` is bounded as a command's is (at most 16 parameters, each name and value at most 1,024 characters) and opens at most 8 new tabs from one page in any second: a page that loops opens a handful and is told once in the console, and a call beyond either bound is ignored.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -386,6 +393,11 @@ export type ConnectionsViewV1 = {
 export type ConnectionOpenOptionsV1 = {
   /** Opens a new tab even where a tab already shows the connection's page. Absent or `false`: the open model's smart open (a tab that shows it is shown, else a new tab opens, and the tab the person is on keeps its page). */
   readonly newTab?: boolean | undefined;
+  /**
+   * Opens the page in a window of its own, as an `Open in new window` item says (LH1): the new window has the page as its one tab, whether or not a tab shows it already. It wins over `newTab`. Only the desktop app has windows to open: in a browser, which has one, nothing opens and the open is answered
+   * `{ ok: false, reason: 'A new window opens in the desktop app.' }` BEFORE the connection is started, so nothing is started for a window that cannot open. Absent or `false`: `newTab` says. It has no member to test for, but a host that has it has `CustomPageContextV1.openPage` too.
+   */
+  readonly newWindow?: boolean | undefined;
 };
 
 /** What opening a connection came to: done, or why not, in a sentence a person reads. */
@@ -440,6 +452,18 @@ export type CustomPageContextV1 = ContextV1 & {
    */
   readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
   /**
+   * Opens another page of THIS plugin (LH1), as a link to it would, for a person's action (a press, a menu item) where the kit's `Link` cannot be put. `target.page` is a key of the plugin's `pages` and `target.params` the route parameters it opens with, text only and never `connection` (the connection a page is read in is the host's;
+   * a page of a connection opens in the one this page is read in, and where this page is read in none the window completes the route as it completes any that names none). The plugin is not in the target: the host binds the call to the plugin whose page makes it, so no other plugin's page can be named. It lands where a link
+   * does: by default as the open model's smart open (a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab, at most 8 from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth new tab in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
+   * console (`[plugins] <plugin> page <page>: openPage was ignored: <why>`; a burst of refused tabs says it once) and throws nothing. A call is held to the page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
+  /**
+   * What the page asks of the window's Settings (LH1). `open` shows Settings on THIS plugin's own page and no other: in the desktop app the Settings window, on that page, and in a browser the Settings sheet, which it opens on that page. The plugin is not in the call: the host binds it to the plugin whose page makes it. A plugin
+   * that declares no settings has no page there, and Settings opens on its first page. For a person's action; a call is held to the page that made it, as `setParams` is. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly settings?: { readonly open: () => void } | undefined;
+  /**
    * What the page asks of the host to let other plugins add to the menus it registers itself (EX7b). `menu` is called INSIDE a menu's opening (the definition of a kit `useMenu`, or a `PageHeader`'s `extendMenu.items`) and nowhere else: not while the page renders and not in an effect. It takes the outlet
    * that the plugin's SDK builds for one of its own menu points (`menuOutlet(point, facts)`, the value a list's `rowOutlet` and a header's `headerMenuOutlet` hold), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; the page's own for a menu of the page) and the
    * page's own items. It answers those items and, after one separator, what contributors offer for the point whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's
@@ -458,6 +482,18 @@ export type CustomPageContextV1 = ContextV1 & {
 export type SetParamsOptionsV1 = {
   /** `replace` (the default): the page's entry takes the new parameters. `push`: a new entry, which Back leaves. */
   readonly history?: 'push' | 'replace' | undefined;
+};
+
+/** The page `CustomPageContextV1.openPage` opens: a key of the calling plugin's own `pages`, and the route parameters it opens with. */
+export type OpenPageTargetV1 = {
+  readonly page: string;
+  readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+/** How `CustomPageContextV1.openPage` places the page. */
+export type OpenPageOptionsV1 = {
+  /** Opens a new tab even where a tab already shows the place. Absent or `false`: the open model's smart open. */
+  readonly newTab?: boolean | undefined;
 };
 
 /**

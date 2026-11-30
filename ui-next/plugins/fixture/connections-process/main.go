@@ -16,6 +16,8 @@
 // A file `connections` next to bin/ gives the process other connections in the place of those two, as a JSON list of `{id, name, description}`: the contributor of the extension pair has a backend of its own that serves one (`writeExtensionPair`), which is how a check tells its data from the
 // owner's, whose process is this same program. Such a connection can be listed and checked, and it has no records and cannot be started.
 //
+// The process declares one setting, `note`, so that the host's Settings has a page for the plugin (LH1: a custom page asks Settings to open on its own plugin's page, and a plugin that declares no setting has no page there to open on).
+//
 //nolint:exhaustruct // A fixture sets the fields its one resource type needs; the SDK's other fields take their zero values on purpose.
 package main
 
@@ -33,6 +35,7 @@ import (
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
 // installedAs is the id of the plugin this process belongs to: the name of the directory it is installed in (`<id>/bin/plugin`), which the SDK holds to the id in the plugin.yaml next to the binary and refuses to start without.
@@ -148,7 +151,12 @@ func main() {
 	}
 	defer controller.Close()
 
-	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: id})
+	plugin := sdk.NewPlugin(sdk.PluginOpts{
+		ID: id,
+		Settings: []settings.Setting{
+			{ID: "note", Label: "Note", Description: "A setting the seam check finds on the plugin's page of Settings.", Type: settings.Text, Default: ""},
+		},
+	})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
 	// Reports the activity the check scripts in the file `activity-script`, once the host has bound the reporter.
 	defer activityscript.Start(plugin.Activities())()

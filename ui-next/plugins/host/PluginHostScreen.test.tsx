@@ -20,7 +20,7 @@ import type { PortForwardNetwork } from './portForward';
 type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore };
+type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -41,6 +41,8 @@ const world = vi.hoisted(() => {
     on: vi.fn<(name: string, callback: (event: { readonly data?: unknown }) => void) => () => void>(),
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
+    /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
+    openSettings: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     /** The authority the screen made, as the host was given it. */
     authority: undefined as ExtensionAuthority | undefined,
   };
@@ -55,7 +57,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
       return Promise.resolve();
     },
     List: async () => Promise.resolve([{ name: 'main' }]),
-    OpenSettings: async () => Promise.resolve(),
+    OpenSettings: async (...args: unknown[]) => world.openSettings(...args),
   },
   // the host's opener: the screen gives the Terminal tool this one, never the runtime's own browser call
   openExternalURL: async (...args: unknown[]) => world.openExternal(...args),
@@ -100,6 +102,7 @@ beforeEach(() => {
   world.on.mockReset();
   world.on.mockImplementation(() => () => undefined);
   world.settings.mockReset();
+  world.openSettings.mockReset();
   world.settings.mockResolvedValue({ categories: {} });
   vi.mocked(Browser.OpenURL).mockResolvedValue(undefined);
   world.openExternal.mockResolvedValue(undefined);
@@ -478,5 +481,24 @@ describe('the switches of extension points that the screen tells the authority (
     await waitFor(() => {
       expect(offers()).toEqual(['peer/detail']);
     });
+  });
+});
+
+describe('the way the screen gives the host to show the Settings window', () => {
+  it('is the host\'s window call with the target it is given, whole, and with none when it is given none: it is the app\'s own window that has it', async () => {
+    world.openSettings.mockResolvedValue(undefined);
+    Reflect.set(window, 'webkit', { messageHandlers: { external: { postMessage: vi.fn() } } });
+    try {
+      render(<PluginHostScreen />);
+      await waitFor(() => {
+        expect(drawn()?.openSettingsWindow).toEqual(expect.any(Function));
+      });
+      await drawn()?.openSettingsWindow?.('/settings?section=plugins&plugin=acme');
+      await drawn()?.openSettingsWindow?.();
+    } finally {
+      Reflect.deleteProperty(window, 'webkit');
+    }
+
+    expect(world.openSettings.mock.calls).toEqual([['/settings?section=plugins&plugin=acme'], ['']]);
   });
 });

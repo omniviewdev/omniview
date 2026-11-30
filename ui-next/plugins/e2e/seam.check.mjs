@@ -205,6 +205,7 @@
 //      The person's two recovery switches (EX5a) are settings of the host, and the call that writes them is the one Settings and the Extensions page make: every extension turned off takes every contribution away within a moment and turned on brings them back in the same document, one offer turned off takes that one away and the others stay, and a window opened afterwards never draws it.
 //      The contributor's three COMMANDS (EX8) are in the menus of the owner's list of tasks, which hold nothing else of the contributor: a held command is offered disabled while it runs and is told, as the contributor's notice, the facts of the row or the header it was chosen in and what the contributor's own backend serves; the one that refuses is an error notice and an error of Problems;
 //      the destructive one asks in the host's dialog first (Cancel runs nothing and tells nothing, the verb runs it); a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire (SEAM_SHOTS=<dir> writes `extensions-command-busy`, `-result` and `-dialog` for the engine).
+//      The owner's lobby, a custom page read in no connection, has the three open verbs of a page (LH1): "Settings" opens Settings on the owner's own page (its process declares one setting), "Open page" opens the owner's `note` page with its parameter in the tab on screen, and "New window" says the host's sentence in a browser, which has one window, and opens no tab. Server mode only: the native Settings window and a new window are not run.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -546,6 +547,9 @@ const EXTENSIONS_CONTROLS = {
   'row-closes': /the menu of a row that was open when the contributor was uninstalled is closed/,
   'row-own': /after the uninstall the menu of a row and the list's header menu hold the owner's items alone/,
   'lobby-menus': /the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu/,
+  'lobby-settings': /Settings pressed on the owner's lobby, a page read in no connection, opens on the owner's own page: the page the sheet marks as current and the one it shows, and no other/,
+  'lobby-open-page': /Open page pressed on the owner's lobby opens the owner's note page with its parameter in the tab on screen, as a link would/,
+  'lobby-new-window': /New window pressed on the owner's lobby says the host's sentence in a browser, which has one window, and opens no tab/,
   'own-backend': /the contributor's tab lists the connections of its own backend and not the owner's/,
   'owner-named': /a call that names the owner's plugin is made as the contributor all the same/,
   'owner-connection': /the owner's connection, asked of the owner's plugin, is asked of the contributor's own backend/,
@@ -15749,6 +15753,57 @@ async function checkExtensions(browser, engine, binary, work) {
       headerDecoy.perturb,
       headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Describe'], ['Pin to board', '—', 'Describe']], `${engine}: the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu and not the item that opens its tool, which has no sidebar to open in`),
+    );
+    // THE OPEN VERBS OF THE LOBBY (LH1): a custom page read in no connection opens things through its context, and the lobby has a control for each of the three. The surface that runs here is a browser (server mode): the Settings it opens is the sheet, and a window cannot open. A native window, where the Settings window and
+    // a new window open, is NOT run. "Settings" shows Settings on THIS plugin's own page (the process declares one setting, so the page exists): the page the sheet marks as current and the one it shows are the plugin's. "Open page" opens the owner's `note` page with its parameter in the tab on screen, as a link would, and Back
+    // returns to the lobby. "New window" opens a connected connection in a window of its own, which a browser has not, so the page says the host's own sentence and no tab opens.
+    const lobbyVerb = (name) => page.locator('main').getByRole('button', { name, exact: true });
+    const settingsSheet = page.getByRole('dialog', { name: 'Settings' });
+    const ownSettings = `plugin/${OWNER}`;
+    const settingsShown = async () => ({
+      current: await settingsSheet.locator(`${settingsTreeItems}[data-settings-page][aria-current="page"]`).evaluateAll((items) => items.map((item) => item.dataset.settingsPage)),
+      shown: await settingsSheet.locator('[data-settings-part="page"]').evaluateAll((sections) => sections.map((section) => section.dataset.settingsPageId)),
+    });
+    await lobbyVerb('Settings').click();
+    await waitUntil('Settings to open on a page', async () => (await settingsShown()).shown.length > 0, 30_000);
+    const ownSettingsItem = marking(settingsSheet.locator(`${settingsTreeItems}[data-settings-page="${ownSettings}"]`), 'aria-current', null);
+    await asserting(
+      'lobby-settings',
+      ownSettingsItem.perturb,
+      ownSettingsItem.undo,
+      async () => assert.deepEqual(await settingsShown(), { current: [ownSettings], shown: [ownSettings] }, `${engine}: Settings pressed on the owner's lobby, a page read in no connection, opens on the owner's own page: the page the sheet marks as current and the one it shows, and no other`),
+    );
+    await page.keyboard.press('Escape');
+    await settingsSheet.waitFor({ state: 'detached', timeout: 30_000 });
+    const tabsOnLobby = await windowTabs();
+    await lobbyVerb('Open page').click();
+    await waitUntil("the owner's note page", async () => (await page.locator('main').getByRole('heading', { level: 1, name: 'Note', exact: true }).count()) === 1, 30_000);
+    const noteHeading = hiding(page.locator('main h1', { hasText: 'Note' })); // By its markup: a locator by role stops finding an element that the perturbation took out of the accessibility tree.
+    await asserting(
+      'lobby-open-page',
+      noteHeading.perturb,
+      noteHeading.undo,
+      async () => assert.deepEqual(
+        { headings: await page.locator('main').getByRole('heading', { level: 1 }).allTextContents(), topics: await page.locator('main p', { hasText: 'Topic:' }).allTextContents(), tabs: (await windowTabs()).length },
+        { headings: ['Note'], topics: ['Topic: alpha'], tabs: tabsOnLobby.length },
+        `${engine}: Open page pressed on the owner's lobby opens the owner's note page with its parameter in the tab on screen, as a link would`,
+      ),
+    );
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await lobbyVerb('New window').waitFor({ timeout: 30_000 });
+    await lobbyVerb('New window').click();
+    const windowAnswer = page.locator('main [data-lobby-part="answer"]:visible');
+    await waitUntil('the lobby to say what the new window came to', async () => (await windowAnswer.count()) === 1, 30_000);
+    const answerOff = marking(windowAnswer, 'data-lobby-part', 'answer-off');
+    await asserting(
+      'lobby-new-window',
+      answerOff.perturb,
+      answerOff.undo,
+      async () => assert.deepEqual(
+        { said: await windowAnswer.allTextContents(), tabs: await windowTabs() },
+        { said: ['A new window opens in the desktop app.'], tabs: tabsOnLobby },
+        `${engine}: New window pressed on the owner's lobby says the host's sentence in a browser, which has one window, and opens no tab`,
+      ),
     );
     // THE SWITCHES on these surfaces (EX5a): the contributor's information item turned off through the host's settings leaves every menu that lists it. With a row's menu open, that menu closes by itself (the item it listed is withdrawn); the menu of a row, the list's header menu, the
     // board's header menu and the menu of a card hold the owner's items and the contributor's other item alone, and turned on again the item is back.

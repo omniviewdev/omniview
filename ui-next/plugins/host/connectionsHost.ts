@@ -1,4 +1,4 @@
-import type { ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '../contract/v1';
+import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '../contract/v1';
 import { faceOf, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop and
@@ -13,6 +13,15 @@ const NO_CONNECTIONS = 'This window has no connections.';
 
 /** The labels of a connection whose plugin put none on it: one object for all of them. */
 const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
+
+/** Where an open puts the page: a window of its own wins over a tab, and a tab over the open model's smart open (`newWindow` and `newTab` of `ConnectionOpenOptionsV1`). */
+const howOf = (options: ConnectionOpenOptionsV1 | undefined): 'window' | 'new' | 'smart' => {
+  if (options?.newWindow === true) {
+    return 'window';
+  }
+
+  return options?.newTab === true ? 'new' : 'smart';
+};
 
 /**
  * The connection a plugin's page is told of, made once for each `HostConnection`. The store keeps the same object for a connection that did not change (`store.ts`, `reuse`), so a connection that did not change is the same object here, and a page that
@@ -75,7 +84,7 @@ function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, p
     },
     getSnapshot: view,
     // The plugin is the handle's, whatever the key: a page opens a connection of its own plugin and of no other.
-    open: async (key: string, options?: { readonly newTab?: boolean | undefined }): Promise<ConnectionOpenResultV1> => actions.go(plugin, key, { how: options?.newTab === true ? 'new' : 'smart', source: SOURCE }),
+    open: async (key: string, options?: ConnectionOpenOptionsV1): Promise<ConnectionOpenResultV1> => actions.go(plugin, key, { how: howOf(options), source: SOURCE }),
     connect: async (key: string) => verbs.connect(plugin, key),
     check: async (key: string) => verbs.check(plugin, key),
     disconnect: async (key: string) => verbs.disconnect(plugin, key),
