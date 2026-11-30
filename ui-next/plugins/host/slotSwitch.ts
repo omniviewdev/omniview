@@ -53,7 +53,7 @@ export const HIDE_SLOTS = 'Hide extension slots';
 export const slotsAnnouncement = (on: boolean): string => (on ? 'Extension slots shown. The list of them is at the end of the window.' : 'Extension slots hidden.');
 
 /**
- * The overlay's chord: Command Shift E on a Mac and Control Shift E elsewhere (RT: `Mod+Shift+E`). A key something else already took, an input method that is composing, Option or Alt with it (another chord; Control and Alt together is AltGr on a Windows layout, a
+ * The overlay's chord: Command Shift E on a Mac and Control Shift E elsewhere (`extension-runtime-v1.md`, "Extensions page, slot overlay and Plugins card": `Mod+Shift+E`). A key something else already took, an input method that is composing, Option or Alt with it (another chord; Control and Alt together is AltGr on a Windows layout, a
  * character) and the other modifier are not the chord. The physical key decides, as it does for every chord of the shell: a layout moves a letter and the key stays where it is.
  */
 export function slotsChordOf(event: KeyLike, platform: Platform): boolean {

@@ -27,11 +27,11 @@ export type ExtensionDiagnosticsSnapshot = { readonly records: ReadonlyMap<strin
 /** What a person calls the parts of a contribution: the plugin that offers it and the offer, the plugin that owns the point and the point. Already through the host's text gate: they are the plugins' own words. */
 export type ExtensionNames = { readonly contributor: string; readonly offer: string; readonly owner: string; readonly point: string };
 
-/** A load slower than this is slow (RT: "Mark slow at 1 s"). */
+/** A load slower than this is slow (`extension-runtime-v1.md`, "Bounds", "Scheduling": slow at 1 s). */
 export const SLOW_LOAD_MS = 1000;
-/** A first render slower than this is slow (RT: no extension-attributable task over 50 ms). */
+/** A first render slower than this is slow (`extension-runtime-v1.md`, "Bounds", "Scheduling": slow at 50 ms). */
 export const SLOW_RENDER_MS = 50;
-/** The records one window keeps (RT: "at most 128 recent"): a withdrawn contribution's record goes with it, so this only bounds a window that runs very many. */
+/** The records one window keeps (`extension-runtime-v1.md`, "Bounds", "Problems": at most 128): a withdrawn contribution's record goes with it, so this only bounds a window that runs very many. */
 export const MAX_RECORDS = 128;
 /** The longest `message` of a thrown Error that a sentence carries. */
 export const MAX_MESSAGE = 200;
