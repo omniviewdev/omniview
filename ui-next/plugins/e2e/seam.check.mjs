@@ -15243,14 +15243,19 @@ async function checkExtensions(browser, engine, binary, work) {
           const legendRect = legendElement === null ? undefined : rect(legendElement);
           let overlapping = 0;
           for (let i = 0; i < badges.length; i += 1) for (let j = i + 1; j < badges.length; j += 1) if (meets(badges[i], badges[j])) overlapping += 1;
+          const unbadged = [...Array(300).keys()].filter((i) => {
+            const box = document.querySelector(`[data-extension-overlay] [data-ext-box][data-ext-points="fixture-x-owner/planted-${String(i)}"]`);
+            return box === null || document.querySelector(`[data-extension-overlay] [data-ext-badge="${String(box.getAttribute('data-ext-n'))}"]`) === null;
+          }).length;
           return {
             count: badges.length,
+            unbadged,
             overlapping,
             outside: badges.filter((b) => b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight).length,
             covering: legendRect === undefined ? 0 : badges.filter((b) => meets(b, legendRect)).length,
           };
         });
-        assert.ok(read.count >= 300 && read.overlapping === 0 && read.outside === 0 && read.covering === 0, `${engine}: with three hundred places planted the overlay's badges (${String(read.count)}) overlap none (${String(read.overlapping)}), stay inside the window (${String(read.outside)} outside) and keep clear of the legend (${String(read.covering)} on it)`);
+        assert.ok(read.unbadged === 0 && read.count >= 300 && read.overlapping === 0 && read.outside === 0 && read.covering === 0, `${engine}: with three hundred places planted the overlay's badges (${String(read.count)}; ${String(read.unbadged)} of the planted places without one) overlap none (${String(read.overlapping)}), stay inside the window (${String(read.outside)} outside) and keep clear of the legend (${String(read.covering)} on it)`);
       },
     );
     await unplant();
@@ -15263,8 +15268,8 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur()),
       async () => windowTab(/^alpha/).focus(),
       async () => {
-        const held = await page.evaluate(() => ({ body: document.activeElement === document.body, role: document.activeElement?.getAttribute('role') ?? '' }));
-        assert.ok(!held.body && held.role === 'tab', `${engine}: turning the overlay off with its own control gives the focus back to where it was (the window's tab: ${JSON.stringify(held)}) and not to the document`);
+        const held = await windowTab(/^alpha/).evaluate((tab) => tab === document.activeElement);
+        assert.ok(held, `${engine}: turning the overlay off with its own control gives the focus back to where it was (the window's tab that had it, and not another tab or the document)`);
       },
     );
     await windowTab('Extensions').focus();

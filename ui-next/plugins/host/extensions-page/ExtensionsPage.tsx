@@ -37,6 +37,9 @@ const TONE: Readonly<Record<ExtensionState, ChipTone>> = { active: 'success', wa
 /** The switch of an extension's row: what the focus is kept on when the row goes. */
 const SWITCH = '[data-ext-part="row-switch"]';
 
+/** The search, which is always on the page: the focus goes to it when no switch is left. */
+const SEARCH = 'input[type="search"]';
+
 /** A first line and a muted second, each clipped on its own: the cell of a row that is not an identity. `full`, when there is one, is the whole of what the row says, as the tip of both lines. */
 function Lines({ first, second = '', full }: { readonly first: ReactNode; readonly second?: string; readonly full?: string | undefined }) {
   const [top, bottom] = first === '' ? [second, ''] : [first, second];
@@ -133,7 +136,7 @@ const SETTING_OFF: FieldMessage = { kind: 'info', text: 'Every extension is off,
 const RUNNING_ONLY = 'Only a running plugin\u2019s extensions are listed.';
 
 /**
- * A row that held the focus and is gone (its extension was uninstalled, or the person's search took it out of the list): the focus goes to the switch of the row that took its place, else the one before, and never to the document, where a keyboard would have to begin again.
+ * A row that held the focus and is gone (its extension was uninstalled, or the person's search or filter took it out of the list): the focus goes to the switch of the row that took its place, else the one before, else the search (nothing of the list is left), and never to the document, where a keyboard would have to begin again.
  * Only the switch of a row is remembered, because that is the one control of a row that takes the focus.
  */
 function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly ExtensionsRow[]): void {
@@ -156,8 +159,9 @@ function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly Extens
       return;
     }
 
-    const switches = root.current?.querySelectorAll<HTMLElement>(SWITCH) ?? [];
-    switches[Math.min(was.index, switches.length - 1)]?.focus();
+    const switches = [...(root.current?.querySelectorAll<HTMLElement>(SWITCH) ?? [])];
+    const next = switches.length === 0 ? root.current?.querySelector<HTMLElement>(SEARCH) : switches[Math.min(was.index, switches.length - 1)];
+    next?.focus();
   }, [rows, root]);
 }
 

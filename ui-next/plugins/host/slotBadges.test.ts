@@ -15,19 +15,26 @@ describe('the badges', () => {
     expect([badgeWidth(9), badgeWidth(99), badgeWidth(100), badgeWidth(1000)]).toEqual([16, 24, 32, 40]);
   });
 
-  it('go at the corner of the place, a little inside it', () => {
-    const [spot] = placeBadges([at({ x: 300, y: 120, width: 400, height: 200 })], [], 24);
-    expect(spot).toBeDefined();
-    expect(spot!.x).toBeGreaterThanOrEqual(300);
-    expect(spot!.x).toBeLessThan(300 + 26 + 24);
-    expect(spot!.y).toBeGreaterThanOrEqual(120);
-    expect(spot!.y).toBeLessThan(120 + 2 * (BADGE_HEIGHT + 2));
+  it('go a little inside the top left corner of a small place, and of a panel the top right, where its text does not start', () => {
+    const [small] = placeBadges([at({ x: 300, y: 120, width: 100, height: 30 })], [], 24);
+    expect(small!.x).toBeGreaterThanOrEqual(300);
+    expect(small!.x).toBeLessThan(300 + 26 + 24);
+    expect(small!.y).toBeGreaterThanOrEqual(120);
+    expect(small!.y).toBeLessThan(120 + 2 * (BADGE_HEIGHT + 2));
+    const [panel] = placeBadges([at({ x: 300, y: 120, width: 400, height: 200 })], [], 24);
+    expect(panel!.x + 24).toBeLessThanOrEqual(700);
+    expect(panel!.x + 24).toBeGreaterThan(700 - 2 * 26);
+    expect(panel!.y).toBeGreaterThanOrEqual(120);
+    expect(panel!.y).toBeLessThan(120 + 2 * (BADGE_HEIGHT + 2));
   });
 
-  it('take the free cell to the right of one that is taken, and then the one below, since the place is there', () => {
-    const [first, second, third] = placeBadges(crowd(3, { x: 300, y: 120, width: 400, height: 200 }), [], 24) as Spot[];
+  it('take the free cell next to one that is taken, toward the inside of the place, and then the one below', () => {
+    const [first, second, third] = placeBadges(crowd(3, { x: 300, y: 120, width: 100, height: 30 }), [], 24) as Spot[];
     expect(second).toEqual({ x: first.x + 26, y: first.y });
     expect(third).toEqual({ x: first.x, y: first.y + 18 });
+    const [a, b, c] = placeBadges(crowd(3, { x: 300, y: 120, width: 400, height: 200 }), [], 24) as Spot[];
+    expect(b).toEqual({ x: a.x - 26, y: a.y });
+    expect(c).toEqual({ x: a.x, y: a.y + 18 });
   });
 
   it('never overlap, however many places crowd one corner, and never leave the pane', () => {

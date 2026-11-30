@@ -1,10 +1,10 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { describe, expect, it } from 'vitest';
-import { ExtensionAuthority, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
+import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
 import type { ExtensionRecord } from '../extensionDiagnostics';
 import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
 
-const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }) });
+const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });
 const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), notRunning: [], ...patch });
 const names: Readonly<Record<string, string>> = { owner: 'Owner', other: 'Other Owner', peer: 'Peer', aaa: 'Aaa', gone: 'Gone' };
 const on: ExtensionSwitches = { enabled: true, disabled: new Set() };
@@ -36,15 +36,15 @@ const everyState: ExtensionCatalogue = catalogue({
   points: [
     { ...tabs, entries: [
       entry('owner/tabs', 'aaa/first'),
-      entry('owner/tabs', 'peer/broken', 'failed', BROKEN, 'Broken'),
-      entry('owner/tabs', 'peer/stale', 'refused', STALE, 'Stale'),
-      entry('owner/tabs', 'peer/extra', 'over', 'Peer › Extra is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time.', 'Extra'),
+      entry('owner/tabs', 'peer/broken', 'failed', BROKEN, 'Broken', undefined, { problem: 'It failed: This view fails on purpose' }),
+      entry('owner/tabs', 'peer/stale', 'refused', STALE, 'Stale', undefined, { problem: 'It was built for a different definition of owner/item@1 than the owner declares.', remedy: 'Rebuild it against the owner\'s current contract.' }),
+      entry('owner/tabs', 'peer/extra', 'over', 'Peer › Extra is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time.', 'Extra', undefined, { problem: 'It is not shown: it can show at most 3 of its offers there at a time.' }),
       entry('owner/tabs', 'peer/quiet', 'off', 'Turned off on the Extensions page.'),
     ] },
     { ...menu, entries: [] },
     { ...others, entries: [entry('other/side', 'peer/tool')] },
   ],
-  waiting: [entry('absent/panel', 'peer/away', 'waiting', 'Peer › Away is waiting for absent to declare panel.', 'Away')],
+  waiting: [entry('absent/panel', 'peer/away', 'waiting', 'Peer › Away is waiting for absent to declare panel.', 'Away', undefined, { problem: 'It is waiting for the owner to declare panel.' })],
   refusedSources: new Map([['gone', 'extensions.v1.json could not be read.']]),
 });
 
@@ -124,8 +124,14 @@ describe('what a row says in its Why column', () => {
   it('leaves a plugin\u2019s own message alone: a failure says its stage of the sentence and the message as it was thrown', () => {
     const { rows } = buildExtensionsView(input({ catalogue: everyState }), NO_FILTER);
     expect(entryOf(rows, 'peer/broken').why).toMatchObject({ first: 'It failed: This view fails on purpose', second: '', full: BROKEN });
-    const named = catalogue({ points: [{ ...tabs, entries: [entry('owner/tabs', 'peer/broken', 'failed', 'Peer › Broken failed in Owner › Detail tabs: Owner is not defined. Peer too', 'Broken')] }] });
+    const named = catalogue({ points: [{ ...tabs, entries: [entry('owner/tabs', 'peer/broken', 'failed', 'Peer › Broken failed in Owner › Detail tabs: Owner is not defined. Peer too', 'Broken', undefined, { problem: 'It failed: Owner is not defined. Peer too' })] }] });
     expect(entryOf(buildExtensionsView(input({ catalogue: named }), NO_FILTER).rows, 'peer/broken').why.first).toBe('It failed: Owner is not defined. Peer too');
+  });
+
+  it('says the brief as the authority made it, whatever the plugins are called: a name that is also a protocol or a word is never cut out of it', () => {
+    const brief = { problem: 'It was built for owner/item@1; the owner now declares owner/item@2.', remedy: 'Rebuild it against the owner\'s current contract.' };
+    const odd = catalogue({ points: [{ ...tabs, entries: [entry('owner/tabs', 'it/stale', 'refused', 'it › Stale was built for owner/item@1; owner now declares owner/item@2. Rebuild it against owner\'s current contract.', 'Stale', undefined, brief)] }] });
+    expect(entryOf(buildExtensionsView(input({ catalogue: odd, name: (id) => id }), NO_FILTER).rows, 'it/stale').why).toMatchObject({ first: brief.problem, second: brief.remedy });
   });
 
   it('says a sentence that does not start with the extension as it is', () => {
@@ -142,7 +148,7 @@ describe('what a row says in its Why column', () => {
   });
 
   it('gives the stage and time of a failure, what the contributor\u2019s code asked of its backend and what failed, and the load it came from', () => {
-    const records = new Map<string, ExtensionRecord>([['owner/tabs|peer/broken', { key: 'owner/tabs|peer/broken', point: 'owner/tabs', offer: 'peer/broken', timings: { load: 13 }, failure: { stage: 'render', sentence: BROKEN, at: Date.UTC(2026, 10, 29, 12, 5, 11) } }]]);
+    const records = new Map<string, ExtensionRecord>([['owner/tabs|peer/broken', { key: 'owner/tabs|peer/broken', point: 'owner/tabs', offer: 'peer/broken', timings: { load: 13 }, failure: { stage: 'render', sentence: BROKEN, message: 'This view fails on purpose', at: Date.UTC(2026, 10, 29, 12, 5, 11) } }]]);
     const { rows } = buildExtensionsView(input({
       catalogue: everyState,
       records,

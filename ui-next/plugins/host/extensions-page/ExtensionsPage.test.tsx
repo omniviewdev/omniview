@@ -231,6 +231,24 @@ describe('the focus', () => {
     expect(document.activeElement).toHaveAttribute('role', 'switch');
     authority.dispose();
   });
+
+  it('goes to the search when the filter takes the last row, since no switch is left to take it', async () => {
+    const { authority } = await drawn(switches(applied));
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['peer/quiet']) });
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Off/ }));
+    const quietSwitch = await screen.findByRole('switch', { name: 'Peer › Quiet' });
+    quietSwitch.focus();
+    expect(document.activeElement).toBe(quietSwitch);
+    await act(async () => {
+      authority.setSwitches({ enabled: true, disabled: new Set() });
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('switch', { name: 'Peer › Quiet' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search extensions' })).toHaveFocus();
+    authority.dispose();
+  });
 });
 
 describe('a window without extensions', () => {

@@ -107,4 +107,12 @@ describe('the card', () => {
     expect(within(card).getByText('Menu item that runs a command, asks first (destructive)')).toBeInTheDocument();
     authority.dispose();
   });
+
+  it('says in its place that the host was started with every extension off, for a plugin that runs and is not read', async () => {
+    const authority = new ExtensionAuthority();
+    authority.setNotRead([{ id: 'peer', name: 'Peer', sentence: 'Started with every extension off for this run, so nothing of its extensions is read.' }]);
+    drawn(authority, 'peer');
+    expect(screen.getByText('Started with every extension off for this run, so nothing of its extensions is read.')).toBeInTheDocument();
+    authority.dispose();
+  });
 });

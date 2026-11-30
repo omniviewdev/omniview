@@ -65,5 +65,5 @@ export function labelsOf(token: string, facts: SlotFacts): readonly SlotLabel[] 
   }
 
   const menus = facts.catalogue.points.filter((point) => point.owner === token && point.placement === 'context-menu');
-  return menus.length === 0 ? [NOT_DECLARED(token)] : menus.map((menu) => labelOf(menu.point, facts));
+  return menus.length === 0 ? [{ point: token, what: 'Menu', fill: `${facts.name(token)} declares no context-menu point.`, state: 'undeclared' }] : menus.map((menu) => labelOf(menu.point, facts));
 }

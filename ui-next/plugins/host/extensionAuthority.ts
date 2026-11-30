@@ -106,6 +106,8 @@ type Demand = {
 export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
 /** A command that has started: the signal that says when it must stop, and its own end (`ExtensionAuthority.beginRun`). */
 export type ExtensionRun = { readonly signal: AbortSignal; readonly end: () => void };
+/** A sentence said in the room a row has: what is wrong, and what to do about it. */
+export type Brief = { readonly problem: string; readonly remedy?: string };
 export type CatalogueEntry = {
   readonly point: string;
   readonly offer: string;
@@ -116,6 +118,8 @@ export type CatalogueEntry = {
   readonly state: ExtensionState;
   /** Why it is not active; empty when it is. */
   readonly sentence: string;
+  /** The same said in the room a row has, without the names the row already says (its own, its owner's, its point's): made where the sentence is, from the same parts, so that nothing is ever cut out of the sentence afterwards. Absent when the sentence is as short as it gets (an extension that is off). */
+  readonly brief?: Brief;
   /** What decides whether it applies where its point is placed (`kind equals Thing and manager equals tools`); absent for an offer that applies wherever the point is. An active extension that has it shows only where it holds. */
   readonly when?: string;
 };
@@ -255,6 +259,8 @@ export class ExtensionAuthority {
   #scheduled = false;
   /** What a person turned off: nothing, until `setSwitches` is told. `undefined`: not known yet (`awaitSwitches`), and no contribution is placed until it is. */
   #switches: ExtensionSwitches | undefined = { enabled: true, disabled: new Set() };
+  /** The plugins that run and could publish extensions while the host reads none of any (`setNotRead`). */
+  #notRead: readonly NotRunning[] = [];
 
   readonly #stopDiagnostics = this.diagnostics.subscribe(() => {
     const { failures } = this.diagnostics.getSnapshot();
@@ -371,6 +377,9 @@ export class ExtensionAuthority {
 
     this.#sources.clear();
     this.#refresh(dirty);
+    // What the window knew of the plugins it lists apart goes with what it knew of those that are read: a read that failed says nothing of either.
+    this.#notRunning = [];
+    this.#notRead = [];
     this.#changed();
   }
 
@@ -556,17 +565,26 @@ export class ExtensionAuthority {
 
   /** Told by the window from its inventory: the installed plugins that could publish extensions and are not running, each with the sentence that says why. They have no source, so the Extensions page lists them apart. */
   setNotRunning(plugins: readonly NotRunning[]): void {
-    const next = plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
+    const next = this.#told(plugins);
     if (!this.#disposed && JSON.stringify(next) !== JSON.stringify(this.#notRunning)) {
       this.#notRunning = next;
       this.#changed();
     }
   }
 
-  /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), or it is installed and not running. Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
+  /** Told by the window from its inventory: the plugins that run and could publish extensions while the host was started with every extension off, which it does by publishing none of their manifests. Only `absence` says it (the Plugins page's card): the Extensions page says the override once, for every plugin. */
+  setNotRead(plugins: readonly NotRunning[]): void {
+    const next = this.#told(plugins);
+    if (!this.#disposed && JSON.stringify(next) !== JSON.stringify(this.#notRead)) {
+      this.#notRead = next;
+      this.#changed();
+    }
+  }
+
+  /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
   absence(id: string): string | undefined {
     const refusal = this.#sources.get(id)?.refusal;
-    return refusal === undefined ? this.#notRunning.find((plugin) => plugin.id === id)?.sentence : `Its extension manifest was refused: ${refusal}`;
+    return refusal === undefined ? [...this.#notRunning, ...this.#notRead].find((plugin) => plugin.id === id)?.sentence : `Its extension manifest was refused: ${refusal}`;
   }
 
   /**
@@ -1251,12 +1269,17 @@ export class ExtensionAuthority {
     return { ...(version ? { version: said(version) } : {}), points: declaredPoints(prepared), offers };
   }
 
-  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string): CatalogueEntry {
+  /** What the window tells of the plugins it lists apart (`setNotRunning`, `setNotRead`): the names through the host's text gate, and the sentence. */
+  #told(plugins: readonly NotRunning[]): readonly NotRunning[] {
+    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
+  }
+
+  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief): CatalogueEntry {
     const { version } = peer.source.row;
     const declared = peer.edge.offer;
     const action = actionOf(declared);
     const when = whenOf(peer.edge.edge.when);
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(when === '' ? {} : { when }) };
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
@@ -1274,7 +1297,7 @@ export class ExtensionAuthority {
   }
 
   /** Why an offer cannot be used at a point whose owner declares another definition of its protocol, in the names of the plugins; nothing when it fits. */
-  #mismatch(peer: Offered, published: Published): string | undefined {
+  #mismatch(peer: Offered, published: Published): { readonly sentence: string; readonly brief: Brief } | undefined {
     const { offer } = peer.edge;
     const { declaration } = published.point.info;
     if (peer.edge.protocol.key === published.point.protocol.key) {
@@ -1283,9 +1306,16 @@ export class ExtensionAuthority {
 
     const contributor = nameOf(peer.source);
     const owner = nameOf(published.source);
+    const who = `${contributor} › ${said(offer.label)}`;
     return offer.protocol === declaration.protocol
-      ? `${contributor} › ${said(offer.label)} was built for a different definition of ${offer.protocol} than ${owner} declares. Rebuild ${contributor} against ${owner}'s current contract.`
-      : `${contributor} › ${said(offer.label)} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`;
+      ? {
+        sentence: `${who} was built for a different definition of ${offer.protocol} than ${owner} declares. Rebuild ${contributor} against ${owner}'s current contract.`,
+        brief: { problem: `It was built for a different definition of ${offer.protocol} than the owner declares.`, remedy: 'Rebuild it against the owner\'s current contract.' },
+      }
+      : {
+        sentence: `${who} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`,
+        brief: { problem: `It was built for ${offer.protocol}; the owner now declares ${declaration.protocol}.` },
+      };
   }
 
   #refusedSources(): ReadonlyMap<string, string> {
@@ -1307,9 +1337,9 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       for (const name of [...edges.keys()].sort()) {
         const peer = edges.get(name)!;
-        const sentence = this.#mismatch(peer, published);
-        if (sentence !== undefined && this.#off(name) === undefined) {
-          refused.push(this.#entry(point, name, peer, 'refused', sentence));
+        const mismatch = this.#mismatch(peer, published);
+        if (mismatch !== undefined && this.#off(name) === undefined) {
+          refused.push(this.#entry(point, name, peer, 'refused', mismatch.sentence, mismatch.brief));
         }
       }
     }
@@ -1336,19 +1366,24 @@ export class ExtensionAuthority {
         const who = `${contributor} › ${said(peer.edge.offer.label)}`;
         const row = snapshot.rows.get(name);
         let state: ExtensionState = 'active';
-        let sentence = this.#mismatch(peer, published) ?? '';
+        const mismatch = this.#mismatch(peer, published);
+        let sentence = mismatch?.sentence ?? '';
+        let brief = mismatch?.brief;
         const off = this.#off(name);
         if (off !== undefined) {
           state = 'off';
           sentence = off;
+          brief = undefined;
         } else if (sentence !== '') {
           state = 'refused';
         } else if (!snapshot.owner) {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
+          brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.`;
+          brief = { problem: `It is not looked at: it offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.` };
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else {
@@ -1363,13 +1398,15 @@ export class ExtensionAuthority {
           if (counted && before >= SOURCE_LIMIT[declaration.placement]) {
             state = 'over';
             sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.`;
+            brief = { problem: `It is not shown: it can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.` };
           } else if (failure) {
             state = 'failed';
             sentence = failure.sentence;
+            brief = { problem: `It failed: ${failure.message}` };
           }
         }
 
-        entries.push(this.#entry(point, name, peer, state, sentence));
+        entries.push(this.#entry(point, name, peer, state, sentence, brief));
       }
 
       points.push({ point, owner: published.source.row.id, ...(published.source.row.version ? { version: published.source.row.version } : {}),
@@ -1390,7 +1427,7 @@ export class ExtensionAuthority {
         const peer = edges.get(name)!;
         const off = this.#off(name);
         waiting.push(off === undefined
-          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`)
+          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`, { problem: `It is waiting for the owner to declare ${point.slice(ownerId.length + 1)}.` })
           : this.#entry(point, name, peer, 'off', off));
       }
     }

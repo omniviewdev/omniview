@@ -25,7 +25,8 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Element) {
-    return [rectOf(this)] as unknown as DOMRectList;
+    // An element in a hidden one has no box, as in a browser.
+    return (this.closest('[hidden], .collapsed') === null ? [rectOf(this)] : []) as unknown as DOMRectList;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
     return rectOf(this);
@@ -166,6 +167,29 @@ describe('the layer', () => {
     place.remove();
     await frame();
     expect(view.container.querySelectorAll('[data-ext-box]')).toHaveLength(0);
+    authority.dispose();
+  });
+
+  it('measures again when an ordinary element that held a place is shown, by its hidden attribute or by its class', async () => {
+    const island = document.createElement('div');
+    island.setAttribute('data-shell-region', 'island');
+    const section = document.createElement('div');
+    section.setAttribute('hidden', '');
+    island.append(section);
+    document.body.append(island);
+    mark(point, section);
+    const { authority, view } = await drawn();
+    const boxes = () => view.container.querySelectorAll('[data-ext-box]').length;
+    expect(boxes()).toBe(0);
+    section.removeAttribute('hidden');
+    await frame();
+    expect(boxes()).toBe(1);
+    section.classList.add('collapsed');
+    await frame();
+    expect(boxes()).toBe(0);
+    section.classList.remove('collapsed');
+    await frame();
+    expect(boxes()).toBe(1);
     authority.dispose();
   });
 

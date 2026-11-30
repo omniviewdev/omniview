@@ -39,10 +39,10 @@ describe('what a place says', () => {
     expect(labelOf('owner/actions', facts([slot({ point: 'owner/actions', label: 'Actions', placement: 'context-menu' })], [declared]))).toMatchObject({ fill: 'empty', state: 'empty' });
   });
 
-  it('says a menu whose point the page chooses when it opens by the menu points its owner declares, and a plugin that declares none as not declared', () => {
+  it('says a menu whose point the page chooses when it opens by the menu points its owner declares, and an owner that declares none as declaring none', () => {
     const second: CataloguePoint = { ...menu([]), point: 'owner/more', label: 'More' };
     expect(labelsOf('owner', facts([], [menu([entry('peer/note', 'Describe')]), second])).map((label) => [label.point, label.fill])).toEqual([['owner/actions', 'PEER › Describe'], ['owner/more', 'empty']]);
-    expect(labelsOf('owner', facts([], [{ ...menu([]), placement: 'detail-tab' }]))).toMatchObject([{ point: 'owner', state: 'undeclared' }]);
+    expect(labelsOf('owner', facts([], [{ ...menu([]), placement: 'detail-tab' }]))).toEqual([{ point: 'owner', what: 'Menu', fill: 'OWNER declares no context-menu point.', state: 'undeclared' }]);
     expect(labelsOf('owner/actions', facts([], [menu([])]))).toHaveLength(1);
   });
 });

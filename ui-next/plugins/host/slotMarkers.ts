@@ -83,13 +83,17 @@ const sameMarkers = (a: readonly Marker[], b: readonly Marker[]): boolean =>
 
 const touches = (node: Node): boolean => node instanceof Element && (node.matches(PLACES) || node.querySelector(PLACES) !== null);
 
-/** Whether a change of the page can move a place: one that comes or goes, a mark that changes, a place, a page or a pane that is hidden or shown. A table's rows and a terminal's lines come and go all the time and are none of these. */
+/** The attributes by which an element is shown or hidden, a place's own or an ordinary ancestor's (a page's tab, a section that collapses). */
+const SHOWN = ['hidden', 'style', 'class'];
+
+/** Whether a change of the page can move a place: one that comes or goes, a mark that changes, a place, a page or a pane that is hidden or shown, and an element that holds a place and is hidden or shown. A table's rows and a terminal's lines come and go all the time and are none of these. */
 function moves(record: MutationRecord): boolean {
   if (record.type === 'childList') {
     return [...record.addedNodes, ...record.removedNodes].some(touches);
   }
 
-  return record.attributeName === SLOT || record.attributeName === 'data-id' || (record.target instanceof Element && record.target.matches(`${PLACES}, [data-page-slot], ${PANE}`));
+  const { target, attributeName } = record;
+  return attributeName === SLOT || attributeName === 'data-id' || (target instanceof Element && (target.matches(`${PLACES}, [data-page-slot], ${PANE}`) || (attributeName !== null && SHOWN.includes(attributeName) && target.querySelector(PLACES) !== null)));
 }
 
 /**
@@ -138,7 +142,7 @@ export function useMarkers(): readonly Marker[] {
     });
     const roots = [...document.querySelectorAll(ROOTS)];
     for (const root of roots.length > 0 ? roots : [document.body]) {
-      mutations.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [SLOT, 'data-id', 'hidden', 'style'] });
+      mutations.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [SLOT, 'data-id', ...SHOWN] });
     }
 
     window.addEventListener('resize', schedule);

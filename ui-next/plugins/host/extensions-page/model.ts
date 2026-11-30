@@ -152,34 +152,13 @@ function summaryOf(counts: Readonly<Record<ExtensionState, number>>, total: numb
   return STATES.filter((state) => counts[state] > 0).map((state) => `${String(counts[state])} ${STATE_WORD[state].toLowerCase()}`).join(' · ');
 }
 
-/** The names a sentence of the authority's says that the row's own lines already say: the extension (it starts the sentence), the plugin that owns the point and the point. `where` is absent for an extension whose owner declares no point to say. */
-type Names = { readonly who: string; readonly contributor: string; readonly owner: string; readonly where?: string };
-
-/**
- * A sentence of the authority's in the room a row has. It starts with the extension and says its owner and its point, which the row's own lines say, so those are left out, and what is wrong and what to do about it are two lines (the whole sentence is the tooltip). A sentence that does
- * not start with the extension (turned off on the page) is said as it is, and a failure's own words (a plugin's message) are never touched.
- */
-function plain(entry: CatalogueEntry, names: Names): readonly [problem: string, remedy: string] {
-  if (!entry.sentence.startsWith(`${names.who} `)) {
-    return [entry.sentence, ''];
-  }
-
-  const rest = names.where === undefined ? entry.sentence.slice(names.who.length + 1) : entry.sentence.slice(names.who.length + 1).replace(` in ${names.where}`, '');
-  if (entry.state === 'failed') {
-    return [`It ${rest}`, ''];
-  }
-
-  const [problem = '', ...more] = `It ${rest.replaceAll(`${names.owner}'s`, 'the owner\'s').replaceAll(names.owner, 'the owner').replaceAll(names.contributor, 'it')}`.split('. ');
-  return [more.length === 0 ? problem : `${problem}.`, more.join('. ')];
-}
-
 type Facts = { readonly record: ExtensionRecord | undefined; readonly calls: Readonly<RuntimeCalls> | undefined; readonly source: SourceInfo | undefined };
 
 /**
  * What an extension's row says in its Why column. An extension that is not showing says what is wrong and what to do about it. One that is active says when it shows (a condition on the facts of the page in view: active is not showing, it is showing where it holds) and what a developer
  * looks for: its times (the slow step says so), the stage and time of a failure, what its plugin's code asked of its backend (and what failed), and the load it came from. The whole of it is the tooltip.
  */
-function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts, names: Names): Why {
+function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts): Why {
   const times = STEPS.flatMap((step) => {
     const ms = record?.timings[step];
     return ms === undefined ? [] : [`${milliseconds(ms)} ${step}${record?.slow?.stage === step ? ' (slow)' : ''}`];
@@ -190,7 +169,7 @@ function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts, names: N
   const ran = [times, asked].filter((part) => part !== '').join(' · ');
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
   const when = entry.when === undefined ? '' : `Shows when ${entry.when}`;
-  const [problem, remedy] = entry.sentence === '' ? ['', ''] : plain(entry, names);
+  const [problem, remedy] = entry.brief === undefined ? [entry.sentence, ''] : [entry.brief.problem, entry.brief.remedy ?? ''];
   const [first, second] = entry.sentence === '' ? (when === '' ? [ran, load] : [when, details]) : [problem, remedy === '' ? details : remedy];
   return { first, second, full: [entry.sentence, when, details].filter((part) => part !== '').join(' · ') };
 }
@@ -201,14 +180,12 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   const query = filter.query.trim().toLowerCase();
   const matches = (text: string): boolean => query === '' || text.toLowerCase().includes(query);
   const counts = noCounts();
-  const nameOf = (plugin: string): string => input.source(plugin)?.name ?? input.name(plugin);
 
-  const entryRow = (entry: CatalogueEntry, owner: string, where: string | undefined): EntryRow => {
+  const entryRow = (entry: CatalogueEntry): EntryRow => {
     const contributor = pluginOf(entry.offer);
     const key = `${entry.point}|${entry.offer}`;
     const record = records.get(key);
     const source = input.source(contributor);
-    const names: Names = { who: `${nameOf(contributor)} › ${entry.label}`, contributor: nameOf(contributor), owner, ...(where === undefined ? {} : { where }) };
     return {
       kind: 'entry',
       key,
@@ -221,7 +198,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
       state: entry.state,
       sentence: entry.sentence,
       action: entry.action === undefined ? '' : actionWord(entry.action),
-      why: whyOf(entry, { record, calls: input.calls(contributor), source }, names),
+      why: whyOf(entry, { record, calls: input.calls(contributor), source }),
       timings: { ...(record?.timings.load === undefined ? {} : { load: record.timings.load }), ...(record?.timings.evaluate === undefined ? {} : { evaluate: record.timings.evaluate }), ...(record?.timings.render === undefined ? {} : { render: record.timings.render }) },
       slow: record?.slow?.stage,
       on: entry.state !== 'off',
@@ -232,11 +209,11 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   const textOfEntry = (row: EntryRow, entry: CatalogueEntry): string => `${row.label}\n${row.offer}\n${row.contributorName}\n${STATE_WORD[row.state]}\n${row.sentence}\n${entry.when ?? ''}\n${row.action}`;
 
   /** The entries of one point that the person's choices let through, with the counts of the ones that fit the search. */
-  const choose = (entries: readonly CatalogueEntry[], pointText: string, owner: string, where: string | undefined): { readonly rows: readonly EntryRow[]; readonly pointFits: boolean } => {
+  const choose = (entries: readonly CatalogueEntry[], pointText: string): { readonly rows: readonly EntryRow[]; readonly pointFits: boolean } => {
     const pointFits = matches(pointText);
     const rows: EntryRow[] = [];
     for (const entry of entries) {
-      const row = entryRow(entry, owner, where);
+      const row = entryRow(entry);
       if (!pointFits && !matches(textOfEntry(row, entry))) {
         continue;
       }
@@ -264,7 +241,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     for (const point of points) {
       total += point.entries.length;
       const { what, facts } = describePoint(input.declared(point.point), point.fields, point.protocol, point.read, point.placement);
-      const chosen = choose(point.entries, `${point.label}\n${point.point}\n${input.name(id)}\n${what}\n${facts}`, nameOf(id), point.label.length === 0 ? undefined : `${nameOf(id)} › ${point.label}`);
+      const chosen = choose(point.entries, `${point.label}\n${point.point}\n${input.name(id)}\n${what}\n${facts}`);
       const own = noCounts();
       for (const entry of point.entries) {
         own[entry.state]++;
@@ -299,7 +276,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   let waitingShown = 0;
   for (const [point, entries] of waiting) {
     const owner = pluginOf(point);
-    const chosen = choose(entries, `${point}\n${input.name(owner)}`, nameOf(owner), undefined);
+    const chosen = choose(entries, `${point}\n${input.name(owner)}`);
     if (chosen.rows.length === 0) {
       continue;
     }

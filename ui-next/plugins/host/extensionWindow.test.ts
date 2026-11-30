@@ -119,6 +119,51 @@ describe('window admission', () => {
     }
   });
 
+  it('tells the authority which plugins run and are not read when the host was started with every extension off, only of those that could publish extensions, and does not say them as not running', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner] = pair();
+      const running = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id.toUpperCase(), version: '1.0.0' }, extensionsOff: true, ...more });
+      await bridge.inventory(async () => [running('active', {}), running('plain', { capabilities: ['resource'] }), running('stopped', { phase: 'Stopped' }), running('product', { origin: 'builtin' })]);
+      expect(authority.startupOverride()).toBe(true);
+      expect(authority.absence('active')).toBe('Started with every extension off for this run, so nothing of its extensions is read.');
+      expect(authority.absence('stopped')).toBe('Not running, so nothing of its extensions is read.');
+      expect(['plain', 'product'].map((id) => authority.absence(id))).toEqual([undefined, undefined]);
+      expect(authority.catalogue().notRunning.map(({ id }) => id)).toEqual(['stopped']);
+      await bridge.inventory(async () => [{ ...running('active', {}), extensionsOff: false }]);
+      expect(authority.absence('active')).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('forgets the plugins it listed as not running or not read when a read of the inventory fails, which leaves the window with no extensions at all', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner] = pair();
+      const plugin = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id }, extensionsOff: false, ...more });
+      await bridge.inventory(async () => [plugin('stopped', { phase: 'Stopped' }), plugin('active', { extensionsOff: true })]);
+      expect([authority.absence('stopped'), authority.absence('active')].every((sentence) => sentence !== undefined)).toBe(true);
+      await expect(bridge.inventory(async () => {
+        throw new Error('the host did not answer');
+      })).rejects.toThrow('the host did not answer');
+      expect(authority.catalogue().notRunning).toEqual([]);
+      expect([authority.absence('stopped'), authority.absence('active')]).toEqual([undefined, undefined]);
+    } finally {
+      stop();
+    }
+  });
+
   it('makes a route-less peer eligible only after its owner page is ready, and never imports the peer', async () => {
     const authority = new ExtensionAuthority();
     const imports: string[] = [];
