@@ -45,7 +45,7 @@ func TestExtensionReadLookupGivesBackTheReservationOfAGetThatFailed(t *testing.T
 	const failingFirst = 40
 	for _, code := range []string{"PERMISSION_DENIED", "FORBIDDEN", "NOT_FOUND", "UNAUTHORIZED", "UNAVAILABLE", "INTERNAL"} {
 		t.Run(code, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second) // a leaked slot fails an assertion instead of hanging the test
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // a leaked slot fails an assertion instead of hanging the test
 			defer cancel()
 			var started atomic.Int32
 			e := newLookupHarness(ctx, func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
