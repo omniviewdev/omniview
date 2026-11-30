@@ -81,7 +81,7 @@ function view(key = 'first', context: Readonly<Record<string, string>> = scope, 
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: readonly unknown[] = []) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
@@ -104,7 +104,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   // The page's hook runs in the window, so it can hand the test the window's own notices.
   const usePage = () => {
     notices = useNotices().store;
-    return { scope: [], source: useSyncExternalStore(subscribe, () => source) };
+    return { scope: lane, source: useSyncExternalStore(subscribe, () => source) };
   };
 
   const page: DetailPageV1 = { kind: 'detail', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
@@ -691,7 +691,7 @@ async function mountCommander(kind: 'detail' | 'overview' = 'detail') {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
     return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
   });
-  const mounted = await mount(kind === 'overview' ? view('connection', scope, true) : view(), kind);
+  const mounted = await mount(kind === 'overview' ? view('connection', scope, true) : view(), kind, peer, kind === 'overview' ? [{ label: 'Connection', icon: 'server', text: 'West cluster', role: 'connection' }] : []);
   readAsset.mockImplementation((id: string, _generation: string, role: string) => assetRead(role === 'features' ? (id === 'cmd' ? commandCode : features) : views));
   await act(async () => {
     await mounted.authority.replaceSources([peer, commander, owner]);
@@ -774,13 +774,13 @@ it('tells a command that failed as an error, with its reason, and records it aga
   expect([...authority.diagnostics.getSnapshot().records.values()].flatMap(record => record.failure ? [record.failure.sentence] : [])).toEqual(['cmd › Fail it failed in owner › Item actions: The cache is locked.']);
 });
 
-it('names what a command chosen in the header menu of an overview page is for by the page\'s own title, the key of its scope never being a name', async () => {
+it('names what a command chosen in the header menu of an overview page is for by the page\'s own heading, the name of its connection, the key of its scope never being a name', async () => {
   const { notices } = await mountCommander('overview');
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'More actions for Overview' }));
+  await user.click(screen.getByRole('button', { name: 'More actions for West cluster' }));
   await user.click(item('Run it'));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Run it · Overview', 'Run it finished.', 'info']]);
+    expect(told(notices())).toEqual([['cmd', 'Run it · West cluster', 'Run it finished.', 'info']]);
   });
 });
 
