@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
-import { APISERVICE, compareAvailability, compareFacts, FACT, GROUP, GROUP_VERSION, MANIFEST, REASON, refusedRequests, VERSION } from './unavailable.mjs';
+import { APISERVICE, CANCELLABLE_READS, compareAvailability, compareFacts, FACT, GROUP, GROUP_VERSION, MANIFEST, REASON, refusedRequests, VERSION } from './unavailable.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -15,6 +15,7 @@ const named = (value = NAMED, state = 'current') => metadata({ 'kubernetes.serve
 const failure = (status, answered, asked = '') => ({ status, method: 'POST', path: '/wails/runtime', asked, answered });
 // What a call asks, as the host's Wails server receives it (`asked` is the first 400 characters of the body, which names the method): the page's own aborted list query, and a shell close.
 const ENUMERATE = '{"object":0,"method":0,"args":{"call-id":"a1","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.Enumerate","args":["kubernetes"]}}';
+const asking = (method, service = 'resource') => `{"object":0,"method":0,"args":{"call-id":"a3","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/${service}.ServiceWrapper.${method}","args":["kubernetes",{"route":{"connection":"kind-ui-next-pods-54c660ecd1"},"type":"k8s:batch/jobs"}]}}`;
 const CLOSE_SHELL = '{"object":0,"method":0,"args":{"call-id":"a2","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper.CloseResourceShell","args":["id","lease"]}}';
 
 // What the host answers a call it refuses with, as the real host wrote them (backend/pkg/apperror: the error as JSON in the `message` of a 422): the admission it refused before plugin #281 (what the demo drew as "Couldn't load Pods"),
@@ -58,6 +59,23 @@ test('negative control: a cancelled answer to any other call is a refusal, so a 
   assert.equal(refusedRequests([failure(422, CANCELLED, CLOSE_SHELL)]).length, 1);
   assert.equal(refusedRequests([failure(422, CANCELLED, '{"args":{"methodID":1}}')]).length, 1);
   assert.equal(refusedRequests([failure(422, CANCELLED)]).length, 1, 'a request whose call is not known is not the page\'s own');
+});
+
+test('each read whose cancellation by the page is expected is allowed when it says CANCELLED (a 422), and only then', () => {
+  assert.deepEqual(CANCELLABLE_READS, ['Enumerate', 'ResolveTarget'], 'the list is explicit: a method is added here with the caller that aborts it');
+  for (const method of CANCELLABLE_READS) {
+    assert.deepEqual(refusedRequests([failure(422, CANCELLED, asking(method))]), [], `${method} cancelled by the page`);
+    assert.equal(refusedRequests([failure(422, ADMISSION, asking(method))]).length, 1, `${method} refused for another reason`);
+    assert.equal(refusedRequests([failure(499, CANCELLED, asking(method))]).length, 1, `${method}: the status is part of the allowance`);
+    assert.equal(refusedRequests([failure(422, '', asking(method))]).length, 1, `${method} with no answer`);
+  }
+});
+
+test('negative control: a cancelled answer to a read that is not on the list stays refused, and a name that only begins with a listed one, or a listed name of another service, is not listed', () => {
+  for (const method of ['ResolveReference', 'ResolveSchema', 'Get', 'EnumerateAll', 'ResolveTargets', 'Find', 'Action']) {
+    assert.equal(refusedRequests([failure(422, CANCELLED, asking(method))]).length, 1, method);
+  }
+  assert.equal(refusedRequests([failure(422, CANCELLED, asking('ResolveTarget', 'exec'))]).length, 1, 'the service is part of the name');
 });
 
 test('the facts that name the one unavailable group, as the host hands them over, agree (an object, or the text of one)', () => {
