@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, keepPreviousData, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData, hashKey, type QueryClient } from '@tanstack/react-query';
 import { ListConnections } from '../../resource/v2/client';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { useNotifications } from '../../activity/context';
@@ -17,25 +17,33 @@ export type UseConnectionsOptions = {
 /** Stable query key factory for connection list queries. */
 export const connectionListQueryKey = (plugin: string) => [plugin, 'connection', 'list'];
 
-/**
- * The plugins whose connection sync a window's query client follows. It is followed for as long as the client lives, not while a component that reads the list is drawn: the shell keeps a page alive while it is hidden, with none of its
- * effects running, and a rename (the host tells every window the plugin's list when a person gives a connection a name) or a refresh that the host tells then must be in what the page reads when it is shown again.
- */
+/** The plugins whose connection sync a query client follows. */
 const followed = new WeakMap<QueryClient, Set<string>>();
 
-function follow(queryClient: QueryClient, plugin: string): void {
-  const plugins = followed.get(queryClient) ?? new Set<string>();
-  followed.set(queryClient, plugins);
+/**
+ * Keeps the cached list of a plugin's connections in step with the host for as long as the client holds it, not only while a component that reads it is drawn: the shell keeps a page alive and hidden with its effects off, and a
+ * rename the host tells then must be what the page reads when it is shown again. The listener goes when the client drops the list.
+ */
+function follow(client: QueryClient, plugin: string): void {
+  const plugins = followed.get(client) ?? new Set<string>();
+  followed.set(client, plugins);
   if (plugins.has(plugin)) {
     return;
   }
 
-  plugins.add(plugin);
-  Events.On(`${plugin}/connection/sync`, (ev: Events.WailsEvent) => {
-    const connections = ev.data as Connection[];
-    console.log('got update to connections', connections);
-    queryClient.setQueryData(connectionListQueryKey(plugin), connections);
+  const key = connectionListQueryKey(plugin);
+  const hash = hashKey(key);
+  const stopEvents = Events.On(`${plugin}/connection/sync`, (event: Events.WailsEvent) => {
+    client.setQueryData(key, event.data as Connection[]);
   });
+  const stopCache = client.getQueryCache().subscribe((event) => {
+    if (event.type === 'removed' && event.query.queryHash === hash) {
+      stopEvents();
+      stopCache();
+      plugins.delete(plugin);
+    }
+  });
+  plugins.add(plugin);
 }
 
 /**
