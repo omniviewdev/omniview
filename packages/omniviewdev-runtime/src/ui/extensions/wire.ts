@@ -21,7 +21,7 @@ type Named = { readonly id: string; readonly label: string; readonly protocol: s
 type Definition = Named & (Section | Menu | View);
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
 type Point = Named & { readonly contract: Locator } & (
-  | (Section & { readonly placement: 'overview-section'; readonly warmOnPage?: string })
+  | (Section & { readonly placement: 'overview-section' })
   | (Menu & { readonly placement: 'context-menu' })
   | (View & { readonly placement: 'detail-tab' | 'sidebar' })
 );
@@ -192,7 +192,7 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
 }
 
 const DEFINITION_MEMBERS = ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'read'];
-const POINT_MEMBERS = [...DEFINITION_MEMBERS, 'placement', 'contract', 'warmOnPage'];
+const POINT_MEMBERS = [...DEFINITION_MEMBERS, 'placement', 'contract'];
 const OFFER_MEMBERS = [...DEFINITION_MEMBERS, 'requests', 'action', 'requestRead'];
 
 function point(value: unknown, at: string, owner: string): asserts value is Point {
@@ -201,15 +201,11 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   locator(value.contract, `${at}.contract`);
   if (value.kind === 'section') {
     if (value.placement !== 'overview-section') fail(`${at}.placement`, 'overview-section for a section');
-    if (value.warmOnPage !== undefined) segment(value.warmOnPage, `${at}.warmOnPage`);
-  } else {
-    omitted(value, at, ['warmOnPage']);
-    if (value.kind === 'menu') {
-      if (value.placement !== 'context-menu') fail(`${at}.placement`, 'context-menu for a menu');
-    } else if (value.placement === 'sidebar') {
-      if (value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
-    } else if (value.placement !== 'detail-tab') fail(`${at}.placement`, 'detail-tab or sidebar for a view');
-  }
+  } else if (value.kind === 'menu') {
+    if (value.placement !== 'context-menu') fail(`${at}.placement`, 'context-menu for a menu');
+  } else if (value.placement === 'sidebar') {
+    if (value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
+  } else if (value.placement !== 'detail-tab') fail(`${at}.placement`, 'detail-tab or sidebar for a view');
 }
 
 /** The longest each word of a confirmation may be, in UTF-16 units. */

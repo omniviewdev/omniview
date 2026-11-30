@@ -41,7 +41,7 @@ describe('@omniviewdev/runtime/ui/extensions/v1', () => {
     const actions = sdk.definePoint('owner', 'actions', sdk.defineProtocol('owner/menu@1', { kind: 'menu', fields, optional: ['count'] }), {
       label: 'Actions', placement: 'context-menu',
     });
-    const section = sdk.definePoint('owner', 'usage', sdk.utilizationV1, { label: 'Usage', placement: 'overview-section', warmOnPage: 'overview' });
+    const section = sdk.definePoint('owner', 'usage', sdk.utilizationV1, { label: 'Usage', placement: 'overview-section' });
     const usage = { used: 0, capacity: 1 };
     expect(sdk.outlet(section, usage)).toEqual({ point: 'usage', context: usage });
     for (const [placed, id] of [[sdk.tabOutlet(tabs, context), 'tabs'], [sdk.menuOutlet(actions, context), 'actions']] as const) {

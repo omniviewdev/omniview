@@ -28,7 +28,7 @@ export type Protocol = typeof utilizationV1 | (Definition & { readonly id: strin
 type Kind = Protocol['kind'];
 type ProtocolOf<K extends Kind> = Extract<Protocol, { readonly kind: K }>;
 type Placements = {
-  section: { readonly placement: 'overview-section'; readonly warmOnPage?: string };
+  section: { readonly placement: 'overview-section' };
   menu: { readonly placement: 'context-menu' };
   view: { readonly placement: 'detail-tab' | 'sidebar' };
 };

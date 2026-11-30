@@ -29,7 +29,7 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   assert.deepEqual(files(root), ['entry.js', 'extensions.v1.json']);
   const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy', 'where'].map(name => ({ package: POINTS, version, export: name })));
-  assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', warmOnPage:'overview', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
+  assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
   assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
   assert.deepEqual(records[5], { id:'where', label:'Where', placement:'overview-section', kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'}, contract:records[5].contract }); // A section may leave a fact out, as a tab and a menu may.

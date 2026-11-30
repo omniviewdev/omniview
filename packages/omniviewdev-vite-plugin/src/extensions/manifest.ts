@@ -74,7 +74,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     const shape = protocol(p.protocol);
     let wire = verified.get(p);
     if (!wire) {
-      closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement', 'warmOnPage']);
+      closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement']);
       const { owner: _owner, protocol: _protocol, ...options } = p;
       wire = { ...options, ...shape, contract: { ...locator } };
       decodeExtensionManifest(owner, wireJSON({ schemaVersion: 1, id: owner, points: [wire], offers: [], bindings: [] }));
