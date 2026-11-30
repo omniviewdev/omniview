@@ -412,6 +412,28 @@ export type CommandChoice = CommandChosen & {
 /** What the question says when the words the offer declared for it are nothing once the host's text gate has cleaned them. */
 const NO_WORDS = 'The plugin did not say what this does.';
 
+/** What a title of a notice holds at most (`LIMITS.title` of the notices model), and what joins the item to what it was chosen for. */
+const TITLE = 80;
+const JOIN = ' · ';
+/** What the subject keeps of a title when the item and the subject do not both fit: a name of that many characters is whole. The item is cut to the rest. */
+const SUBJECT_KEPT = 40;
+
+/**
+ * The title of the notice that tells what a chosen item came to: the item, and what it was chosen for when the surface has words for it (`<item> · <subject>`), in at most 80 characters. When the two do not fit it is the item that is cut, and the subject keeps its words (up to 40
+ * characters, and what the item leaves unused when that is more), so that the same item chosen for two things is two notices, not one that repeats, however long its label is.
+ */
+export function noticeTitle(label: string, about: string | undefined): string {
+  const item = line(label, TITLE);
+  const subject = line(about, TITLE);
+  if (subject === '') {
+    return item;
+  }
+
+  const room = TITLE - JOIN.length;
+  const kept = line(subject, Math.max(room - item.length, SUBJECT_KEPT));
+  return `${line(item, room - kept.length)}${JOIN}${kept}`;
+}
+
 /**
  * What a chosen command comes to: the host's question when the offer declares one (the words are the manifest's, and nothing of the contributor has run), then the command, then a notice in the contributor's name, titled with the item and what it was chosen for: its `message`, or "<label> finished.", as
  * information; its `reason`, or the host's sentence, as an error; and the host's own words first when it put text on the clipboard. A choice that no longer stands says nothing while the question shows and the code loads. A command that has STARTED says what it came to wherever the person is by then.
@@ -442,7 +464,7 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
     }
 
     const outcome = await runExtensionCommand(authority, demand, host, choice.authorize);
-    const title = line(where === '' ? declaration.label : `${declaration.label} · ${where}`, 80);
+    const title = noticeTitle(declaration.label, about);
     const clipboard = outcome.copied === undefined ? '' : `Copied ${String(outcome.copied)} characters to the clipboard. `;
     const producer = notices.forSource(contributor);
     if (outcome.ok) {

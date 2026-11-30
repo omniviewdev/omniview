@@ -26,6 +26,27 @@ describe('how long a toast lives', () => {
     expect(state.bell.unread).toBe(1);
   });
 
+  it('gives a notice that repeats its eight seconds from the repeat, whether the toast of the first is still up (it counts) or had closed (it comes back)', async () => {
+    const { store, clock } = makeNotices();
+    const counts = () => store.getSnapshot().toasts.items.map((item) => item.record?.count);
+    const say = () => store.notify({ title: 'Described', detail: 'It is a Service', severity: 'info', initiator: 'user' });
+    say();
+    await clock.advance(5000);
+    say();
+    expect(counts()).toEqual([2]);
+    await clock.advance(7999);
+    expect(counts()).toEqual([2]);
+    await clock.advance(2);
+    expect(counts()).toEqual([]);
+    await clock.advance(20_000);
+    say();
+    expect(counts()).toEqual([3]);
+    await clock.advance(7999);
+    expect(counts()).toEqual([3]);
+    await clock.advance(2);
+    expect(counts()).toEqual([]);
+  });
+
   it('keeps one that waits on a decision until the user acts: an error or a warning with a command of the producer', async () => {
     const { store, clock } = makeNotices();
     store.notify({ title: 'Disk is full', severity: 'error', actions: [fix] });

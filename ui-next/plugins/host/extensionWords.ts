@@ -55,7 +55,7 @@ export function actionWord(action: OfferAction): string {
     case 'info':
       return 'shows information';
     case 'openView':
-      return 'opens a view';
+      return 'opens a view in the plugin\'s sidebar or as a tab; not offered on a page without one';
     case 'command':
       return `runs a command${action.confirm === undefined ? '' : action.confirm.destructive ? ', asks first (destructive)' : ', asks first'}`;
   }

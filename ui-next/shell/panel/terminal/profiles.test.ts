@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SettingsScope } from '../../settings/model/types';
 
 const changedClient = vi.hoisted(() => ({
@@ -235,5 +235,47 @@ describe('the list of the app', () => {
     expect(changedClient.onChanged).toHaveBeenCalledTimes(1);
     expect(changedClient.list).toHaveBeenCalledTimes(2);
     stop();
+  });
+});
+
+// The settings client is a lazy chunk. A chunk that cannot load is a warning of the page for a listener that still waits for it, and never an unhandled rejection: a window that is going, or a test whose module runner closes under a load that is still on its way, has left
+// before the chunk arrives and has nobody to say it to (the run reports an unhandled rejection as an error of the file, whatever its tests say).
+describe('the list of the app when the settings client cannot be loaded', () => {
+  /** A fresh `appShellList` over a settings chunk that fails to load, and the warnings the page made. The module is imported again here, after the chunk is made to fail (a static import is bound to the file's own mock of it): this test is about the loading boundary. */
+  async function lost() {
+    vi.resetModules();
+    vi.doMock('../../settings/runtime', () => {
+      throw new Error('chunk lost');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { appShellList: fresh } = await import('./profiles');
+    return { fresh, warn };
+  }
+
+  const afterLoad = async () => {
+    await vi.dynamicImportSettled();
+    await turns();
+  };
+
+  afterEach(() => {
+    vi.doUnmock('../../settings/runtime');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it('warns once for a listener that is still there when the chunk fails, and raises nothing unhandled', async () => {
+    const { fresh, warn } = await lost();
+    const stop = fresh().subscribe(() => undefined);
+    await afterLoad();
+    expect(warn.mock.calls.map(([message]) => message)).toEqual(['[terminal] the settings could not be listened to, so the shells are not asked for again when they change']);
+    stop();
+  });
+
+  it('says nothing for a listener that left before the chunk failed', async () => {
+    const { fresh, warn } = await lost();
+    const stop = fresh().subscribe(() => undefined);
+    stop();
+    await afterLoad();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

@@ -244,6 +244,36 @@ describe('announced once', () => {
   });
 });
 
+describe('a notice that repeats', () => {
+  it('keeps its toast on screen, the same node counting, for eight seconds from the repeat and not from the first', async () => {
+    const m = mount();
+    const say = () => {
+      act(() => {
+        m.f.store.notify({ title: 'Described', detail: 'It is a Service', severity: 'info', initiator: 'user' });
+      });
+    };
+
+    say();
+    await m.flush();
+    const [first] = toastsOf();
+    await act(async () => {
+      await m.clock.advance(5000);
+    });
+    say();
+    await m.flush();
+    expect(toastsOf()).toEqual([first]);
+    expect(first).toHaveAttribute('aria-label', 'Info: Described 2 times');
+    await act(async () => {
+      await m.clock.advance(7800);
+    });
+    expect(toastsOf()).toEqual([first]);
+    await act(async () => {
+      await m.clock.advance(300);
+    });
+    expect(toastsOf()).toEqual([]);
+  });
+});
+
 describe('the buttons of a toast', () => {
   it('opens the page an action names through the tab model, as a notification (S64)', async () => {
     const m = mount();

@@ -145,7 +145,10 @@ export function shellMenu(choices: readonly ShellChoice[], open: (profile: Termi
   }));
 }
 
-/** The list of the app: the host's `ListTerminalShells`, asked again when the host says its settings changed. The settings' own client is a lazy chunk (the sheet's), so it is loaded when the first listener comes. */
+/**
+ * The list of the app: the host's `ListTerminalShells`, asked again when the host says its settings changed. The settings' own client is a lazy chunk (the sheet's), so it is loaded when the first listener comes. A chunk that cannot be loaded is one warning for a
+ * listener that still waits for it and never an unhandled rejection (the list is then the one the host answered first); a listener that left before it arrived has nobody to say it to, as when a test's module runner closes under a load still on its way.
+ */
 export function appShellList(): ShellList {
   return createShellList({
     list: async () => ExecClient.ListTerminalShells(),
@@ -161,6 +164,10 @@ export function appShellList(): ShellList {
           });
           // The host does not replay a change made before this listener was registered: ask again now that it is.
           listener();
+        }
+      }).catch((error: unknown) => {
+        if (!left) {
+          warnOnConsole('[terminal] the settings could not be listened to, so the shells are not asked for again when they change', error);
         }
       });
       return () => {
