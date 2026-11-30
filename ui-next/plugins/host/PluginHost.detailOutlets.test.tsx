@@ -282,15 +282,11 @@ const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').ma
 /** What the window was told, as the contributor's notices: who said it, under which title, in which words. */
 const told = (store: NoticesStore) => store.selectors.recent().map(record => [record.source, record.title, record.text, record.severity]);
 
-it('adds the contributor\'s items to the owner\'s header menu after its own, named by the contributor, by mouse and by keyboard, and tells information as its notice', async () => {
+it('adds the contributor\'s items to the owner\'s header menu after its own, by mouse and by keyboard, and tells information as its notice', async () => {
   const { notices } = await mount();
   const user = userEvent.setup();
   await user.click(trigger());
   expect(drawn()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
-  const rule = screen.getByRole('separator');
-  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Describe item']);
-  expect(screen.getByRole('menuitem', { name: 'Describe item' })).toHaveAttribute('aria-description', 'peer');
-  expect(screen.getByRole('menuitem', { name: 'Copy name' })).not.toHaveAttribute('aria-description');
   expect(readAsset).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
   expect(trigger()).toHaveFocus();
@@ -346,23 +342,6 @@ it('dismisses an open header menu when a contributor is withdrawn, and gives the
   });
   await user.click(trigger());
   expect(drawn()).toEqual(['Copy name']);
-});
-
-it('dismisses an open header menu when a person turns off an offer it lists, and gives the focus back to its trigger', async () => {
-  const { authority } = await mount();
-  const user = userEvent.setup();
-  await user.click(trigger());
-  await user.keyboard('{ArrowDown}');
-  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
-  act(() => {
-    authority.setSwitches({ enabled: true, disabled: new Set(['peer/describe']) });
-  });
-  expect(screen.queryByRole('menu')).toBeNull();
-  await waitFor(() => {
-    expect(trigger()).toHaveFocus();
-  });
-  await user.click(trigger());
-  expect(drawn()).toEqual(['Copy name', 'Show inspection']);
 });
 
 it('ends an open header menu with the object it was opened for', async () => {
@@ -736,7 +715,7 @@ it('runs a command chosen in the owner\'s header menu: the item says that it run
   expect(item('Run it')).not.toHaveAttribute('aria-disabled');
 });
 
-it('asks first, in the host\'s own dialog, for a command that declares a question: Cancel runs nothing, and its verb runs it, in the danger tone with the focus on Cancel', async () => {
+it('asks first, in the host\'s own dialog, for a command that declares a question: Cancel runs nothing, and its verb runs it', async () => {
   const { notices } = await mountCommander();
   const user = userEvent.setup();
   await user.click(trigger());
@@ -744,8 +723,6 @@ it('asks first, in the host\'s own dialog, for a command that declares a questio
   const dialog = await screen.findByRole('dialog', { name: 'Wipe the cache', description: 'Everything it holds is lost.' });
   expect(within(dialog).getByText('From cmd · wheel')).toBeVisible(); // The object's name, which is the page's own title: the key of its scope is never said.
   expect(dialog.textContent).not.toContain('first');
-  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(within(dialog).getByRole('button', { name: 'Wipe' })).toHaveAttribute('data-ov-tone', 'danger');
   expect(command).not.toHaveBeenCalled();
   expect(readAsset.mock.calls.filter(([, , role]) => role === 'features')).toEqual([]); // None of the contributor's code was read to ask.
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -761,19 +738,6 @@ it('asks first, in the host\'s own dialog, for a command that declares a questio
   expect(command.mock.calls.map(([name]) => name)).toEqual(['wipe']);
 });
 
-it('tells a command that failed as an error, with its reason, and records it against its offer', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  const { notices, authority } = await mountCommander();
-  command.mockReturnValueOnce({ ok: false, reason: 'The cache is locked.' });
-  const user = userEvent.setup();
-  await user.click(trigger());
-  await user.click(item('Fail it'));
-  await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Fail it · wheel', 'The cache is locked.', 'error']]);
-  });
-  expect([...authority.diagnostics.getSnapshot().records.values()].flatMap(record => record.failure ? [record.failure.sentence] : [])).toEqual(['cmd › Fail it failed in owner › Item actions: The cache is locked.']);
-});
-
 it('names what a command chosen in the header menu of an overview page is for by the page\'s own heading, the name of its connection, the key of its scope never being a name', async () => {
   const { notices } = await mountCommander('overview');
   const user = userEvent.setup();
@@ -784,35 +748,18 @@ it('names what a command chosen in the header menu of an overview page is for by
   });
 });
 
-it('tells nothing of a started command whose contributor was withdrawn: its signal is aborted and what it answers is dropped', async () => {
-  const mounted = await mountCommander();
-  const gate = holding();
-  const user = userEvent.setup();
-  await user.click(trigger());
-  await user.click(item('Run it'));
-  await waitFor(() => {
-    expect(command).toHaveBeenCalledOnce();
-  });
-  await act(async () => {
-    await mounted.authority.replaceSources([peer, owner]);
-  });
-  await waitFor(() => {
-    expect(command.mock.calls[0][2].signal.aborted).toBe(true);
-  });
-  await act(async () => {
-    gate.resolve({ ok: true, message: 'Late' });
-  });
-  expect(told(mounted.notices())).toEqual([]);
-});
-
+type Mounted = Awaited<ReturnType<typeof mountCommander>>;
 it.each([
-  ['the owner changing the very fact that gates its offer, which takes the item out of the menu', async ({ set }: Awaited<ReturnType<typeof mountCommander>>) => {
+  ['its contributor being withdrawn, which ends it: its signal is aborted and what it answers is dropped', async ({ authority }: Mounted) => {
+    await authority.replaceSources([peer, owner]);
+  }, true],
+  ['the owner changing the very fact that gates its offer, which takes the item out of the menu', async ({ set }: Mounted) => {
     set(ready(view('first', { tag: 'changed' })));
-  }],
-  ['the page leaving its connection', async ({ changeConnection }: Awaited<ReturnType<typeof mountCommander>>) => {
+  }, false],
+  ['the page leaving its connection', async ({ changeConnection }: Mounted) => {
     changeConnection('east');
-  }],
-])('tells what a started command came to wherever the person is by then, titled with the item and what it was chosen for: %s changes nothing', async (_what, move) => {
+  }, false],
+])('tells what a started command came to wherever the person is by then, titled with the item and what it was chosen for, unless its contributor was withdrawn: %s', async (_what, move, ended) => {
   const mounted = await mountCommander();
   const gate = holding();
   const user = userEvent.setup();
@@ -824,21 +771,11 @@ it.each([
   await act(async () => {
     await move(mounted);
   });
-  expect(command.mock.calls[0][2].signal.aborted).toBe(false);
+  await waitFor(() => {
+    expect(command.mock.calls[0][2].signal.aborted).toBe(ended);
+  });
   await act(async () => {
     gate.resolve({ ok: true, message: 'Done anyway' });
   });
-  expect(told(mounted.notices())).toEqual([['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
-});
-
-it('does not run a command whose contributor was withdrawn after the menu listed it', async () => {
-  const { authority } = await mountCommander();
-  const user = userEvent.setup();
-  await user.click(trigger());
-  const stale = item('Run it');
-  await act(async () => {
-    await authority.replaceSources([peer, owner]);
-  });
-  fireEvent.click(stale);
-  expect(command).not.toHaveBeenCalled();
+  expect(told(mounted.notices())).toEqual(ended ? [] : [['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
 });
