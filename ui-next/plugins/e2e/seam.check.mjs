@@ -15833,8 +15833,11 @@ async function checkExtensions(browser, engine, binary, work) {
       headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await taskMenu('compile'), await taskMenu('deploy')], [['Export tasks', '—', ...COMMANDS], TASK_ROW_MENU, TASK_ROW_MENU], `${engine}: the owner's tasks list adds the contributor's three commands to its header menu and to the menu of each row, after the owner's items, and none of the items that are for a thing`),
     );
+    // A picture is taken once what moves has come to rest: the animations that end (a toast coming in) have ended. It is the one place a picture waits, and only when SEAM_SHOTS asks for one.
     const shoot = async (name) => {
-      if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-command-${name}-${engine}.png`) });
+      if (!process.env.SEAM_SHOTS) return;
+      await page.evaluate(async () => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map(async (animation) => animation.finished.catch(() => undefined))));
+      await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-command-${name}-${engine}.png`) });
     };
     const hold = async () => page.evaluate(() => {
       window.__commandGate = new Promise((resolve) => {
@@ -15890,7 +15893,7 @@ async function checkExtensions(browser, engine, binary, work) {
     assert.equal(askedOfPeer.length, askedBefore, `${engine}: the command that is held at its gate has asked its backend nothing yet`);
     await release();
     await probed.filter({ hasText: 'cluster' }).waitFor({ timeout: 30_000 });
-    await new Promise((resolve) => setTimeout(resolve, 600)); // The toast has come in.
+    // The notice is in the page (waited for above); what a picture of it needs is `shoot`'s.
     await shoot('result');
     const rowNotice = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]'));
     await asserting(
@@ -15920,6 +15923,16 @@ async function checkExtensions(browser, engine, binary, work) {
     // it), or the person switches to another tab and comes back: its result is told all the same, titled with the item and the row, and its item is busy for as long as it runs.
     const seenBy = async () => page.evaluate(() => Number(window.__commandSeen ?? 0));
     const given = async (than) => waitUntil('the command to have been given the facts', async () => (await seenBy()) > than, 30_000);
+    /** What the page has queued by now has run: two frames have been drawn, so every microtask, task and React commit that an act began is over. It is a barrier that ends when the page is done, which a check of something that must NOT happen reads after, and not a time to wait. */
+    const quiet = async () => page.evaluate(async () => new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          resolve(undefined);
+        });
+      });
+    }));
+    const endedBy = async () => page.evaluate(() => Number(window.__commandEnded ?? 0));
+    const purgeSeen = async () => page.evaluate(() => Number(window.__purgeSeen ?? 0));
     const setKind = async (kind) => page.evaluate((to) => window.__fixtureTaskKind(to), kind);
     const run = (n) => probed.filter({ hasText: `#${String(n)}:` });
     await hold();
@@ -16017,13 +16030,15 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await dialog.waitFor({ state: 'detached', timeout: 30_000 });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await quiet();
+    // A person who cancelled leaves nothing running: the item is offered again once the host has let the choice go, which a menu opened until it says so tells (the next choice is made after it, not after a time).
+    await waitUntil('the item of the question that was cancelled to be offered again', async () => JSON.stringify(await stateOf(taskOpener('deploy'), 'Purge cache')) === JSON.stringify([false, false]), 30_000);
     const purged = page.getByRole('status', { name: /^Info: Purge cache/ });
     await asserting(
       'command-cancel',
       async () => plant('main', '<div role="status" aria-label="Info: Purge cache" data-decoy>Purged</div>'),
       unplant,
-      async () => assert.deepEqual([await purged.count(), askedOfPeer.length - askedBeforePurge, await dialog.count()], [0, 0, 0], `${engine}: Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog`),
+      async () => assert.deepEqual([await purged.count(), askedOfPeer.length - askedBeforePurge, await dialog.count(), await purgeSeen()], [0, 0, 0, 0], `${engine}: Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog, and none of its code began`),
     );
     await inRow('deploy', 'Purge cache');
     await dialog.getByRole('button', { name: 'Purge', exact: true }).click();
@@ -16055,12 +16070,16 @@ async function checkExtensions(browser, engine, binary, work) {
 
     // The contributor uninstalled while a command runs: nothing is told, and the code, let go, is refused its call of the backend by its own copy of the runtime.
     await hold();
+    const beforeHeld = await seenBy();
     await inRow('compile', 'Probe backend');
+    await given(beforeHeld); // The code has begun: the contributor is withdrawn while it runs.
+    const heldRun = await seenBy();
     const askedHeld = askedOfPeer.length;
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
     await waitUntil("the row's menu to hold the owner's item alone", async () => JSON.stringify(await taskMenu('compile')) === JSON.stringify(['Copy name']), 30_000);
     await release();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await waitUntil('the command that was let go to have ended', async () => (await endedBy()) >= heldRun, 30_000);
+    await quiet();
     await asserting(
       'command-withdrawn',
       async () => plant('main', '<div role="status" aria-label="Info: Probe backend" data-decoy>Probed tools (one): its own backend serves tarn</div>'),
