@@ -37,8 +37,8 @@ export const units = [
   { id: 'ports', phases: ['ports'], seconds: 75 },
   // Scenario x, extension points on the real host (EX3): the extension pair, built by the real packager, on a host of its own: the contributor installed from a local archive is drawn at the owner's points, fenced by generation across an update, a reload and an uninstall, and gone with either side. It took 8 to 10 s on the laptop (the host's start and the build of the pair are in it; load 11 to 24, both engines, 12 runs), so 20 s here; the first nightly figure gives the real one.
   { id: 'extensions', phases: ['extensions'], seconds: 20 },
-  // Scenario y, a person's own name for a connection (LH3b): the connections fixture with its landing, on a host of its own, renamed while connected with four tabs and a second window open, refused two names, reloaded, restarted and reset. 50 s is an ESTIMATE from the first laptop runs, to be set from the first nightly figure.
-  { id: 'rename', phases: ['rename'], seconds: 50 },
+  // Scenario y, a person's own name for a connection (LH3b): the connections fixture with its landing, on a host of its own, renamed while connected with four tabs and a second window open, refused two names, reloaded, restarted and reset. It took 7 to 9 s of phase in both engines on the laptop (load 10 to 29), so 12 s here; the first nightly figure gives the real one.
+  { id: 'rename', phases: ['rename'], seconds: 12 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },
@@ -70,8 +70,8 @@ export const units = [
   { id: 'controls-ports', runs: ['ports'], seconds: 90 },
   // The controls of scenario x: one run of the whole table (15 controls). It took 12 s on the laptop with its process, so 25 s here.
   { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
-  // The controls of scenario y: one run of the whole table (6 controls, each proved in three runs of its assertion). 60 s is an ESTIMATE from the first laptop runs, to be set from the first nightly figure.
-  { id: 'controls-rename', runs: ['rename'], seconds: 60 },
+  // The controls of scenario y: one run of the whole table (6 controls, each proved in three runs of its assertion). It took 7 to 9 s in both engines on the laptop, so 12 s here; the first nightly figure gives the real one.
+  { id: 'controls-rename', runs: ['rename'], seconds: 12 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
   { id: 'controls-terminal-channel', runs: ['terminal-reconnect', 'terminal-isolation'], seconds: 76 },
   // The control of the profile assertion of scenario r2: one run of r2. 65 s is an ESTIMATE (the phase's figure of the runner, 50 s in the CI run of #716, and the host's start of about 15 s), to be set from the first CI or nightly figure.
