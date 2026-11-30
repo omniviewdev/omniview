@@ -65,7 +65,7 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	}
 	uiID, sdkID := "ui", "plugin-sdk"
 	w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{WorkspaceID: "11111111-1111-4111-8111-111111111111", Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "ui", Directory: "ui"}, {ID: "plugin-sdk", Directory: "sdk"}, {ID: "plugin", Directory: "plugin"}}, Plugins: []devcontract.Plugin{{ID: "plugin", RepositoryID: "plugin", Mode: "managed"}}, Links: devcontract.Links{HostPackages: true, UIRepositoryID: &uiID, SDKRepositoryID: &sdkID}}}}
-	packages := map[string]string{"host": "omniview", "ui": "ui", "ui/packages/base-ui": "@omniviewdev/base-ui", "ui/packages/ai-ui": "@omniviewdev/ai-ui", "ui/packages/editors": "@omniviewdev/editors", "host/packages/omniviewdev-providers": "@omniviewdev/providers", "host/packages/omniviewdev-runtime": "@omniviewdev/runtime", "host/packages/omniviewdev-vite-plugin": "@omniviewdev/vite-plugin", "plugin/ui": "plugin-ui"}
+	packages := map[string]string{"host": "omniview", "ui": "ui", "ui/packages/base-ui": "@omniviewdev/base-ui", "ui/packages/ai-ui": "@omniviewdev/ai-ui", "ui/packages/editors": "@omniviewdev/editors", "host/packages/omniviewdev-providers": "@omniviewdev/providers", "host/packages/omniviewdev-runtime": "@omniviewdev/runtime", "host/packages/omniviewdev-vite-plugin": "@omniviewdev/vite-plugin", "host/packages/kit": "@omniviewdev/kit", "plugin/ui": "plugin-ui"}
 	repositories := []string{"host", "ui", "sdk", "plugin"}
 	if nativeOnly {
 		w.Manifest.Repositories = []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "plugin-sdk", Directory: "sdk"}}

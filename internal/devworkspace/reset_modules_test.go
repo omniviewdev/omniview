@@ -2,12 +2,15 @@ package devworkspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/stretchr/testify/require"
@@ -296,4 +299,62 @@ func TestResetModulesRetiresCompilerCachesAndPreservesSiblingState(t *testing.T)
 	contents, err := os.ReadFile(sentinel)
 	require.NoError(t, err)
 	require.Equal(t, "sibling state", string(contents))
+}
+
+// An install that pnpm ran and the composition refused (the lock it rewrote does not carry what was checked for a vendored tarball) leaves pnpm's lock
+// unadopted and the link applying. reset-modules never adopts unverified lock bytes, so it refuses; recover keeps them as a receipt and restores the
+// original (no lock), and unlink finishes: the way out that the documentation names.
+func TestRefusedInstallLeavesTheUnverifiedLockToRecoverThenUnlink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: dev workspace, real git worktrees and child processes")
+	}
+	t.Parallel()
+	ctx := context.Background()
+	f := newResetModulesFixture(t)
+	slug := f.w.Manifest.Slug
+	j, err := loadLinkJournal(f.w)
+	require.NoError(t, err)
+	// The plan vendors a tarball of the host, with its hash among the inputs as the composition records one; the fake pnpm rewrites the lock without its record.
+	tarball := filepath.Join(f.host, "vendor", "vend.tgz")
+	require.NoError(t, os.MkdirAll(filepath.Dir(tarball), 0o700))
+	require.NoError(t, os.WriteFile(tarball, []byte("tarball bytes"), 0o600))
+	sum := sha256.Sum256([]byte("tarball bytes"))
+	j.Plan.Composition.SourceHashes["omniview/vendor/vend.tgz"] = hex.EncodeToString(sum[:])
+	j.Plan.Composition.Vendored = []devcompose.VendoredTarball{{Importer: "omniview", Name: "vend", Specifier: "file:vendor/vend.tgz", Tarball: "omniview/vendor/vend.tgz", Integrity: "sha512-checked", Override: "", Host: false}}
+	require.NoError(t, saveLinkJournal(j))
+
+	rewrite := func(ctx context.Context, dir, program string, args ...string) ([]byte, error) {
+		out, runErr := f.run(ctx, dir, program, args...)
+		if runErr == nil && args[0] == "install" {
+			runErr = os.WriteFile(filepath.Join(dir, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n# rewritten by pnpm\n"), 0o600)
+		}
+		return out, runErr
+	}
+	_, err = f.m.resetModules(ctx, slug, rewrite)
+	require.ErrorContains(t, err, "did not install")
+	require.ErrorContains(t, err, "workspace recover", "the refusal names the way out")
+	j, err = loadLinkJournal(f.w)
+	require.NoError(t, err)
+	require.Equal(t, "applying", j.Phase, "the lock is not the attested one, so it stays pending")
+	lock := filepath.Join(f.w.Root, "pnpm-lock.yaml")
+	require.FileExists(t, lock, "pnpm's lock is left for the user to see")
+
+	_, err = f.m.ResetModules(ctx, slug)
+	require.ErrorContains(t, err, "unverified", "reset-modules does not adopt the lock bytes, so it cannot clear them")
+
+	recovered, err := f.m.RecoverLinks(ctx, slug)
+	require.NoError(t, err)
+	require.Equal(t, "unlinking", recovered.Phase)
+	require.NoFileExists(t, lock, "recover restores the original: there was no lock")
+	receipts, err := filepath.Glob(filepath.Join(f.m.Root, ".omniview-dev", "recovery", f.w.Manifest.WorkspaceID, "*.json"))
+	require.NoError(t, err)
+	require.NotEmpty(t, receipts, "the lock that pnpm wrote is kept as a receipt")
+
+	unlinked, err := f.m.Unlink(ctx, slug)
+	require.NoError(t, err)
+	require.Equal(t, "unlinked", unlinked.Phase)
+	require.NoFileExists(t, lock)
+	inspected, err := f.m.InspectLinks(ctx, slug)
+	require.NoError(t, err)
+	require.Equal(t, "unlinked", inspected.Phase)
 }

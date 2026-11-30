@@ -48,9 +48,19 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 			if key == "packages" {
 				continue
 			}
-			value, err := normalizePolicySetting(w, key, settings[key], path, &patches)
+			if settledByVendoring(s.vendored, relative(w.Root, filepath.Dir(path)), key, settings[key]) {
+				continue
+			}
+			raw, vendored := settings[key], map[string]any(nil)
+			if key == "overrides" && filepath.Base(path) == workspaceFile {
+				raw, vendored = takeVendoredOverrides(w, s.vendored, filepath.Dir(path), raw)
+			}
+			value, err := normalizePolicySetting(w, key, raw, path, &patches)
 			if err != nil {
 				return err
+			}
+			for selector, tarball := range vendored {
+				mapping(value)[selector] = tarball
 			}
 			if key == "patchedDependencies" {
 				origin := relative(w.Root, filepath.Dir(path))

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -59,6 +60,8 @@ type Plan struct {
 	SourceHashes  map[string]string `json:"sourceHashes"`
 	Files         []File            `json:"-"`
 	Convergence   []LockConvergence `json:"convergence,omitempty"`
+	// Vendored lists the tarballs the composition accepted (vendored.go). Their files are inputs: SourceHashes holds their fingerprints.
+	Vendored []VendoredTarball `json:"vendored,omitempty"`
 }
 
 type sourceSet struct {
@@ -68,6 +71,13 @@ type sourceSet struct {
 	roots     []Root
 	hashes    map[string]string
 	locks     []string
+	// documents holds each source lock once decoded; dropped holds, for a lock, the record keys of its vendored tarballs, which the aggregate does not take over.
+	documents map[string][]map[string]any
+	dropped   map[string]map[string]bool
+	// vendored is the accepted tarballs, for the policy merge.
+	vendored []VendoredTarball
+	// scan reads a vendored tarball: the name its package.json gives it, or what is wrong with it (scanTarball; a test may stand in for it).
+	scan func(raw []byte) (string, string)
 }
 
 func refusal(format string, args ...any) error {
@@ -102,7 +112,7 @@ func repository(w devcontract.ResolvedWorkspace, path string) (string, error) {
 			}
 			rel, _ := filepath.Rel(root, path)
 			for _, part := range strings.Split(rel, string(filepath.Separator)) {
-				if part == ".git" || part == ".local" || part == "node_modules" {
+				if strings.EqualFold(part, ".git") || strings.EqualFold(part, ".local") || strings.EqualFold(part, "node_modules") {
 					return "", refusal("selected path overlaps repository metadata or output")
 				}
 			}
@@ -144,6 +154,15 @@ func workspace(w devcontract.ResolvedWorkspace) error {
 }
 func hash(data []byte) string { d := sha256.Sum256(data); return hex.EncodeToString(d[:]) }
 func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]byte, error) {
+	return readInputUpTo(w, s, path, -1)
+}
+
+// errTooLarge is what readInputUpTo says of a file that holds more than its limit.
+var errTooLarge = errors.New("larger than its limit")
+
+// readInputUpTo is readInput for a file of at most limit bytes (of any size when limit is negative), and errTooLarge for a larger one. It reads one byte more
+// than the limit from the file that it opened, so a file that grew since it was looked at is refused, not read whole, and no fingerprint is recorded for it.
+func readInputUpTo(w devcontract.ResolvedWorkspace, s *sourceSet, path string, limit int64) ([]byte, error) {
 	if err := exactPath(path); err != nil {
 		return nil, err
 	}
@@ -151,7 +170,10 @@ func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]by
 		return nil, refusal("source input escapes feature root")
 	}
 	rel, _ := filepath.Rel(w.Root, path)
-	raw, e := os.ReadFile(path)
+	raw, e := readUpTo(path, limit)
+	if errors.Is(e, errTooLarge) {
+		return nil, e
+	}
 	if e != nil && !os.IsNotExist(e) {
 		return nil, refusal("cannot read source input %s", filepath.ToSlash(rel))
 	}
@@ -165,6 +187,40 @@ func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]by
 	}
 	s.hashes[key] = fingerprint
 	return raw, nil
+}
+
+// readUpTo reads a file, or says errTooLarge when it holds more than limit bytes (any when limit is negative).
+func readUpTo(path string, limit int64) ([]byte, error) {
+	if limit < 0 {
+		return os.ReadFile(path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(raw)) > limit {
+		return nil, errTooLarge
+	}
+	return raw, err
+}
+
+// lockDocuments decodes a source lock once: the vendored-tarball pass and the seed read the same documents.
+func (s *sourceSet) lockDocuments(w devcontract.ResolvedWorkspace, path string) ([]map[string]any, error) {
+	if docs, read := s.documents[path]; read {
+		return docs, nil
+	}
+	raw, err := readInput(w, s, path)
+	if err != nil {
+		return nil, err
+	}
+	docs, err := decodeDocuments(raw)
+	if err != nil {
+		return nil, refusal("invalid source lock in %s", relative(w.Root, path))
+	}
+	s.documents[path] = docs
+	return docs, nil
 }
 
 // Merge independently read policy inputs without losing discovery's evidence
@@ -295,6 +351,9 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 		manifests: map[string]map[string]any{},
 		configs:   map[string]map[string]any{},
 		hashes:    map[string]string{},
+		documents: map[string][]map[string]any{},
+		dropped:   map[string]map[string]bool{},
+		scan:      scanTarball,
 	}
 	if err := workspace(w); err != nil {
 		return sources, err
@@ -532,6 +591,11 @@ func New(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]strin
 	if err := validateTargets(plan); err != nil {
 		return Plan{}, err
 	}
+	vendored, err := vendoredTarballs(w, &sources, &plan)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.Vendored, sources.vendored = vendored, vendored
 	if err := validateManifestDependencies(w, plan, sources.manifests); err != nil {
 		return Plan{}, err
 	}
@@ -551,6 +615,7 @@ func New(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]strin
 	if overrides == nil {
 		overrides = map[string]any{}
 	}
+	dropHostPairs(overrides, plan.Targets)
 	for name := range plan.Targets {
 		if err := managedOverride(overrides, name, "workspace:*"); err != nil {
 			return Plan{}, err
@@ -754,6 +819,14 @@ func CheckInputs(plan Plan) error {
 	if err != nil {
 		return err
 	}
+	for _, v := range plan.Vendored {
+		// The same guards as when the tarball was checked: a file swapped for a symlink, a FIFO or a huge file is refused, not read.
+		unusable := func(why string) error { return refusal("vendored tarball %q of %q %s", v.Tarball, v.Name, why) }
+		if _, readErr := readTarball(workspace, &current, filepath.Join(plan.Root, filepath.FromSlash(v.Tarball)), unusable); readErr != nil {
+			return readErr
+		}
+	}
+	current.vendored = plan.Vendored
 	reconciled, err := reconcile(workspace, current)
 	if err != nil {
 		return err
