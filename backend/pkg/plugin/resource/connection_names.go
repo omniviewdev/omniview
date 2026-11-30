@@ -105,8 +105,9 @@ type pluginNames struct {
 	stops   atomic.Uint64
 	// told says a failed read of the file was reported, so that it is reported once. Guarded by lock.
 	told bool
-	// removed holds the connections whose removal has not taken their names away yet, because the plugin was stopped or the file could
-	// not be saved. Guarded by lock.
+	// mu guards removed and is held for nothing else: no I/O under it, and no wait for lock. removed holds the connections whose removal
+	// has not taken their names away yet (the plugin was stopped, or the file could not be saved).
+	mu      sync.Mutex
 	removed map[string]struct{}
 }
 
@@ -147,6 +148,11 @@ func (p *pluginNames) acquire(ctx context.Context) error {
 
 func (p *pluginNames) release() { <-p.lock }
 
+// overtaken says the plugin has stopped, or has stopped since a change began at stops: that change must not touch the file.
+func (p *pluginNames) overtaken(stops uint64) bool {
+	return p.stopped.Load() || p.stops.Load() != stops
+}
+
 // lockFor is acquire for a caller with no request: it waits for quitWait at most, and says in the log that it gave up.
 func (n *connectionNames) lockFor(p *pluginNames, what string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), n.quitWait)
@@ -178,8 +184,8 @@ func (n *connectionNames) start(pluginID string) {
 	p.stopped.Store(false)
 	if n.lockFor(p, "the start of the plugin") == nil {
 		defer p.release()
-		n.readLocked(p, pluginID)
-		n.flushLocked(p, pluginID)
+		n.readLocked(p, pluginID, p.stops.Load())
+		_ = n.flushLocked(p, pluginID)
 	}
 }
 
@@ -208,17 +214,23 @@ func (n *connectionNames) erase(pluginID string) error {
 	}
 	defer p.release()
 	p.shown.Store(nil)
+	p.mu.Lock()
 	clear(p.removed)
+	p.mu.Unlock()
 	return n.removeFile(pluginID, nil)
 }
 
-// readLocked reads the plugin's file unless that has succeeded already. The caller holds the lock. A read that fails leaves the names
-// unread, so that nothing is saved over a file that could not be read, and is reported once.
-func (n *connectionNames) readLocked(p *pluginNames, pluginID string) {
+// readLocked reads the plugin's file unless that has succeeded already. The caller holds the lock, and stops is the count of stops at
+// which its change began. A read that fails leaves the names unread, so that nothing is saved over a file that could not be read, and is
+// reported once; one that the plugin's stop calls off before it moves the file aside is neither.
+func (n *connectionNames) readLocked(p *pluginNames, pluginID string, stops uint64) {
 	if p.shown.Load() != nil {
 		return
 	}
-	names, err := n.read(pluginID)
+	names, err := n.read(pluginID, func() bool { return p.overtaken(stops) })
+	if errors.Is(err, errNamesStopped) {
+		return
+	}
 	if err != nil {
 		if !p.told {
 			p.told = true
@@ -232,8 +244,9 @@ func (n *connectionNames) readLocked(p *pluginNames, pluginID string) {
 }
 
 // read is what the plugin's file holds: no names for a plugin with no file or no store. A file that this version did not write is moved
-// aside and counts as empty, and an entry of one that is good is left out when it is not a name; a failure to read is returned.
-func (n *connectionNames) read(pluginID string) (map[string]string, error) {
+// aside, unless cancelled says the plugin has stopped, and counts as empty, and an entry of one that is good is left out when it is not
+// a name; a failure to read is returned.
+func (n *connectionNames) read(pluginID string, cancelled func() bool) (map[string]string, error) {
 	empty := map[string]string{}
 	root, err := n.storeFn(pluginID)
 	if err != nil {
@@ -251,6 +264,9 @@ func (n *connectionNames) read(pluginID string) (map[string]string, error) {
 	}
 	names, leftOut, err := decodeConnectionNames(data, n.maxFileBytes)
 	if err != nil {
+		if cancelled() {
+			return nil, errNamesStopped
+		}
 		moved, quarantineErr := root.Quarantine(connectionNamesStoreName)
 		if quarantineErr != nil {
 			return nil, quarantineErr
@@ -285,9 +301,10 @@ func readConnectionNamesFile(root *appstate.ScopedRoot, limit int) ([]byte, bool
 }
 
 // decodeConnectionNames is the names of a file, and how many entries were left out. The file as a whole must be what this version
-// writes: one JSON object of its version, with no field of another, no more than limit bytes and no more than 4,096 names. An entry
-// is kept when its connection ID is text and its name is a string that is exactly what a rename would have stored; the file may have
-// been written by another version, or by hand, and an entry of another kind costs it that entry and no other.
+// writes: one JSON object of its version, with no field of another, no more than limit bytes and no more than 4,096 names, and nested
+// no deeper than the decoder reads (10,000 levels). An entry is kept when its connection ID is text and its name is a string that is
+// exactly what a rename would have stored; the file may have been written by another version, or by hand, and an entry of another kind
+// (a number, a list, null, a number out of range) costs it that entry and no other.
 func decodeConnectionNames(data []byte, limit int) (map[string]string, int, error) {
 	if len(data) > limit {
 		return nil, 0, errConnectionNamesFile
@@ -295,8 +312,8 @@ func decodeConnectionNames(data []byte, limit int) (map[string]string, int, erro
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var doc struct {
-		Version int            `json:"version"`
-		Names   map[string]any `json:"names"`
+		Version int                        `json:"version"`
+		Names   map[string]json.RawMessage `json:"names"`
 	}
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, 0, err
@@ -306,8 +323,9 @@ func decodeConnectionNames(data []byte, limit int) (map[string]string, int, erro
 	}
 	names := make(map[string]string, len(doc.Names))
 	leftOut := 0
-	for id, value := range doc.Names {
-		name, _ := value.(string) // a value of another kind is not a name, and no name is empty
+	for id, raw := range doc.Names {
+		var name string
+		_ = json.Unmarshal(raw, &name) // a value of another kind is not a name, and no name is empty
 		if canonical, err := canonicalConnectionName(name); id == "" || !utf8.ValidString(id) || err != nil || canonical != name {
 			leftOut++
 			continue
@@ -388,19 +406,27 @@ func showsAsText(r rune) bool {
 // set gives a connection of a plugin the name, or takes the name away when it is empty, and says whether anything changed. The plugin
 // must list the connection (listed), or the name must be one that is kept and is being taken away. A write that fails changes nothing. It
 // answers errNamesStopped when the plugin has stopped, or stops before the file is replaced, and the request's error when it ended first.
+// The removals recorded before it looks at the list are done first, and a failure to do them is its failure.
 func (n *connectionNames) set(ctx context.Context, pluginID, connectionID, name string, listed func() bool) (bool, error) {
 	p := n.pluginOf(pluginID)
 	if err := p.acquire(ctx); err != nil {
 		return false, err
 	}
 	defer p.release()
-	since := p.stops.Load()
-	if p.stopped.Load() {
+	stops := p.stops.Load()
+	if p.overtaken(stops) {
 		return false, errNamesStopped
 	}
-	n.readLocked(p, pluginID)
+	// A connection that has come back is named by this rename and not taken away by a removal that was waiting.
+	if err := n.flushLocked(p, pluginID); err != nil {
+		return false, err
+	}
+	n.readLocked(p, pluginID, stops)
 	shown := p.shown.Load()
 	if shown == nil {
+		if p.overtaken(stops) {
+			return false, errNamesStopped
+		}
 		return false, nameNotSaved("The names saved earlier could not be read, so none can be changed now. Check that Omniview's data folder can be read, then try again.", nil)
 	}
 	names := *shown
@@ -408,8 +434,6 @@ func (n *connectionNames) set(ctx context.Context, pluginID, connectionID, name 
 	if !listed() && (name != "" || !kept) {
 		return false, apperror.ConnectionNotFound(pluginID, connectionID)
 	}
-	// What the person says of a connection now is its name, whether or not a removal of it was waiting to take the old one away.
-	delete(p.removed, connectionID)
 	if names[connectionID] == name {
 		return false, nil
 	}
@@ -419,7 +443,7 @@ func (n *connectionNames) set(ctx context.Context, pluginID, connectionID, name 
 	} else {
 		next[connectionID] = name
 	}
-	err := n.commitLocked(p, pluginID, since, next)
+	err := n.commitLocked(p, pluginID, stops, next)
 	return err == nil, err
 }
 
@@ -429,50 +453,66 @@ func (n *connectionNames) commitLocked(p *pluginNames, pluginID string, stops ui
 	if len(next) > maxConnectionNames {
 		return tooManyNames()
 	}
-	if err := n.persist(pluginID, next, func() bool { return p.stopped.Load() || p.stops.Load() != stops }); err != nil {
+	if err := n.persist(pluginID, next, func() bool { return p.overtaken(stops) }); err != nil {
 		return err
 	}
 	p.shown.Store(&next)
 	return nil
 }
 
-// forget takes away the name of a connection whose removal has committed. A failure is logged and goes no further: a name that is left
-// is only what a connection with that ID will be called if one comes back. A name that cannot go now (the plugin is stopped, or the file
-// could not be saved) goes when the plugin starts or at the next removal. The wait for the plugin's lock is bounded.
+// forget records that the removal of a connection has committed: its name goes at the next flush. It does no I/O and waits for no lock
+// that is held across I/O, so the profile lock can be held while it runs.
 func (n *connectionNames) forget(pluginID, connectionID string) {
 	p := n.pluginOf(pluginID)
-	if n.lockFor(p, "the removal of a connection") != nil {
-		return
-	}
-	defer p.release()
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.removed[connectionID] = struct{}{}
-	n.flushLocked(p, pluginID)
 }
 
-// flushLocked takes the names of the removed connections away, if the plugin runs, and forgets the removals that are done. What could
-// not be saved stays, for the next start or removal to try again. The caller holds the lock.
-func (n *connectionNames) flushLocked(p *pluginNames, pluginID string) {
-	stops := p.stops.Load()
-	if p.stopped.Load() || len(p.removed) == 0 {
-		return
+// flush takes the names of the removed connections away, if it can: it waits for the plugin's lock for quitWait at most. What it cannot
+// do now (the plugin is stopped, a write that hangs holds the lock, the file could not be saved) is done by the next flush, which a
+// plugin's start, every removal and every rename make. A name that is left is only what a connection with that ID will be called if one
+// comes back.
+func (n *connectionNames) flush(pluginID string) {
+	p := n.pluginOf(pluginID)
+	if n.lockFor(p, "the removal of a connection") == nil {
+		defer p.release()
+		_ = n.flushLocked(p, pluginID)
 	}
-	n.readLocked(p, pluginID)
+}
+
+// flushLocked is flush with the lock held: it saves the names without those of the removed connections, if the plugin runs, and then
+// forgets the removals it saw (one that came in meanwhile stays). A save that fails is logged and answered, and leaves them all.
+func (n *connectionNames) flushLocked(p *pluginNames, pluginID string) error {
+	stops := p.stops.Load()
+	p.mu.Lock()
+	pending := maps.Clone(p.removed)
+	p.mu.Unlock()
+	if p.overtaken(stops) || len(pending) == 0 {
+		return nil
+	}
+	n.readLocked(p, pluginID, stops)
 	shown := p.shown.Load()
 	if shown == nil {
-		return
+		return nil
 	}
 	next := maps.Clone(*shown)
-	for id := range p.removed {
+	for id := range pending {
 		delete(next, id)
 	}
 	if len(next) < len(*shown) {
 		if err := n.commitLocked(p, pluginID, stops, next); err != nil {
 			n.logger.Warnw(context.Background(), "the names of removed connections could not be erased from the saved connection names",
 				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
-			return
+			return err
 		}
 	}
-	clear(p.removed)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id := range pending {
+		delete(p.removed, id)
+	}
+	return nil
 }
 
 // persist makes names the file of the plugin's store: all of it, or no file for no names. A change that cancelled calls off, before the

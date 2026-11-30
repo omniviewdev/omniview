@@ -552,6 +552,14 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	// about a connection that was configured otherwise, or is gone. The plugin's file is read before any lock is taken.
 	lastKnown := c.lastKnownOf(pluginID)
 	defer c.notifyInventory()
+	// The name of a connection that is removed goes once the profile lock is let go (deferred calls run in reverse order), so that a disk
+	// that is slow does not hold up the profile changes of every plugin. The removal is recorded before, under the lock, in no time.
+	flushNames := false
+	defer func() {
+		if flushNames {
+			c.names.flush(pluginID)
+		}
+	}()
 	if id == "" || !utf8.ValidString(id) {
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
@@ -717,9 +725,11 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	committed = true
 	lastKnown.forget(id)
 	if operation == "remove" {
-		// The name a person gave the connection goes with it, here and not after the profile lock is let go: a connection that is
-		// restored and named again in between would lose its new name. It goes whatever becomes of the publication and the cleanup below.
+		// The removal is recorded for the connection's name now, whatever becomes of the publication and of the credential cleanup below.
+		// A rename of the connection once it is back does the removal first and keeps its own name; one that looked at the list before
+		// the change began does not outrank the removal.
 		c.names.forget(pluginID, id)
+		flushNames = true
 	}
 	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
