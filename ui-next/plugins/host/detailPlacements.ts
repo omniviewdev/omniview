@@ -56,8 +56,11 @@ export function headerMenuPoint(scope: DetailScope, adapter: unknown): DetailReq
   return request(scope, 'context-menu', adapter);
 }
 
+/** What an owner's Overview names to be filled: the requests it makes of the host, and the first point it named twice (a repeated outlet is ignored). */
+export type OverviewPoints = { readonly requests: readonly DetailRequest[]; readonly duplicate: string | undefined };
+
 /** Consult only the bounded owner list. Do not iterate or enumerate an author's projection. */
-export function overviewPoints(scope: DetailScope, content: unknown): { requests: readonly DetailRequest[]; duplicate: string | undefined } {
+export function overviewPoints(scope: DetailScope, content: unknown): OverviewPoints {
   const requests: DetailRequest[] = [];
   let duplicate: string | undefined;
   const entries = ownData(content, 'outlets');

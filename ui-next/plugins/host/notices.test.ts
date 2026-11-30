@@ -3,7 +3,7 @@ import { createTabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { createHostNotices, failureNotice, type HostNotices } from './notices';
+import { contributorName, createHostNotices, failureNotice, type HostNotices } from './notices';
 import { createHostPalette, type HostPalette } from './palette';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -288,5 +288,23 @@ describe('what the host hands the shell', () => {
     expect(w.notices.store.getSnapshot().recent[0]).toMatchObject({ title: '3 notifications from West' });
     expect(w.notices.store.notify({ title: 'Hello' }).record).toMatchObject({ sourceName: 'Omniview' });
     w.stop();
+  });
+});
+
+describe('what a plugin is called wherever the host says a contributor', () => {
+  it('is its contribution\u2019s name once it is ready, else the name its manifest gave the authority (a contributor with no route), else its id', () => {
+    const authority = { sourceName: (id: string): string | undefined => (id === 'route-less' ? 'Route Less' : undefined) };
+    expect(contributorName([west()], authority, 'west')).toBe('West');
+    expect(contributorName([west()], authority, 'route-less')).toBe('Route Less');
+    expect(contributorName([west()], authority, 'nobody')).toBe('nobody');
+    expect(contributorName([west()], null, 'route-less')).toBe('route-less');
+  });
+
+  it('is what a notice from a contributor with no route says of its source', () => {
+    const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+    const contributions = createContributions({ plugins, frames: new Published<FrameV1>() });
+    const tabs = createTabsStore({ contributions });
+    const notices = createHostNotices({ tabs, plugins, contributions, platform: 'other', authority: { sourceName: (id) => (id === 'route-less' ? 'Route Less' : undefined) } });
+    expect(notices.store.forSource('route-less').notify({ title: 'Hello' }).record).toMatchObject({ sourceName: 'Route Less' });
   });
 });

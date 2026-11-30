@@ -1,0 +1,64 @@
+/* The Extensions page (EX5b), host composition: layer ov.shell, above the kit's parts. The page is one data view (header, state filters, toolbar, the table, the count), so it sits in the pane as a list page does: its wrapper takes no room. */
+@layer ov.shell {
+  .page {
+    display: contents;
+  }
+
+  /* The two switches under the title, side by side while they fit. Each is a settings row whose lane is held, so that what it says when it is off or overridden moves nothing. */
+  .switches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: var(--ov-spacing-4) var(--ov-spacing-24);
+    min-inline-size: 0;
+    padding-block-start: var(--ov-spacing-8);
+  }
+
+  /* What the host said of a switch it saved and did not take into effect, under them: it comes only after a person's change, and says so with Dismiss. */
+  .feedback {
+    padding-block-start: var(--ov-spacing-8);
+  }
+
+  /* One level of the hierarchy a row is in: the points of an owner, and the extensions at a point, each a step in. */
+  .depth1 {
+    min-inline-size: 0;
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .depth2 {
+    min-inline-size: 0;
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  /* A cell of two lines, each clipped on its own, as the kit's identity is: a sentence on the first and what goes with it under. */
+  .lines {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .line {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A sentence that says why an extension is not showing: up to two lines (the cell's own nowrap is undone), and its whole text is the tooltip while it is cut (the text is all in the cell for assistive technology). */
+  .sentence {
+    display: -webkit-box;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+}

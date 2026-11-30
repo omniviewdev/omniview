@@ -1,0 +1,217 @@
+/* The slot overlay (EX5b), host composition: layer ov.shell, above the kit's parts. A fixed layer over the window that holds nothing in the page's flow: turning it on moves nothing. It takes no pointer (the page under it keeps its own); the badges and the legend take it back. The outlines
+   and the badges are placed by the layer's own measure of the page's elements, in physical left and top from the window's corner (they are measured from the window, so they do not mirror), as the toasts' are. A place that is filled has a solid edge and one that is empty a dashed one,
+   and the legend says the same in words, so the state is never the edge alone. No z-index: the layer comes after the window in the document, and the toasts (z-index 1100) stay above it. */
+@layer ov.shell {
+  .layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .box {
+    position: fixed;
+    left: var(--_x, 0);
+    top: var(--_y, 0);
+    box-sizing: border-box;
+    width: var(--_w, 0);
+    height: var(--_h, 0);
+    outline: 1px dashed var(--ov-accent);
+    outline-offset: -1px;
+    border-radius: var(--ov-radius-control);
+  }
+
+  .box[data-ext-filled] {
+    outline-style: solid;
+  }
+
+  .box[data-ext-active] {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The number of a place, at the corner of its outline: one cell of the layer's grid (a badge never overlaps another), 16 px high and as wide as the largest number needs. It takes the pointer so that hovering it lights its row of the legend and says the place in a tip. */
+  .badge {
+    position: fixed;
+    left: var(--_x, 0);
+    top: var(--_y, 0);
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--_w, 0);
+    height: var(--ov-lh-16);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    pointer-events: auto;
+  }
+
+  .badge[data-ext-active] {
+    outline: 2px solid var(--ov-fg);
+  }
+
+  /* The legend, docked in a corner of the window: a pill at first, a list when it is opened. */
+  .legend {
+    position: fixed;
+    box-sizing: border-box;
+    pointer-events: auto;
+  }
+
+  .legend[data-ext-dock='bottom-start'] {
+    left: var(--ov-spacing-12);
+    bottom: calc(32px + var(--ov-spacing-12));
+  }
+
+  .legend[data-ext-dock='bottom-end'] {
+    right: var(--ov-spacing-12);
+    bottom: calc(32px + var(--ov-spacing-12));
+  }
+
+  .legend[data-ext-dock='top-start'] {
+    left: var(--ov-spacing-12);
+    top: calc(48px + var(--ov-spacing-12));
+  }
+
+  .legend[data-ext-dock='top-end'] {
+    right: var(--ov-spacing-12);
+    top: calc(48px + var(--ov-spacing-12));
+  }
+
+  .pill,
+  .panel {
+    display: flex;
+    box-sizing: border-box;
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-popup);
+    box-shadow: var(--ov-shadow-popup);
+  }
+
+  .pill {
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
+  }
+
+  .panel {
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    inline-size: min(380px, calc(100vw - 24px));
+    max-block-size: 45vh;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    margin: 0;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The list scrolls and the head stays: it is the one thing in the layer a keyboard reaches by Tab to scroll. */
+  .scroll {
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .scroll:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .row[data-ext-active] {
+    background-color: var(--ov-bg-inline);
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .number {
+    display: grid;
+    place-items: center;
+    block-size: var(--ov-lh-16);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .what {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .slot {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .point {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .kind {
+    color: var(--ov-fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .fill {
+    overflow-wrap: anywhere;
+  }
+
+  .slot[data-ext-state='empty'] > .fill {
+    color: var(--ov-fg-muted);
+  }
+
+  .slot[data-ext-state='undeclared'] > .fill {
+    color: var(--ov-warning-fg);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+  }
+}

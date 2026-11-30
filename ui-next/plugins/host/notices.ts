@@ -2,6 +2,7 @@ import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
+import type { ExtensionAuthority } from './extensionAuthority';
 
 // The host's side of the notices (ui-next/shell/core/notices is the model, ui-next/shell/notices draws its toasts): the store with the host's seam behind it, the one real source that feeds it, and what keeps it true
 // while the window lives. The model is plugin-agnostic and so is this: which plugins exist and what a route can do come from what the host already answers (the plugin source, the tab model's contributions), and the
@@ -23,6 +24,8 @@ export type HostNoticesDeps = {
   readonly tabs: TabsStore;
   /** The installed plugins and the state each is in. */
   readonly plugins: PluginSource;
+  /** The window's extension authority: it names a contributor that has no entry among the plugins (a route-less one). Absent: the window has none. */
+  readonly authority?: Pick<ExtensionAuthority, 'sourceName'> | null | undefined;
   /** What the tab model asks the host: whether a route can open. */
   readonly contributions: Contributions;
   readonly platform: 'mac' | 'other';
@@ -64,8 +67,16 @@ export function nameOf(entries: readonly PluginEntry[], id: string): string | un
   return entry === undefined ? undefined : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }
 
+/**
+ * What a plugin is called wherever the host says a contributor's name (a menu item's metadata, a notice's source, a sentence about a failure): its contribution's name once it is ready, else the name its manifest gives it, else the name the window's extension sources give a plugin with no
+ * entry (a route-less contributor), else its ID.
+ */
+export function contributorName(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'> | null | undefined, id: string): string {
+  return nameOf(entries, id) ?? authority?.sourceName(id) ?? id;
+}
+
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {
-  const { tabs, plugins, contributions, platform, saved } = deps;
+  const { tabs, plugins, contributions, platform, saved, authority } = deps;
   const announcer = createNoticesAnnouncer();
   // The notification centre: the bell and the summary toast's Show share it (the store's `openCenter` is its `open`).
   const centre = createCentre();
@@ -79,7 +90,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
       return on !== undefined && routeKey(on) === routeKey(route);
     },
     announce: announcer.announce,
-    pluginName: (plugin) => nameOf(plugins.getSnapshot(), plugin),
+    pluginName: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin),
     platform,
   });
 

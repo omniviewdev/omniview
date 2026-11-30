@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import type { CatalogueEntry, CataloguePoint, ExtensionCatalogue, LiveSlot } from './extensionAuthority';
+import { labelOf, labelsOf, type SlotFacts } from './slotLabels';
+
+// What the slot overlay says of a place (EX5b): its point, what kind of place it is, and who fills it or that nobody does.
+
+const slot = (patch: Partial<LiveSlot> = {}): LiveSlot => ({ point: 'owner/tabs', owner: 'owner', ownerName: 'Owner', label: 'Detail tabs', placement: 'detail-tab', placed: true, filledBy: [], ...patch });
+const entry = (offer: string, label: string, state: CatalogueEntry['state'] = 'active', when?: string): CatalogueEntry => ({ point: 'owner/actions', offer, label, state, sentence: '', ...(when === undefined ? {} : { when }) });
+const menu = (entries: readonly CatalogueEntry[]): CataloguePoint => ({ point: 'owner/actions', owner: 'owner', label: 'Actions', placement: 'context-menu', protocol: 'owner/action@1', fields: [], entries });
+const facts = (live: readonly LiveSlot[] = [], points: readonly CataloguePoint[] = []): SlotFacts => ({
+  live: new Map(live.map((one) => [one.point, one])),
+  catalogue: { points, waiting: [], refusedSources: new Map(), notRunning: [] } satisfies ExtensionCatalogue,
+  name: (plugin) => plugin.toUpperCase(),
+});
+
+describe('what a place says', () => {
+  it('says empty for a place nobody fills, and who fills one that is filled, with its offers', () => {
+    expect(labelOf('owner/tabs', facts([slot()]))).toEqual({ point: 'owner/tabs', what: 'Detail tab · Detail tabs', fill: 'empty', state: 'empty' });
+    expect(labelOf('owner/tabs', facts([slot({ filledBy: [{ offer: 'peer/detail', contributor: 'Peer', label: 'Detail' }, { offer: 'peer/more', contributor: 'Peer', label: 'More' }] })]))).toMatchObject({ fill: 'Peer › Detail, Peer › More', state: 'filled' });
+  });
+
+  it('names three and counts the rest', () => {
+    const filledBy = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ offer: `p/${id}`, contributor: 'P', label: id }));
+    expect(labelOf('owner/tabs', facts([slot({ filledBy })])).fill).toBe('P › a, P › b, P › c +2');
+  });
+
+  it('says that a place names a point no running plugin declares, which is what an owner\u2019s author looks for', () => {
+    expect(labelOf('owner/gone', facts())).toEqual({ point: 'owner/gone', what: 'Not declared', fill: 'No running plugin declares this point.', state: 'undeclared' });
+  });
+
+  it('says who could fill a declared point that no live page placed, by the extensions that are active at it, with the condition of one that has one', () => {
+    const declared = menu([entry('peer/note', 'Describe'), entry('peer/gone', 'Gone', 'refused'), entry('other/open', 'Open', 'off'), entry('peer/gated', 'Gated', 'active', 'tags includes on')]);
+    expect(labelOf('owner/actions', facts([], [declared]))).toEqual({ point: 'owner/actions', what: 'Menu · Actions', fill: 'PEER › Describe, PEER › Gated (when tags includes on)', state: 'filled' });
+    expect(labelOf('owner/actions', facts([], [menu([entry('peer/gone', 'Gone', 'refused')])]))).toMatchObject({ fill: 'empty', state: 'empty' });
+  });
+
+  it('prefers what a live placement shows to who could fill the point', () => {
+    const declared = menu([entry('peer/note', 'Describe')]);
+    expect(labelOf('owner/actions', facts([slot({ point: 'owner/actions', label: 'Actions', placement: 'context-menu' })], [declared]))).toMatchObject({ fill: 'empty', state: 'empty' });
+  });
+
+  it('says a menu whose point the page chooses when it opens by the menu points its owner declares, and an owner that declares none as declaring none', () => {
+    const second: CataloguePoint = { ...menu([]), point: 'owner/more', label: 'More' };
+    expect(labelsOf('owner', facts([], [menu([entry('peer/note', 'Describe')]), second])).map((label) => [label.point, label.fill])).toEqual([['owner/actions', 'PEER › Describe'], ['owner/more', 'empty']]);
+    expect(labelsOf('owner', facts([], [{ ...menu([]), placement: 'detail-tab' }]))).toEqual([{ point: 'owner', what: 'Menu', fill: 'OWNER declares no context-menu point.', state: 'undeclared' }]);
+    expect(labelsOf('owner/actions', facts([], [menu([])]))).toHaveLength(1);
+  });
+});

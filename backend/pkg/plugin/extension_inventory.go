@@ -175,6 +175,7 @@ func (pm *pluginManager) currentInstall(id, generation string) *extensionInstall
 // publication is pending shows no page and no source: its candidate can be Running before the commit is durable.
 func (pm *pluginManager) extensionInfoLocked(r *plugintypes.PluginRecord) (plugintypes.PluginInfo, *extensionInstall) {
 	info := r.ToInfo()
+	info.ExtensionsOff = pm.extensionsOff
 	if _, pending := pm.pendingArchiveState[r.ID]; pending {
 		info.HasPage = new(false)
 		return info, nil

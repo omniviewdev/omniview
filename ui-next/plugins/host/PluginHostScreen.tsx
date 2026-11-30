@@ -10,6 +10,7 @@ import { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { createHostExtensionSettings } from './extensionSettings';
+import { ExtensionSettingsContext } from './extensionPageContexts';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
@@ -202,32 +203,34 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
-      <ActivityProvider>
-        <ActivityTap control={activity} />
-        {loaded === undefined ? null : (
-          <PluginHost
-            plugins={store}
-            inventory={inventory.state}
-            link={link}
-            onRetry={(id) => {
-              const plugin = plugins.find((candidate) => candidate.id === id);
-              if (plugin !== undefined) {
-                void store.retry(plugin);
-              }
-            }}
-            onRetryInventory={inventory.retry}
-            onCloseWindow={onCloseWindow}
-            windows={windows}
-            openSettingsWindow={openSettingsWindow}
-            session={loaded.session}
-            savedNotices={loaded.notices}
-            connections={productionApi}
-            terminals={loaded.terminals}
-            activity={activity.feed}
-            networker={networker}
-          />
-        )}
-      </ActivityProvider>
+      <ExtensionSettingsContext.Provider value={extensionSettings}>
+        <ActivityProvider>
+          <ActivityTap control={activity} />
+          {loaded === undefined ? null : (
+            <PluginHost
+              plugins={store}
+              inventory={inventory.state}
+              link={link}
+              onRetry={(id) => {
+                const plugin = plugins.find((candidate) => candidate.id === id);
+                if (plugin !== undefined) {
+                  void store.retry(plugin);
+                }
+              }}
+              onRetryInventory={inventory.retry}
+              onCloseWindow={onCloseWindow}
+              windows={windows}
+              openSettingsWindow={openSettingsWindow}
+              session={loaded.session}
+              savedNotices={loaded.notices}
+              connections={productionApi}
+              terminals={loaded.terminals}
+              activity={activity.feed}
+              networker={networker}
+            />
+          )}
+        </ActivityProvider>
+      </ExtensionSettingsContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );
 }

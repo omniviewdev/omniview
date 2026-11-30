@@ -64,6 +64,8 @@ export type TerminalMenuPlacement = (id: SessionId, surface: 'session-tab' | 'te
 export type PanelBindings = {
   readonly store: PanelStore;
   readonly terminalMenu?: TerminalMenuPlacement | undefined;
+  /** What marks a session's screen as a place a menu may be added to (`data-extension-slot`), by the session's id: the host's, for the overlay of the places plugins extend. */
+  readonly terminalSlot?: ((id: SessionId) => string | undefined) | undefined;
   readonly terminalMenuContent?: ReactElement | undefined;
   /**
    * Draws the body of a session. Called for every mounted body, `visible` for the one on screen. The host puts it in its own boundary: a body that throws loses that body only. An element or

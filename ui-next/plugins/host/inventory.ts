@@ -21,6 +21,8 @@ export type InstalledPlugin = {
   /** What the plugin's process serves: `ui` alone, or none, is a plugin with no process. Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else. */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
+  /** The host started with every extension turned off (`OMNIVIEW_DISABLE_UI_EXTENSIONS`): it publishes no source for any plugin, whatever the settings say. The Extensions page says so. */
+  readonly extensionsOff?: boolean;
 };
 
 /**

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
 import type { HostConnections } from './connections';
 import type { PluginSource } from './contributions';
+import type { SlotSwitch } from './slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered with one call (`registerHostPage`), and the places that ask what a route is (the tab model's `describe` and `availability`, the page host that draws it, the palette's command that opens it) read the
@@ -28,6 +29,8 @@ export type HostPageProps = {
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
   /** What the window knows of the connections of its plugins and what choosing one does (`connections/`). Absent: the window has none (a test of another part), and a page that lists them lists none. */
   readonly connections?: HostConnections | undefined;
+  /** The window's slot overlay switch (EX5b): the Extensions page turns it on and off. Absent: the window has none, and a page that offers it offers none. */
+  readonly slots?: SlotSwitch | undefined;
 };
 
 export type HostPageDefinition = {

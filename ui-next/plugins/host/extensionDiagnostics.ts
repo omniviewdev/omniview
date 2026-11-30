@@ -14,7 +14,7 @@ export type ExtensionRecord = {
   readonly point: string;
   readonly offer: string;
   /** The latest failure, until the step that failed completes (`timed`) or the contribution is withdrawn. `at` is when it began. */
-  readonly failure?: { readonly stage: ExtensionStage; readonly sentence: string; readonly at: number };
+  readonly failure?: { readonly stage: ExtensionStage; readonly sentence: string; readonly message: string; readonly at: number };
   /** Present while the latest load took more than `SLOW_LOAD_MS` or the latest render more than `SLOW_RENDER_MS`. */
   readonly slow?: { readonly stage: 'load' | 'render'; readonly ms: number; readonly sentence: string };
   /** The latest time of each step, in whole milliseconds. */
@@ -122,7 +122,7 @@ export class ExtensionDiagnostics {
     const said = message ?? messageOf(thrown);
     console.error(`[extensions] ${binding.offer} at ${binding.point}`, thrown ?? said);
     const sentence = `${names.contributor} › ${names.offer} failed in ${names.owner} › ${names.point}: ${said}`;
-    this.#write(binding, before => before.failure?.stage === stage && before.failure.sentence === sentence ? before : { ...before, failure: { stage, sentence, at: Date.now() } });
+    this.#write(binding, before => before.failure?.stage === stage && before.failure.sentence === sentence ? before : { ...before, failure: { stage, sentence, message: said, at: Date.now() } });
   }
 
   /** The contribution was withdrawn or replaced: nothing that was recorded of it holds for what comes next. */

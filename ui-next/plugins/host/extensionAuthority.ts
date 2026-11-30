@@ -6,6 +6,7 @@ import { matchesExtension, projectExtension, sameInput, type ExtensionInput, typ
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
+import { actionOf, contributedOffers, declaredPoints, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 
@@ -105,23 +106,29 @@ type Demand = {
 export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
 /** A command that has started: the signal that says when it must stop, and its own end (`ExtensionAuthority.beginRun`). */
 export type ExtensionRun = { readonly signal: AbortSignal; readonly end: () => void };
+/** A sentence said in the room a row has: what is wrong, and what to do about it. */
+export type Brief = { readonly problem: string; readonly remedy?: string };
 export type CatalogueEntry = {
   readonly point: string;
   readonly offer: string;
   readonly label: string;
   readonly version?: string;
   /** What a menu item does (`info`, `openView` or `command`), and for a command whether it asks first and whether that question is a destructive one; nothing for a card or a view. For the Extensions page and the Plugins page, which list the commands a plugin adds. */
-  readonly action?: { readonly kind: 'info' | 'openView' | 'command'; readonly confirm?: { readonly destructive: boolean } };
+  readonly action?: OfferAction;
   readonly state: ExtensionState;
   /** Why it is not active; empty when it is. */
   readonly sentence: string;
+  /** The same said in the room a row has, without the names the row already says (its own, its owner's, its point's): made where the sentence is, from the same parts, so that nothing is ever cut out of the sentence afterwards. Absent when the sentence is as short as it gets (an extension that is off). */
+  readonly brief?: Brief;
+  /** What decides whether it applies where its point is placed (`kind equals Thing and manager equals tools`); absent for an offer that applies wherever the point is. An active extension that has it shows only where it holds. */
+  readonly when?: string;
 };
 export type CataloguePoint = {
   readonly point: string;
   readonly owner: string;
   readonly version?: string;
   readonly label: string;
-  readonly placement: string;
+  readonly placement: PointPlacement;
   readonly protocol: string;
   readonly fields: readonly string[];
   readonly read?: string;
@@ -135,6 +142,8 @@ export type ExtensionCatalogue = {
   readonly waiting: readonly CatalogueEntry[];
   /** The plugins whose manifest could not be used, with the host's sentence. */
   readonly refusedSources: ReadonlyMap<string, string>;
+  /** The installed plugins that could publish extensions and are not running, each with the sentence that says why. */
+  readonly notRunning: readonly NotRunning[];
 };
 /** What is wrong with what plugins offer, from the static index alone: the cheap part of the catalogue, which the Problems tool reads. */
 export type ExtensionRefusals = {
@@ -142,6 +151,44 @@ export type ExtensionRefusals = {
   readonly refusedSources: ReadonlyMap<string, string>;
   /** The offers built against another definition than their owner's, in the order of the catalogue. An offer that a person turned off is not a problem, and is not among them. */
   readonly refusedOffers: readonly CatalogueEntry[];
+};
+
+/** What the window knows of one plugin that publishes extensions, beside its points and its offers. */
+export type SourceInfo = {
+  readonly name: string;
+  readonly version?: string;
+  /** The token the host issued for this load of the plugin. */
+  readonly generation: string;
+  /** Linked to its source tree: its dev server serves it, and each edit of its source is another generation. */
+  readonly dev: boolean;
+};
+
+/** An installed plugin that could publish extension points and offers and is not running (turned off, stopped, failed, incompatible): it is no source, so nothing of it is read. */
+export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string };
+
+/** What a plugin lets others add to (`points`) and what it adds to others (`offers`), from its static manifest alone: it is there without a line of the plugin running. */
+export type PluginExtensions = {
+  readonly version?: string;
+  readonly points: readonly DeclaredPoint[];
+  readonly offers: ReadonlyArray<ContributedOffer & {
+    /** What the plugin that owns the target is called, and the label of the point: the owner's own words through the host's gate, or the IDs while no running plugin declares it. */
+    readonly ownerName: string;
+    readonly pointLabel: string;
+    /** The ID of the read it uses, when the owner declares one. */
+    readonly readId?: string;
+  }>;
+};
+
+/** A point a live page of this window has placed or watches, and who fills it now. A menu is placed only while it is open, so it is listed then. */
+export type LiveSlot = {
+  readonly point: string;
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly label: string;
+  readonly placement: PointPlacement;
+  /** Whether a placement of it stands now: what is filled is what that placement shows. A point that is watched and has no contributor has none. */
+  readonly placed: boolean;
+  readonly filledBy: ReadonlyArray<{ readonly offer: string; readonly contributor: string; readonly label: string }>;
 };
 
 /** What a person turned off, in Settings and on the Extensions page: every extension, or some offers by their qualified IDs. Nothing is off until it is said, and nothing asks. */
@@ -212,6 +259,8 @@ export class ExtensionAuthority {
   #scheduled = false;
   /** What a person turned off: nothing, until `setSwitches` is told. `undefined`: not known yet (`awaitSwitches`), and no contribution is placed until it is. */
   #switches: ExtensionSwitches | undefined = { enabled: true, disabled: new Set() };
+  /** The plugins that run and could publish extensions while the host reads none of any (`setNotRead`). */
+  #notRead: readonly NotRunning[] = [];
 
   readonly #stopDiagnostics = this.diagnostics.subscribe(() => {
     const { failures } = this.diagnostics.getSnapshot();
@@ -220,6 +269,15 @@ export class ExtensionAuthority {
       this.#changed();
     }
   });
+
+  /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
+  #notRunning: readonly NotRunning[] = [];
+  readonly #extensions = new Map<string, PluginExtensions | undefined>();
+  #extensionsRevision = -1;
+  /** The host started with every extension turned off (`OMNIVIEW_DISABLE_UI_EXTENSIONS`): it publishes no source, whatever the settings say. */
+  #startupOff = false;
+  readonly #slotWatchers = new Set<() => void>();
+  #slotsScheduled = false;
 
   /** A window that reads the switches from the host asks to `awaitSwitches`: until `setSwitches` is first told, no row of any point is made, so that nothing a person turned off is drawn for the moment the host takes to say so. */
   constructor(options: { readonly awaitSwitches?: boolean } = {}) {
@@ -319,6 +377,9 @@ export class ExtensionAuthority {
 
     this.#sources.clear();
     this.#refresh(dirty);
+    // What the window knew of the plugins it lists apart goes with what it knew of those that are read: a read that failed says nothing of either.
+    this.#notRunning = [];
+    this.#notRead = [];
     this.#changed();
   }
 
@@ -370,7 +431,7 @@ export class ExtensionAuthority {
     return source?.prepared && source.row.generation === binding.contributorGeneration ? { signal: source.life.signal, backend: source.row.backend, calls: source.calls } : undefined;
   }
 
-  /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): live, and published to nobody, as a time is. For the Extensions page, which reads it when it draws. Nothing for a plugin that has no source. */
+  /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): a live count that tells nobody when it moves, so the Extensions page shows it as of the last time it built its rows (it builds them again for every change it is told of), in the details of an extension's row. Nothing for a plugin that has no source. */
   backendCalls(id: string): Readonly<RuntimeCalls> | undefined {
     return this.#sources.get(id)?.calls;
   }
@@ -425,6 +486,7 @@ export class ExtensionAuthority {
 
     listeners.add(listener);
     this.#snapshot(point);
+    this.#slotsChanged();
     return () => {
       listeners.delete(listener);
       if (!listeners.size && this.#listeners.get(point) === listeners) {
@@ -433,6 +495,8 @@ export class ExtensionAuthority {
           this.#cache.delete(point);
         }
       }
+
+      this.#slotsChanged();
     };
   }
 
@@ -462,6 +526,117 @@ export class ExtensionAuthority {
   sourceName(id: string): string | undefined {
     const name = this.#sources.get(id)?.row.name;
     return name === undefined ? undefined : said(name);
+  }
+
+  /** What the window knows of a plugin that publishes extensions, beyond its name: the token of this load and whether a dev server serves it. Nothing for one that has no source. */
+  sourceInfo(id: string): SourceInfo | undefined {
+    const source = this.#sources.get(id);
+    return source && { name: nameOf(source), ...(source.row.version ? { version: said(source.row.version) } : {}), generation: source.row.generation, dev: source.row.dev === true };
+  }
+
+  /** The host started with every extension turned off by `OMNIVIEW_DISABLE_UI_EXTENSIONS`, which wins over the switches: it publishes no source at all. */
+  startupOverride(): boolean {
+    return this.#startupOff;
+  }
+
+  setStartupOverride(on: boolean): void {
+    if (!this.#disposed && this.#startupOff !== on) {
+      this.#startupOff = on;
+      this.#changed();
+    }
+  }
+
+  /**
+   * What a plugin lets others add to and what it adds to others, read from the manifest the window decoded: no module of the plugin is read or run, so it is there before anything of the plugin has been drawn. Nothing for a plugin with no source, or whose manifest is refused or not
+   * read yet. The same object until something in the catalogue changes, so it is a store for `useSyncExternalStore` with `subscribeCatalogue`.
+   */
+  extensions(id: string): PluginExtensions | undefined {
+    if (this.#extensionsRevision !== this.#revision) {
+      this.#extensions.clear();
+      this.#extensionsRevision = this.#revision;
+    }
+
+    if (!this.#extensions.has(id)) {
+      this.#extensions.set(id, this.#describeSource(id));
+    }
+
+    return this.#extensions.get(id);
+  }
+
+  /** Told by the window from its inventory: the installed plugins that could publish extensions and are not running, each with the sentence that says why. They have no source, so the Extensions page lists them apart. */
+  setNotRunning(plugins: readonly NotRunning[]): void {
+    const next = this.#told(plugins);
+    if (!this.#disposed && JSON.stringify(next) !== JSON.stringify(this.#notRunning)) {
+      this.#notRunning = next;
+      this.#changed();
+    }
+  }
+
+  /** Told by the window from its inventory: the plugins that run and could publish extensions while the host was started with every extension off, which it does by publishing none of their manifests. Only `absence` says it (the Plugins page's card): the Extensions page says the override once, for every plugin. */
+  setNotRead(plugins: readonly NotRunning[]): void {
+    const next = this.#told(plugins);
+    if (!this.#disposed && JSON.stringify(next) !== JSON.stringify(this.#notRead)) {
+      this.#notRead = next;
+      this.#changed();
+    }
+  }
+
+  /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
+  absence(id: string): string | undefined {
+    const refusal = this.#sources.get(id)?.refusal;
+    return refusal === undefined ? [...this.#notRunning, ...this.#notRead].find((plugin) => plugin.id === id)?.sentence : `Its extension manifest was refused: ${refusal}`;
+  }
+
+  /**
+   * The points the live pages of this window have placed or watch, with who fills each now: the answer of the placement that stands (the eligible bindings of every lease of the point, in host order), and nobody for a point that is watched and has none. A point that no running plugin
+   * declares is not listed. Built when asked for: a window with nobody asking pays nothing for it.
+   */
+  slots(): readonly LiveSlot[] {
+    const points = new Set([...this.#listeners.keys(), ...this.#placements.keys()]);
+    const slots: LiveSlot[] = [];
+    for (const point of [...points].sort()) {
+      const published = this.#points.get(point);
+      if (!published) {
+        continue;
+      }
+
+      const seen = new Set<ExtensionBinding>();
+      const filledBy: Array<LiveSlot['filledBy'][number]> = [];
+      const leases = this.#placements.get(point);
+      for (const lease of leases ?? []) {
+        let eligible: readonly ExtensionBinding[] = NO_BINDINGS;
+        try {
+          eligible = this.eligible(lease.token);
+        } catch {
+          // A condition that cannot be read is no answer: the slot is listed with nobody in it.
+        }
+
+        for (const binding of eligible) {
+          if (!seen.has(binding)) {
+            seen.add(binding);
+            const contributor = this.#sources.get(pluginOf(binding.offer));
+            filledBy.push({ offer: binding.offer, contributor: contributor ? nameOf(contributor) : said(pluginOf(binding.offer)), label: said(binding.declaration.label) });
+          }
+        }
+      }
+
+      const { declaration } = published.point.info;
+      slots.push({ point, owner: published.source.row.id, ownerName: nameOf(published.source), label: said(declaration.label), placement: declaration.placement, placed: leases !== undefined && leases.size > 0, filledBy });
+    }
+
+    return slots;
+  }
+
+  /** Called once, in a microtask, after the set of points the live pages watch or place may have changed, or who fills one. Nothing is kept or built for a window with no watcher. */
+  subscribeSlots(listener: () => void): () => void {
+    if (this.#disposed) {
+      return () => undefined;
+    }
+
+    this.#slotWatchers.add(listener);
+    return () => {
+      this.#slotWatchers.delete(listener);
+    };
   }
 
   /** Called once, in a microtask, after anything that `catalogue()` or `refusals()` show may have changed, and by no read. It builds nothing: read what you need then. */
@@ -497,6 +672,7 @@ export class ExtensionAuthority {
         } // Equal projected scalars on the same live incarnation preserve this demand.
       }
 
+      this.#slotsChanged();
       return this.#holders.get(holder)?.token === old.token ? old.token : undefined;
     }
 
@@ -517,6 +693,7 @@ export class ExtensionAuthority {
       }
 
       placements.add(lease);
+      this.#slotsChanged();
     }
 
     for (const controller of abort) {
@@ -689,6 +866,7 @@ export class ExtensionAuthority {
     this.#cache.clear();
     this.#stopDiagnostics();
     this.#watchers.clear();
+    this.#slotWatchers.clear();
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -929,6 +1107,8 @@ export class ExtensionAuthority {
       this.#changed();
     }
 
+    this.#slotsChanged();
+
     for (const listener of notify) {
       listener();
     }
@@ -946,6 +1126,8 @@ export class ExtensionAuthority {
     for (const demand of lease.demands.values()) {
       this.#retire(demand, abort);
     }
+
+    this.#slotsChanged();
   }
 
   #project(demand: Demand): ExtensionInput | undefined {
@@ -1048,13 +1230,56 @@ export class ExtensionAuthority {
     });
   }
 
-  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string): CatalogueEntry {
+  /** Whoever watches the live slots is told once, in a microtask, that they may have changed. A window with no watcher does one check of a set's size. */
+  #slotsChanged(): void {
+    if (this.#slotsScheduled || !this.#slotWatchers.size) {
+      return;
+    }
+
+    this.#slotsScheduled = true;
+    queueMicrotask(() => {
+      this.#slotsScheduled = false;
+      if (!this.#disposed) {
+        tell(this.#slotWatchers);
+      }
+    });
+  }
+
+  /** The owner of a point and its label, as a person reads them: the declared ones, else the IDs. */
+  #where(target: string): { readonly owner: string; readonly point: string } {
+    const ownerId = pluginOf(target);
+    const owner = this.#sources.get(ownerId);
+    const declared = this.#points.get(target);
+    return { owner: owner ? nameOf(owner) : said(ownerId), point: declared ? said(declared.point.info.declaration.label) : said(target.slice(ownerId.length + 1)) };
+  }
+
+  #describeSource(id: string): PluginExtensions | undefined {
+    const source = this.#sources.get(id);
+    const { prepared } = source ?? {};
+    if (!source || !prepared) {
+      return undefined;
+    }
+
+    const offers = contributedOffers(prepared).map(offer => {
+      const where = this.#where(offer.target);
+      const readId = offer.read ? this.#points.get(offer.target)?.point.info.read : undefined;
+      return { ...offer, ownerName: where.owner, pointLabel: where.point, ...(readId === undefined ? {} : { readId }) };
+    });
+    const { version } = source.row;
+    return { ...(version ? { version: said(version) } : {}), points: declaredPoints(prepared), offers };
+  }
+
+  /** What the window tells of the plugins it lists apart (`setNotRunning`, `setNotRead`): the names through the host's text gate, and the sentence. */
+  #told(plugins: readonly NotRunning[]): readonly NotRunning[] {
+    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
+  }
+
+  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief): CatalogueEntry {
     const { version } = peer.source.row;
     const declared = peer.edge.offer;
-    const action = declared.kind === 'menu'
-      ? { kind: declared.action.kind, ...(declared.action.kind === 'command' && declared.action.confirm ? { confirm: { destructive: declared.action.confirm.destructive === true } } : {}) }
-      : undefined;
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence };
+    const action = actionOf(declared);
+    const when = whenOf(peer.edge.edge.when);
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
@@ -1072,7 +1297,7 @@ export class ExtensionAuthority {
   }
 
   /** Why an offer cannot be used at a point whose owner declares another definition of its protocol, in the names of the plugins; nothing when it fits. */
-  #mismatch(peer: Offered, published: Published): string | undefined {
+  #mismatch(peer: Offered, published: Published): { readonly sentence: string; readonly brief: Brief } | undefined {
     const { offer } = peer.edge;
     const { declaration } = published.point.info;
     if (peer.edge.protocol.key === published.point.protocol.key) {
@@ -1081,9 +1306,16 @@ export class ExtensionAuthority {
 
     const contributor = nameOf(peer.source);
     const owner = nameOf(published.source);
+    const who = `${contributor} › ${said(offer.label)}`;
     return offer.protocol === declaration.protocol
-      ? `${contributor} › ${said(offer.label)} was built for a different definition of ${offer.protocol} than ${owner} declares. Rebuild ${contributor} against ${owner}'s current contract.`
-      : `${contributor} › ${said(offer.label)} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`;
+      ? {
+        sentence: `${who} was built for a different definition of ${offer.protocol} than ${owner} declares. Rebuild ${contributor} against ${owner}'s current contract.`,
+        brief: { problem: `It was built for a different definition of ${offer.protocol} than the owner declares.`, remedy: 'Rebuild it against the owner\'s current contract.' },
+      }
+      : {
+        sentence: `${who} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`,
+        brief: { problem: `It was built for ${offer.protocol}; the owner now declares ${declaration.protocol}.` },
+      };
   }
 
   #refusedSources(): ReadonlyMap<string, string> {
@@ -1105,9 +1337,9 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       for (const name of [...edges.keys()].sort()) {
         const peer = edges.get(name)!;
-        const sentence = this.#mismatch(peer, published);
-        if (sentence !== undefined && this.#off(name) === undefined) {
-          refused.push(this.#entry(point, name, peer, 'refused', sentence));
+        const mismatch = this.#mismatch(peer, published);
+        if (mismatch !== undefined && this.#off(name) === undefined) {
+          refused.push(this.#entry(point, name, peer, 'refused', mismatch.sentence, mismatch.brief));
         }
       }
     }
@@ -1134,19 +1366,24 @@ export class ExtensionAuthority {
         const who = `${contributor} › ${said(peer.edge.offer.label)}`;
         const row = snapshot.rows.get(name);
         let state: ExtensionState = 'active';
-        let sentence = this.#mismatch(peer, published) ?? '';
+        const mismatch = this.#mismatch(peer, published);
+        let sentence = mismatch?.sentence ?? '';
+        let brief = mismatch?.brief;
         const off = this.#off(name);
         if (off !== undefined) {
           state = 'off';
           sentence = off;
+          brief = undefined;
         } else if (sentence !== '') {
           state = 'refused';
         } else if (!snapshot.owner) {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
+          brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.`;
+          brief = { problem: `It is not looked at: it offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.` };
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else {
@@ -1161,13 +1398,15 @@ export class ExtensionAuthority {
           if (counted && before >= SOURCE_LIMIT[declaration.placement]) {
             state = 'over';
             sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.`;
+            brief = { problem: `It is not shown: it can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.` };
           } else if (failure) {
             state = 'failed';
             sentence = failure.sentence;
+            brief = { problem: `It failed: ${failure.message}` };
           }
         }
 
-        entries.push(this.#entry(point, name, peer, state, sentence));
+        entries.push(this.#entry(point, name, peer, state, sentence, brief));
       }
 
       points.push({ point, owner: published.source.row.id, ...(published.source.row.version ? { version: published.source.row.version } : {}),
@@ -1188,12 +1427,12 @@ export class ExtensionAuthority {
         const peer = edges.get(name)!;
         const off = this.#off(name);
         waiting.push(off === undefined
-          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`)
+          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`, { problem: `It is waiting for the owner to declare ${point.slice(ownerId.length + 1)}.` })
           : this.#entry(point, name, peer, 'off', off));
       }
     }
 
-    return { points, waiting, refusedSources: this.#refusedSources() };
+    return { points, waiting, refusedSources: this.#refusedSources(), notRunning: this.#notRunning };
   }
 
   #retire(demand: Demand, abort: AbortController[]): void {

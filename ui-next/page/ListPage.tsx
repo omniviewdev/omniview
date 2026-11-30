@@ -26,6 +26,8 @@ export type ListPageProps<TRow> = {
   readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
+  /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
+  readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
 };
 
 const NO_ITEMS: readonly MenuItem[] = [];
@@ -50,7 +52,7 @@ const NO_ITEMS: readonly MenuItem[] = [];
  * A row's context menu is ONE registration for the table (`useMenu`), made whether or not the page has a menu: the table marks its rows as triggers only when the definition has a `rowMenu` or the host an `extendRowMenu`, so a page that has neither draws every row as it did, and a row
  * that has one is a trigger by attributes, with no handler and no state of its own. The resolver runs when a menu opens: it finds the row of the key the table gives it, among the source's rows as they are then, and makes the items for that row alone.
  */
-export function ListPage<TRow>({ definition, source, memory, extendRowMenu, extendMenu }: ListPageProps<TRow>) {
+export function ListPage<TRow>({ definition, source, memory, extendRowMenu, extendMenu, tableData }: ListPageProps<TRow>) {
   // What the host held when the page was drawn: the sort, the search, the filter and the position it was left with. Read once.
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -141,6 +143,7 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
           </WorkspaceToolbar>
         }
         table={{
+          ...tableData,
           rows: view.rows,
           getRowKey: definition.getRowKey,
           columns: definition.columns,

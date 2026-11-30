@@ -502,6 +502,18 @@ const EXTENSIONS_CONTROLS = {
   edges: /the contributor's tab draws its body with the owner's fact/,
   broken: /a view of the contributor that throws is contained by its boundary/,
   'problems-listed': /Problems lists the contributor's view that threw as an error naming its offer and the offer built against another definition as a warning/,
+  'extensions-refused': /the Extensions page lists the offer built against another definition as Refused with what is wrong and what to do about it/,
+  'extensions-failed': /the Extensions page lists the contributor's view that threw as Failed with its own message/,
+  'extensions-shows-when': /the Extensions page says that the contributor's tab with a condition shows where it holds/,
+  'extensions-running-only': /the Extensions page says that only running plugins are listed/,
+  'extension-off-says': /the Extensions page says an extension turned off there is Off, with its sentence/,
+  'extension-off-removes': /an extension turned off on the Extensions page leaves the owner's page, and the others stay/,
+  'slots-pill': /the overlay's legend is a pill that says how many places there are/,
+  'slots-labelled': /the overlay's legend says by the number of a place that is filled its point and who fills it .* and the Overview's place that nobody fills as empty/,
+  'slots-row-lights-outline': /hovering a row of the overlay's legend lights the outline of its place/,
+  'slots-badge-lights-row': /hovering the badge of a place lights its row in the overlay's legend/,
+  'slots-clear': /with three hundred places planted the overlay's badges/,
+  'slots-focus-returns': /turning the overlay off with its own control gives the focus back to where it was/,
   'menu-info': /the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text/,
   'menu-own': /before the contributor is installed the owner's page header has its own two menu items and nothing else/,
   'header-keyboard': /the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
@@ -15065,6 +15077,204 @@ async function checkExtensions(browser, engine, binary, work) {
       },
     );
     if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    // THE EXTENSIONS PAGE AND THE SLOT OVERLAY (EX5b): the palette opens the page, which lists the offer built against another definition as Refused and the view that threw as Failed, each in two lines (what is wrong and what to do about it, without the names the row says), and the tab with a condition as showing where it holds; an extension turned off there says Off with its sentence and leaves the owner's page, and comes back when it is turned on;
+    // the overlay numbers the places of the owner's pages and its legend, a pill first, says by number what each is, links a row and its place by the pointer, keeps three hundred planted badges apart and clear of the window's edge and the legend, and gives the focus back when its own control turns it off. Each is read after what it waits for is there and made again, as a perturbed page, by its control.
+    const mac = await page.evaluate(() => navigator.platform.includes('Mac'));
+    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+KeyK`);
+    const finder = page.getByRole('dialog', { name: 'Search' });
+    await finder.waitFor({ timeout: 30_000 });
+    await page.keyboard.type('extensions');
+    await finder.getByRole('option').first().waitFor({ timeout: 30_000 });
+    await page.keyboard.press('Enter');
+    const listing = page.getByRole('region', { name: 'Extensions', exact: true });
+    // What a control hides is found by its attributes: a role finds nothing once the element is out of the accessibility tree, and the control puts it back.
+    const listingBox = page.locator('[role="region"][aria-label="Extensions"]');
+    await listing.waitFor({ timeout: 30_000 });
+    const searchBox = page.getByRole('searchbox', { name: 'Search extensions' });
+    const pageRows = async () => (await listing.locator('tbody tr[data-ov-index]').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+    const narrow = async (query, word) => {
+      await searchBox.fill(query);
+      await listing.locator('tbody tr[data-ov-index]', { hasText: word }).first().waitFor({ timeout: 30_000 });
+    };
+    const windowTab = (name) => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name });
+    await narrow('stale', 'Stale');
+    const refusedList = hiding(listingBox);
+    await asserting(
+      'extensions-refused',
+      refusedList.perturb,
+      refusedList.undo,
+      async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Stale/.test(row) && /Refused/.test(row) && /It was built for a different definition of .+ than the owner declares\./.test(row) && /Rebuild it against the owner's current contract\./.test(row)), `${engine}: the Extensions page lists the offer built against another definition as Refused with what is wrong and what to do about it`),
+    );
+    await narrow('broken', 'Broken');
+    const failedList = hiding(listingBox);
+    await asserting(
+      'extensions-failed',
+      failedList.perturb,
+      failedList.undo,
+      async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Broken/.test(row) && /Failed/.test(row) && /It failed: This view fails on purpose/.test(row)), `${engine}: the Extensions page lists the contributor's view that threw as Failed with its own message`),
+    );
+    await narrow('gated', 'Gated');
+    const whenList = hiding(listingBox);
+    await asserting(
+      'extensions-shows-when',
+      whenList.perturb,
+      whenList.undo,
+      async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Gated/.test(row) && /Active/.test(row) && /Shows when tags includes on/.test(row)), `${engine}: the Extensions page says that the contributor's tab with a condition shows where it holds, and not only that it is active`),
+    );
+    // What the page does not list is said on the page: its view's marker is renamed by the control, so that what the assertion reads of the view is not found.
+    const viewOff = async () => page.evaluate(() => document.querySelector('[data-ext-part="view"]')?.setAttribute('data-ext-part', 'view-off'));
+    const viewOn = async () => page.evaluate(() => document.querySelector('[data-ext-part="view-off"]')?.setAttribute('data-ext-part', 'view'));
+    await asserting(
+      'extensions-running-only',
+      viewOff,
+      viewOn,
+      async () => assert.ok((await page.locator('[data-ext-part="view"]').allInnerTexts()).some((text) => text.includes('Only a running plugin\u2019s extensions are listed.')), `${engine}: the Extensions page says that only running plugins are listed`),
+    );
+    await narrow('edges', 'Edges');
+    assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Edges/.test(row) && /Active/.test(row)), `${engine}: the Extensions page lists the contributor's tab as Active before it is turned off`);
+    const edgesSwitch = listing.getByRole('switch', { name: 'Seam Extension Peer › Edges' });
+    await edgesSwitch.click();
+    await waitUntil('the Extensions page to say Edges is off', async () => (await edgesSwitch.getAttribute('aria-checked')) === 'false', 30_000);
+    await listing.locator('tbody tr[data-ov-index]', { hasText: 'Turned off on the Extensions page.' }).first().waitFor({ timeout: 30_000 });
+    const offList = hiding(listingBox);
+    await asserting(
+      'extension-off-says',
+      offList.perturb,
+      offList.undo,
+      async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Edges/.test(row) && /Off/.test(row) && /Turned off on the Extensions page\./.test(row)), `${engine}: the Extensions page says an extension turned off there is Off, with its sentence`),
+    );
+    await windowTab(/^alpha/).click();
+    await reaches({ ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated'] }, 'the owner\'s page to lose the tab that was turned off on the Extensions page');
+    await asserting(
+      'extension-off-removes',
+      async () => plant('[role="tabpanel"]', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual(await strip.getByRole('tab').allTextContents(), ['Overview', 'Activity', 'Broken', 'Gated'], `${engine}: an extension turned off on the Extensions page leaves the owner's page, and the others stay`),
+    );
+    await windowTab('Extensions').click();
+    await edgesSwitch.click();
+    await waitUntil('the Extensions page to say Edges is on', async () => (await edgesSwitch.getAttribute('aria-checked')) === 'true', 30_000);
+    await page.getByRole('switch', { name: 'Show extension slots' }).click();
+    await windowTab(/^alpha/).click();
+    await reaches(shown('one'), 'the owner\'s page to draw the tab that was turned on again');
+    await toOverview();
+    const layer = page.locator('[data-extension-overlay]');
+    const tabsBox = layer.locator('[data-ext-box][data-ext-points="fixture-x-owner/tabs"][data-ext-filled]');
+    await tabsBox.waitFor({ timeout: 30_000 });
+    const legend = layer.locator('[data-ext-part="legend"]');
+    // What a control of the overlay perturbs: the layer's marker, which every assertion about it reads through, taken off and put back.
+    const layerOff = async () => page.evaluate(() => document.querySelector('[data-extension-overlay]')?.removeAttribute('data-extension-overlay'));
+    const layerOn = async () => page.evaluate(() => document.querySelector('[data-ext-part="legend"]')?.parentElement?.setAttribute('data-extension-overlay', ''));
+    await asserting(
+      'slots-pill',
+      layerOff,
+      layerOn,
+      async () => {
+        const [name = ''] = await legend.locator('[data-ext-part="expand"]').allInnerTexts();
+        const lists = await legend.getByRole('heading').count();
+        assert.ok(/^Extension slots · \d+$/.test(name) && lists === 0, `${engine}: the overlay's legend is a pill that says how many places there are (${JSON.stringify(name)}) and holds no list until it is opened (${String(lists)} headings)`);
+      },
+    );
+    await legend.locator('[data-ext-part="expand"]').click();
+    await legend.getByRole('heading', { name: /^Extension slots · \d+$/ }).waitFor({ timeout: 30_000 });
+    const number = String(await tabsBox.getAttribute('data-ext-n'));
+    const tabsRow = legend.locator(`[data-ext-row="${number}"]`);
+    await asserting(
+      'slots-labelled',
+      layerOff,
+      layerOn,
+      async () => {
+        const [filled = ''] = await legend.locator(`[data-ext-row="${number}"]`).allInnerTexts();
+        const empty = await legend.locator('[data-ext-row] [data-ext-state="empty"]').filter({ hasText: 'fixture-x-owner/legacy' }).count();
+        assert.ok(/fixture-x-owner\/tabs/.test(filled) && /Seam Extension Peer › Edges/.test(filled) && empty === 1, `${engine}: the overlay's legend says by the number of a place that is filled its point and who fills it (${JSON.stringify(filled)}) and the Overview's place that nobody fills as empty (${String(empty)} of 1)`);
+      },
+    );
+    await tabsRow.hover();
+    await waitUntil('the outline of the place of the hovered row to light', async () => (await tabsBox.getAttribute('data-ext-active')) !== null, 30_000);
+    await asserting(
+      'slots-row-lights-outline',
+      layerOff,
+      layerOn,
+      async () => {
+        const lit = await layer.locator(`[data-ext-box][data-ext-n="${number}"][data-ext-active]`).count();
+        assert.ok(lit === 1, `${engine}: hovering a row of the overlay's legend lights the outline of its place (${String(lit)} of 1 lit)`);
+      },
+    );
+    await layer.locator(`[data-ext-badge="${number}"]`).hover();
+    await waitUntil('the row of the hovered badge to light', async () => (await tabsRow.getAttribute('data-ext-active')) !== null, 30_000);
+    await asserting(
+      'slots-badge-lights-row',
+      layerOff,
+      layerOn,
+      async () => {
+        const lit = await legend.locator(`[data-ext-row="${number}"][data-ext-active]`).count();
+        assert.ok(lit === 1, `${engine}: hovering the badge of a place lights its row in the overlay's legend (${String(lit)} of 1 lit)`);
+      },
+    );
+    await page.mouse.move(0, 0);
+    // Three hundred places marked as a page marks them, in the window's page pane: every one is numbered, and no badge covers another, the legend or the edge of the window.
+    await page.evaluate(() => {
+      const holder = document.createElement('div');
+      holder.setAttribute('data-decoy', '');
+      holder.style.cssText = 'position:fixed;left:360px;top:140px;width:900px;height:360px;display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:24px;gap:2px;pointer-events:none';
+      for (let i = 0; i < 300; i += 1) {
+        const place = document.createElement('div');
+        place.setAttribute('data-extension-slot', `fixture-x-owner/planted-${String(i)}`);
+        holder.append(place);
+      }
+
+      document.querySelector('[data-shell-region="island"]')?.append(holder);
+    });
+    await waitUntil('the overlay to number three hundred planted places', async () => (await layer.locator('[data-ext-badge]').count()) >= 300, 30_000);
+    await asserting(
+      'slots-clear',
+      layerOff,
+      layerOn,
+      async () => {
+        const read = await page.evaluate(() => {
+          const rect = (element) => {
+            const { left, top, right, bottom } = element.getBoundingClientRect();
+            return { left, top, right, bottom };
+          };
+
+          const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          const badges = [...document.querySelectorAll('[data-extension-overlay] [data-ext-badge]')].map(rect);
+          const legendElement = document.querySelector('[data-extension-overlay] [data-ext-part="legend"]');
+          const legendRect = legendElement === null ? undefined : rect(legendElement);
+          let overlapping = 0;
+          for (let i = 0; i < badges.length; i += 1) for (let j = i + 1; j < badges.length; j += 1) if (meets(badges[i], badges[j])) overlapping += 1;
+          const unbadged = [...Array(300).keys()].filter((i) => {
+            const box = document.querySelector(`[data-extension-overlay] [data-ext-box][data-ext-points="fixture-x-owner/planted-${String(i)}"]`);
+            return box === null || document.querySelector(`[data-extension-overlay] [data-ext-badge="${String(box.getAttribute('data-ext-n'))}"]`) === null;
+          }).length;
+          return {
+            count: badges.length,
+            unbadged,
+            overlapping,
+            outside: badges.filter((b) => b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight).length,
+            covering: legendRect === undefined ? 0 : badges.filter((b) => meets(b, legendRect)).length,
+          };
+        });
+        assert.ok(read.unbadged === 0 && read.count >= 300 && read.overlapping === 0 && read.outside === 0 && read.covering === 0, `${engine}: with three hundred places planted the overlay's badges (${String(read.count)}; ${String(read.unbadged)} of the planted places without one) overlap none (${String(read.overlapping)}), stay inside the window (${String(read.outside)} outside) and keep clear of the legend (${String(read.covering)} on it)`);
+      },
+    );
+    await unplant();
+    await waitUntil('the overlay to let go of the planted places', async () => (await layer.locator('[data-ext-badge]').count()) < 300, 30_000);
+    await windowTab(/^alpha/).focus();
+    await legend.locator('[data-ext-part="off"]').click();
+    await layer.waitFor({ state: 'detached', timeout: 30_000 });
+    await asserting(
+      'slots-focus-returns',
+      async () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur()),
+      async () => windowTab(/^alpha/).focus(),
+      async () => {
+        const held = await windowTab(/^alpha/).evaluate((tab) => tab === document.activeElement);
+        assert.ok(held, `${engine}: turning the overlay off with its own control gives the focus back to where it was (the window's tab that had it, and not another tab or the document)`);
+      },
+    );
+    await windowTab('Extensions').focus();
+    await page.keyboard.press('Delete');
+    await windowTab('Extensions').waitFor({ state: 'detached', timeout: 30_000 });
     // The owner's header menu offers the contributor's two items after its own, behind a separator, and its information item is told as the contributor's notice with its text.
     await toOverview();
     const items = await headerMenu();
@@ -15627,7 +15837,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'command-dialog',
       dialogBox.perturb,
       dialogBox.undo,
-      async () => assert.deepEqual([await dialog.getByText('Everything the peer cached is lost.').count(), await dialog.getByText(`From ${PEER}`).count(), await dialog.getByRole('button', { name: 'Purge', exact: true }).count(), askedOfPeer.length - askedBeforePurge], [1, 1, 1, 0], `${engine}: a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything`),
+      async () => assert.deepEqual([await dialog.getByText('Everything the peer cached is lost.').count(), await dialog.getByText('From Seam Extension Peer').count(), await dialog.getByRole('button', { name: 'Purge', exact: true }).count(), askedOfPeer.length - askedBeforePurge], [1, 1, 1, 0], `${engine}: a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything`),
     );
     await asserting(
       'command-danger',

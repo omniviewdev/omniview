@@ -443,7 +443,7 @@ describe('extensionConditions: extensions that cannot do what they declare', () 
   });
 
   it('is an error for an offer whose last step failed, and a warning for one that was slow, each with the sentence the diagnostics worded', () => {
-    const failure = { stage: 'render', sentence: 'Peer Tools › Detail failed in Owner › Detail tabs: boom', at: 1 } as const;
+    const failure = { stage: 'render', sentence: 'Peer Tools › Detail failed in Owner › Detail tabs: boom', message: 'boom', at: 1 } as const;
     const slow = { stage: 'load', ms: 1400, sentence: 'Peer Tools › Detail took 1,400 ms to load in Owner › Detail tabs.' } as const;
     expect(extensionConditions(refusals(), diagnostics(record({ failure, slow })), name)).toEqual([
       { key: 'extension:failed:owner/tabs|peer/detail', severity: 'error', label: 'Extension failed', title: failure.sentence, ...about },
@@ -456,7 +456,7 @@ describe('extensionConditions: extensions that cannot do what they declare', () 
   });
 
   it('keeps a key for the binding and not its generation, so the same fault is the same row', () => {
-    const failure = { stage: 'render', sentence: 'First.', at: 1 } as const;
+    const failure = { stage: 'render', sentence: 'First.', message: 'First.', at: 1 } as const;
     const first = extensionConditions(refusals(), diagnostics(record({ failure })), name);
     const again = extensionConditions(refusals(), diagnostics(record({ failure: { ...failure, sentence: 'Other words.', at: 2 } })), name);
     expect(first.map(c => c.key)).toEqual(again.map(c => c.key));

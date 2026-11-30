@@ -881,6 +881,32 @@ it('adds the contributors\' items alone to the header the page draws when it ask
   expect(drawn()).toEqual(['Pin to board', 'Always item', 'Gated item']);
 });
 
+it('marks the table of a list that places a menu point in its rows, and its header menu\u2019s trigger, for the overlay of the places plugins extend', async () => {
+  await mount('list', { header: true });
+  expect(screen.getByRole('region', { name: 'Items' })).toHaveAttribute('data-extension-slot', 'owner');
+  expect(more('Items')).toHaveAttribute('data-extension-slot', 'owner/actions');
+  cleanup();
+  await mount('list', { header: true, outlet: false });
+  expect(screen.getByRole('region', { name: 'Items' })).not.toHaveAttribute('data-extension-slot');
+});
+
+it('marks the page of a custom page with the points it has placed once a menu opens, takes the mark away while the page is hidden, and says it again when the page is shown', async () => {
+  await mount('list', { two: true });
+  const board = () => [...document.querySelectorAll('[data-page-slot]')].find((page) => page.querySelector('[aria-label="More actions for Board"]'))!;
+  const choose = async (name: RegExp) => act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+  });
+  await choose(/Board/);
+  expect(board()).not.toHaveAttribute('data-extension-slot');
+  await userEvent.setup().click(more('Board'));
+  expect(board()).toHaveAttribute('data-extension-slot', 'owner/actions');
+  await userEvent.setup().keyboard('{Escape}');
+  await choose(/Items/);
+  expect(board()).not.toHaveAttribute('data-extension-slot');
+  await choose(/Board/);
+  expect(board()).toHaveAttribute('data-extension-slot', 'owner/actions');
+});
+
 it('serves a page read in no connection, the landing, with no connection to verify, and offers there information and not the tool it has no sidebar to open', async () => {
   const { notices } = await mount('landing', { tool: true });
   openCard('Card a');

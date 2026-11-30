@@ -75,7 +75,7 @@ import { homePage } from './homePage';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, registerHostPage } from './hostPages';
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
-import { createHostNotices, nameOf, type HostNotices } from './notices';
+import { contributorName, createHostNotices, type HostNotices } from './notices';
 import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
@@ -97,10 +97,15 @@ import { Published } from './published';
 import { currentRail, failedOf, railOf, type RailEntry } from './rail';
 import { NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './windows';
+import { extensionsPage } from './extensions-page';
+import { SlotOverlay } from './SlotOverlay';
+import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
+import { useSlotsChord } from './useSlotsChord';
 
 // The Plugins page is the host's own page (ch16 S9): one registration, and a test or a probe registers another in its place.
 registerHostPage(pluginsPage);
 registerHostPage(homePage);
+registerHostPage(extensionsPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -204,6 +209,8 @@ type Host = {
   readonly palette: HostPalette;
   /** The window's toasts: the store the shell draws, and the one source that feeds it, a plugin's command that failed (`notices.ts`). The window attaches it to the models once it is on screen. */
   readonly notices: HostNotices;
+  /** The window's slot overlay switch: whether it numbers the places plugins may extend, which the Extensions page, the palette and the chord turn. Off at start, and kept nowhere (`slotSwitch.ts`). */
+  readonly slots: SlotSwitch;
   /** Settings: whether the sheet is open and where it was left. The sheet's code is a lazy chunk, fetched when it is first asked for (`shell/settings/host.ts`). */
   readonly settings: SettingsControl;
   /** The connections of the plugins and what choosing one does (HM1; `connections/`). Absent: the window has no connection API. */
@@ -362,13 +369,13 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
-  const notices = createHostNotices({ tabs, plugins, contributions, platform: platformOf(navigator), saved });
+  const notices = createHostNotices({ tabs, plugins, contributions, platform: platformOf(navigator), saved, authority });
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is
   // told to the window's notices (the tool's own rule); what a test gives as the options wins.
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
   const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation });
   const panelHosts = panelHostsOf(logs, forwarding, shells);
-  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, notices: notices.store, name: (plugin) => nameOf(plugins.getSnapshot(), plugin) ?? plugin }) : undefined;
+  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
@@ -377,6 +384,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     cancelFailed(notices.store, failure);
   } });
   const settings = createSettingsControl({ load: async () => import('../../shell/settings/surface'), openWindow: openSettingsWindow });
+  const slots = createSlotSwitch();
   return {
     frames,
     names,
@@ -399,9 +407,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start }),
+    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
+    slots,
     connections,
     connectionsHosts: connectionsHostsOf(connections, verbs),
     verbs,
@@ -860,6 +869,8 @@ type HostPageProps = {
   readonly connectionsHosts: (plugin: string) => ConnectionsHostV1;
   /** Opens a plugin at its first page, for the Home page's rows. */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
+  /** The window's slot overlay switch, for the Extensions page. */
+  readonly slots: SlotSwitch;
 };
 
 type OwnerStateProps = Pick<HostPageProps, 'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'> & {
@@ -956,7 +967,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin }: HostPageProps) {
+function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -969,7 +980,7 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
   if (hosted !== undefined) {
     return (
       <ContributionBoundary name={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
-        <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} />
+        <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} slots={slots} />
       </ContributionBoundary>
     );
   }
@@ -1619,12 +1630,16 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   );
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
   useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined }), [plugins, host, authority]);
+  // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
+  const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
+  useSlotsChord(host.slots, slotGuards);
   // Command K clears a terminal that has the focus (VS Code and JetBrains agree) and is also the palette's chord: a layout effect runs before every passive one, so this listener is the window's first and sees the key first.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(
     () => ({
       store: terminals.store,
       terminalMenu: host.terminalMenu?.open,
+      terminalSlot: host.terminalMenu?.slot,
       terminalMenuContent: host.terminalMenu && <TerminalMenuContent menu={host.terminalMenu} />,
       renderBody: (session, visible) => {
         if (session.tool === TERMINAL_TOOL_ID) {
@@ -1732,6 +1747,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               connections={hostConnections}
               openPlugin={openPlugin}
               source={plugins}
+              slots={host.slots}
             />
           )}
         empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
@@ -1749,6 +1765,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
       {authority === null ? null : <ExtensionCommandQuestion authority={authority} />}
+      <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </ExtensionMenuNavigationContext.Provider>
   );
 }

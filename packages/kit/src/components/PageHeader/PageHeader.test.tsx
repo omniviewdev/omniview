@@ -382,6 +382,15 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(add).toHaveBeenCalledOnce();
     });
 
+    it('gives the trigger the data attributes the caller names, and never lets them replace the trigger\'s own', () => {
+      const items = (): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }];
+      render(header({ extendMenu: { present: true, items, 'data-mark': 'place', 'data-ov-tip': 'caller\'s tip', 'data-ov-menu-label': 'caller\'s label' } }));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      expect(trigger.getAttribute('data-mark')).toBe('place');
+      expect(trigger.getAttribute('data-ov-tip')).toBe('More actions for orders-api');
+      expect(trigger.getAttribute('data-ov-menu-label')).toBe('Actions for orders-api');
+    });
+
     it('draws the trigger for items that only the caller has, with no separator before them, and none when it has none', () => {
       const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
       const { rerender } = render(header({ extendMenu: { present: true, items } }));

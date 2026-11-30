@@ -9,7 +9,7 @@ import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type Pla
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
-import { nameOf } from './notices';
+import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
 
 // The menus that a page of the owner registers itself and fills when they open: the rows of a list (one menu for the table) and the cards, rows and header of a custom page (one for each of the page's `useMenu`s). The page's own items come first and what contributors offer follows
@@ -59,7 +59,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     }
 
     const { navigation: reach, entries: names } = latest.current;
-    const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => nameOf(names, plugin) ?? plugin);
+    const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => contributorName(names, authority, plugin));
     // A row whose page is known can open a tab of it. That choice moves this very tab, which ends what the page holds to (`place.current`), so the origin holds to the connection alone, and it names the object by the key the page gives it, which is the row's own only where the list says so.
     const { connection } = place;
     const acts = detail && connection !== undefined
@@ -226,6 +226,16 @@ export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry
   return useHeaderMenu(scope, adapter, entries);
 }
 
+/** The element the shell keeps for the page of a tab. */
+const pageOf = (tabId: string): Element | undefined => [...document.querySelectorAll('[data-page-slot]')].find((page) => page.getAttribute('data-tab-id') === tabId);
+
+/** A custom page places its menus when they open, so the host learns a point of the page then: the page's element says it (`data-extension-slot`), for the overlay of the places plugins extend. */
+function markPage(tabId: string, points: ReadonlySet<string>): void {
+  if (points.size > 0) {
+    pageOf(tabId)?.setAttribute('data-extension-slot', [...points].join(' '));
+  }
+}
+
 /**
  * What a custom page is given to add other plugins' items to the menus it registers itself (`CustomPageContextV1.extensions`): `menu` is the one entry, called INSIDE a menu's opening (the definition of the page's `useMenu`, or a `PageHeader`'s `extendMenu.items`). It takes the outlet
  * the SDK builds for one of the plugin's own menu points, and answers the page's own items as they were when it is none, is malformed or has nothing eligible. A page read in no connection (`bare`: the landing) needs none to be connected, and has no sidebar to open a view in. The subject
@@ -233,11 +243,29 @@ export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry
  */
 export function useCustomMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean): NonNullable<CustomPageContextV1['extensions']> {
   const { id } = host.entry;
+  const { tabId } = host;
   const { open } = usePageMenus(host, entries, bare);
+  // The points the page has placed, for as long as it is mounted: its element says them again when the page is shown again (a hidden page's effects are released).
+  const [placed] = useState(() => new Set<string>());
+  useLayoutEffect(() => {
+    markPage(tabId, placed);
+    return () => {
+      pageOf(tabId)?.removeAttribute('data-extension-slot');
+    };
+  }, [tabId, placed]);
   return useMemo<NonNullable<CustomPageContextV1['extensions']>>(() => ({
     menu: (outlet, scopeKey, own) => {
       const named = outletOf(id, outlet);
-      return named === undefined ? own : open(named, scopeKey, own, true);
+      if (named === undefined) {
+        return own;
+      }
+
+      if (!placed.has(named.point)) {
+        placed.add(named.point);
+        markPage(tabId, placed);
+      }
+
+      return open(named, scopeKey, own, true);
     },
-  }), [open, id]);
+  }), [open, id, tabId, placed]);
 }

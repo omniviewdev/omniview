@@ -7,12 +7,12 @@ import { DetailFocus } from './DetailFocus';
 import { OverviewOutlets } from './OverviewOutlets';
 import { ExtensionView } from './ExtensionView';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
-import { bindingLabel, detailTabPoint, headerMenuPoint, useDetailPoints, type DetailPoint } from './detailPlacements';
+import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type MenuActs } from './extensionMenu';
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
-import { nameOf } from './notices';
+import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
 
 type Face = TabsItem & { readonly binding: ExtensionBinding };
@@ -54,7 +54,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     const { authority } = scope;
-    const sidebar = sidebarActs(authority, scope, navigation, notices.store, plugin => nameOf(entries, plugin) ?? plugin);
+    const sidebar = sidebarActs(authority, scope, navigation, notices.store, plugin => contributorName(entries, authority, plugin));
     // The tab of the strip on screen that a view names, as the function that selects it.
     const selectTab = (view: ExtensionBinding) => view.placement === 'detail-tab' ? detailMenuTarget(authority, scope, view.point, view.offer) : undefined;
 
@@ -119,7 +119,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
       }
     }
   }, [openings, outlet]);
-  return scope && outlet && acts ? { present: displayed.length > 0, items } : undefined;
+  return scope && outlet && acts ? { present: displayed.length > 0, items, 'data-extension-slot': outlet.point } : undefined;
 }
 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. */
@@ -137,6 +137,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
+  const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const point = displayed[0];
   const navigation = useContext(ExtensionMenuNavigationContext);
@@ -194,7 +195,7 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
 
   const selectedId = selected?.id ?? strip.selected;
   return <DetailFocus id={strip.id} selected={selectedId}>
-    <Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} onSelect={id => {
+    <Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer && point && scope) {
         if (scope.current() && scope.authority.eligible(point.placement).includes(peer.binding) && scope.current()) {
@@ -205,10 +206,10 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
         strip.onSelect(id);
       }
     }} />
-    <TabPanel id={strip.id} selected={selectedId}>
+    <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
       {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
         root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
-        : strip.panel(scope && strip.overview && <OverviewOutlets key={strip.selected} scope={scope} content={strip.overview} strip={strip} />)}
+        : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
     </TabPanel>
   </DetailFocus>;
 }

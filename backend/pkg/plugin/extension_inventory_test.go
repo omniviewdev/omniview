@@ -532,6 +532,8 @@ func TestExtensionStartupOverrideWithdrawsEverySource(t *testing.T) {
 	_, err := off.LoadPlugin("flux", nil)
 	require.NoError(t, err)
 	row := listedPlugin(t, off, "flux")
+	require.True(t, row.ExtensionsOff, "the window is told that the host started with every extension off, so the Extensions page can say why it is empty")
+	require.False(t, listedPlugin(t, pm, "flux").ExtensionsOff, "and a host that started with them on says nothing of it")
 	require.Nil(t, row.Extension)
 	require.NotNil(t, row.HasPage, "the page is still known: a route-less package does not become a failed page")
 	_, err = off.ReadExtensionAsset("flux", generation, "views")

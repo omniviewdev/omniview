@@ -2,6 +2,7 @@ import { EmptyBody } from '@omniviewdev/kit';
 import type { PluginsModel } from './core/model';
 import styles from './Detail.module.css';
 import { DetailsCard } from './DetailsCard';
+import { ExtensionsCard } from './ExtensionsCard';
 import { Header } from './Header';
 import { useRow } from './hooks';
 import { StatusLane } from './StatusLane';
@@ -35,6 +36,7 @@ export function Detail({ model, id, onUninstall }: DetailProps) {
       <Header key={row.id} row={row} model={model} onUninstall={onUninstall} />
       <StatusLane state={row.state} working={row.op !== null} />
       <DetailsCard plugin={row.plugin} />
+      <ExtensionsCard id={row.id} />
     </section>
   );
 }

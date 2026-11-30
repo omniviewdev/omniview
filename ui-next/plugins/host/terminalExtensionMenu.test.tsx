@@ -180,6 +180,12 @@ async function openAndSettle(trigger: HTMLElement) {
   });
 }
 
+it('says which plugin the menu of a session may add to, for the overlay of the places plugins extend, and nothing of a session that is no resource shell', async () => {
+  const w = await workspace();
+  expect(w.menu.slot(w.first)).toBe(owner);
+  expect(w.menu.slot('no-such-session')).toBeUndefined();
+});
+
 it('right-clicks the inactive same-title second shell without activating it; the peer gets only requested scalars', async () => {
   const w = await workspace();
   w.rootSource.publish(); // The launch view went away. It is not the source of the current menu facts.

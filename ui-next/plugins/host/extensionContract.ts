@@ -17,6 +17,8 @@ export type ExtensionSource = {
   readonly error?: string;
   /** Whether the plugin has a process that serves data (any capability but `ui`), as the inventory says. A contribution's data calls are refused for one that has none; when the inventory does not say, the host is asked and answers. */
   readonly backend?: boolean;
+  /** The plugin is linked to its source tree (a development link): its dev server serves its interface and each edit of its source is another generation. The Extensions page says so. */
+  readonly dev?: boolean;
 };
 
 export type DeclaredExtensionPoint = {

@@ -1,9 +1,29 @@
-import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensionAuthority';
 import type { InstalledPlugin } from './inventory';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
 export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
+
+/**
+ * What an installed plugin that could publish extensions says of why the window reads none of them: the sentence that the Extensions page (for one that is not running) and the Plugins page (for any) give in the place of what it would add. Nothing for a plugin of the product's, one with no
+ * interface, and one that runs and is read. `startupOff`: the host was started with every extension off, which it does by publishing no manifest, so a plugin that runs is not read either.
+ */
+function absentOf(row: InstalledPlugin, startupOff: boolean): { readonly running: boolean; readonly plugin: NotRunning } | undefined {
+  if (row.origin === 'builtin' || !Array.isArray(row.capabilities) || !row.capabilities.includes('ui')) {
+    return undefined;
+  }
+
+  const notRunning = !row.enabled
+    ? 'Turned off, so nothing of its extensions is read. Turn it on to read them.'
+    : row.incompatible != null
+      ? 'Incompatible with this version of Omniview, so it does not run.'
+      : row.phase === 'Failed' || row.phase === 'BuildFailed'
+        ? 'Failed to start, so nothing of its extensions is read.'
+        : row.phase === 'Running' ? undefined : 'Not running, so nothing of its extensions is read.';
+  const sentence = notRunning ?? (startupOff ? 'Started with every extension off for this run, so nothing of its extensions is read.' : undefined);
+  return sentence === undefined ? undefined : { running: notRunning === undefined, plugin: { id: row.id, name: row.metadata.name === '' ? row.id : row.metadata.name, ...(row.metadata.version ? { version: row.metadata.version } : {}), sentence } };
+}
 
 /** One instance per mounted window. Never accept query-cache data as proof of a live generation. */
 export class ExtensionWindow {
@@ -57,9 +77,14 @@ export class ExtensionWindow {
       const { name, version } = row.metadata;
       sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
         name: name === '' ? row.id : name, ...(version ? { version } : {}), ...(extension.error === undefined ? {} : { error: extension.error }),
-        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.some(capability => capability !== 'ui') } : {}) });
+        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.some(capability => capability !== 'ui') } : {}), ...(row.devMode === true ? { dev: true } : {}) });
     }
 
+    const startupOff = rows.some(row => row.extensionsOff === true);
+    const absent = rows.flatMap((row) => absentOf(row, startupOff) ?? []);
+    this.authority.setStartupOverride(startupOff);
+    this.authority.setNotRunning(absent.filter(({ running }) => !running).map(({ plugin }) => plugin));
+    this.authority.setNotRead(absent.filter(({ running }) => running).map(({ plugin }) => plugin));
     this.admitted = owners;
     // Ordinary page discovery never waits for extension metadata to be decoded.
     void this.authority.replaceSources(sources).catch(() => {

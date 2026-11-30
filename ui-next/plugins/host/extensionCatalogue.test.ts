@@ -44,8 +44,32 @@ describe('the catalogue', () => {
       ] }],
       waiting: [],
       refusedSources: new Map(),
+      notRunning: [],
     });
     a.dispose();
+  });
+
+  it('says each refusal, wait and failure short, from the parts of the sentence, so that a name that is also a word or a protocol is never cut out of it', async () => {
+    const a = new ExtensionAuthority();
+    const same = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'it' });
+    const other = source('newer', [], [{ ...offer, protocol: 'owner/item@2' }], [edge], { name: 'the' });
+    await a.replaceSources([source('owner', [tabs], [], [], { name: 'owner' }), same, other]);
+    expect(entriesOf(a).map((e) => [e.offer, e.brief])).toEqual([
+      ['newer/detail', { problem: 'It was built for owner/item@2; the owner now declares owner/item@1.' }],
+      ['older/detail', { problem: 'It was built for a different definition of owner/item@1 than the owner declares.', remedy: 'Rebuild it against the owner\'s current contract.' }],
+    ]);
+    expect(entriesOf(a)[1]?.sentence).toBe('it › Detail was built for a different definition of owner/item@1 than owner declares. Rebuild it against owner\'s current contract.');
+    a.dispose();
+    const b = new ExtensionAuthority();
+    await b.replaceSources([source('owner', [tabs], [], [], { name: 'owner' }), peer]);
+    const [binding] = b.point(point);
+    b.diagnostics.failed(binding, 'render', new Error('owner/item@1 is not the owner'));
+    expect(entriesOf(b)[0]).toMatchObject({ state: 'failed', brief: { problem: 'It failed: owner/item@1 is not the owner' } });
+    b.dispose();
+    const c = new ExtensionAuthority();
+    await c.replaceSources([peer]);
+    expect(c.catalogue().waiting[0]?.brief).toEqual({ problem: 'It is waiting for the owner to declare tabs.' });
+    c.dispose();
   });
 
   it('refuses an offer built for another definition than its owner declares, with a sentence that names both sides', async () => {
@@ -68,7 +92,7 @@ describe('the catalogue', () => {
     const elsewhere = source('peer', [], [offer, away], [edge, { offer: 'away', target: 'absent/panel' }], { name: 'Peer' });
     await a.replaceSources([{ ...owner, ordinaryReady: false }, elsewhere]);
     expect(entriesOf(a).map(e => [e.offer, e.state, e.sentence])).toEqual([['peer/detail', 'waiting', 'Peer › Detail is waiting for Owner to finish loading its pages.']]);
-    expect(a.catalogue().waiting).toEqual([{ point: 'absent/panel', offer: 'peer/away', label: 'Away', state: 'waiting', sentence: 'Peer › Away is waiting for absent to declare panel.' }]);
+    expect(a.catalogue().waiting).toEqual([{ point: 'absent/panel', offer: 'peer/away', label: 'Away', state: 'waiting', sentence: 'Peer › Away is waiting for absent to declare panel.', brief: { problem: 'It is waiting for the owner to declare panel.' } }]);
     a.setOrdinaryReady('owner', true);
     expect(states(entriesOf(a))).toEqual([['peer/detail', 'active']]);
     a.dispose();

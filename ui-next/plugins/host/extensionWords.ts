@@ -1,0 +1,66 @@
+import type { StatusRole } from '@omniviewdev/kit';
+import type { ExtensionState } from './extensionAuthority';
+import type { OfferAction, PointKind, PointPlacement } from './extensionDeclarations';
+
+// The host's words for what the extension system has: where a point puts what is offered to it, what it accepts, and the states of an extension. The Extensions page, the slot overlay and the Plugins page say them, and
+// know no plugin: a plugin's own words (its name, a label) are drawn through the host's text gate where the authority makes them.
+
+/** What a place that plugins may extend is, as a person reads it: the host's closed set of placements. */
+export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
+  'detail-tab': 'Detail tab',
+  'overview-section': 'Overview section',
+  'context-menu': 'Menu',
+  sidebar: 'Sidebar view',
+};
+
+/** What a point accepts: the host's closed set of kinds. */
+export const KIND_WORD: Readonly<Record<PointKind, string>> = {
+  section: 'Section',
+  view: 'View',
+  menu: 'Menu item',
+};
+
+/** The state of an extension, in a word. */
+export const STATE_WORD: Readonly<Record<ExtensionState, string>> = {
+  active: 'Active',
+  waiting: 'Waiting',
+  refused: 'Refused',
+  failed: 'Failed',
+  off: 'Off',
+  over: 'Over the limit',
+};
+
+/** The kit's role for each state, so that a state is never colour alone: well, on its way (an owner or a point that is not there yet), refused or failed, turned off by a person, or left out by a limit. */
+export const STATE_ROLE: Readonly<Record<ExtensionState, StatusRole>> = {
+  active: 'healthy',
+  waiting: 'info',
+  refused: 'error',
+  failed: 'error',
+  off: 'stopped',
+  over: 'attention',
+};
+
+/** The states in the order a person asks about them: what is not showing, and why, before what is. */
+export const STATES: readonly ExtensionState[] = ['failed', 'refused', 'waiting', 'over', 'off', 'active'];
+
+/** The first characters of a generation token: enough to tell two loads of a plugin apart on screen. */
+export const shortGeneration = (generation: string): string => generation.slice(0, 8);
+
+/** A time in whole milliseconds, with the unit. */
+export const milliseconds = (ms: number): string => `${String(ms)} ms`;
+
+/** What a menu item does when it is chosen, as a phrase that follows its kind: the host asks first for a command that declares a confirmation, and says when that question is a destructive one. */
+export function actionWord(action: OfferAction): string {
+  switch (action.kind) {
+    case 'info':
+      return 'shows information';
+    case 'openView':
+      return 'opens a view';
+    case 'command':
+      return `runs a command${action.confirm === undefined ? '' : action.confirm.destructive ? ', asks first (destructive)' : ', asks first'}`;
+  }
+}
+
+/** What a point gives to what is added to it and what it reads, in one line: the Extensions page and the Plugins page say it the same way. */
+export const factsLine = (fields: readonly string[], read: string | undefined): string =>
+  [fields.length === 0 ? 'No facts' : `Facts: ${fields.join(', ')}`, read === undefined ? undefined : `Read: ${read}`].filter((part) => part !== undefined).join(' · ');
