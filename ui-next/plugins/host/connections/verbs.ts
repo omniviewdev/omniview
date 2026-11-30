@@ -16,8 +16,8 @@ import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './w
 // A STOP AND A REMOVAL ASK FIRST, and the host asks (`questions.ts`): the dialog names the connection and, for a stop, how many tabs and sessions of it are open. A verb that would be refused is refused before it asks, and when the person says
 // yes the operation runs, holding the connection, inside the dialog.
 //
-// A RENAME HOLDS NOTHING and asks nothing: the name is the person's text, which the host admits (`RenameConnection` says why it does not in a sentence of its own, which the page is told as it is), keeps for the connection and tells every window of by the plugin's
-// sync event. It changes nothing a start, a check or a stop depends on, so it runs beside them; the verb reads the list again before it answers, so the page that asked finds its own view saying the name.
+// A RENAME HOLDS NOTHING and asks nothing: the host admits the name (or says why not, and the page is told its sentence), keeps it and tells every window by the plugin's sync event. It changes nothing a start, a check or a stop depends on, so it runs beside them.
+// The verb answers once the list was read again, so the page that asked finds its view saying the name: that takes as long as the read does, and a read that fails leaves the view as it was.
 
 export type ConnectionVerbs = {
   /** Starts the connection and opens nothing; answers when it is connected (a connection that is connected is already). */
@@ -28,7 +28,7 @@ export type ConnectionVerbs = {
   readonly disconnect: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, and then removes the connection from the plugin's list. */
   readonly remove: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
-  /** Gives the connection the name a person typed, or the source's own name back when `name` is empty, and answers once this window's list says it; the host's sentence when it refuses. */
+  /** Gives the connection the name a person typed, or the source's own name back when `name` is empty, and answers once the list was read again; the host's sentence when it refuses. */
   readonly rename: (plugin: string, key: string, name: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the plugin's backend to load its connections again, and reads the list. Never rejects. */
   readonly refresh: (plugin: string) => Promise<void>;

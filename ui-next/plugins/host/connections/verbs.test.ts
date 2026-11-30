@@ -258,6 +258,33 @@ describe('rename', () => {
     expect(store.getSnapshot().connections[0]?.name).toBe('north');
   });
 
+  it('answers once the list was read again and not before, and answers ok all the same when that read fails: the host kept the name and the view is what it was', async () => {
+    const { api, store, verbs } = await build();
+    const read = Promise.withResolvers<{ acme: StateRecord[] }>();
+    api.states.mockReturnValueOnce(read.promise);
+    api.rename.mockResolvedValueOnce(undefined);
+    let isAnswered = false;
+
+    const answer = verbs.rename('acme', 'north', 'North prod').then((result) => {
+      isAnswered = true;
+      return result;
+    });
+    await vi.waitFor(() => {
+      expect(api.states).toHaveBeenCalledTimes(2);
+    });
+    expect(isAnswered).toBe(false);
+
+    read.resolve({ acme: [{ connection: { id: 'north', name: 'North prod' }, readiness: 'CONNECTED' }, record('south', 'DISCONNECTED')] });
+    await expect(answer).resolves.toEqual({ ok: true });
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+
+    api.rename.mockResolvedValueOnce(undefined);
+    api.states.mockRejectedValueOnce(new Error('the host is gone'));
+    await expect(verbs.rename('acme', 'north', 'North')).resolves.toEqual({ ok: true });
+    expect(store.getSnapshot()).toMatchObject({ failed: true });
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+  });
+
   it('does not answer from a read that began before the rename: that read is not shared, the list the page waits for saw the name, and the older answer, when it comes, takes nothing back', async () => {
     const { api, store, verbs, list } = await build();
     const old = Promise.withResolvers<{ acme: StateRecord[] }>();
