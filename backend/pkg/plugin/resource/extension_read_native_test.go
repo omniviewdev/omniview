@@ -21,17 +21,25 @@ const (
 	brokerRootType       = "native::Object"
 	brokerRelatedType    = "native::Related"
 	brokerRestrictedType = "native::Restricted"
+	brokerSiblingType    = "native::Sibling"
 )
 
 // The fixture replaces only the plugin process and Wails window, not source
 // membership, native root admission, per-object policy, or the selected broker.
 type brokerOwner struct {
 	*scriptedSourceProvider
-	families      []string
-	read          func(context.Context, extensionread.Request) (extensionread.Page, error)
+	families []string
+	read     func(context.Context, extensionread.Request) (extensionread.Page, error)
+	// getHook answers a lookup itself when it reports handled; every other Get takes the default record.
+	getHook       func(context.Context, resourcev2.GetRequest) (record resourcev2.Record, handled bool, err error)
 	calls         atomic.Int32
 	lookups       atomic.Int32
 	deniedLookups atomic.Int32
+	gets          map[string]*atomic.Int32 // Gets served for each family, the selected root's included.
+}
+
+func (b *brokerOwner) getsOf(typ string) int {
+	return int(b.gets[typ].Load())
 }
 
 func (b *brokerOwner) RelatedSourcesV1(context.Context, extensionread.Request) ([]string, error) {
@@ -55,11 +63,15 @@ func newCitationBroker(requester string) *brokerOwner {
 	provider := &brokerOwner{
 		scriptedSourceProvider: &scriptedSourceProvider{mockProvider: &mockProvider{}, opens: make(chan scriptedSourceOpen, 1)},
 		families:               []string{brokerRootType, brokerRelatedType, brokerRestrictedType},
+		gets:                   make(map[string]*atomic.Int32),
+	}
+	for _, typ := range []string{brokerRootType, brokerRelatedType, brokerRestrictedType, brokerSiblingType} {
+		provider.gets[typ] = new(atomic.Int32)
 	}
 	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog(brokerOwnerID, brokerRootType)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
-		for _, typ := range []string{brokerRelatedType, brokerRestrictedType} {
+		for _, typ := range []string{brokerRelatedType, brokerRestrictedType, brokerSiblingType} {
 			catalog.Types = append(catalog.Types, canonicalTestCatalog(brokerOwnerID, typ).Types[0])
 		}
 		for i := range catalog.Types {
@@ -67,8 +79,14 @@ func newCitationBroker(requester string) *brokerOwner {
 		}
 		return catalog, nil
 	}
-	provider.GetFunc = func(_ context.Context, get resourcev2.GetRequest) (resourcev2.Record, error) {
+	provider.GetFunc = func(ctx context.Context, get resourcev2.GetRequest) (resourcev2.Record, error) {
 		a := get.Reference.Address
+		provider.gets[a.Type].Add(1)
+		if provider.getHook != nil {
+			if record, handled, err := provider.getHook(ctx, get); handled {
+				return record, err
+			}
+		}
 		if a.ID == "secret" {
 			provider.deniedLookups.Add(1)
 		}
@@ -107,29 +125,44 @@ func newCitationBroker(requester string) *brokerOwner {
 	return provider
 }
 
-func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCitations(t *testing.T) {
+// brokerFixture is the host side of a related read: a real controller and window realm, a source view that attests the
+// selected root, and the read service. Only the plugin process and the Wails window are replaced.
+type brokerFixture struct {
+	t          *testing.T
+	ctrl       *controller
+	caller     func(id uint, client string) context.Context
+	window     context.Context
+	policy     *brokerScope
+	deniedRoot atomic.Bool
+	provider   *brokerOwner
+	service    *ExtensionReadService
+	key        extensionread.Binding
+	proof      ExtensionRootProof
+}
+
+func newBrokerFixture(t *testing.T) *brokerFixture {
+	t.Helper()
 	ctrl, emitted := newTestControllerWithEmitter(t)
 	realm := invocation.NewWindowRealm(nil)
-	caller := func(id uint, client string) context.Context {
+	f := &brokerFixture{t: t, ctrl: ctrl, policy: &brokerScope{}}
+	f.caller = func(id uint, client string) context.Context {
 		return context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: id, client: client})
 	}
-	window := caller(1, "page-one")
-	ctx := realm.Context(window)
+	f.window = f.caller(1, "page-one")
+	ctx := realm.Context(f.window)
 	trusted, err := invocation.NewBoundary(nil).Admit(ctx, "fixture", invocation.Target{})
 	require.NoError(t, err)
 	actor, ok := invocation.FromContext(trusted)
 	require.True(t, ok)
-	var deniedRoot atomic.Bool
-	policy := &brokerScope{}
-	policy.AuthorizeFunc = func(p invocation.Principal, op string, target invocation.Target) error {
-		if p.Origin() != invocation.TrustedUI || (op == "resource.Get" && ((!policy.all.Load() && target.Object == "secret") || (deniedRoot.Load() && target.ResourceType == brokerRootType))) || (op == "resource.Enumerate" && target.ResourceType == brokerRestrictedType) {
+	f.policy.AuthorizeFunc = func(p invocation.Principal, op string, target invocation.Target) error {
+		if p.Origin() != invocation.TrustedUI || (op == "resource.Get" && ((!f.policy.all.Load() && target.Object == "secret") || (f.deniedRoot.Load() && target.ResourceType == brokerRootType))) || (op == "resource.Enumerate" && target.ResourceType == brokerRestrictedType) {
 			return errors.New("private denial reason")
 		}
 		return nil
 	}
-	ctrl.boundary = invocation.NewBoundary(policy)
-	provider := newCitationBroker(actor.Principal().Owner())
-	registerMockPlugin(ctrl, brokerOwnerID, provider)
+	ctrl.boundary = invocation.NewBoundary(f.policy)
+	f.provider = newCitationBroker(actor.Principal().Owner())
+	registerMockPlugin(ctrl, brokerOwnerID, f.provider)
 	route := resourcev2.AccessRoute{Connection: "west"}
 	resolved, err := ctrl.ResolveTarget(ctx, brokerOwnerID, ResolveTargetRequest{Route: route, Type: brokerRootType, Scope: resourcev2.QueryScope{}, Representation: "native"})
 	require.NoError(t, err)
@@ -137,7 +170,7 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ctrl.CloseSourceView(ctx, brokerOwnerID, view.ViewID) })
 	require.NoError(t, ctrl.SyncSourceView(ctx, brokerOwnerID, view.ViewID))
-	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	open := sourceNextOpen(t, f.provider.scriptedSourceProvider)
 	record := sourceTestRecord(resolved.Target, "selected", "native-uid")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
@@ -145,16 +178,30 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	waitSourceView(t, emitted, view.Topic, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
-	key := extensionread.Binding{Point: brokerOwnerID + "/tabs", Offer: "peer/body", Read: "read-pin"}
-	proof := ExtensionRootProof{Owner: brokerOwnerID, Connection: route.Connection, ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: snapshot.Records[0].Key, Reference: snapshot.Records[0].Record.Reference}
-	service := NewExtensionReadService(ctrl, realm, ctrl.boundary, func(binding extensionread.Binding) (extensionread.Contract, bool) {
-		return extensionread.Contract{Operation: brokerOwnerID + "/links@1", Row: map[string]string{"label": "string"}, OwnerLife: context.Background(), ContributorLife: context.Background()}, binding == key
+	f.key = extensionread.Binding{Point: brokerOwnerID + "/tabs", Offer: "peer/body", Read: "read-pin"}
+	f.proof = ExtensionRootProof{Owner: brokerOwnerID, Connection: route.Connection, ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: snapshot.Records[0].Key, Reference: snapshot.Records[0].Record.Reference}
+	f.service = NewExtensionReadService(ctrl, realm, ctrl.boundary, func(binding extensionread.Binding) (extensionread.Contract, bool) {
+		return extensionread.Contract{Operation: brokerOwnerID + "/links@1", Row: map[string]string{"label": "string"}, OwnerLife: context.Background(), ContributorLife: context.Background()}, binding == f.key
 	})
-	run := func(ctx context.Context, binding extensionread.Binding, root ExtensionRootProof) ExtensionReadResult {
-		data, encodeErr := json.Marshal(extensionReadRequest{Binding: binding, Root: root})
-		require.NoError(t, encodeErr)
-		return service.ReadRelatedV1(ctx, string(data))
-	}
+	return f
+}
+
+func (f *brokerFixture) run(ctx context.Context, binding extensionread.Binding, root ExtensionRootProof) ExtensionReadResult {
+	data, err := json.Marshal(extensionReadRequest{Binding: binding, Root: root})
+	require.NoError(f.t, err)
+	return f.service.ReadRelatedV1(ctx, string(data))
+}
+
+// read is the selected root's own read, from the window that selected it.
+func (f *brokerFixture) read() ExtensionReadResult {
+	return f.run(f.window, f.key, f.proof)
+}
+
+func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCitations(t *testing.T) {
+	fixture := newBrokerFixture(t)
+	window, caller, policy, provider, service := fixture.window, fixture.caller, fixture.policy, fixture.provider, fixture.service
+	key, proof, run := fixture.key, fixture.proof, fixture.run
+	deniedRoot := &fixture.deniedRoot
 	for _, forged := range []context.Context{context.Background(), caller(2, "other-page"), caller(1, "reconnected-page")} {
 		require.Equal(t, ExtensionReadResult{State: "unavailable"}, run(forged, key, proof))
 	}
