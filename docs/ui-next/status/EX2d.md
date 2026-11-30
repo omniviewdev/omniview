@@ -17,6 +17,7 @@ pnpm and Go read the same tarball differently, and a difference is a way to show
 - **Lock records are dropped, not re-keyed**: a `file:` override is read from the feature root, so the composition re-writes it by its path from there and compares the integrity pnpm records with the one it checked.
 - **The kit is a target only under `OMNIVIEW_UI=next`.** A host-name tarball with no lock evidence is refused (it was accepted by a managed-name shortcut). A tarball override for a target is dropped, not refused.
 - **The oracle accepts one `file:` dependency:** a tarball's dependency on another vendored tarball of the same plan, at exactly the path that was checked (two contract packages chain through the feature's override of the second).
+- **Also found with the real pnpm 12.14.0** (and so written into the rules in `development-workspaces.md`): a specifier without a protocol (`./x`, `../d`, `/abs`, `vendor/../x`, `a/b/c`) is installed from that path, so the composition requires a registry version, range or tag; a `file:` override is read from the **feature root**, not the importer; the lock spells a vendored path twice (the importer's `specifier` from the importer's directory and the record's `version` from the lock's directory), and for a member of the importer's own workspace the two differ.
 
 ## Residual risks
 
