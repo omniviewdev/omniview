@@ -225,6 +225,14 @@ function Settings({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Show the logs
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'settings', params: { tab: 'metrics' } }, { newTab: true });
+        }}
+      >
+        Open this page in a new tab
+      </button>
       <Link to={{ page: 'settings', params: { connection: SOUTH } }}>Show south</Link>
     </section>
   );
@@ -694,6 +702,14 @@ describe('a custom page that opens another page of its plugin and its page of Se
     await user.click(await screen.findByRole('button', { name: 'Open settings' }));
 
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('opens a page of a connection in the connection the calling page is read in', async () => {
+    const { user } = mount(entry(true), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    await user.click(await screen.findByRole('button', { name: 'Open this page in a new tab' }));
+
+    expect(await screen.findByText('Tab: metrics')).toBeInTheDocument();
+    expect(faces()).toHaveLength(2);
   });
 });
 

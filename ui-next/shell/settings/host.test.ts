@@ -69,16 +69,17 @@ describe('where there are native windows', () => {
     expect(openWindow).toHaveBeenNthCalledWith(2, undefined);
   });
 
-  it('leaves the person with the sheet when the host cannot show its window, and says why', async () => {
+  it('leaves the person with the sheet, on the page that was asked for, when the host cannot show its window, and says why', async () => {
     const { module } = moduleOf();
     const load = vi.fn(async () => module);
     const failure = new Error('no window');
     const onError = vi.fn();
     const control = createSettingsControl({ load, openWindow: async () => Promise.reject(failure), onError });
-    control.open();
+    control.open('/settings?section=plugins&plugin=acme');
     await flush();
     expect(onError).toHaveBeenCalledWith(failure);
     expect(control.getSnapshot().open).toBe(true);
+    expect(control.page.get()).toBe('plugin/acme');
   });
 
   it('is a sheet where there is no window to ask', () => {
