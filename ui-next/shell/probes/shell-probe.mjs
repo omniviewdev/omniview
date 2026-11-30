@@ -9,8 +9,9 @@
 //   MATERIALS_ONLY=1          probe just the real host's surface paints and accessibility override
 //   AXE=<path to axe.min.js>   also run axe-core over every case (default: the kit's own axe-core)
 //   SHOTS=<dir>                write a screenshot per engine and viewport
-//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone, in Chromium at 1440 x 900, clean and with one fault planted, which the
-//                              assertion the control is named for must see and no other (exit 0 detected, 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it); ASSERTION_OFF=says takes that assertion out: NOT DETECTED
+//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
+//                              default: AGENTS rule 25), which the assertion the control is named for must see and no other (exit 0 detected in every engine; else the first engine's 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it);
+//                              ASSERTION_OFF=says takes that assertion out: NOT DETECTED in every engine
 //   REPORT=<file>              write the full report as JSON
 //
 // What it checks, per engine and viewport (the mock's reference is mock-shell.json, made by mock-measure.mjs):
@@ -355,9 +356,14 @@ const inspecting = (browser, engine) => ({
   },
 });
 
-// A negative control runs the section of the right region alone, clean and planted, and ends the run (inspector-checks.mjs).
+// A negative control runs the section of the right region alone, clean and planted, in each engine asked for, and ends the run (inspector-checks.mjs). Every engine says its verdict; the exit code is the first that is not 0.
 if (CONTROL !== '') {
-  const code = await runControl({ name: CONTROL, launch, origin: origins.fixture });
+  let code = 0;
+  for (const engineName of engineNames) {
+    const verdict = await runControl({ name: CONTROL, engine: engineName, launch, origin: origins.fixture });
+    code = code === 0 ? verdict : code;
+  }
+
   fixture.server.close();
   process.exit(code);
 }

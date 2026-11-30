@@ -216,9 +216,9 @@ async function readViewport({ page, errors, at, fail, record = () => undefined, 
 }
 
 /**
- * The negative controls: one fault of the page for each, which the assertion it is named for (`says`) must see and no other assertion may. A control is run clean and planted (Chromium, 1440 x 900): detected (exit 0)
- * when the clean run is silent for `says`, the planted run trips it, and nothing else fails that did not fail clean; 1 NOT DETECTED; 2 it trips another assertion; 3 the clean run already trips it.
- * ASSERTION_OFF=says takes the control's own assertion out (a regular expression takes out another): the control must then print NOT DETECTED.
+ * The negative controls: one fault of the page for each, which the assertion it is named for (`says`) must see and no other assertion may. A control is run clean and planted in ONE engine (`runControl`, 1440 x 900; the shell probe
+ * runs it in each engine it is asked for, both by default, AGENTS rule 25): detected (exit 0) when the clean run is silent for `says`, the planted run trips it, and nothing else fails that did not fail clean; 1 NOT DETECTED; 2 it trips
+ * another assertion; 3 the clean run already trips it. ASSERTION_OFF=says takes the control's own assertion out (a regular expression takes out another): the control must then print NOT DETECTED.
  */
 export const CONTROLS = {
   'inspector-overlay': {
@@ -235,15 +235,15 @@ export const CONTROLS = {
   },
 };
 
-export async function runControl({ name, launch, origin, axe }) {
+export async function runControl({ name, engine, launch, origin, axe }) {
   const { says, plant, fault } = CONTROLS[name];
   const off = process.env.ASSERTION_OFF === 'says' ? says : process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
   const results = {};
   for (const [label, planted] of [['clean', undefined], ['planted', plant]]) {
     const lines = [];
-    const browser = await launch('chromium');
+    const browser = await launch(engine);
     try {
-      await inspectorSection({ browser, engine: 'chromium', origin, axe, plant: planted, viewports: { '1440x900': NATIVE_VIEWPORTS['1440x900'] }, fail: (where, what) => lines.push(`${where}: ${what}`) });
+      await inspectorSection({ browser, engine, origin, axe, plant: planted, viewports: { '1440x900': NATIVE_VIEWPORTS['1440x900'] }, fail: (where, what) => lines.push(`${where}: ${what}`) });
     } finally {
       await browser.close();
     }
@@ -253,23 +253,23 @@ export async function runControl({ name, launch, origin, axe }) {
 
   const trips = (lines) => lines.filter((line) => says.test(line));
   const strays = results.planted.filter((line) => !says.test(line) && !results.clean.includes(line));
-  console.log(`\ncontrol ${name} (${fault}):\n  clean:   ${results.clean.length} failures, ${trips(results.clean).length} of the control's assertion\n  planted: ${results.planted.length} failures, ${trips(results.planted).length} of the control's assertion, ${strays.length} others that are new`);
+  console.log(`\ncontrol ${name} in ${engine} (${fault}):\n  clean:   ${results.clean.length} failures, ${trips(results.clean).length} of the control's assertion\n  planted: ${results.planted.length} failures, ${trips(results.planted).length} of the control's assertion, ${strays.length} others that are new`);
   console.log(`its assertion, to remove with ASSERTION_OFF: ${says.source}  (ASSERTION_OFF=says does it)`);
   if (trips(results.clean).length > 0) {
-    console.log(`INVALID: ${name}: the clean run already trips ${says.source}, so the control proves nothing: ${trips(results.clean)[0]}`);
+    console.log(`INVALID: ${name} in ${engine}: the clean run already trips ${says.source}, so the control proves nothing: ${trips(results.clean)[0]}`);
     return 3;
   }
 
   if (strays.length > 0) {
-    console.log(`INVALID: ${name} trips assertions it is not named for: ${strays.slice(0, 3).join(' | ')}`);
+    console.log(`INVALID: ${name} in ${engine} trips assertions it is not named for: ${strays.slice(0, 3).join(' | ')}`);
     return 2;
   }
 
   if (trips(results.planted).length === 0) {
-    console.log(`NOT DETECTED: ${name} (${fault})`);
+    console.log(`NOT DETECTED: ${name} in ${engine} (${fault})`);
     return 1;
   }
 
-  console.log(`detected: ${name}: ${trips(results.planted)[0]}`);
+  console.log(`detected: ${name} in ${engine}: ${trips(results.planted)[0]}`);
   return 0;
 }

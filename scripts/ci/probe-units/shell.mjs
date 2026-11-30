@@ -13,7 +13,8 @@ export const units = [
 
   // The negative controls of the right region (inspector-checks.mjs), each a fault planted in the loaded page and seen by the assertion it is named for and by no other (exit 0 detected, 1 NOT DETECTED, 2 another assertion trips,
   // 3 the clean run trips it; ASSERTION_OFF=says takes the control's own assertion out and it must print NOT DETECTED): `inspector-overlay` (the region lies over the page's right edge and the page keeps its width: `inspector.beside`)
-  // and `inspector-unfocused` (the focus is taken out of the region as soon as it is drawn: `inspector.focus`). Chromium at 1440 x 900, the section of the right region only.
+  // and `inspector-unfocused` (the focus is taken out of the region as soon as it is drawn: `inspector.focus`). The section of the right region only, at 1440 x 900, in WebKit AND Chromium (AGENTS rule 25): one process for each control
+  // runs both engines, says each engine's verdict and exits with the first that is not 0. `seconds` is an estimate (about 5 s measured on a laptop with the shared build): set it from the first nightly run's shard summary.
   {
     id: 'shell-controls',
     name: 'Probe that the shell probe sees a right region that overlays the page and one that does not take the focus',
