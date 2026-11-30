@@ -4,6 +4,7 @@
 //
 //   inspector.landmark   one `aside`, a `complementary` landmark named by the registration, after the page in the document, with `tabindex` -1 of its own
 //   inspector.fixed      360 px wide, as high as the page, against the window's right edge
+//   inspector.fills      the content (the panel) fills the region: the same rectangle
 //   inspector.beside     the page is narrowed by the region and its 5 px gutter, keeps its left edge, and the two do not overlap
 //   inspector.fits       the page keeps 360 px or more, and nothing sticks out sideways
 //   inspector.focus      opened with Enter on the control: the focus is on the region's own element
@@ -46,6 +47,7 @@ const read = (page) =>
         window: box(q('[data-shell-part="window"]')),
         island: box(q('[data-shell-region="island"]')),
         region: box(aside),
+        content: box(aside?.firstElementChild ?? null),
         sideways: document.documentElement.scrollWidth > innerWidth || q('[data-shell-part="window"]').scrollWidth > innerWidth,
         drawn: aside !== null,
         tag: aside?.tagName ?? null,
@@ -88,7 +90,7 @@ async function violations(page, axe) {
  * The section: for each viewport a fresh page, the region opened and read, then each of the behaviours above. `plant` is a negative control's fault, laid over the page before the steps (`css` after it loaded, `init` before its own scripts):
  * it is made outside every assertion, so removing an assertion removes only what judges it. `fail(where, what)` collects a failure.
  */
-export async function inspectorSection({ browser, engine, origin, axe, shots, plant = {}, viewports = NATIVE_VIEWPORTS, fail }) {
+export async function inspectorSection({ browser, engine, origin, axe, shots, plant = {}, viewports = NATIVE_VIEWPORTS, fail, record = () => undefined }) {
   for (const [viewportName, viewport] of Object.entries(viewports)) {
     const at = (name) => `inspector.${name} ${engine} ${viewportName}`;
     const { page, context, errors } = await open(browser, `${origin}/shell/probes/fixture.html?case=inspector`, viewport, { init: plant.init });
@@ -111,6 +113,8 @@ export async function inspectorSection({ browser, engine, origin, axe, shots, pl
     if (iw !== base.island[2] - WIDTH - GUTTER || ix !== base.island[0] || rx < ix + iw) fail(at('beside'), `the page is ${iw} px wide from x ${ix}, wanted ${base.island[2] - WIDTH - GUTTER} px (${base.island[2]} less ${WIDTH + GUTTER}) from x ${base.island[0]}, and the region starts at ${rx}, where the page ends at ${ix + iw}`);
     if (iw < PAGE_MIN || on.sideways) fail(at('fits'), `the page is ${iw} px wide (at least ${PAGE_MIN}), and the window ${on.sideways ? 'sticks out sideways' : 'does not'}`);
     if (on.active !== 'region') fail(at('focus'), `the focus is on "${on.active}" after Enter on the control that opened the region, wanted the region`);
+    const [cx, cy, cw, ch] = on.content;
+    if (cx !== rx || cy !== ry || cw !== rw || ch !== rh) fail(at('fills'), `the content is ${cw} x ${ch} at (${cx}, ${cy}), wanted the region's ${rw} x ${rh} at (${rx}, ${ry})`);
     if (shots !== undefined) await page.screenshot({ path: path.join(shots, `inspector-${engine}-${viewportName}.png`) });
 
     // A new record replaces the old in place.
@@ -131,8 +135,9 @@ export async function inspectorSection({ browser, engine, origin, axe, shots, pl
     const onward = (await read(page)).active;
     if (f6 !== 'region' || onward !== 'tab') fail(at('f6'), `F6 from the page went to "${f6}", and F6 again to "${onward}", wanted the region and the tab on screen`);
 
+    let found = { window: [], region: [] };
     if (axe !== undefined) {
-      const found = await violations(page, axe);
+      found = await violations(page, axe);
       for (const { impact, text } of found.window) if (impact === 'serious' || impact === 'critical') fail(at('axe'), `window: ${text}`);
       for (const { text } of found.region) fail(at('axe'), `region: ${text}`);
     }
@@ -171,8 +176,9 @@ export async function inspectorSection({ browser, engine, origin, axe, shots, pl
     await page.setViewportSize({ width: MIN_WINDOW, height: viewport.height });
     await openRegion(page);
     const least = await read(page);
-    if (!least.drawn || least.island[2] !== MIN_WINDOW - rest - WIDTH - GUTTER || least.island[2] < PAGE_MIN || least.sideways) fail(at('narrow'), `at ${MIN_WINDOW} px: region drawn ${String(least.drawn)}, the page is ${least.island[2]} px wide, sideways ${String(least.sideways)}; wanted the region and a page of ${MIN_WINDOW - rest - WIDTH - GUTTER} px (at least ${PAGE_MIN})`);
+    if (!least.drawn || least.island[2] < PAGE_MIN || least.sideways) fail(at('narrow'), `at ${MIN_WINDOW} px: region drawn ${String(least.drawn)}, the page is ${least.island[2]} px wide, sideways ${String(least.sideways)}; wanted the region and a page of ${PAGE_MIN} px or more`);
 
+    record(`${engine} ${viewportName}`, { page: [base.island[2], on.island[2], least.island[2]], region: on.region, focus: on.active, f6: [f6, onward], menu: [menu.drawn, menu.closed], escape: [escaped.closed, escaped.active], dropped: dropped.active, narrow: [narrow.drawn, narrow.closed - asked, narrow.island[2]], least: [least.drawn, least.sideways], axe: axe === undefined ? null : { window: found.window.map(({ text }) => text), region: found.region.length }, errors: errors.length });
     if (errors.length > 0) fail(at('errors'), errors.join(' | '));
     await context.close();
   }

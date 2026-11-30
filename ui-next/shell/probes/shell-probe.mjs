@@ -45,7 +45,7 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 const failures = [];
-const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, a11y: {}, notes: [] };
+const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, a11y: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 /** The frame with every region, in the words of the mock's reference screen (`?case=injected`: `open` injects them): the shell's one subject, compared with the mock. */
@@ -341,6 +341,19 @@ async function a11y(browser, engine, origins, axe) {
 const fixture = await serveFixtures(buildFixtures());
 const origins = { fixture: fixture.origin };
 const axe = materialsOnly ? null : readFileSync(AXE, 'utf8');
+/** What the section of the right region is given: it reads with real keys and says what it read, which is also in the report. */
+const inspecting = (browser, engine) => ({
+  browser,
+  engine,
+  origin: origins.fixture,
+  axe: axe ?? undefined,
+  shots: SHOTS,
+  fail,
+  record: (key, value) => {
+    report.inspector[key] = value;
+    console.log(`inspector ${key}: ${JSON.stringify(value)}`);
+  },
+});
 
 // A negative control runs the section of the right region alone, clean and planted, and ends the run (inspector-checks.mjs).
 if (CONTROL !== '') {
@@ -352,7 +365,7 @@ if (CONTROL !== '') {
 for (const engineName of engineNames) {
   const browser = await launch(engineName);
   if (process.env.ONLY === 'inspector') {
-    await inspectorSection({ browser, engine: engineName, origin: origins.fixture, axe: axe ?? undefined, shots: SHOTS, fail });
+    await inspectorSection(inspecting(browser, engineName));
     await browser.close();
     continue;
   }
@@ -371,7 +384,7 @@ for (const engineName of engineNames) {
   await states(browser, engineName, origins);
   await keyboard(browser, engineName, origins);
   await variants(browser, engineName, origins);
-  await inspectorSection({ browser, engine: engineName, origin: origins.fixture, axe: axe ?? undefined, shots: SHOTS, fail });
+  await inspectorSection(inspecting(browser, engineName));
   if (axe) await a11y(browser, engineName, origins, axe);
   await browser.close();
   console.log(engineName, 'done');

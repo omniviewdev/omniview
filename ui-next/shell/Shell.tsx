@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import { createTreeMemory } from './core/tree';
+import { Inspector } from './Inspector';
 import { NoticesProvider } from './notices/context';
 import type { NoticesBindings } from './notices/host';
 import { Toasts } from './notices/Toasts';
@@ -26,6 +27,7 @@ import { TabsProvider } from './tabs/context';
 import { PageHost, type PageTab } from './tabs/PageHost';
 import { useTabChords } from './tabs/useTabChords';
 import { TopRow } from './TopRow';
+import { useInspectorRoom } from './useInspectorRoom';
 import { useRegionKeys } from './useRegionKeys';
 
 export type ShellProps = {
@@ -87,7 +89,7 @@ export type ShellProps = {
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
 export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings }: ShellProps) {
-  const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false } = registration;
+  const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
   const panelId = `${ids}-panel`;
@@ -95,7 +97,10 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   const [platform] = useState(() => platformOf(navigator));
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
-  useRegionKeys(root);
+  // The right region needs the window to be wide enough; when it is not, the owner is asked to close it (useInspectorRoom). Escape from inside it is that owner's close (useRegionKeys).
+  const room = useInspectorRoom(inspector);
+  const drawn = room ? inspector : undefined;
+  useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store);
   useTabChords(tabs, onCloseWindow);
 
@@ -105,7 +110,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
     <TabsProvider store={tabs}>
       <div ref={root} className={styles.window} data-shell-part="window">
         <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} />
-        <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined}>
+        <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} /> : null}
           <main className={styles.island} data-shell-region="island" data-split={layout === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
@@ -113,6 +118,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
                 scrolls from the keyboard. A pane scrolls nothing here: its own region is the stop. */}
             <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout === 'split' ? 'pane' : layout} prefix={prefix} panelId={panelId} />
           </main>
+          {drawn === undefined ? null : <Inspector inspector={drawn} />}
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
         <StatusBar platform={platform} />

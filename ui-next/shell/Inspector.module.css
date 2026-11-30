@@ -1,0 +1,18 @@
+/* The right region (LH4b): an island like the sidebar's, in the frame's last track (Shell.module.css holds the track: 360 px and the 5 px gutter before it). It draws none of its content: the kit's InspectorPanel fills the box. */
+@layer ov.shell {
+  .inspector {
+    grid-column: 6;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-content);
+  }
+
+  /* As the page island: a region that takes the focus from a program is a target and not a control, so it paints no ring (the mock's `.sheet[tabindex='-1']:focus { outline: 0 }`). */
+  .inspector:focus-visible {
+    outline: 0;
+  }
+}

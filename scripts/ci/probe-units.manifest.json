@@ -435,7 +435,10 @@
   },
   "ui-next/shell/probes/shell-probe.mjs": {
     "probe": true,
-    "controls": []
+    "controls": [
+      "inspector-overlay",
+      "inspector-unfocused"
+    ]
   },
   "ui-next/shell/probes/strip-probe.mjs": {
     "probe": true,
