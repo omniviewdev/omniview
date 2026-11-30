@@ -211,6 +211,11 @@
 //      The owner's lobby also shows a QUICK VIEW (LH4c; the fixture's `Lobby`, `context.inspector.show`): "Inspect" draws a record in the window's right region, beside the page (the region named by the record's title: its heading, three rows with a Copy control named for the second, the primary command and More actions), the primary runs the page's own callback, More actions is the lobby's own menu with the contributor's
 //      information item after it, "Inspect another" replaces the record in place (the same region, the focus where it was), Escape inside the region closes it and calls the record's `onClose` and the focus returns to the control, and a page that goes to another page of the plugin drops it. Controls: `inspect-shows`, `inspect-beside`, `inspect-primary`, `inspect-menu`, `inspect-replaces`, `inspect-focus-stays`, `inspect-closes`, `inspect-returns`, `inspect-dropped`.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
+//   y  a person's own name for a connection (LH3b), on a host of its own whose plugin is the connections fixture written with its landing (`writeConnectionsPlugin(…, { landing: true })`): a custom page, read in no connection, that lists the plugin's two connections as cards, each with a `Rename…` that opens a plain text field of the PAGE's own (the host has no
+//      rename dialog) and sends the text to `context.connections.rename`. With four tabs open (the landing, the connection's Overview, its Items opened in the background and never drawn, and Home) and a second window on Home, the connected `north` is named "North prod": the page's own list, each tab of the connection, the palette's rows, the lane and its picker, the status bar, Home's row in both
+//      windows with no reload, the heading and the rows of the plugin's own pages (they read the name the host gives them) and the host's own list say it, and the connection is still connected. A name the host does not accept (one with a bidirectional control, one of 121 characters) is answered with the host's own sentence and changes nothing anywhere (RUNTIME_ALLOW: those two calls are the only
+//      refusals the phase allows). A reload brings the tabs back saying the name; the source says another description and other data (the fixture's file `connections`, and the page's own Refresh) and the name stays while the data follows; so does a stop and a start of the host over the same state root. An empty name gives the source's own name back, everywhere.
+//      SEAM_CONTROL=rename runs y alone with every control of RENAME_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
 //   is expected in). SEAM_CONTROL=runtime-4xx plants one 422 in a clean page and passes when the phase's assertion saw it; SEAM_REMOVE=runtime-4xx leaves that assertion out, and the planted 422 must then pass undetected
@@ -594,6 +599,18 @@ const EXTENSIONS_CONTROLS = {
   'presses-kept': /after the page is loaded again the owner's lobby still says 1: the count is in the host's store and not in the page/,
   'presses-follow': /a second window follows a press made in the first with no reload: it says 2 and is the page that was never loaded again/,
 };
+// The negative controls of scenario y, a person's own name for a connection (LH3b). As in n to x each is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. A perturbation is a fault planted in what the assertion reads and never in the product: the text of one element of the page, put through the
+// text node the page owns (`retexting`), one attribute of one element (`marking`), or, for the control that the host keeps the name across its restart, a reset of the name made with the host's own call, which is what a host that had forgotten the name would say. One run serves all six (SEAM_CONTROL=rename); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out and the
+// perturbation must then pass undetected. What a control of y is held to (EX11): its fault is MADE by its perturbation, outside the assertion that can be removed; its undo gives back what the perturbation FOUND (a text, an attribute, the name the host held before the reset), never the value the assertion
+// expects; its assertion pins the identity (the card's key, the tab's accessible name, the palette row's id) and the exact text of what it reads; and it passes just before the perturbation, fails with its words under it and passes again after the undo.
+const RENAME_CONTROLS = {
+  'rename-list': /the page's own list names the renamed connection by the name the person gave it/,
+  'rename-tab-title': /each tab of the connection, on screen and in the background, says the name the person gave it/,
+  'rename-palette': /the palette's row of the connection says the name the person gave it/,
+  'rename-refusal': /a name the host does not accept is answered with the host's own sentence/,
+  'rename-restart': /after the host is started again the host and the window still say the name the person gave the connection/,
+  'rename-reset': /an empty name gives the connection's own name back/,
+};
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -696,6 +713,7 @@ const ENDED_BY_CALL_PAGES = new WeakSet();
 const PT_GROUP = 'problems-operations';
 const PORTS_GROUP = 'ports';
 const EXTENSIONS_GROUP = 'extensions';
+const RENAME_GROUP = 'rename';
 const CONTROL = process.env.SEAM_CONTROL ?? '';
 const REMOVE = process.env.SEAM_REMOVE ?? '';
 // SEAM_ONLY=plugins-page runs scenario t alone, SEAM_ONLY=connections scenario u alone, SEAM_ONLY=problems-operations scenario v alone and SEAM_ONLY=ports scenario w alone, with no perturbation, held to the allow-list of failed requests as in a full run. SEAM_ONLY=settings-slots runs the slots part of
@@ -705,11 +723,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -729,9 +747,10 @@ for (const [table, names] of [
   ['PT_CONTROLS', Object.keys(PT_CONTROLS)],
   ['PORTS_CONTROLS', Object.keys(PORTS_CONTROLS)],
   ['EXTENSIONS_CONTROLS', Object.keys(EXTENSIONS_CONTROLS)],
+  ['RENAME_CONTROLS', Object.keys(RENAME_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP]],
+  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -777,6 +796,7 @@ const PHASE_IDS = [
   'problems-operations',
   'ports',
   'extensions',
+  'rename',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -800,6 +820,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: PT_GROUP, proves: Object.keys(PT_CONTROLS) },
     { run: PORTS_GROUP, proves: Object.keys(PORTS_CONTROLS) },
     { run: EXTENSIONS_GROUP, proves: Object.keys(EXTENSIONS_CONTROLS) },
+    { run: RENAME_GROUP, proves: Object.keys(RENAME_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -1021,6 +1042,16 @@ const RUNTIME_ALLOW = [
     phases: [EXTENSIONS_GROUP],
     reason: "scenario x's Edges tab asks, naming the OWNER's plugin, whether the owner's connection (north) is ready (EX9): the host makes the call as the contributor, whose own backend does not have that connection, so it answers CheckConnection with a 422 whose cause is the 404 `Connection was not loaded` (`omniview:resource/not-found`), and the tab says `not-found`, which is what the scenario asserts. Only that method, only asked of the contributor and for the owner's connection: the same call asked of the owner, or any other refused call, stays a failure",
     test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'CheckConnection'))},`) && failure.asked.includes(`["${EXTENSION_PEER_ID}","${EXTENSION_OWNER_CONNECTION}"]`) && failure.answered.includes('omniview:resource/not-found'),
+  },
+  {
+    phases: [RENAME_GROUP],
+    reason: "scenario y presses the connections fixture's Rename with two names the host does not accept (one with a bidirectional control, one of 121 characters): the host answers RenameConnection with a 422 whose body is its validation (`omniview:validation`, `INVALID_REQUEST`, \"Name not accepted\") and the page says the host's own sentence, which is what the scenario asserts. Only that method, only the answer of the host's validation, and only the two calls the scenario recorded as refused on purpose (REFUSED_ON_PURPOSE, by the id the runtime gave each call): a rename the host refuses for another reason (UNAVAILABLE: the plugin is restarting, the names cannot be saved), another method, or a rename the scenario did not mean to be refused stays a failure",
+    test: (failure) =>
+      failure.status === 422 &&
+      [...REFUSED_ON_PURPOSE].some((callId) => failure.asked.includes(`"call-id":"${callId}"`)) &&
+      failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.RenameConnection"`) &&
+      failure.answered.includes('omniview:validation') &&
+      failure.answered.includes('INVALID_REQUEST'),
   },
   {
     phases: [PORTS_GROUP],
@@ -16408,6 +16439,415 @@ async function checkExtensions(browser, engine, binary, work) {
   }
 }
 
+/**
+ * y. A person's own name for a connection (LH3b), on the real host, on a host of its own whose plugin is the connections fixture written with its landing (`writeConnectionsPlugin(…, { landing: true })`): a custom page, read in no connection, that lists the plugin's two connections as cards, each with a `Rename…` that opens a plain text field of the PAGE's
+ * own (the host has no rename dialog) and sends the text to `context.connections.rename`. The window has four tabs (the landing, the connection's Overview, its Items, which is opened in the background and never drawn before the rename, and Home) and a second window is on Home. `north`, which is connected, is named "North prod": the page's own list, each tab of the
+ * connection, the palette's rows, the lane and its picker, the status bar, Home's row in both windows with no reload, the heading and the rows of the plugin's own pages (they read the name the host gives them) and the host's own list say it, and the connection is still connected. A name the host does not accept (one with a bidirectional control, one of 121
+ * characters) is answered by the page with the host's own sentence and changes nothing anywhere (RUNTIME_ALLOW: the two calls the scenario makes are the only refusals the phase allows). A reload brings the tabs back saying the name; the source says another description and other data (the fixture's file `connections`, and the page's own Refresh) and the name stays while the
+ * data follows; so does a stop and a start of the host over the same state root. An empty name gives the source's own name back, everywhere. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; RENAME_CONTROLS).
+ */
+async function checkRename(browser, engine, binary, work) {
+  const dir = await mkdtemp(path.join(work, `rename-${engine}-`));
+  let host = await startHost(dir, await freePort(), undefined, async (plugins) => [await writeConnectionsPlugin(plugins, binary, { landing: true })]);
+  const { asserting: control, verdict } = withControls(RENAME_GROUP, RENAME_CONTROLS);
+  /** A control is proved in three runs of its assertion: it passes just BEFORE the perturbation (so that what fails under it is what the perturbation did), fails with ITS words under it, and passes again after the undo. SEAM_REMOVE leaves the assertion out of all three. */
+  const asserting = async (name, perturb, undo, assertion) => {
+    if ((CONTROL === RENAME_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
+    await control(name, perturb, undo, assertion);
+  };
+  const PERSON = 'North prod';
+  const SOURCE = 'north';
+  const MOVED = 'Fixture · moved';
+  const MOVED_SERVER = 'https://moved.example.com';
+  const BIDI = 'Bad\u202Ename';
+  const LONG = 'x'.repeat(121);
+  /** The host's own sentences for the two names it refuses here (`connection_names.go`): a name is one line with no invisible formatting character, and 120 characters at most. */
+  const BIDI_SENTENCE = 'A connection name is one line of text, with no tabs, line breaks or invisible formatting characters.';
+  const LONG_SENTENCE = 'A connection name is 120 characters at most.';
+  /** The tabs of the window by their accessible names, in the order of a sort: the connection's two say the name they are given. */
+  const tabsSaying = (name) => ['Home', `Items, ${name}`, 'Landing', `Overview, ${name}`];
+  const cut = /access control checks|Load failed|Failed to fetch|NetworkError|network connection was lost/i;
+  const errors = [];
+  /** The calls the pages make of the host's `RenameConnection`, in the order they were made: the id the runtime gave each and the name it carried. */
+  const calls = [];
+  const pluginDirectory = path.join(stateRoot(dir), 'plugins', CONNECTIONS_ID);
+  let page;
+  let second;
+  let mac = false;
+
+  const watching = (target, label) => {
+    PAGE_LABELS.set(target, label);
+    target.on('pageerror', (error) => errors.push(error.message));
+    target.on('request', (request) => {
+      const body = request.postData() ?? '';
+      if (!request.url().endsWith('/wails/runtime') || !body.includes(`"methodName":"${RESOURCE_SERVICE}.RenameConnection"`)) return;
+      try {
+        const { args } = JSON.parse(body);
+        calls.push({ callId: args['call-id'], name: args.args[2] });
+      } catch {
+        // not a call
+      }
+    });
+  };
+  const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
+  const tabNamed = (target, label) => strip(target).getByRole('tab', { name: label, exact: true });
+  const tabsSay = async (target) => (await strip(target).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label') ?? ''))).toSorted();
+  const island = (target) => target.locator('[data-shell-region="island"]');
+  const cardOf = (target, key) => island(target).locator(`[data-ov-part="resource-card"][data-ov-menu-key="${key}"]`);
+  /** The page's own list: the key each card is made for (it is never drawn) and the name the card says. */
+  const cardsOf = async (target) => island(target).locator('[data-ov-part="resource-card"]').evaluateAll((cards) => cards.map((card) => [card.getAttribute('data-ov-menu-key'), card.querySelector('[data-ov-part="title"]')?.textContent ?? '']));
+  /** What the page says it was answered, in its notice. */
+  const answerOf = async (target) => (await island(target).locator('[data-landing-part="answer"]').allTextContents()).map((text) => text.trim());
+  /** The rows Home draws: the name and the line under it, in the order of the names. */
+  const homeOf = async (target) =>
+    target
+      .locator('[data-home-part="connection"]')
+      .filter({ visible: true })
+      .evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('[data-ov-clip]')].map((line) => line.textContent ?? '')).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const crumbsOf = async (target) => target.getByRole('contentinfo', { name: 'Status bar' }).getByRole('navigation', { name: 'Current resource' }).getByRole('listitem').allTextContents();
+  const chip = (target, name) => target.getByRole('button', { name: `Connection: ${name}`, exact: true });
+  const palette = (target) => target.getByRole('dialog', { name: 'Search' });
+  const rowOf = (target, key) => palette(target).locator(`[data-palette-row$="|${CONNECTIONS_ID}:${key}"]`);
+  const field = (target) => target.getByLabel('New name');
+  /** What the host says of the plugin's connections: by id, the name and the readiness word. A read that overlaps a start or a stop is refused RESET_REQUIRED (restartQuery), which asks to be asked again. */
+  const hostSays = async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      const { status, text } = await tryBound(host.base, RESOURCE_SERVICE, 'GetAllConnectionStates');
+      if (status === 422 && text.includes('restartQuery') && attempt < 40) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+
+      assert.equal(status, 200, `GetAllConnectionStates was answered ${String(status)}: ${text}`);
+      return Object.fromEntries((JSON.parse(text)[CONNECTIONS_ID] ?? []).map((state) => [state.connection.id, [state.connection.name, state.readiness]]));
+    }
+  };
+  const hostNames = (north, northState, southState) => ({ [NORTH_KEY]: [north, northState], [SOUTH_KEY]: ['south', southState] });
+  const until = async (what, read, wanted) => waitUntil(what, async () => JSON.stringify(await read()) === JSON.stringify(wanted), 30_000);
+  /** The text of an element of the page put to another, through the text node the page owns (a text put in its place would leave the page's own node out of the document, and the page would go on drawing into a node nobody sees), and its undo, which gives back the text the control FOUND. */
+  const retexting = (locator, to) => {
+    let element;
+    let was;
+    const set = async (next) =>
+      element.evaluate((node, text) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let own = walker.nextNode();
+        while (own !== null && (own.nodeValue ?? '').trim() === '') own = walker.nextNode();
+        const found = own?.nodeValue ?? null;
+        if (own !== null) own.nodeValue = text;
+        return found;
+      }, next);
+    return {
+      perturb: async () => {
+        element = await locator.elementHandle();
+        was = await set(to);
+      },
+      undo: async () => {
+        await set(was);
+      },
+    };
+  };
+  /** One attribute of one element, and its undo, which gives the element the value the control FOUND (by the element itself: a selector may no longer match it). */
+  const marking = (locator, attribute, to) => {
+    let element;
+    let was = null;
+    const set = async (next) => element.evaluate((node, [name, value]) => (value === null ? node.removeAttribute(name) : node.setAttribute(name, value)), [attribute, next]);
+    return {
+      perturb: async () => {
+        element = await locator.elementHandle();
+        was = await element.getAttribute(attribute);
+        await set(to);
+      },
+      undo: async () => set(was),
+    };
+  };
+  const openPalette = async (target) => {
+    await target.keyboard.press(`${mac ? 'Meta' : 'Control'}+KeyK`);
+    await palette(target).waitFor();
+  };
+  const closePalette = async (target) => {
+    if ((await palette(target).count()) > 0) {
+      await target.keyboard.press('Escape');
+      await palette(target).waitFor({ state: 'detached', timeout: 15_000 });
+    }
+  };
+  /** The rows the palette lists for a word, by their accessible names in the order of a sort, once the list has stopped changing. The palette is left open. */
+  const paletteFor = async (target, word) => {
+    await openPalette(target);
+    await target.keyboard.type(word, { delay: 20 });
+    await rowOf(target, NORTH_KEY).waitFor({ timeout: 15_000 });
+    const read = async () => palette(target).locator('[data-palette-row]').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? '').toSorted());
+    let rows = await read();
+    for (let again = await read(); JSON.stringify(again) !== JSON.stringify(rows); again = await read()) {
+      rows = again;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+
+    return rows;
+  };
+  /** Opens the field of the north card (`New name`, the page's own) when it is closed, puts `text` in it and presses `Rename`; answers the call the press made. */
+  const pressRename = async (target, text) => {
+    if ((await field(target).count()) === 0) {
+      await cardOf(target, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
+      await field(target).waitFor();
+    }
+
+    await field(target).fill(text);
+    const asked = calls.length;
+    await target.getByRole('button', { name: 'Rename', exact: true }).click();
+    await waitUntil('the page to ask the host to rename the connection', async () => calls.length === asked + 1, 15_000);
+    return calls[asked];
+  };
+  /** What a refused name must leave as it was: the page's list, the tabs, and what the host says. */
+  const look = async (target) => ({ cards: await cardsOf(target), tabs: await tabsSay(target), host: await hostSays() });
+
+  try {
+    // The allowance for the refused names is narrow (RUNTIME_ALLOW): the answer to the calls that this scenario records as refused on purpose, a 422 of the host's validation, and nothing else. What it covers and what it does not is asked of the entry itself, with failures made for the purpose, before anything runs.
+    const refusedEntry = RUNTIME_ALLOW.find((entry) => entry.phases?.includes(RENAME_GROUP));
+    const refusedName = (callId, method = 'RenameConnection') => ({
+      status: 422,
+      asked: JSON.stringify({ object: 0, method: 0, args: { 'call-id': callId, methodName: `${RESOURCE_SERVICE}.${method}`, args: [CONNECTIONS_ID, NORTH_KEY, BIDI] } }),
+      answered: '{"message":"{\\"type\\":\\"omniview:validation\\",\\"title\\":\\"Name not accepted\\",\\"status\\":400,\\"code\\":\\"INVALID_REQUEST\\"}","cause":{"type":"omniview:validation","title":"Name not accepted","code":"INVALID_REQUEST"},"kind":"RuntimeError"}',
+    });
+    REFUSED_ON_PURPOSE.add('probe-on-purpose');
+    const covers = [
+      refusedEntry.test(refusedName('probe-on-purpose')),
+      refusedEntry.test(refusedName('probe-another-call')),
+      refusedEntry.test(refusedName('probe-on-purpose', 'RemoveConnection')),
+      refusedEntry.test({ ...refusedName('probe-on-purpose'), status: 503 }),
+      refusedEntry.test({ ...refusedName('probe-on-purpose'), answered: '{"message":"{\\"type\\":\\"omniview:connection/failed\\",\\"title\\":\\"The name could not be saved\\",\\"status\\":503,\\"code\\":\\"UNAVAILABLE\\"}","kind":"RuntimeError"}' }),
+    ];
+    REFUSED_ON_PURPOSE.delete('probe-on-purpose');
+    covers.push(refusedEntry.test(refusedName('probe-on-purpose')));
+    assert.deepEqual(covers, [true, false, false, false, false, false], `${engine}: the allowance for the refused names covers the answer to the call that was recorded as refused on purpose, and not another rename refused the same way, another method, another status, an answer of the host that is not its validation, or that call once it is not recorded`);
+
+    page = await freshPage(browser, host.base);
+    watching(page, "the window of scenario y, opened at the connections fixture's landing");
+    await open(page, host.base);
+    await page.getByRole('region', { name: 'Plugins you can open' }).waitFor({ timeout: 30_000 });
+    mac = await page.evaluate(() => navigator.platform.includes('Mac'));
+
+    // 1. The plugin opens at its landing: a card for each connection, each by the name its source gave it, and the control that renames.
+    await page.getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: 'Seam Connections', exact: true }).click();
+    await tabNamed(page, 'Landing').waitFor({ timeout: 30_000 });
+    await until('the landing to list the two connections', async () => cardsOf(page), [[NORTH_KEY, SOURCE], [SOUTH_KEY, 'south']]);
+    assert.equal(await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).count(), 1, `${engine}: the host has the rename verb, so the landing's card of north has its control`);
+
+    // 2. Four tabs: the connection's Overview, opened in a new tab (which starts the connection), its Items, opened in the background by the palette (a tab that is never drawn before the rename), and Home; the landing is on screen.
+    await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Open in new tab' }).click();
+    await tabNamed(page, `Overview, ${SOURCE}`).waitFor({ timeout: 30_000 });
+    await until('the host to start north', hostSays, hostNames(SOURCE, 'CONNECTED', 'DISCONNECTED'));
+    await openPalette(page);
+    await page.keyboard.type('Items', { delay: 20 });
+    await palette(page).getByRole('option', { name: 'Page: Items, Things', exact: true }).waitFor({ timeout: 15_000 });
+    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+Enter`);
+    await tabNamed(page, `Items, ${SOURCE}`).waitFor({ timeout: 30_000 });
+    await closePalette(page);
+    await openPalette(page);
+    await page.keyboard.type('home', { delay: 20 });
+    await palette(page).getByRole('option', { name: 'Command: Home, Window', exact: true }).waitFor({ timeout: 15_000 });
+    await page.keyboard.press('Enter');
+    await tabNamed(page, 'Home').waitFor({ timeout: 30_000 });
+    assert.deepEqual(await homeOf(page), [[SOURCE, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]], `${engine}: before the rename Home says each connection by the name its source gave it`);
+    await tabNamed(page, 'Landing').click();
+    assert.deepEqual(await tabsSay(page), tabsSaying(SOURCE), `${engine}: before the rename the four tabs say the name the source gave the connection`);
+    // The second window: opened once the host holds the four tabs, and left on Home.
+    await waitUntil('the host to hold the four tabs', async () => {
+      const text = (await callHost(host.base, 'GetState', 'main')).session;
+      return typeof text === 'string' && JSON.parse(text)?.tabs?.tabs?.length === 4;
+    }, 30_000);
+    second = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watching(second, 'the second window of scenario y, left on Home');
+    await open(second, host.base);
+    await tabNamed(second, 'Home').click();
+    await until('the second window to list the connections on Home', async () => homeOf(second), [[SOURCE, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+
+    // 3. THE RENAME, from the landing's card: the field has the name the connection has, and the host keeps what is typed.
+    await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
+    await field(page).waitFor();
+    assert.equal(await field(page).inputValue(), SOURCE, `${engine}: the field of the card opens with the name the connection has`);
+    const renamed = await pressRename(page, PERSON);
+    assert.equal(renamed.name, PERSON, `${engine}: the page asks the host to rename north to what was typed, as it was typed`);
+    await field(page).waitFor({ state: 'detached', timeout: 30_000 });
+    assert.deepEqual(await answerOf(page), ['rename: done.'], `${engine}: the page says that the host kept the name`);
+    await until('the page to say the name', async () => cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']]);
+    await until('every tab of the connection to say the name', async () => tabsSay(page), tabsSaying(PERSON));
+    const cardTitle = retexting(cardOf(page, NORTH_KEY).locator('[data-ov-part="title"]'), SOURCE);
+    await asserting(
+      'rename-list',
+      cardTitle.perturb,
+      cardTitle.undo,
+      async () => assert.deepEqual(await cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']], `${engine}: the page's own list names the renamed connection by the name the person gave it, and the other by its own`),
+    );
+    const openTab = marking(tabNamed(page, `Overview, ${PERSON}`), 'aria-label', `Overview, ${SOURCE}`);
+    await asserting(
+      'rename-tab-title',
+      openTab.perturb,
+      openTab.undo,
+      async () => assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: each tab of the connection, on screen and in the background, says the name the person gave it, and the tabs of no connection are as they were`),
+    );
+    const said = await paletteFor(page, 'prod');
+    const connectionRow = marking(rowOf(page, NORTH_KEY), 'aria-label', `Connection: ${SOURCE}, Seam Connections · Connected`);
+    await asserting(
+      'rename-palette',
+      connectionRow.perturb,
+      connectionRow.undo,
+      async () => assert.equal(await rowOf(page, NORTH_KEY).getAttribute('aria-label'), `Connection: ${PERSON}, Seam Connections · Connected`, `${engine}: the palette's row of the connection says the name the person gave it, with the plugin and the state it is in`),
+    );
+    assert.deepEqual(said, [`Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
+    await closePalette(page);
+    assert.deepEqual(await hostSays(), hostNames(PERSON, 'CONNECTED', 'DISCONNECTED'), `${engine}: the host's own list says the name, and a rename of a connection that is connected leaves it connected`);
+
+    // The surfaces of the connection's pages, from the tab on screen: its Overview (the heading the host draws, the plugin's own row, the status bar, the lane and its picker) and its Items, which was never drawn before (the path the plugin writes, its rows).
+    await tabNamed(page, `Overview, ${PERSON}`).click();
+    await page.getByRole('heading', { level: 1, name: PERSON, exact: true }).waitFor({ timeout: 30_000 });
+    assert.deepEqual(await page.getByRole('heading', { level: 1 }).allTextContents(), [PERSON], `${engine}: the overview's heading, which the host draws, says the name`);
+    assert.deepEqual(await crumbsOf(page), ['Seam Connections', PERSON], `${engine}: the status bar's path says the name`);
+    assert.equal(await chip(page, PERSON).count(), 1, `${engine}: the scope lane's control says the name`);
+    assert.deepEqual(await page.locator('[data-detail-section="connection"] dl').evaluate((list) => [...list.querySelectorAll('dt, dd')].map((node) => node.textContent ?? '')), ['Name', PERSON, 'Description', NORTH_DESCRIPTION, 'Items', '3'], `${engine}: the row of the plugin's own section says the name the host gives the plugin`);
+    assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: with the tab of the connection on screen the four tabs say the name`);
+    await chip(page, PERSON).focus();
+    await page.keyboard.press('Enter');
+    const picker = page.locator('[data-shell-part="picker"]');
+    await picker.getByRole('combobox', { name: 'Connections' }).waitFor();
+    assert.deepEqual(await picker.getByRole('option').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
+    await page.keyboard.press('Escape');
+    await openPalette(page);
+    await palette(page).getByRole('option').first().waitFor({ timeout: 15_000 });
+    assert.deepEqual((await palette(page).getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('aria-label') ?? ''))).filter((label) => label.startsWith('Page: ')).toSorted(), [`Page: Items, Seam Connections · ${PERSON}`, 'Page: Items, Things', 'Page: Landing, Seam Connections', `Page: Overview, ${PERSON}`], `${engine}: with a page of the connection on screen the palette offers its pages and the pages visited last, and says the name where it says the connection`);
+    await closePalette(page);
+    await tabNamed(page, `Items, ${PERSON}`).click();
+    await until('the Items page to say the name in its path', async () => crumbsOf(page), ['Seam Connections', PERSON, 'Items']);
+    assert.deepEqual(await island(page).locator('tbody tr').filter({ visible: true }).evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((cell) => cell.textContent ?? ''))), ['orders-api', 'ledger-sync', 'billing-sync'].map((item) => [item, PERSON]), `${engine}: the Items of the renamed connection are its own and say the name`);
+    await tabNamed(page, 'Home').click();
+    await until('Home to say the name', async () => homeOf(page), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    // The second window follows with no reload.
+    await until('the second window to say the name on Home', async () => homeOf(second), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    assert.deepEqual(await tabsSay(second), tabsSaying(PERSON), `${engine}: the second window says the name in its tabs with no reload`);
+
+    // 4. A name the host does not accept: the host's own sentence in the page, and nothing anywhere says anything else.
+    await tabNamed(page, 'Landing').click();
+    const before = await look(page);
+    const refuse = async (text, sentence) => {
+      const refused = await pressRename(page, text);
+      REFUSED_ON_PURPOSE.add(refused.callId);
+      await until(`the page to say the host's sentence for ${JSON.stringify(text.slice(0, 12))}`, async () => answerOf(page), [`rename: ${sentence}`]);
+    };
+    await refuse(BIDI, BIDI_SENTENCE);
+    const notice = retexting(island(page).locator('[data-landing-part="answer"]'), 'rename: done.');
+    await asserting(
+      'rename-refusal',
+      notice.perturb,
+      notice.undo,
+      async () => {
+        assert.deepEqual(await answerOf(page), [`rename: ${BIDI_SENTENCE}`], `${engine}: a name the host does not accept is answered with the host's own sentence, in one plain line`);
+        assert.deepEqual(await look(page), before, `${engine}: a name the host does not accept is answered with the host's own sentence, and nothing anywhere says anything else: the page's list, the tabs, the host's list`);
+      },
+    );
+    assert.equal(await field(page).inputValue(), BIDI, `${engine}: the field keeps what was typed, so that the person can correct it`);
+    await refuse(LONG, LONG_SENTENCE);
+    assert.deepEqual(await look(page), before, `${engine}: a name of 121 characters changes nothing anywhere either`);
+    assert.deepEqual(calls.map(({ name }) => name), [PERSON, BIDI, LONG], `${engine}: the page asked the host three times and no more: for the name, and for the two it does not accept`);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await field(page).waitFor({ state: 'detached', timeout: 15_000 });
+    assert.deepEqual(await paletteFor(page, 'prod'), said, `${engine}: the palette's rows are as they were after the names the host did not accept`);
+    await closePalette(page);
+
+    // 5. A reload: the tabs come back saying the name, from a session that was saved with it.
+    await waitUntil("the host to hold the session with the name in the faces of the connection's tabs", async () => {
+      const text = (await callHost(host.base, 'GetState', 'main')).session;
+      const tabs = typeof text === 'string' ? (JSON.parse(text)?.tabs?.tabs ?? []) : [];
+      return tabs.filter((tab) => tab.route?.params?.connection === NORTH_KEY).map((tab) => tab.face?.scope?.label).join('|') === `${PERSON}|${PERSON}`;
+    }, 30_000);
+    await second.close();
+    second = undefined;
+    await page.reload({ waitUntil: 'load' });
+    await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
+    await until('the restored tabs to say the name', async () => tabsSay(page), tabsSaying(PERSON));
+    await tabNamed(page, 'Landing').click();
+
+    // 6. The source says another description and other data: the name stays and the data follows (the fixture's file `connections`, read when the plugin lists its connections again, which the page's own Refresh asks).
+    await writeFile(
+      path.join(pluginDirectory, 'connections'),
+      JSON.stringify([
+        { id: NORTH_KEY, name: SOURCE, description: MOVED, data: { server: MOVED_SERVER } },
+        { id: SOUTH_KEY, name: 'south', description: SOUTH_DESCRIPTION },
+      ]),
+    );
+    await page.getByRole('button', { name: 'Refresh connections', exact: true }).click();
+    await waitUntil('the landing to say what the source says now', async () => (await cardOf(page, NORTH_KEY).innerText()).includes(MOVED), 30_000);
+    assert.deepEqual(await cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']], `${engine}: the page still names the connection by the name the person gave it when the source says another description and other data`);
+    const listed = (await callBound(host.base, RESOURCE_SERVICE, 'ListConnections', CONNECTIONS_ID)).find((connection) => connection.id === NORTH_KEY);
+    assert.deepEqual([listed?.name, listed?.description, listed?.data?.server], [PERSON, MOVED, MOVED_SERVER], `${engine}: the host's list says the name the person gave and what the source says now`);
+    assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: the tabs still say the name when the source says another description and other data`);
+
+    // 7. THE HOST STOPPED AND STARTED AGAIN over the same state root: the name is in the host's store, and everything says it.
+    await page.close();
+    const stopped = host;
+    stopped.child.kill('SIGTERM');
+    await untilExited(new Promise((resolve) => {
+      if (stopped.child.exitCode !== null) resolve();
+      else stopped.child.once('exit', resolve);
+    }));
+    host = await startHost(dir, stopped.port, stopped.built);
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watching(page, 'the window of scenario y, opened after the host was started again');
+    await open(page, host.base);
+    await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
+    await until('the host to list the connections again', hostSays, hostNames(PERSON, 'DISCONNECTED', 'DISCONNECTED'));
+    await until('the restored tabs to say the name', async () => tabsSay(page), tabsSaying(PERSON));
+    let held;
+    await asserting(
+      'rename-restart',
+      async () => {
+        held = (await hostSays())[NORTH_KEY][0];
+        await callBound(host.base, RESOURCE_SERVICE, 'RenameConnection', CONNECTIONS_ID, NORTH_KEY, '');
+        await until('the window to say the name the source gave', async () => tabsSay(page), tabsSaying(SOURCE));
+      },
+      async () => {
+        await callBound(host.base, RESOURCE_SERVICE, 'RenameConnection', CONNECTIONS_ID, NORTH_KEY, held);
+        await until('the window to say the name again', async () => tabsSay(page), tabsSaying(PERSON));
+      },
+      async () => {
+        assert.deepEqual(await hostSays(), hostNames(PERSON, 'DISCONNECTED', 'DISCONNECTED'), `${engine}: after the host is started again the host and the window still say the name the person gave the connection: the host's own list`);
+        assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: after the host is started again the host and the window still say the name the person gave the connection: the tabs`);
+      },
+    );
+    await tabNamed(page, 'Home').click();
+    await until('Home to say the name after the restart', async () => homeOf(page), [[PERSON, MOVED], ['south', SOUTH_DESCRIPTION]]);
+    assert.deepEqual(await paletteFor(page, 'prod'), [`Connection: ${PERSON}, Seam Connections · Disconnected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: after the restart the palette's rows of the connection and of its two tabs say the name, and the connection is Disconnected`);
+    await closePalette(page);
+    await tabNamed(page, 'Landing').click();
+    await until('the landing to say the name after the restart', async () => cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']]);
+
+    // 8. An empty name gives the source's own name back, everywhere.
+    await pressRename(page, '');
+    await field(page).waitFor({ state: 'detached', timeout: 30_000 });
+    await until('every tab of the connection to say the name the source gave', async () => tabsSay(page), tabsSaying(SOURCE));
+    const reset = retexting(cardOf(page, NORTH_KEY).locator('[data-ov-part="title"]'), PERSON);
+    await asserting(
+      'rename-reset',
+      reset.perturb,
+      reset.undo,
+      async () => {
+        assert.deepEqual(await cardsOf(page), [[NORTH_KEY, SOURCE], [SOUTH_KEY, 'south']], `${engine}: an empty name gives the connection's own name back: the page's list says it`);
+        assert.deepEqual(await tabsSay(page), tabsSaying(SOURCE), `${engine}: an empty name gives the connection's own name back: each tab says it`);
+        assert.deepEqual(await hostSays(), hostNames(SOURCE, 'DISCONNECTED', 'DISCONNECTED'), `${engine}: an empty name gives the connection's own name back: the host says it`);
+      },
+    );
+    assert.deepEqual(errors.filter((message) => !cut.test(message)), [], `${engine}: the whole scenario wrote no page error`);
+    console.log(`${engine}: north was named "${PERSON}" while it was connected: the page's list, each tab of the connection (on screen, in the background and never drawn), the palette, the lane and its picker, the status bar, Home in two windows with no reload, the plugin's own pages and the host's list said it, and it stayed connected; two names the host does not accept were answered with its sentences and changed nothing; a reload, another description and other data of the source, and a stop and start of the host kept the name; an empty name gave the source's own back`);
+    verdict(engine);
+  } finally {
+    for (const opened of [page, second]) if (opened !== undefined && !opened.isClosed()) await opened.close();
+    host.child.kill();
+    await untilExited(new Promise((resolve) => {
+      if (host.child.exitCode !== null) resolve();
+      else host.child.once('exit', resolve);
+    }));
+  }
+}
+
 let host;
 try {
   host = await startHost(work, await freePort());
@@ -16602,6 +17042,18 @@ try {
         continue;
       }
 
+      if (CONTROL === RENAME_GROUP || RENAME_CONTROLS[CONTROL] !== undefined) {
+        // Scenario y alone with the perturbations of the controls asked for, saying for each whether its own assertion saw it (`checkRename`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(RENAME_GROUP, name, async () => checkRename(browser, name, await connectionsFixture(), work));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
       // SEAM_TERMINAL_REPEAT=<n> runs the terminal scenarios (r, r2, r3, r4, r5, r6 the cuts of the page's sockets, r7 the isolation of two pages, r8 find, the menu and the links) alone, n times in a row (once when only SEAM_TERMINAL_ONLY is set), for a developer who works on the Terminal tool (each run starts several shells of this
       // machine and ends them). SEAM_TERMINAL_ONLY=r3,r5 narrows it to the scenarios it names.
       if (process.env.SEAM_TERMINAL_REPEAT !== undefined || process.env.SEAM_TERMINAL_ONLY !== undefined) {
@@ -16723,6 +17175,7 @@ try {
         [PT_GROUP]: async () => checkProblemsOperations(browser, name, { fixture: await processFixture(), connections: await connectionsFixture() }, work),
         [PORTS_GROUP]: async () => checkPorts(browser, name, await portsFixture(), work),
         [EXTENSIONS_GROUP]: async () => checkExtensions(browser, name, await connectionsFixture(), work),
+        [RENAME_GROUP]: async () => checkRename(browser, name, await connectionsFixture(), work),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);
