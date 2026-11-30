@@ -196,6 +196,16 @@ func writeDesiredConnections(root *appstate.ScopedRoot, data []byte) error {
 // to. The first result says whether the rename took effect: true with an error says only that the directory entry's durability
 // is unknown.
 func writeStoreFile(root *appstate.ScopedRoot, name string, data []byte) (bool, error) {
+	return writeStoreFileUnless(root, name, data, nil)
+}
+
+// errStoreWriteCancelled is what writeStoreFileUnless answers when its caller called the write off.
+var errStoreWriteCancelled = errors.New("the write was called off before it replaced the file")
+
+// writeStoreFileUnless is writeStoreFile that asks cancelled, once the temporary file is written and before it is renamed over the
+// file, whether the write is still wanted. One that is not removes its temporary file, replaces nothing and answers
+// errStoreWriteCancelled: the plugin it was for stopped while the disk was slow, and its store may be moving.
+func writeStoreFileUnless(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
 	if err := utils.InitializePluginStore(root); err != nil {
 		return false, err
 	}
@@ -238,6 +248,9 @@ func writeStoreFile(root *appstate.ScopedRoot, name string, data []byte) (bool, 
 	}
 	if err := file.Close(); err != nil {
 		return false, err
+	}
+	if cancelled != nil && cancelled() {
+		return false, errStoreWriteCancelled
 	}
 	if err = root.Rename(temp, name); err != nil {
 		return false, err
