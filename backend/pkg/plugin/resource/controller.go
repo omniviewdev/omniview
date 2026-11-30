@@ -446,8 +446,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// What is pending for the plugin is written before the stop returns, and after the lifecycle lock is released: a write that
 	// fired later could hold a file under the plugin's store while the manager moves or removes it.
 	defer c.lastKnown.settle(pluginID)
-	// So are the names a person gave the plugin's connections: a write that is running ends before the stop returns, and none begins
-	// until the plugin starts again.
+	// So are the names a person gave the plugin's connections: a change that is running ends before the stop returns, or is called off
+	// before it touches the file if the disk makes the stop give up waiting, and none begins until the plugin starts again.
 	defer c.names.settle(pluginID)
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))

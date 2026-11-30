@@ -249,6 +249,8 @@ func writeStoreFileUnless(root *appstate.ScopedRoot, name string, data []byte, c
 	if err := file.Close(); err != nil {
 		return false, err
 	}
+	// The last thing before the rename: a stop says so first and then waits for the change that holds the plugin's lock, so a rename that
+	// starts after the stop is called off here, and one that started before it is waited for. Only a rename already running is not.
 	if cancelled != nil && cancelled() {
 		return false, errStoreWriteCancelled
 	}
@@ -714,6 +716,11 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	committed = true
 	lastKnown.forget(id)
+	if operation == "remove" {
+		// The name a person gave the connection goes with it, here and not after the profile lock is let go: a connection that is
+		// restored and named again in between would lose its new name. It goes whatever becomes of the publication and the cleanup below.
+		c.names.forget(pluginID, id)
+	}
 	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
 	}
@@ -789,10 +796,5 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 	}
 	defer finishResource(ctx, &retErr)
 	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
-	if err == nil {
-		// The connection is out of the plugin's list, and the name a person gave it goes with it. It is erased after the removal and
-		// outside the profile lock: a rename checks that the connection is listed under the names' lock, so it cannot put the name back.
-		c.names.forget(pluginID, connectionID)
-	}
 	return err
 }

@@ -309,39 +309,41 @@ func TestEveryAnswerToAWindowSaysTheName(t *testing.T) {
 
 	lists := []struct {
 		exit string
-		read func() map[string]string
+		read func(t *testing.T) map[string]string
 	}{
-		{"ListConnections", func() map[string]string {
+		{"ListConnections", func(t *testing.T) map[string]string {
 			listed, err := h.ctrl.ListConnections(ctx, failurePlugin)
 			require.NoError(t, err)
 			return namesOf(listed)
 		}},
-		{"ListAllConnections", func() map[string]string {
+		{"ListAllConnections", func(t *testing.T) map[string]string {
 			all, err := h.ctrl.ListAllConnections(ctx)
 			require.NoError(t, err)
 			return namesOf(all[failurePlugin])
 		}},
-		{"GetAllConnectionStates", func() map[string]string {
+		{"GetAllConnectionStates", func(t *testing.T) map[string]string {
+			all, err := h.ctrl.GetAllConnectionStates(ctx)
+			require.NoError(t, err)
 			names := map[string]string{}
-			for id, state := range h.states() {
-				names[id] = state.Connection.Name
+			for _, state := range all[failurePlugin] {
+				names[state.Connection.ID] = state.Connection.Name
 			}
 			return names
 		}},
-		{"LoadConnections", func() map[string]string {
+		{"LoadConnections", func(t *testing.T) map[string]string {
 			loaded, err := h.ctrl.LoadConnections(ctx, failurePlugin)
 			require.NoError(t, err)
 			return namesOf(loaded)
 		}},
-		{"the event of the rename", func() map[string]string { return syncedNames(t, h.emitter, failurePlugin) }},
-		{"the event of a refresh of the source", func() map[string]string {
+		{"the event of the rename", func(t *testing.T) map[string]string { return syncedNames(t, h.emitter, failurePlugin) }},
+		{"the event of a refresh of the source", func(t *testing.T) map[string]string {
 			h.emitter.Reset()
 			h.watchRefresh()
 			return syncedNames(t, h.emitter, failurePlugin)
 		}},
 	}
 	for _, list := range lists {
-		t.Run(list.exit, func(t *testing.T) { require.Equal(t, say, list.read()) })
+		t.Run(list.exit, func(t *testing.T) { require.Equal(t, say, list.read(t)) })
 	}
 
 	// The list a window reads is in the order its names sort in.
@@ -422,7 +424,7 @@ func TestConnectionNamesAreErasedByRemoveConnectionAndByUninstall(t *testing.T) 
 	require.NoError(t, h.ctrl.OnPluginStop(failurePlugin, defaultMeta()))
 	require.NoError(t, h.ctrl.OnPluginUninstalled(failurePlugin))
 	require.NoFileExists(t, path)
-	_, err = h.ctrl.names.set(failurePlugin, "c2", "East", func() bool { return true })
+	_, err = h.ctrl.names.set(ctx, failurePlugin, "c2", "East", func() bool { return true })
 	require.ErrorIs(t, err, errNamesStopped, "a rename that was on its way when the plugin stopped does not bring the file back")
 	require.NoFileExists(t, path)
 	h.register()
@@ -547,8 +549,9 @@ func TestAnUnusableNamesFileFailsClosedToTheSourceNames(t *testing.T) {
 // for one that a later version of the rules does not keep.
 func TestOnlyTheEntriesThatAreNotNamesAreLeftOut(t *testing.T) {
 	ctrl, sink := newLoggedController(t)
-	path := writeNamesFile(t, ctrl, failurePlugin, mustJSON(t, map[string]any{"version": 1, "names": map[string]string{
+	path := writeNamesFile(t, ctrl, failurePlugin, mustJSON(t, map[string]any{"version": 1, "names": map[string]any{
 		"c1": "North", "c2": "two\nlines", "c3": "", "c4": " padded ", "c5": "\u202e", "c6": "雪", "c7": "\u3164", "c8": "e\u0301", "": "no ID",
+		"c9": 42, "c10": []string{"x"}, "c11": nil,
 	}}))
 	startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c6", "kind-six", "https://six"))
 
@@ -556,7 +559,7 @@ func TestOnlyTheEntriesThatAreNotNamesAreLeftOut(t *testing.T) {
 	require.Equal(t, map[string]string{"c1": "North", "c6": "雪"}, namesOf(listAll(t, ctrl, failurePlugin)))
 	said := namesLogged(sink)
 	require.Len(t, said, 1)
-	require.Contains(t, said[0], "leftOut=7")
+	require.Contains(t, said[0], "leftOut=10")
 	require.NotContains(t, said[0], "North")
 	moved, err := filepath.Glob(path + ".invalid.*")
 	require.NoError(t, err)
@@ -928,7 +931,11 @@ func TestAListDoesNotWaitForAWriteThatIsRunning(t *testing.T) {
 	go func() { renamed <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North") }()
 	<-entered
 
-	require.Equal(t, "kind-dev", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	var listed []types.Connection
+	var listErr error
+	returnsWithin(t, "the list", func() { listed, listErr = h.ctrl.ListConnections(ctx, failurePlugin) })
+	require.NoError(t, listErr)
+	require.Equal(t, map[string]string{"c1": "kind-dev"}, namesOf(listed))
 	letGo()
 	require.NoError(t, <-renamed)
 	require.Equal(t, "North", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
@@ -1134,38 +1141,55 @@ func TestTheStopOfAPluginSettlesItsNames(t *testing.T) {
 	})
 }
 
-// A removal that commits after the plugin stopped finds its names stopped, which write nothing: it is remembered, and the name of the
-// connection goes when the plugin starts.
-func TestARemovalThatCommitsAfterTheStopTakesItsNameWhenThePluginStarts(t *testing.T) {
-	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+// A removal that cannot take its name away yet (the plugin is stopped, or the file could not be saved) is kept, and done when the plugin
+// starts: once, and never to a name the person gave the connection after it was restored.
+func TestARemovalThatCannotTakeItsNameAwayYetIsDoneWhenThePluginStarts(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"),
+		listedConnection("c3", "kind-three", "https://three"))
 	ctx := testInvocationContext()
 	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
 	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c2", "South"))
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c3", "East"))
 	path := namesFilePath(t, h.ctrl, failurePlugin)
+	all := map[string]string{"c1": "North", "c2": "South", "c3": "East"}
 
+	writer := h.ctrl.names.write
+	writes := 0
+	h.ctrl.names.write = func(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
+		writes++
+		return writer(root, name, data, cancelled)
+	}
 	h.ctrl.names.settle(failurePlugin)
 	h.ctrl.names.forget(failurePlugin, "c1") // what RemoveConnection does once its removal has committed
-	require.Equal(t, map[string]string{"c1": "North", "c2": "South"}, storedNames(t, path), "a plugin that is stopped writes nothing")
+	h.ctrl.names.forget(failurePlugin, "c2")
+	require.Equal(t, all, storedNames(t, path), "a plugin that is stopped writes nothing")
+	require.Zero(t, writes, "and does not so much as open a file under its store")
 
+	// A start that cannot save leaves them waiting.
+	h.ctrl.names.write = func(*appstate.ScopedRoot, string, []byte, func() bool) (bool, error) {
+		return false, errors.New("the disk is full")
+	}
 	h.ctrl.names.start(failurePlugin)
-	require.Equal(t, map[string]string{"c2": "South"}, h.ctrl.names.of(failurePlugin))
-	require.Equal(t, map[string]string{"c2": "South"}, storedNames(t, path))
+	require.Equal(t, all, storedNames(t, path))
+	require.Equal(t, all, h.ctrl.names.of(failurePlugin))
+	h.ctrl.names.write = writer
 
-	// What was remembered is taken away once: a name given to the connection afterwards is its own.
-	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North again"))
+	// c1 is restored and given a name before they are done: that name is its own. The name of c2 goes with the next start.
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "Restored"))
 	h.ctrl.names.settle(failurePlugin)
 	h.ctrl.names.start(failurePlugin)
-	require.Equal(t, map[string]string{"c1": "North again", "c2": "South"}, h.ctrl.names.of(failurePlugin))
+	require.Equal(t, map[string]string{"c1": "Restored", "c3": "East"}, h.ctrl.names.of(failurePlugin))
+	require.Equal(t, map[string]string{"c1": "Restored", "c3": "East"}, storedNames(t, path))
 }
 
-// A write that hangs does not hold up the start or the uninstall of its plugin either: each gives up its wait after quitWait and says
-// so in the log, and the uninstall says that it could not erase the names, so that it is tried again. What each was kept waiting to do
-// is done when the write ends.
+// A write that hangs does not hold up the start or the uninstall of its plugin: each gives up its wait after quitWait and says so in the
+// log, and nothing is left running. The uninstall says that it could not erase the names, so that it is tried again, and it is.
 func TestAHungWriteDoesNotHoldUpTheStartOrTheUninstallOfAPlugin(t *testing.T) {
-	t.Run("the start", func(t *testing.T) {
+	t.Run("the start, and the write that began before the stop is called off though the plugin runs again", func(t *testing.T) {
 		ctrl, sink := newLoggedController(t)
 		ctrl.names.quitWait = 20 * time.Millisecond
 		startPlugin(t, ctrl, listedConnection("c1", "kind-dev", "https://one"))
+		path := namesFilePath(t, ctrl, failurePlugin)
 		entered, letGo := gateNameWrites(t, ctrl)
 		renamed := make(chan error, 1)
 		go func() { renamed <- ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", "North") }()
@@ -1174,10 +1198,12 @@ func TestAHungWriteDoesNotHoldUpTheStartOrTheUninstallOfAPlugin(t *testing.T) {
 		returnsWithin(t, "the stop", func() { ctrl.names.settle(failurePlugin) })
 		returnsWithin(t, "the start", func() { ctrl.names.start(failurePlugin) })
 		require.Len(t, namesLogged(sink), 2, "one line for each wait that was given up")
-		require.True(t, ctrl.names.isStopped(failurePlugin), "the start has not got to the plugin while the write is running")
+		require.False(t, ctrl.names.existing(failurePlugin).stopped.Load(), "the plugin runs again")
 		letGo()
 		requireRestarting(t, <-renamed)
-		require.Eventually(t, func() bool { return !ctrl.names.isStopped(failurePlugin) }, 10*time.Second, time.Millisecond)
+		require.NoFileExists(t, path)
+		require.NoError(t, ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", "East"))
+		require.Equal(t, map[string]string{"c1": "East"}, storedNames(t, path))
 	})
 
 	t.Run("the uninstall", func(t *testing.T) {
@@ -1192,14 +1218,130 @@ func TestAHungWriteDoesNotHoldUpTheStartOrTheUninstallOfAPlugin(t *testing.T) {
 
 		var erased error
 		returnsWithin(t, "the uninstall", func() { erased = ctrl.names.erase(failurePlugin) })
-		require.ErrorIs(t, erased, errNamesBusy)
+		require.ErrorIs(t, erased, context.DeadlineExceeded, "an uninstall that could not erase the names is tried again")
 		require.Len(t, namesLogged(sink), 1)
 		letGo()
 		require.NoError(t, <-renamed)
 		require.FileExists(t, path)
-		require.Eventually(t, func() bool {
-			_, err := os.Stat(path)
-			return errors.Is(err, os.ErrNotExist)
-		}, 10*time.Second, time.Millisecond, "the erase that was kept waiting removes the file when the write ends")
+		require.NoError(t, ctrl.names.erase(failurePlugin))
+		require.NoFileExists(t, path)
 	})
+}
+
+// The name of a removed connection goes inside the removal, while the profile lock is held: a connection that is restored and named
+// again cannot lose its new name to a removal that is still finishing.
+func TestTheNameOfARemovedConnectionGoesBeforeTheProfileLockIsLetGo(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctx := testInvocationContext()
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c2", "South"))
+	entered, letGo := gateNameWrites(t, h.ctrl)
+	removed := make(chan error, 1)
+	go func() { removed <- h.ctrl.RemoveConnection(ctx, failurePlugin, "c1") }()
+	<-entered
+	if h.ctrl.profilesMu.TryLock() {
+		h.ctrl.profilesMu.Unlock()
+		require.FailNow(t, "the profile lock was let go before the name of the removed connection was taken away")
+	}
+	letGo()
+	require.NoError(t, <-removed)
+
+	_, err := h.ctrl.ResetConnectionProfile(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North again"))
+	require.Equal(t, map[string]string{"c1": "North again", "c2": "South"}, namesOf(listAll(t, h.ctrl, failurePlugin)))
+	require.Equal(t, map[string]string{"c1": "North again", "c2": "South"}, storedNames(t, namesFilePath(t, h.ctrl, failurePlugin)))
+}
+
+// A removal that commits goes with its name even when what it does after (here the cleanup of the credentials of the profile) fails.
+func TestTheNameOfARemovedConnectionGoesEvenWhenTheCleanupOfTheRemovalFails(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider()
+	registerMockPlugin(ctrl, "plugin", provider)
+	ctx := testInvocationContext()
+	token := "token"
+	_, err := ctrl.SaveConnectionProfile(ctx, "plugin", profileTestConnection("route", "endpoint"), &ConnectionProfileCredentials{Token: &token})
+	require.NoError(t, err)
+	require.NoError(t, ctrl.RenameConnection(ctx, "plugin", "route", "North"))
+	root, err := ctrl.pluginStoreFn("plugin")
+	require.NoError(t, err)
+	state, err := readDesiredConnections(root)
+	require.NoError(t, err)
+	credentials := profileCredentialPrefix + state.Profiles[0].CredentialsRef
+	provider.ApplyConnectionOverlayFunc = func(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+		if applyErr := provider.applyConnectionOverlay(ctx, overlay); applyErr != nil {
+			return applyErr
+		}
+		require.NoError(t, root.Remove(credentials))
+		require.NoError(t, root.MkdirAll(credentials, 0o700))
+		return root.WriteFile(credentials+"/blocker", []byte("cleanup blocker"), 0o600)
+	}
+
+	require.Error(t, ctrl.RemoveConnection(ctx, "plugin", "route"), "the cleanup of the credentials fails")
+	require.Empty(t, ctrl.names.of("plugin"))
+	require.NoFileExists(t, namesFilePath(t, ctrl, "plugin"))
+}
+
+// A wait for the plugin's lock ends with the request, and a request that is over takes the lock from nobody.
+func TestAWaitForThePluginsLockEndsWithTheRequest(t *testing.T) {
+	ctrl, _ := newLoggedController(t)
+	p := ctrl.names.pluginOf(failurePlugin)
+	require.NoError(t, p.acquire(context.Background()))
+	ctx, cancel := context.WithCancel(context.Background())
+	waiting := make(chan error, 1)
+	go func() { waiting <- p.acquire(ctx) }()
+	cancel()
+	select {
+	case err := <-waiting:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "a request that was over kept waiting for the lock")
+	}
+	p.release()
+	for range 64 {
+		require.ErrorIs(t, p.acquire(ctx), context.Canceled, "the lock is free and the request is over: it is not taken")
+	}
+	require.NoError(t, p.acquire(context.Background()))
+}
+
+// A rename that took effect says so, whatever became of its request after.
+func TestARenameThatTookEffectSaysSoWhateverBecameOfItsRequest(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	entered, letGo := gateNameWrites(t, h.ctrl)
+	ctx, cancel := context.WithCancel(testInvocationContext())
+	renamed := make(chan error, 1)
+	go func() { renamed <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North") }()
+	<-entered
+	cancel()
+	letGo()
+	require.NoError(t, <-renamed)
+	require.Equal(t, "North", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+}
+
+// A reset of the last name that meets a stop on its way to the file leaves the file and the name as they were.
+func TestAResetThatMeetsAStopLeavesTheFileAndTheName(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctx := testInvocationContext()
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
+	path := namesFilePath(t, h.ctrl, failurePlugin)
+	h.ctrl.names.quitWait = 20 * time.Millisecond
+	entered, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
+	var once sync.Once
+	store := h.ctrl.names.storeFn
+	h.ctrl.names.storeFn = func(pluginID string) (*appstate.ScopedRoot, error) {
+		once.Do(func() { close(entered) })
+		<-release
+		return store(pluginID)
+	}
+	reset := make(chan error, 1)
+	go func() { reset <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "") }()
+	<-entered
+
+	returnsWithin(t, "the stop", func() { h.ctrl.names.settle(failurePlugin) })
+	letGo()
+	requireRestarting(t, <-reset)
+	require.Equal(t, map[string]string{"c1": "North"}, storedNames(t, path))
+	require.Equal(t, map[string]string{"c1": "North"}, h.ctrl.names.of(failurePlugin))
 }

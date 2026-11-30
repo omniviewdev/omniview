@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -133,11 +134,9 @@ func TestARenamedConnectionOfTheFixtureProcessKeepsItsNameWhileItsSourceChanges(
 	require.Equal(t, "Fixture · moved", shown[fixtureNorth].Description)
 	states, err := wrapper.GetAllConnectionStates(ctx)
 	require.NoError(t, err)
-	for _, state := range states[fixtureID] {
-		if state.Connection.ID == fixtureNorth {
-			require.Equal(t, types.ConnectionStatusConnected, state.Readiness, "a name and a description are no change of the connection's client")
-		}
-	}
+	north := slices.IndexFunc(states[fixtureID], func(state ConnectionState) bool { return state.Connection.ID == fixtureNorth })
+	require.GreaterOrEqual(t, north, 0, "the renamed connection is still among the plugin's states")
+	require.Equal(t, types.ConnectionStatusConnected, states[fixtureID][north].Readiness, "a name and a description are no change of the connection's client")
 	source("Fixture · moved", map[string]any{"server": "https://moved.example.com"})
 	shown = listed(wrapper)
 	require.Equal(t, "North prod", shown[fixtureNorth].Name)
