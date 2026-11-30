@@ -36,7 +36,7 @@ func (fx *terminalFixture) serveFrom(window application.Window, capability strin
 	}
 }
 
-func (fx *terminalFixture) leaseOf(capability string) (attached bool, lease int64) {
+func (fx *terminalFixture) leaseOf(capability string) (bool, int64) {
 	fx.t.Helper()
 	listed, err := fx.ctrl.ListChannelTerminals([]string{capability})
 	require.NoError(fx.t, err)
