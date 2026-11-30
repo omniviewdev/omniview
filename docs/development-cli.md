@@ -453,17 +453,16 @@ returns structured `evidence_missing` with `state: absent`, without creating a
 link journal. Supplying the flag invokes the normal link operation; it is not a
 proof-only save.
 
-`workspace up` derives the report when it has none and no `--link-evidence` was given: it reads the collection's `.omniview-dev/link-protocol.json`, and otherwise runs the probe below itself, once for the pinned pnpm, and stores the report there (private file, replaced atomically). It prints what it is doing. A failed probe is `link_protocol_probe_failed` (exit 3) and names the gate that failed; nothing is stored then. `create --start`, `link` and `refresh` do not derive it: they take the flag, the saved launch evidence or that stored report.
+`workspace up` and `workspace create --start` derive the report when it has none and no `--link-evidence` was given: they read the collection's `.omniview-dev/link-protocol.json`, and otherwise run the probe below themselves, once for the pinned pnpm, and store the report there (a private file, replaced atomically). They print what they are doing and how long the probe took (8 to 11 s where it was measured, with the registry in reach). The probe ends at the command's `--timeout`, at its own bound of 90 s, and when the process is interrupted or terminated; on each of those ends its pnpm and node processes are gone and its temporary directory is removed. A probe that could not be had is `link_protocol_probe_failed` (exit 3) with a sentence. When the npm registry (`registry.npmjs.org`, the probe's only network access) cannot be reached, the sentence says so in seconds and not after pnpm's own retries, and nothing is stored. `workspace link` and `workspace refresh` do not derive the report, because they are not on the new-UI one-command path (`task dev`): they take the flag, the evidence the workspace was launched with, or that stored report. As in every supervised build, the check of the pnpm version (`pnpm --version`) runs under the real `HOME` and may write pnpm's own cache there.
 
-From the selected host source checkout, run the actual pinned composition probe by hand (for a host without the registry, or to name the report):
+To run the probe by hand (to name the report, or on a machine that can reach the registry, to carry the report to one that cannot: copy the file to `$COLLECTION/.omniview-dev/link-protocol.json` there, or pass it with `--link-evidence`), from the selected host source checkout:
 
 ```sh
 GOWORK=off A11_PROTOCOL_PROBE=1 A11_PROTOCOL_REPORT=/absolute/path/link-protocol.json \
   go test ./internal/devworkspace -run '^TestLinkPinnedProtocolProbe$' -count=1
 ```
 
-The probe uses disposable repositories, the native pinned pnpm executable, and
-registry access. It writes the report only after live distribution replacement,
+The probe uses disposable repositories, the native pinned pnpm executable, and the npm registry, which it needs to install React into a private store. It writes the report only after live distribution replacement,
 recursive peer checks, and runtime checks pass. The current report schema contains
 `protocol`, `versions`, `atomicDist`, `peers`, and `runtime`; the selected pin is
 validated exactly. Do not construct acceptance booleans manually or reuse a report

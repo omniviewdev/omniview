@@ -14,12 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devworkspace"
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 const (
@@ -89,7 +90,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.BoolVar(&c.launch.Watch, "watch", true, "own source build/watch for the session lifetime")
 		flags.BoolVar(&c.launch.LiveFrontend, "live-frontend", true, "run actual strict host Vite and HMR")
 		flags.StringVar(&c.launch.PluginRuntime, "plugin-runtime", devworkspace.PluginRuntimeManaged, "managed (linked sources) or archive (installed static archives; requires --mode browser --watch=false --live-frontend=false)")
-		flags.StringVar(&c.linkEvidence, "link-evidence", "", "FILE containing the actual successful pinned pnpm protocol probe report (JSON)")
+		flags.StringVar(&c.linkEvidence, "link-evidence", "", "optional FILE containing the pinned pnpm protocol probe report (JSON); up and create --start otherwise use the collection's stored report, or run the probe once and store it")
 		flags.StringVar(&c.launch.BaselineSource, "seed-from", "", "stopped source state root; safe-preferences-and-inactive-inventory-v1 copies only allowlisted safe preferences and inactive plugin inventory, not a profile clone; excludes Grafana connections/credentials and metric bindings/configuration")
 		flags.StringVar(&c.launch.BaselineVersion, "seed-version", "", "nonsecret baseline source build version")
 		flags.DurationVar(&c.launch.Timeout, "timeout", 20*time.Minute, "bounded build/readiness deadline")
@@ -412,6 +413,25 @@ func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOption
 	return options, nil
 }
 
+// deriveLinkEvidence gives a launch that named no --link-evidence the pinned pnpm protocol evidence: the one it holds, the collection's stored report, or the report of a
+// probe it runs (devworkspace.EnsureLinkProtocolEvidence). The probe ends at the command's --timeout and when the process is interrupted or terminated, and disposes of
+// what it made on the way out. Evidence that could not be had is the exit of a missing report, with a sentence that says how to go on.
+func deriveLinkEvidence(ctx context.Context, collection string, options devworkspace.LaunchOptions, diagnostics io.Writer) (devworkspace.LinkProtocolEvidence, error) {
+	const evidenceExit = 3 // the launch inputs are not met: the same exit as a missing report
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if options.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+		defer cancel()
+	}
+	evidence, err := devworkspace.EnsureLinkProtocolEvidence(ctx, collection, options.LinkEvidence, diagnostics)
+	if err != nil {
+		return options.LinkEvidence, devcontract.Fail(evidenceExit, "link_protocol_probe_failed", err.Error()+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
+	}
+	return evidence, nil
+}
+
 func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagnostics io.Writer) (bool, int) {
 	var value any
 	fail := func(err error) (bool, int) {
@@ -520,6 +540,13 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				options, optionErr := workspaceLaunchInputs(c, c.launch)
 				if optionErr != nil {
 					return fail(optionErr)
+				}
+				if !c.supplied["link-evidence"] {
+					evidence, deriveErr := deriveLinkEvidence(ctx, root, options, diagnostics)
+					if deriveErr != nil {
+						return fail(deriveErr)
+					}
+					options.LinkEvidence = evidence
 				}
 				c.launch = options
 				if preflightErr := manager.PreflightCreateLaunch(ctx, devworkspace.CreateOptions{Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins, Refs: refs}, options); preflightErr != nil {
@@ -740,11 +767,11 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				return fail(optionErr)
 			}
 			if !c.supplied["link-evidence"] {
-				options.LinkEvidence, err = devworkspace.EnsureLinkProtocolEvidence(ctx, filepath.Dir(filepath.Dir(w.Root)), options.LinkEvidence, diagnostics)
-				if err != nil {
-					const evidenceExit = 3 // the launch inputs are not met: the same exit as a missing report
-					return fail(devcontract.Fail(evidenceExit, "link_protocol_probe_failed", err.Error()+"; pass --link-evidence FILE from a successful run (docs/development-cli.md#protocol-evidence)"))
+				evidence, deriveErr := deriveLinkEvidence(ctx, filepath.Dir(filepath.Dir(w.Root)), options, diagnostics)
+				if deriveErr != nil {
+					return fail(deriveErr)
 				}
+				options.LinkEvidence = evidence
 			}
 			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
 		case "down", "restart":

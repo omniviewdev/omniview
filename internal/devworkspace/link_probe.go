@@ -3,17 +3,22 @@ package devworkspace
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
+	"time"
+
+	"golang.org/x/net/http/httpproxy"
 
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -22,6 +27,13 @@ import (
 )
 
 const (
+	// probeBound is how long a probe may take, all told. The run that the review timed took 8 to 11 s with the registry in reach, and pnpm alone gives up on one
+	// that is not after minutes.
+	probeBound = 90 * time.Second
+	// registryTimeout is how long the probe waits to learn whether the registry answers at all.
+	registryTimeout = 10 * time.Second
+	probeRegistry   = "https://registry.npmjs.org"
+
 	probeProtocol       = "workspace"
 	probeSDK            = "plugin-sdk"
 	probeTypesKey       = "types"
@@ -53,9 +65,6 @@ const (
 	probeGeneration     = "44444444-4444-4444-8444-444444444444"
 	probeRole           = "protocol-command"
 
-	// probeSafeKeys are the only JSON key names a native12 stream may show of itself.
-	probeSafeKeys = "code errorCode err error message name level pkgsStack hint details stack"
-
 	// probeScript runs in every consumer: one React, one runtime, the effective path of each linked package, its current JS, CSS and types.
 	// New Node processes also prevent module cache from disguising stale hardlinks.
 	probeScript = `import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -84,7 +93,7 @@ func LinkProtocolReportPath(collection string) string {
 
 // EnsureLinkProtocolEvidence returns evidence that covers the pinned pnpm version: the evidence in hand, else the collection's stored report, else the report of a
 // probe it runs now. The probe runs once per pin: its report is stored for the collection, and each workspace keeps the evidence it was launched with. It says what
-// it is doing to progress.
+// it is doing to progress. The probe ends when ctx does, and disposes everything it made on the way out.
 func EnsureLinkProtocolEvidence(ctx context.Context, collection string, current LinkProtocolEvidence, progress io.Writer) (LinkProtocolEvidence, error) {
 	return ensureLinkProtocolEvidence(ctx, collection, current, progress, ProbeLinkProtocol)
 }
@@ -105,15 +114,16 @@ func ensureLinkProtocolEvidence(ctx context.Context, collection string, current 
 	case !os.IsNotExist(err):
 		return current, err
 	}
-	fmt.Fprintf(progress, "No protocol report for pnpm %s in %s: running the probe once (about 20 s; it installs React into a private store, so it needs the npm registry).\n", devcompose.Version, path)
+	fmt.Fprintf(progress, "No protocol report for pnpm %s in %s: running the probe once (it needs the npm registry, and gives up after %s).\n", devcompose.Version, path, probeBound)
+	started := time.Now()
 	evidence, err := probe(ctx)
 	if err != nil {
-		return current, fmt.Errorf("the pinned pnpm protocol probe failed: %w", err)
+		return current, fmt.Errorf("the pinned pnpm %s protocol probe failed: %w", devcompose.Version, err)
 	}
 	if err = storeLinkProtocolReport(path, evidence); err != nil {
 		return current, err
 	}
-	fmt.Fprintf(progress, "The pnpm %s protocol probe passed; its report is stored in %s.\n", devcompose.Version, path)
+	fmt.Fprintf(progress, "The pnpm %s protocol probe passed in %.1f s; its report is stored in %s.\n", devcompose.Version, time.Since(started).Seconds(), path)
 	return evidence, nil
 }
 
@@ -137,28 +147,62 @@ func storeLinkProtocolReport(path string, evidence LinkProtocolEvidence) error {
 	return err
 }
 
+// reachRegistry says whether the registry answers, with whatever HTTP status. The probe installs React from it, and pnpm gives up on one that does not answer only
+// after minutes: a person should hear that in seconds, in a sentence. A certificate that is not trusted is an answer here: pnpm's trust is its own to judge.
+func reachRegistry(ctx context.Context, registry string) error {
+	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, registry, nil)
+	if err != nil {
+		return err
+	}
+	// The proxy settings are read now, as pnpm reads them when it runs, and not once for the process as net/http's own do.
+	proxyFor := httpproxy.FromEnvironment().ProxyFunc()
+	transport := new(http.Transport)
+	transport.Proxy = func(r *http.Request) (*url.URL, error) { return proxyFor(r.URL) }
+	defer transport.CloseIdleConnections()
+	client := new(http.Client)
+	client.Transport = transport
+	response, err := client.Do(request)
+	var untrusted *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &untrusted):
+		return nil
+	case err != nil:
+		var failure *url.Error
+		if errors.As(err, &failure) {
+			err = failure.Err
+		}
+		return fmt.Errorf("the npm registry (%s) could not be reached: %w", strings.TrimPrefix(registry, "https://"), err)
+	}
+	return response.Body.Close()
+}
+
 // ProbeLinkProtocol runs the pinned pnpm protocol probe and returns the report its gates earn. It uses the actual native12 executable in registered, disposable
 // selected repositories under a temporary directory (installing React from the npm registry into a private store there): the real recursive peer, singleton,
 // live-export and atomic-dist checks across one aggregate workspace, the refusal of a stale graph, and the refusal of a React 18 peer. Evidence is returned only
-// after every gate; nothing is inferred from node_modules symlinks.
+// after every gate; nothing is inferred from node_modules symlinks. The probe's only network access is the npm registry. It ends at ctx or at its own bound of
+// 90 s, and on every way out (an error, a limit, an interruption) its pnpm and node processes are gone and its temporary directory is removed.
 func ProbeLinkProtocol(ctx context.Context) (LinkProtocolEvidence, error) {
-	var evidence LinkProtocolEvidence
-	scratch, err := os.MkdirTemp("", "omniview-protocol-probe-")
-	if err != nil {
-		return evidence, err
+	return newProtocolProbe(ctx).execute()
+}
+
+// probeTools are the probe's three contacts with the world outside its own fixtures: the registry, pnpm and node. A test replaces them.
+type probeTools struct {
+	registry func(ctx context.Context) error
+	pnpm     func(f *probeFixture, args ...string) error
+	node     func(f *probeFixture, consumer string, args []string) error
+}
+
+func realProbeTools() probeTools {
+	return probeTools{
+		registry: func(ctx context.Context) error { return reachRegistry(ctx, probeRegistry) },
+		pnpm:     execPNPM,
+		node: func(f *probeFixture, consumer string, args []string) error {
+			_, err := linkCommand(f.owned, consumer, "node", args...)
+			return err
+		},
 	}
-	// The directory holds disposable fixtures only: a failed removal leaves a temporary directory behind, never a wrong answer.
-	defer func() { _ = os.RemoveAll(scratch) }()
-	root, err := devcontract.CanonicalPath(scratch)
-	if err != nil {
-		return evidence, err
-	}
-	probe := protocolProbe{ctx: ctx, version: devcompose.Version}
-	if err = probe.run(root); err != nil {
-		return evidence, err
-	}
-	evidence = LinkProtocolEvidence{Protocol: probeProtocol, Versions: []string{probe.version}, AtomicDist: true, Peers: true, Runtime: true}
-	return evidence, evidence.validate()
 }
 
 // protocolProbe is one run of the probe. Its steps read as the assertions they are: a step that fails ends the run with its message (a panic that only run
@@ -166,6 +210,51 @@ func ProbeLinkProtocol(ctx context.Context) (LinkProtocolEvidence, error) {
 type protocolProbe struct {
 	ctx     context.Context
 	version string
+	bound   time.Duration
+	tools   probeTools
+}
+
+func newProtocolProbe(ctx context.Context) *protocolProbe {
+	return &protocolProbe{ctx: ctx, version: devcompose.Version, bound: probeBound, tools: realProbeTools()}
+}
+
+// execute is the whole probe: the registry, a temporary directory that is removed whatever happens, the gates, and the report they earn.
+func (p *protocolProbe) execute() (LinkProtocolEvidence, error) {
+	var evidence LinkProtocolEvidence
+	caller := p.ctx
+	bounded, cancel := context.WithTimeout(caller, p.bound)
+	defer cancel()
+	p.ctx = bounded
+	if err := p.tools.registry(bounded); err != nil {
+		return evidence, p.explain(caller, bounded, err)
+	}
+	scratch, err := os.MkdirTemp("", "omniview-protocol-probe-")
+	if err != nil {
+		return evidence, err
+	}
+	// The directory holds disposable fixtures only. It is removed after the run has returned, and the run returns only after the processes it started are gone.
+	// A failed removal leaves a temporary directory behind, never a wrong answer.
+	defer func() { _ = os.RemoveAll(scratch) }()
+	root, err := devcontract.CanonicalPath(scratch)
+	if err != nil {
+		return evidence, err
+	}
+	if err = p.run(root); err != nil {
+		return evidence, p.explain(caller, bounded, err)
+	}
+	evidence = LinkProtocolEvidence{Protocol: probeProtocol, Versions: []string{p.version}, AtomicDist: true, Peers: true, Runtime: true}
+	return evidence, evidence.validate()
+}
+
+// explain says why a run failed: the caller's interruption or limit, the probe's own bound, or the message of the step that failed.
+func (p *protocolProbe) explain(caller, bounded context.Context, err error) error {
+	switch {
+	case caller.Err() != nil:
+		return fmt.Errorf("it was interrupted (%w)", caller.Err())
+	case bounded.Err() != nil:
+		return fmt.Errorf("it did not finish within %s", p.bound)
+	}
+	return err
 }
 
 type probeError struct{ error }
@@ -263,6 +352,7 @@ type probeFixture struct {
 	lastOutput  string
 }
 
+// run builds the probe's fixtures under scratch and passes every gate, or ends with the message of the one that failed.
 func (p *protocolProbe) run(scratch string) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -277,7 +367,7 @@ func (p *protocolProbe) run(scratch string) (err error) {
 	f.writePackages()
 	f.writeConsumers()
 	f.compose()
-	f.noError(f.install(), "native12 cold nested composition install; raw diagnostics withheld")
+	f.noError(f.install(), "the cold nested composition install")
 	f.check("before")
 	f.replaceDistributions()
 	f.check("after")
@@ -420,8 +510,13 @@ func peersCheck() []string {
 	return []string{"-r", "peers", "check", probeJSONFlag, "--lockfile-only"}
 }
 
-// runPNPM runs the pinned native pnpm in the aggregate root, in a private home, under the owned runner.
 func (f *probeFixture) runPNPM(args ...string) error {
+	return f.tools.pnpm(f, args...)
+}
+
+// execPNPM runs the pinned native pnpm in the aggregate root, in a private home, under the owned runner. A failure names pnpm's error codes, never its text, which
+// may hold URLs, paths and credentials.
+func execPNPM(f *probeFixture, args ...string) error {
 	program, argv, err := f.graph.PNPMCommand(f.owned, f.version, args...)
 	f.noError(err, "select the pinned pnpm")
 	command := exec.Command(program, argv...) //nolint:noctx // the owned runner is this command's only canceller: a command that a context also cancels is refused
@@ -446,17 +541,24 @@ func (f *probeFixture) runPNPM(args ...string) error {
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err = RunRepositoryCommand(f.owned, command, f.owner())
 	f.lastOutput = stdout.String()
-	if err != nil {
-		err = fmt.Errorf("%w (native12 private diagnostic summary: stdout=%s stderr=%s)", err, protocolProbeStreamSummary(stdout.String()), protocolProbeStreamSummary(stderr.String()))
+	if codes := pnpmErrorCodes(stdout.String() + "\n" + stderr.String()); err != nil && len(codes) > 0 {
+		err = fmt.Errorf("%w (pnpm reported %s)", err, strings.Join(codes, ", "))
 	}
 	return err
+}
+
+// pnpmErrorCodes names the error codes of a pnpm stream: its fixed grammar, once each, in order.
+func pnpmErrorCodes(raw string) []string {
+	codes := regexp.MustCompile(`\bERR_PNPM_[A-Z0-9_]{1,96}\b`).FindAllString(raw, -1)
+	slices.Sort(codes)
+	return slices.Compact(codes)
 }
 
 // install is the recorded composition install and the recursive peer audit that follows it.
 func (f *probeFixture) install() error {
 	writer, err := devoutputs.BeginCompositionInstall(f.owned, f.w.ResolvedWorkspace, *f.plan.Composition)
 	f.noError(err, "begin the recorded composition install")
-	installErr := f.runPNPM("install", "--ignore-scripts", "--strict-peer-dependencies", "--no-frozen-lockfile", "--store-dir", filepath.Join(f.privateHome, "store"), "--registry", "https://registry.npmjs.org")
+	installErr := f.runPNPM("install", "--ignore-scripts", "--strict-peer-dependencies", "--no-frozen-lockfile", "--store-dir", filepath.Join(f.privateHome, "store"), "--registry", probeRegistry)
 	if errors.Is(installErr, errOwnedCommandUncertain) {
 		return installErr
 	}
@@ -482,8 +584,7 @@ func (f *probeFixture) check(marker string) {
 		consumers = append(consumers, path)
 	}
 	for _, consumer := range consumers {
-		_, err := linkCommand(f.owned, consumer, "node", f.nodeArgs(consumer, marker)...)
-		f.noError(err, fmt.Sprintf("consumer %s marker %s", consumer, marker))
+		f.noError(f.tools.node(f, consumer, f.nodeArgs(consumer, marker)), fmt.Sprintf("consumer %s marker %s", consumer, marker))
 	}
 }
 
@@ -589,127 +690,4 @@ func (f *probeFixture) refusePeerEdits() {
 	f.ok(coldErr != nil, "cold React18 peer must fail original-manifest audit")
 	f.assertReactMismatch()
 	f.write(bad, string(good))
-}
-
-// Only fixed fixture identifiers and pnpm's error-code grammar may leave the
-// private capture. Reporter messages, URLs, registry hosts, headers and paths
-// remain withheld, even when an error record embeds them in its message.
-func protocolProbeDiagnostics(raw string) string {
-	seen := map[string]bool{}
-	for _, code := range regexp.MustCompile(`\bERR_PNPM_[A-Z0-9_]{1,96}\b`).FindAllString(raw, -1) {
-		seen[code] = true
-	}
-	for _, identifier := range []string{
-		"PnpmError", "TypeError", "SyntaxError", "RangeError",
-		"strictPeerDependencies", "pmOnFail", "linkWorkspacePackages", "autoInstallPeers",
-		probeBaseUI, probeAIUI, probeEditors,
-		probeRuntime, probeProviders, probeVitePlugin,
-		"fixture-host", "fixture-ui", "fixture-plugin", probeReactDOM, probeReact,
-	} {
-		if strings.Contains(raw, identifier) {
-			seen[identifier] = true
-		}
-	}
-	identifiers := make([]string, 0, len(seen))
-	for identifier := range seen {
-		identifiers = append(identifiers, identifier)
-	}
-	sort.Strings(identifiers)
-	if len(identifiers) == 0 {
-		return "none recognized"
-	}
-	return strings.Join(identifiers, ", ")
-}
-
-// probeStreamSummary is all that may leave a native12 stream: sizes, the names of a few keys, fixed identifiers and fixed labels, never its text.
-type probeStreamSummary struct {
-	Bytes       int        `json:"bytes"`
-	JSONRecords int        `json:"jsonRecords"`
-	JSONKeys    []string   `json:"jsonKeys"`
-	Identifiers string     `json:"identifiers"`
-	Phrases     []string   `json:"phrases"`
-	PeerDetails [][]string `json:"peerDetails"`
-}
-
-func protocolProbeStreamSummary(raw string) string {
-	var summary probeStreamSummary
-	summary.Bytes = len(raw)
-	summary.Identifiers = protocolProbeDiagnostics(raw)
-	keys := map[string]bool{}
-	for _, line := range strings.Split(raw, "\n") {
-		var record map[string]any
-		if json.Unmarshal([]byte(line), &record) == nil && record != nil {
-			summary.JSONRecords++
-			summary.PeerDetails = append(summary.PeerDetails, visitProbeRecord(record, keys)...)
-		}
-	}
-	for key := range keys {
-		summary.JSONKeys = append(summary.JSONKeys, key)
-	}
-	sort.Strings(summary.JSONKeys)
-	summary.Phrases = probePhrases(strings.ToLower(raw))
-	encoded, _ := json.Marshal(summary)
-	return string(encoded)
-}
-
-// visitProbeRecord records which of the few safe key names a JSON record uses, and returns the controlled relationships of its messages.
-func visitProbeRecord(value any, keys map[string]bool) [][]string {
-	var details [][]string
-	switch value := value.(type) {
-	case map[string]any:
-		for key, child := range value {
-			if slices.Contains(strings.Fields(probeSafeKeys), key) {
-				keys[key] = true
-			}
-			if message, ok := child.(string); ok && key == "message" {
-				details = append(details, protocolProbePeerDetails(message)...)
-			}
-			details = append(details, visitProbeRecord(child, keys)...)
-		}
-	case []any:
-		for _, child := range value {
-			details = append(details, visitProbeRecord(child, keys)...)
-		}
-	}
-	return details
-}
-
-// probePhrases labels, with fixed words, the kinds of message a lowercased stream holds.
-func probePhrases(lower string) []string {
-	var labels []string
-	for _, phrase := range []struct{ text, label string }{
-		{"unmet peer", "unmet-peer-message"},
-		{"peer dependencies", "peer-dependencies-message"},
-		{"workspace:", "mentions-workspace-protocol"},
-		{"invalid semver", "invalid-semver-message"},
-		{"invalid version", "invalid-version-message"},
-		{"version range", "version-range-message"},
-		{"unknown setting", "unknown-setting-message"},
-		{"unknown option", "unknown-option-message"},
-		{"unsupported protocol", "unsupported-protocol-message"},
-		{"no matching version", "no-matching-version-message"},
-		{"failed to parse", "parse-failure-message"},
-		{"unexpected argument", "unexpected-argument-message"},
-		{"minimum release age", "release-age-message"},
-		{"enoent", "mentions-enoent"},
-		{"eacces", "mentions-eacces"},
-	} {
-		if strings.Contains(lower, phrase.text) {
-			labels = append(labels, phrase.label)
-		}
-	}
-	return labels
-}
-
-func protocolProbePeerDetails(message string) [][]string {
-	// Preserve package/expected/found ordering, but never forward message text,
-	// link paths, URLs, arbitrary package names, or registry values.
-	tokens := regexp.MustCompile(`@omniviewdev/(?:base-ui|ai-ui|editors|runtime|providers|vite-plugin)\b|\breact-dom\b|\breact\b|\b(?i:unmet peer|missing peer|found|expected|wanted|installed|resolved|invalid)\b|workspace:\*|link:|[~^<>=]*\b[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b`)
-	var details [][]string
-	for _, line := range strings.Split(message, "\n") {
-		if selected := tokens.FindAllString(line, -1); len(selected) > 0 {
-			details = append(details, selected)
-		}
-	}
-	return details
 }
