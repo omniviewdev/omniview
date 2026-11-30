@@ -22,6 +22,7 @@ export * from './components/HoverCard';
 export * from './components/Icon';
 export * from './components/IconButton';
 export * from './components/IdentityCell';
+export * from './components/InspectorPanel';
 export * from './components/KeyHint';
 export * from './components/KeyValue';
 export * from './components/KindTile';

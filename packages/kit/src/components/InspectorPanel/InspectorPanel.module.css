@@ -1,0 +1,135 @@
+@layer ov.components {
+  /* The inspector drawer of the mock (`.sheet` with `.hd.inspector-header`, `.bd` and `.ft`, core.css 1525 to 1620): a column that fills the box the region gives it, in the island's fill, with a header and a footer that never
+     shrink and a body that is the one scroller (the header and the footer stay where they are, so no sticky position is needed). It draws no edge, no radius and no width of its own: the region owns them. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The header (the mock's `.inspector-header`): 41 px at the least, 8 px above and below and 12 px at the sides. The title row is as high as Close (24 px) and holds the icon, the title and Close, 8 px apart; the meta
+     line is under it, from the title's edge to the end of the lane, with no gap between (the mock's `.identity-header__meta`, indented 28 px: the 20 px tile and the 8 px gap). The parts are placed by grid line, counted
+     from the end (the title is the second column from the end, Close the last, the meta line spans both), so the markup reads title, meta, Close whether there is an icon or not. Named grid areas are not usable: the
+     CSS Modules pattern of the kit would rename them. */
+  .header {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-height: 41px;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .header[data-ov-icon='true'] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .header > [data-ov-part='icon'] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .header > [data-ov-part='close'] {
+    grid-column: -2 / -1;
+    grid-row: 1;
+  }
+
+  .title {
+    grid-column: -3 / -2;
+    grid-row: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  /* The status and a few words, 12/16 muted, 8 px apart, wrapping. A status keeps its own 13/16 type: severity colours its glyph and never the line. */
+  .meta {
+    display: flex;
+    grid-column: -3 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The body fills what the header and the footer leave and scrolls: the facts and the notice, 12 px in from the edge and 12 px apart (the mock's `.bd.stack`). */
+  .body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* The body is a tab stop when it holds anything, so that facts longer than the box can be scrolled from the keyboard (axe `scrollable-region-focusable`): its focus is drawn inside it, as a tab panel's is. */
+  .body:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* A list of short texts: chips that wrap, 8 px across and 4 px down. A chip gives way to the line with an ellipsis. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chips > li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The footer, the lane of the commands (the mock's `.ft`): 12 px in from the edge, at the end, wrapping, 12 px apart, and a labelled command at least 72 px wide. */
+  .footer {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    padding: var(--ov-spacing-12);
+  }
+
+  .footer > button {
+    min-width: 72px;
+  }
+}

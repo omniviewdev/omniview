@@ -20,6 +20,7 @@ import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
 import * as iconButtonModule from '../components/IconButton/IconButton.examples';
 import * as identityCellModule from '../components/IdentityCell/IdentityCell.examples';
+import * as inspectorPanelModule from '../components/InspectorPanel/InspectorPanel.examples';
 import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
@@ -77,6 +78,7 @@ export const partExamples = {
   Icon: iconModule,
   IconButton: iconButtonModule,
   IdentityCell: identityCellModule,
+  InspectorPanel: inspectorPanelModule,
   KeyHint: keyHintModule,
   KeyValue: keyValueModule,
   KindTile: kindTileModule,

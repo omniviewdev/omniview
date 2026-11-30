@@ -556,6 +556,42 @@ export type IdentityMark = {
 };
 
 // @public
+export function InspectorPanel(input: InspectorPanelProps): JSX.Element;
+
+// @public
+export type InspectorPanelMenu = {
+    readonly id: string;
+    readonly key?: string | undefined;
+};
+
+// @public
+export type InspectorPanelNotice = {
+    readonly tone?: NoticeTone | undefined;
+    readonly title?: string | undefined;
+    readonly message: string;
+};
+
+// @public (undocumented)
+export type InspectorPanelProps = {
+    readonly title: string;
+    readonly onClose: () => void;
+    readonly icon?: IconName | undefined;
+    readonly meta?: string | undefined;
+    readonly status?: PageHeaderState | undefined;
+    readonly rows?: readonly InspectorPanelRow[] | undefined;
+    readonly notice?: InspectorPanelNotice | undefined;
+    readonly primary?: FormAction | undefined;
+    readonly menu?: InspectorPanelMenu | undefined;
+} & DataAttributes;
+
+// @public
+export type InspectorPanelRow = {
+    readonly label: string;
+    readonly value?: string | readonly string[] | undefined;
+    readonly mono?: boolean | undefined;
+};
+
+// @public
 export const isIconName: (name: string) => name is IconName;
 
 // @public

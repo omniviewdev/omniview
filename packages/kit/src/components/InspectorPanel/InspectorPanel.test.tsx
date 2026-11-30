@@ -65,6 +65,22 @@ describe('InspectorPanel', () => {
     expect(seen).toHaveBeenCalledWith('Escape', false);
   });
 
+  it('makes a body that holds something a Tab stop, a region named by the title, between Close and the primary action, so that long facts can be scrolled from the keyboard; an empty body is none', () => {
+    const { container, rerender } = render(<InspectorPanel title="orders-api" onClose={noop} rows={[{ label: 'Region', value: 'north-1' }]} primary={{ label: 'Open', onSelect: noop }} />);
+    const body = screen.getByRole('region', { name: 'orders-api' });
+    expect(body.getAttribute('data-ov-part')).toBe('body');
+    expect(body.tabIndex).toBe(0);
+    expect(screen.getByRole('button', { name: 'Close' }).compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(body.compareDocumentPosition(screen.getByRole('button', { name: 'Open' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // A notice alone is something; no rows and no notice is nothing.
+    rerender(<InspectorPanel title="orders-api" onClose={noop} notice={{ message: 'Nothing to show.' }} />);
+    expect(screen.getByRole('region', { name: 'orders-api' }).tabIndex).toBe(0);
+    rerender(<InspectorPanel title="orders-api" onClose={noop} rows={[]} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(container.querySelector('[data-ov-part="body"]')?.hasAttribute('tabindex')).toBe(false);
+  });
+
   it('lists the facts as a key-value list: text, text in the code face, short texts as chips, and a dash named for what is missing', () => {
     const { container } = render(
       <InspectorPanel
@@ -80,12 +96,13 @@ describe('InspectorPanel', () => {
       />,
     );
     expect([...container.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Region', 'Identifier', 'Labels', 'Owner', 'Groups']);
-    const [region, identifier, labels] = [...container.querySelectorAll('dd')];
-    expect(region?.textContent).toBe('north-1');
-    expect(identifier?.firstElementChild?.tagName).toBe('SPAN');
+    const values = [...container.querySelectorAll('dd')];
+    expect(values.at(0)?.textContent).toBe('north-1');
+    expect(values.at(1)?.firstElementChild?.tagName).toBe('SPAN');
     // A list is chips, one to an item, and the code face is for text: it is not applied to a list.
-    expect(labels?.firstElementChild?.tagName).toBe('UL');
-    expect(within(labels!).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['checkout', 'backend']);
+    const labels = values.at(2)!;
+    expect(labels.firstElementChild?.tagName).toBe('UL');
+    expect(within(labels).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['checkout', 'backend']);
     expect(screen.getByRole('img', { name: 'No owner' })).toBeDefined();
     expect(screen.getByRole('img', { name: 'No groups' })).toBeDefined();
   });
@@ -114,19 +131,21 @@ describe('InspectorPanel', () => {
     const { container, rerender } = render(<InspectorPanel title="orders-api" onClose={noop} primary={{ label: 'Open', onSelect }} menu={{ id: 'menu-1', key: 'orders-api' }} />);
     const footer = container.querySelector('[data-ov-part="footer"]')!;
     expect(container.querySelector('[data-ov-part="body"]')?.contains(footer)).toBe(false);
-    const [primary, trigger] = within(footer as HTMLElement).getAllByRole('button');
-    expect(primary?.textContent).toBe('Open');
-    expect(primary?.getAttribute('data-ov-variant')).toBe('primary');
-    fireEvent.click(primary!);
+    const buttons = within(footer as HTMLElement).getAllByRole('button');
+    const primary = buttons.at(0)!;
+    const trigger = buttons.at(1)!;
+    expect(primary.textContent).toBe('Open');
+    expect(primary.getAttribute('data-ov-variant')).toBe('primary');
+    fireEvent.click(primary);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith();
 
     // The panel registers no menu: its trigger names the owner's menu and this panel's record, and the window's host opens it.
-    expect(trigger?.textContent).toBe('More actions');
-    expect(trigger?.getAttribute('data-ov-menu')).toBe('menu-1');
-    expect(trigger?.getAttribute('data-ov-menu-key')).toBe('orders-api');
-    expect(trigger?.getAttribute('data-ov-menu-label')).toBe('Actions for orders-api');
-    expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.textContent).toBe('More actions');
+    expect(trigger.getAttribute('data-ov-menu')).toBe('menu-1');
+    expect(trigger.getAttribute('data-ov-menu-key')).toBe('orders-api');
+    expect(trigger.getAttribute('data-ov-menu-label')).toBe('Actions for orders-api');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
 
     rerender(<InspectorPanel title="orders-api" onClose={noop} />);
     expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
