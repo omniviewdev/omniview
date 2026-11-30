@@ -9,6 +9,9 @@
 //   MATERIALS_ONLY=1          probe just the real host's surface paints and accessibility override
 //   AXE=<path to axe.min.js>   also run axe-core over every case (default: the kit's own axe-core)
 //   SHOTS=<dir>                write a screenshot per engine and viewport
+//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
+//                              default: AGENTS rule 25), which the assertion the control is named for must see and no other (exit 0 detected in every engine; else the first engine's 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it);
+//                              ASSERTION_OFF=says takes that assertion out: NOT DETECTED in every engine
 //   REPORT=<file>              write the full report as JSON
 //
 // What it checks, per engine and viewport (the mock's reference is mock-shell.json, made by mock-measure.mjs):
@@ -20,6 +23,8 @@
 //   variants    the fixture's cases: a frame with no optional region, text longer than its room, a tree that scrolls, a page that scrolls,
 //               the smallest window (960 x 640)
 //   a11y        axe-core, when AXE is given, on every case
+//   inspector   the right region (LH4b; inspector-checks.mjs names each assertion) with the kit's InspectorPanel in it, at 1440 x 900 and 1280 x 800 whatever VIEWPORTS says (decision A15): the landmark, beside the page and fixed, the focus
+//               and the keys with real key presses, the least window, axe
 // Exit code 1 when anything outside KNOWN differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -27,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, open, SAMPLER, serveFixtures, sleep } from './harness.mjs';
 import { compare, compareStates, readSide, readStates } from './lib.mjs';
+import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,9 +42,11 @@ const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')
 const materialsOnly = process.env.MATERIALS_ONLY === '1';
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
+if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 const failures = [];
-const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, a11y: {}, notes: [] };
+const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, a11y: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 /** The frame with every region, in the words of the mock's reference screen (`?case=injected`: `open` injects them): the shell's one subject, compared with the mock. */
@@ -334,9 +342,40 @@ async function a11y(browser, engine, origins, axe) {
 const fixture = await serveFixtures(buildFixtures());
 const origins = { fixture: fixture.origin };
 const axe = materialsOnly ? null : readFileSync(AXE, 'utf8');
+/** What the section of the right region is given: it reads with real keys and says what it read, which is also in the report. */
+const inspecting = (browser, engine) => ({
+  browser,
+  engine,
+  origin: origins.fixture,
+  axe: axe ?? undefined,
+  shots: SHOTS,
+  fail,
+  record: (key, value) => {
+    report.inspector[key] = value;
+    console.log(`inspector ${key}: ${JSON.stringify(value)}`);
+  },
+});
+
+// A negative control runs the section of the right region alone, clean and planted, in each engine asked for, and ends the run (inspector-checks.mjs). Every engine says its verdict; the exit code is the first that is not 0.
+if (CONTROL !== '') {
+  let code = 0;
+  for (const engineName of engineNames) {
+    const verdict = await runControl({ name: CONTROL, engine: engineName, launch, origin: origins.fixture });
+    code = code === 0 ? verdict : code;
+  }
+
+  fixture.server.close();
+  process.exit(code);
+}
 
 for (const engineName of engineNames) {
   const browser = await launch(engineName);
+  if (process.env.ONLY === 'inspector') {
+    await inspectorSection(inspecting(browser, engineName));
+    await browser.close();
+    continue;
+  }
+
   await materialPaints(browser, engineName, origins);
   if (materialsOnly) {
     await browser.close();
@@ -351,6 +390,7 @@ for (const engineName of engineNames) {
   await states(browser, engineName, origins);
   await keyboard(browser, engineName, origins);
   await variants(browser, engineName, origins);
+  await inspectorSection(inspecting(browser, engineName));
   if (axe) await a11y(browser, engineName, origins, axe);
   await browser.close();
   console.log(engineName, 'done');

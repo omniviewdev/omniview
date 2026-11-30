@@ -1,6 +1,6 @@
 /* The window and the plugin frame (ch16 §B R1, R4 to R7, S10). Host composition, so every rule sits in ov.shell, above the kit's parts.
    The shell's own metrics are the exceptions to the closed scales that the chapter names: the 40 px top row, the 5 px gutters (S98), the
-   40 px rail, the 244 px sidebar and the 32 px status bar; they are track sizes, not spacing. The panel's region (panel/Panel.module.css) is the `auto` track: 0 px while it is hidden. */
+   40 px rail, the 244 px sidebar, the 360 px right region and the 32 px status bar; they are track sizes, not spacing. The panel's region (panel/Panel.module.css) is the `auto` track: 0 px while it is hidden. */
 @layer ov.shell {
   /* Columns: a 5 px gutter, the frame, a 5 px gutter. Rows: the top row, the frame, a 5 px gutter (the panel's handle sits there), the panel (`auto`: its own size, nothing while hidden), the
      status bar. */
@@ -20,15 +20,17 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The frame's columns: rail, sidebar, the gutter after it, the page island. A region the registration does not declare has no track, and no gutter. */
+  /* The frame's columns: rail, sidebar, the gutter after it, the page island, and the right region with the gutter before it. A region the registration does not declare has no track, and no gutter. */
   .frame {
     --_rail: 0px;
     --_sidebar: 0px;
     --_gutter: 0px;
+    --_inspector-gutter: 0px;
+    --_inspector: 0px;
     grid-column: 2;
     grid-row: 2;
     display: grid;
-    grid-template-columns: var(--_rail) var(--_sidebar) var(--_gutter) minmax(0, 1fr);
+    grid-template-columns: var(--_rail) var(--_sidebar) var(--_gutter) minmax(0, 1fr) var(--_inspector-gutter) var(--_inspector);
     min-inline-size: 0;
     min-block-size: 0;
   }
@@ -44,6 +46,12 @@
   .frame[data-sidebar] {
     --_sidebar: 244px;
     --_gutter: 5px;
+  }
+
+  /* The right region (LH4b) is 360 px wide, fixed: no splitter, no saved width. The page narrows by its width and the gutter; a window under 1,024 px does not draw it (useInspectorRoom.ts), so the page keeps 360 px. */
+  .frame[data-inspector] {
+    --_inspector-gutter: 5px;
+    --_inspector: 360px;
   }
 
   /* The page host fills the island. F6 and Escape can focus the island without adding a Tab stop. */

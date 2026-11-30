@@ -5,6 +5,7 @@ export type {
   ShellAccent,
   ShellApproximateCount,
   ShellCount,
+  ShellInspector,
   ShellLaneFace,
   ShellPickerOption,
   ShellPickerState,
