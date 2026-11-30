@@ -310,7 +310,9 @@ func feedbackRestartsConsumers(change WatchChange) bool {
 	}
 	for _, node := range change.Nodes {
 		switch node {
-		case "base-ui", "ai-ui", "editors", "runtime", "vite-plugin", "kit":
+		case "base-ui", "ai-ui", "editors", "runtime", "vite-plugin":
+			return true
+		case "kit":
 			return true
 		}
 	}

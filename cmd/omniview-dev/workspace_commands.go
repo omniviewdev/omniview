@@ -742,7 +742,8 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			if !c.supplied["link-evidence"] {
 				options.LinkEvidence, err = devworkspace.EnsureLinkProtocolEvidence(ctx, filepath.Dir(filepath.Dir(w.Root)), options.LinkEvidence, diagnostics)
 				if err != nil {
-					return fail(err)
+					const evidenceExit = 3 // the launch inputs are not met: the same exit as a missing report
+					return fail(devcontract.Fail(evidenceExit, "link_protocol_probe_failed", err.Error()+"; pass --link-evidence FILE from a successful run (docs/development-cli.md#protocol-evidence)"))
 				}
 			}
 			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)

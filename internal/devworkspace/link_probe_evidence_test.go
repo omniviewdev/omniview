@@ -11,27 +11,22 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/stretchr/testify/require"
 )
 
-// stubProbe replaces the probe for one test and counts its runs: the real one installs React from the npm registry.
-func stubProbe(t *testing.T, evidence LinkProtocolEvidence, err error) *int {
-	t.Helper()
-	runs := 0
-	original := probeLinkProtocol
-	probeLinkProtocol = func(context.Context) (LinkProtocolEvidence, error) {
-		runs++
+// stubProbe stands in for the real probe, which installs React from the npm registry, and counts its runs.
+func stubProbe(evidence LinkProtocolEvidence, err error) (func(context.Context) (LinkProtocolEvidence, error), *int) {
+	runs := new(int)
+	return func(context.Context) (LinkProtocolEvidence, error) {
+		*runs++
 		return evidence, err
-	}
-	t.Cleanup(func() { probeLinkProtocol = original })
-	return &runs
+	}, runs
 }
 
 func evidenceCollection(t *testing.T) string {
 	t.Helper()
 	collection := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Dir(LinkProtocolReportPath(collection)), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Dir(LinkProtocolReportPath(collection)), 0o700))
 	return collection
 }
 
@@ -39,7 +34,7 @@ func storeReport(t *testing.T, collection string, evidence LinkProtocolEvidence)
 	t.Helper()
 	raw, err := json.Marshal(evidence)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(LinkProtocolReportPath(collection), raw, 0600))
+	require.NoError(t, os.WriteFile(LinkProtocolReportPath(collection), raw, 0o600))
 }
 
 func readReport(t *testing.T, collection string) LinkProtocolEvidence {
@@ -51,14 +46,17 @@ func readReport(t *testing.T, collection string) LinkProtocolEvidence {
 	return evidence
 }
 
-var otherPin = LinkProtocolEvidence{Protocol: "workspace", Versions: []string{"11.0.0"}, AtomicDist: true, Peers: true, Runtime: true}
+// otherPin is a report of a pnpm that is not the pinned one.
+func otherPin() LinkProtocolEvidence {
+	return LinkProtocolEvidence{Protocol: "workspace", Versions: []string{"11.0.0"}, AtomicDist: true, Peers: true, Runtime: true}
+}
 
 func TestEnsureLinkProtocolEvidenceUsesWhatCoversThePin(t *testing.T) {
-	runs := stubProbe(t, fixtureLinkEvidence(), nil)
+	probe, runs := stubProbe(fixtureLinkEvidence(), nil)
 	collection := evidenceCollection(t)
 	var progress bytes.Buffer
 
-	got, err := EnsureLinkProtocolEvidence(context.Background(), collection, fixtureLinkEvidence(), &progress)
+	got, err := ensureLinkProtocolEvidence(context.Background(), collection, fixtureLinkEvidence(), &progress, probe)
 
 	require.NoError(t, err)
 	require.Equal(t, fixtureLinkEvidence(), got)
@@ -69,11 +67,11 @@ func TestEnsureLinkProtocolEvidenceUsesWhatCoversThePin(t *testing.T) {
 }
 
 func TestEnsureLinkProtocolEvidenceReadsTheCollectionsStoredReport(t *testing.T) {
-	runs := stubProbe(t, fixtureLinkEvidence(), nil)
+	probe, runs := stubProbe(fixtureLinkEvidence(), nil)
 	collection := evidenceCollection(t)
 	storeReport(t, collection, fixtureLinkEvidence())
 
-	got, err := EnsureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard)
+	got, err := ensureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard, probe)
 
 	require.NoError(t, err)
 	require.Equal(t, fixtureLinkEvidence(), got)
@@ -81,11 +79,11 @@ func TestEnsureLinkProtocolEvidenceReadsTheCollectionsStoredReport(t *testing.T)
 }
 
 func TestEnsureLinkProtocolEvidenceProbesOnceAndStoresTheReport(t *testing.T) {
-	runs := stubProbe(t, fixtureLinkEvidence(), nil)
+	probe, runs := stubProbe(fixtureLinkEvidence(), nil)
 	collection := evidenceCollection(t)
 	var progress bytes.Buffer
 
-	got, err := EnsureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, &progress)
+	got, err := ensureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, &progress, probe)
 
 	require.NoError(t, err)
 	require.Equal(t, fixtureLinkEvidence(), got)
@@ -99,10 +97,10 @@ func TestEnsureLinkProtocolEvidenceProbesOnceAndStoresTheReport(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		info, statErr := os.Stat(LinkProtocolReportPath(collection))
 		require.NoError(t, statErr)
-		require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	}
 
-	again, err := EnsureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard)
+	again, err := ensureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard, probe)
 
 	require.NoError(t, err)
 	require.Equal(t, fixtureLinkEvidence(), again)
@@ -110,11 +108,11 @@ func TestEnsureLinkProtocolEvidenceProbesOnceAndStoresTheReport(t *testing.T) {
 }
 
 func TestEnsureLinkProtocolEvidenceProbesAgainForAReportOfAnotherPin(t *testing.T) {
-	runs := stubProbe(t, fixtureLinkEvidence(), nil)
+	probe, runs := stubProbe(fixtureLinkEvidence(), nil)
 	collection := evidenceCollection(t)
-	storeReport(t, collection, otherPin)
+	storeReport(t, collection, otherPin())
 
-	got, err := EnsureLinkProtocolEvidence(context.Background(), collection, otherPin, io.Discard)
+	got, err := ensureLinkProtocolEvidence(context.Background(), collection, otherPin(), io.Discard, probe)
 
 	require.NoError(t, err)
 	require.Equal(t, fixtureLinkEvidence(), got)
@@ -123,16 +121,14 @@ func TestEnsureLinkProtocolEvidenceProbesAgainForAReportOfAnotherPin(t *testing.
 }
 
 func TestEnsureLinkProtocolEvidenceStoresNothingForAFailedProbe(t *testing.T) {
-	stubProbe(t, LinkProtocolEvidence{}, errors.New("the peer gate failed"))
+	failure := errors.New("the peer gate failed")
+	probe, _ := stubProbe(LinkProtocolEvidence{}, failure)
 	collection := evidenceCollection(t)
 
-	_, err := EnsureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard)
+	_, err := ensureLinkProtocolEvidence(context.Background(), collection, LinkProtocolEvidence{}, io.Discard, probe)
 
-	var failure *devcontract.Error
-	require.ErrorAs(t, err, &failure)
-	require.Equal(t, "link_protocol_probe_failed", failure.Code)
-	require.Contains(t, failure.Message, "the peer gate failed")
-	require.Contains(t, failure.Message, "--link-evidence", "the way out is named")
+	require.ErrorIs(t, err, failure)
+	require.ErrorContains(t, err, "protocol probe failed")
 	_, statErr := os.Stat(LinkProtocolReportPath(collection))
 	require.True(t, os.IsNotExist(statErr), "a failed probe leaves no report that a later run could take for evidence")
 }

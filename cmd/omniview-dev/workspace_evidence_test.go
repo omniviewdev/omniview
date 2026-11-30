@@ -6,9 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devworkspace"
-	"github.com/stretchr/testify/require"
 )
 
 // The collection's report is read when an earlier up has stored one. Until then there is none to read: that is not an error, because up derives it. A report named

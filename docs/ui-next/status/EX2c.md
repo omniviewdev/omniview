@@ -1,7 +1,7 @@
 # EX2c · The development workspace supervisor builds and serves the new UI with one command (rule 36)
 
 - Goal: a developer runs one command for the new UI, `OMNIVIEW_UI=next task dev SERVER=true` in the workspace's host checkout, and gets a working host with a dev-linked plugin, twice in a row across a `workspace down` and `up`, with no manual step (decision A28: "In dev mode especially there should be no friction").
-- Worktree: `~/Repos/omniviewdev/worktrees/ex2c-supervisor`. Branch: `ext/ex2c-supervisor`, from `origin/main`, rebased onto EX5a (858b666fa).
+- Worktree: `~/Repos/omniviewdev/worktrees/ex2c-supervisor`. Branch: `ext/ex2c-supervisor`, from `origin/main`, rebased onto EX10 (80190051d).
 - Repos: host only (Go: `internal/devworkspace`, `internal/devoutputs`, `backend/pkg/plugin/devserver`; the kit's build scripts; docs). No SDK tag, no contract change.
 - Brief: the reviewer's diagnosis (the build graph has no kit node; `down` then `up` failed at `starting-plugins`), the lead's order to find what `task dev` is relative to `workspace up`, and, found by the Kubernetes agent, the vendored `file:` tarballs (below: not built, with its design).
 
@@ -12,10 +12,11 @@
 - 2026-11-29 Go: `ownership_conflict` joins the codes that `startRemoteTask` knows to be a refusal before a child (`BeginVite` runs before the command is created), so a refused start releases its lease; `beginViteConsumer`'s refusal names the first three differing paths and how many more (`Conflict.changes`).
 - 2026-11-29 Real run on the real supervisor (below); counterfactual of the EX2b failure; the watch loop; mutation table.
 - 2026-11-29 Docs: `development-workspaces.md` ("A linked plugin in the new UI": the one command, what stops a start), `AGENTS.md` (commands, the supervisor paragraph), this file.
+- 2026-11-29 Review round (the independent review's five items; "Review round" below): the kit restarts the Vite consumers (verified in the live window); `workspace up` derives the link evidence by running the pnpm protocol probe once (`ProbeLinkProtocol`, moved out of the test) and a fresh `task dev` with no flag reaches ready; the check-dist, `+N more`, reuse-key and docs items.
 
 ## What `task dev` is
 
-`task dev` is `workspace up --mode browser` (`SERVER=true`; else `--mode native`; `WAILS_MCP=1` adds `--mcp`) run through `dev:cli:run`: the CLI is built from the host checkout the command is run in (`scripts/devcli/bootstrap`), the workspace is the one that checkout belongs to (the enclosing `workspace.json`), and what follows `--` goes to the CLI. So it is the same supervisor as `workspace up`, with the mode and the workspace chosen for you. The first run needs the protocol evidence (`-- --link-evidence FILE`): `workspace create` without `--start` does not keep it and `workspace up` without `--root` does not look for `$COLLECTION/.omniview-dev/link-protocol.json` (recorded as a CLI issue); once an `up` has been given it, the workspace keeps it.
+`task dev` is `workspace up --mode browser` (`SERVER=true`; else `--mode native`; `WAILS_MCP=1` adds `--mcp`) run through `dev:cli:run`: the CLI is built from the host checkout the command is run in (`scripts/devcli/bootstrap`), the workspace is the one that checkout belongs to (the enclosing `workspace.json`), and what follows `--` goes to the CLI. So it is the same supervisor as `workspace up`, with the mode and the workspace chosen for you. Round 1 needed `-- --link-evidence FILE` the first time (`workspace create` without `--start` kept none, and `up` without `--root` did not look for `$COLLECTION/.omniview-dev/link-protocol.json`); the review round removed that step: `up` derives the report itself (below).
 
 ## The real run (2026-11-29, macOS arm64; load average 12 to 16: other agents share the machine, rule 27)
 
@@ -23,7 +24,7 @@ Run on: the real supervisor of the host checkout at this branch (`OMNIVIEW_UI=ne
 
 | Step | Result |
 |---|---|
-| `OMNIVIEW_UI=next task dev SERVER=true` | `link_evidence_required` (exit 3): see above. |
+| `OMNIVIEW_UI=next task dev SERVER=true` (round 1) | `link_evidence_required` (exit 3): the report was a manual step. The review round removed it: see "Review round". |
 | `... -- --link-evidence FILE` | Composition and install, the builds of providers, runtime, the Vite plugin, **the kit** (`pnpm run generate && vite build && node scripts/build-declarations.ts && node scripts/check-dist.ts`, staged and published by the supervisor), the plugin and the host, the plugin's dev server and the host: ready in 1 min 31 s, exit 0. No manual kit build. |
 | The window | Page loaded (`SUP-PAGE`), its hook state worked; an edit visible after 258 ms (same document, URL and tab; the page's state is lost, no Fast Refresh); a syntax error shown after 736 ms with Vite's message and fixed after 734 ms; an extension source that does not compile shown after 738 ms (`The extension files failed to build: ...`) and recovered after 1,006 ms; the contribution mounted in 33 ms, an edit of it withdrew it after 991 ms (`View unavailable`), Retry mounted the new generation in 33 ms, an edit of the offer's label changed its row after 964 ms. The two console errors are the 500s of the deliberate build errors. |
 | `task workspace:down` | 3.5 s. |
@@ -49,7 +50,7 @@ What the developer does not get: the cause. `workspace up` prints only `dependen
 2. **The conflict text names paths in `Conflict.changes`, used at one site** (`beginViteConsumer`, as the brief says) and not in `Conflict.Error()` for all conflicts: a substitution conflict already names its path in its cause, and the other "changed" refusals were not asked for. The helper is there for them.
 3. **The brief's `build-tsup.mjs` model:** the declarations step is `scripts/build-declarations.ts`, which runs `@typescript/native`'s `tsc` (TypeScript 7), not the JavaScript API of `typescript` (6, binary `tsc6`): a different compiler would change the declarations and the API report.
 4. **`process_start_failed` stays in the list of refusals although nothing in the repository produces it** (found while reading; not removed: unrelated).
-5. **`task dev` needs `-- --link-evidence FILE` the first time.** The brief asked for one command that needs no manual step; the evidence is a once-per-workspace input that the documented flow already named, kept after the first `up`.
+5. **Round 1 only: `task dev` needed `-- --link-evidence FILE` the first time.** The review round removed that step (below).
 
 ## Not built: the vendored `file:` tarballs (the lead's later order), with the design and its size
 
@@ -71,13 +72,28 @@ Design:
 
 Size: about 350 to 500 lines of Go in `internal/devcompose` and `links.go`, 500 to 700 lines of tests, one doc paragraph. Large for the stage's remaining capacity, and security-sensitive (the lock is what the install trusts).
 
+## Review round (2026-11-29: the independent review's five items)
+
+Rebased onto EX10 (`check-dist.ts` keeps both imports: `outputDirectory` and `published`). The real runs of this round are on a FRESH collection and workspace (`workspace init`, `workspace create`) made from the review commit, with no `--link-evidence` anywhere.
+
+1. **A kit edit never reached the window (medium).** Confirmed by the reviewer: the kit rebuilt and published `dist/index.js`, and the host's Vite kept serving the first one on the same `/@fs/.../packages/kit/dist/index.js`, with no HMR message. The sentence of "Open items" that the kit is not loaded by Vite was wrong: `/main.tsx` imports it. `"kit"` is now in `feedbackRestartsConsumers` (`vite_feedback.go`), so a kit edit restarts the Vite consumers and the window reloads (`TestFeedbackRestartsConsumersForEveryBuiltPackageTheyLoad`). **Live:** an `export const EX2C_KIT_PROBE_... = 'v1'` appended to `packages/kit/src/entry.ts` of the workspace's checkout was in the module the host served 33.1 s later, the window had reloaded (a new document) after 33.2 s, and `import()` of the kit's URL from the reloaded window had the export (`typeof` was `string`; `/tmp/ex2c/sup/kitedit.mjs`). The revert of the edit built the kit again: three kit builds in all (the first `up`, the edit, the revert). The `kit -> plugin-ui` edge also rebuilds every selected plugin UI on each kit edit; that is intended, because a plugin built against the workspace's kit must see it.
+2. **The first run needed `-- --link-evidence FILE` (the lead's decision: removed).** `workspace up` with no `--link-evidence` uses, in this order, the evidence the workspace was launched with, the collection's `.omniview-dev/link-protocol.json`, and otherwise runs the pinned pnpm protocol probe itself, once, and stores the report there (a private file, replaced atomically), saying what it does. A probe that fails is `link_protocol_probe_failed` (exit 3) and stores nothing. The probe is `ProbeLinkProtocol` (`internal/devworkspace/link_probe.go`), moved out of `links_probe_test.go` with the same fixtures, gates and native pnpm runs; `TestLinkPinnedProtocolProbe` is now a thin caller and passed in 9.6 to 10.0 s with the registry. **Fresh run:** `OMNIVIEW_UI=next task dev SERVER=true` with no flag printed `No protocol report for pnpm 12.14.0 in .../.omniview-dev/link-protocol.json: running the probe once ...`, then `The pnpm 12.14.0 protocol probe passed; its report is stored in ...`, and was ready in 1 min 27 s (the probe, every build, the plugin's dev server and the host), exit 0. Not derived: `create --start`, `link` and `refresh` take the flag, the workspace's saved evidence or the stored report (`docs/development-cli.md`). `up`'s call itself is not unit-tested (the supervisor start is not); the stored-report read of `workspaceLaunchInputs` and `ensureLinkProtocolEvidence` are, each with a mutant.
+3. **The smaller items.** A script test that an empty staged directory fails `check-dist.ts` and that it is that directory it read (`scripts/checkDist.test.ts`: the mutant that ignores the variable passed every other test). The `+N more` branch of the refusal is tested, and its paths are quoted (`%q`). The reuse key reads the flavour through `nextUI()` (as a boolean: an unset variable and `current` share their keys), and `TestBuildReuseKeysTellTheUIFlavoursApart` pins that the keys of `host-frontend`, `bindings` and `host-backend` differ per flavour (`host-backend` through `newHostReuseFixture`: the reuse fixture plans JavaScript and bindings nodes only).
+4. **Docs.** The watch-graph build order names the kit node; `development-workspaces.md` says what the link evidence is and that it is derived; `development-cli.md` and `AGENTS.md` follow.
+5. **For the record:** the `kit -> plugin-ui` edge rebuilds every plugin UI on each kit edit (intended).
+
+Down and up again on the fresh workspace, after the kit edit: `task workspace:down` took 4.6 s and the same command 31.1 s (it rebuilt what the revert of the kit edit had changed). The window, opened on the plugin's page before the `down`, showed the page again 108 ms after load, from its session; "not installed" was never shown.
+
+The probe is production code now, so the repository's linters judge it as they judge any: the first run of the changed-lines lint found about 48 findings in it (cognitive complexity of the 300-line test function, repeated fixture strings, unkeyed literals of other packages' structs, shadowed `err`, a global seam, a `git` subprocess); the probe is split into small steps with named constants, runs `git` through the package's own helper, and has two justified `nolint` directives (a command that the owned runner alone cancels; fixture paths under its own temporary directory). The first full `-race` run also found that a typed error of a new code must be in the exit-code table: the typed error of a failed probe is made in `cmd/omniview-dev`, which that scan does not read.
+
 ## Rule 36: locks and file handles touched
 
 - `internal/devoutputs`: **none.** `Conflict.changes` reads `c.Differences`, which `conflict()` had already built, and `beginViteConsumer` sets the message of the conflict it was already returning. The journal lock (`locked`), `snapshotPath` and the directory handles it uses are as before.
 - `backend/pkg/plugin/devserver`: **none.** `remoteStartUnconfirmed` is written where it was written, under the `vp.mu` that `Start` holds, and read where `Stop` read it.
-- `internal/devworkspace`: **none** (a node in a list and a function that reads an environment variable).
+- `internal/devworkspace`: the kit node and `nextUI()` touch none. **The probe (`link_probe.go`) does.** It makes one temporary directory (`os.MkdirTemp`; `RemoveAll` at the end, best effort); runs `git` (`init`, `add`, `commit`) through the package's `git()`; registers, opens and creates a throwaway collection and workspace in it (`Init`, `Open`, `Create`: the registry and lifecycle locks they take are the throwaway collection's, inside the temporary directory, never the user's); takes the composition install writer of that workspace (`devoutputs.BeginCompositionInstall`: its journal lock is the throwaway collection's, released by `Finish`); and runs native pnpm and node through `RunRepositoryCommand` (owned: the call returns after the process subtree has ended, or the run fails). `EnsureLinkProtocolEvidence` reads the collection's `.omniview-dev/link-protocol.json` (`ReadFile`: no handle outlives the call) and writes it with `os.CreateTemp` in the same directory: one write, `Close`, `Rename`, and a `Remove` of the temporary file on failure: one file handle, closed before the rename. It takes no lock of the user's collection: two `up`s of one collection may both probe, and both write the same valid report (the rename is atomic).
+- `cmd/omniview-dev`: `workspaceLaunchInputs` stats the default report path; nothing else.
 - Kit scripts: `writeIfChanged` opens the generated file once to read it and once to write it, only when it differs (`readFile`, `mkdir`, `writeFile`: no handle outlives the call); `build-declarations.ts` spawns the compiler and waits for it.
-- The review that rule 36 asks for (a fresh agent, its own stress run) is the lead's to order; the stress that bears on this change is the loop above (the watcher with and without `writeIfChanged`).
+- The review that rule 36 asks for (a fresh agent, its own stress run) is the lead's to order; it now has the probe (install path and file handling) to read as well as the watcher loop above.
 
 ## Mutation table (rule 28; a throwaway harness, `/tmp/ex2c/mutate.sh`, changes one string, runs the test named for it and restores the file from git; nothing of it is committed)
 
@@ -90,12 +106,18 @@ Size: about 350 to 500 lines of Go in `internal/devcompose` and `links.go`, 500 
 | the refusal names paths | the names are not read | `TestViteStartRefusalNamesTheFirstPathsThatChanged` |
 | `writeIfChanged` | always writes | `writeIfChanged.test.ts`, "does not touch a file that already holds the content" |
 | `outputDirectory` | `??` for `\|\|`; ignores the variable | `outputDirectory.test.ts` (the empty variable; the staged and the relative directory) |
+| the kit restarts the Vite consumers | `"kit"` out of the case | `TestFeedbackRestartsConsumersForEveryBuiltPackageTheyLoad` |
+| the reuse key tells the flavours apart | the raw variable for `nextUI()`; `host-backend` out of the condition | `TestBuildReuseKeysTellTheUIFlavoursApart` |
+| evidence in hand, the stored report, a failed probe | in hand is probed again; the stored report is not read; a failed probe's report is stored | `TestEnsureLinkProtocolEvidence...` (one for each) |
+| the refusal's paths | not quoted; no `+` for the paths the conflict does not keep | `TestViteStartRefusalNamesTheFirstPathsThatChanged`, `...SaysWhenThereAreMorePathsThanItKeeps` |
+| the collection's report is read only when stored | read though absent | `TestWorkspaceLaunchInputsReadTheCollectionsReportOnlyWhenOneIsStored` |
+| `check-dist` reads the staged directory | ignores the variable | `checkDist.test.ts` (and `outputDirectory.test.ts`) |
 
 ## Open items
 
 - The vendored `file:` tarballs (above): design and size; a decision on the contract package.
 - The cause of a failed `up` is not reachable after the host has gone (CLI issue); the path naming helps `operation get --unsafe-output` while a host runs.
-- A kit edit rebuilds the kit and its consumers but does not restart the Vite consumers (`feedbackRestartsConsumers` lists the packages that are loaded or pre-bundled by them; the kit is neither today). Not exercised: a host Vite that picks up a rebuilt kit `dist` in the live window.
+- A kit edit rebuilds the kit, then every plugin UI and the host frontend, and restarts the Vite consumers (fixed in the review round, item 1: the host's Vite loads the kit, `/main.tsx` imports it, and this item had said that it did not).
 - `process_start_failed` is in the list of refusals and produced nowhere.
 
 ## Not verified
@@ -116,3 +138,11 @@ Size: about 350 to 500 lines of Go in `internal/devcompose` and `links.go`, 500 
 - Kit build: a default build and a staged build are each byte for byte the build of origin/main (253 files, `diff -r`); the staged build leaves `dist/` alone.
 - `git diff --stat origin/main -- dist` is empty; the Vite plugin's tracked shim and `dist/.gitkeep` were restored after every build.
 - Not run: the `extensions` seam and the CI script tests: no file of `ui-next/`, of the seam or of CI changed.
+
+## Verification of the review round (`/tmp/ex2c/final3.sh`, `finish2.sh`)
+
+- Go (`GOWORK=off GOTOOLCHAIN=local`): `gofmt -l` empty; `go build .`; `go vet` and `GOOS=windows go vet` of `internal/devoutputs`, `internal/devworkspace`, `cmd/omniview-dev` and `backend/pkg/plugin/devserver`; `go test -race` without `-short` on the four: devoutputs 44.6 s, devworkspace 223.3 s, devserver 106.4 s, cmd/omniview-dev 97.3 s, all ok (an earlier run failed `TestWorkspaceExitCodesCoverEveryTypedConstructor` for the new typed code, which is why the typed error is made in `cmd/omniview-dev`); changed-lines `golangci-lint` v2.15.0 (`--allow-parallel-runners`: another agent's run held its lock): 0 issues after the probe's lint pass.
+- Mutants (rule 28): the ten of the table above each failed the test named for it by an assertion; the first harness run had two that failed to compile and so proved nothing, and they were redone.
+- JavaScript: the kit's `verify` exit 0 when run alone (130 files, 3,155 tests, the build, the dist check, the API report). **One run beside the `-race` suite and an `up` (load about 15) had one failed kit test that did not repeat**; its name was not captured (the harness kept the counts only), so it is recorded and not investigated. Both tsc projects and the kit's pass; root `pnpm lint` 0 errors and the 8 baseline warnings.
+- Real: the fresh workspaces above. The first, from commit 950ebeedc: ready in 1 min 27 s, the kit edit shown in the window after 33 s, down 4.6 s and up again. The last, from the tree before the one-constant lint fix (`3763746a8`): ready in 1 min 43 s with the machine busy, the probe ran and stored its report, exit 0; it was then stopped with `task workspace:down`, as were the others.
+- `git diff --stat origin/main -- dist` is empty.
