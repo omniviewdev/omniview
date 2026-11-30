@@ -805,7 +805,7 @@ type CustomProps = {
  * changes (`pageKeyOf`, KL7): a change of the parameters alone, by `setParams`, a link, an entry of the sidebar, Back or Forward, gives the same Body a new context. `setParams` changes the parameters of the route of the tab this page is in, as a link to the same page would, and does it in place:
  * `replace` (the default) takes the tab's history entry, `push` adds one (`navigate` and `replace` of the tab model, which decide the rest: the unsaved-changes question, the singleton rule, the page memory). A call is held to the page instance that made it: this plugin, this page and this connection of this tab, from the commit that draws the instance to the commit that takes it away, so a callback a page left behind (the page of another connection, a page drawn again by a reload of the tab or a return to it, a plugin that came back) changes nothing, and neither does a call from a page that is not on screen (a hidden page's effects are released).
  * The same instance holds `openPage` and `settings.open` (LH1), which are made here and for this plugin alone: `openPage` opens a page of the plugin as a link to it does (`createLinkHandler`: the tab model decides where it lands, and its answer is not the page's to report), and a target that names a page the plugin does not have is ignored, with one line in the console; `settings.open` asks the window's Settings for the page of this plugin, which the host names.
- * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`: a record that is not is refused with one line in the console, and the quick view on screen goes with it), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`); `show(null)` and the cleanup of the instance below drop it, so a page that is hidden, drawn again or gone has none.
+ * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`), and the cleanup of the instance below drops it. Its lifecycle is written once, at the head of `contract/v1.ts`.
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
 function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl, inspectors }: CustomProps) {
@@ -908,7 +908,9 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
           return;
         }
 
-        const asked = record === null ? undefined : askedRecord(record);
+        const asked = record === null ? undefined : askedRecord(record, (what, error) => {
+          console.error(`[plugins] ${entry.id} page ${pageId}: ${what} threw`, error);
+        });
         if (asked !== undefined && 'record' in asked) {
           inspectors.show(tabId, owner, asked.record);
           return;
@@ -1530,7 +1532,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const frame = useSyncExternalStore(frames.subscribe, () => (key === undefined ? undefined : frames.get(key)));
   // The quick view the page of the tab on screen shows (LH4c): the shell draws it in its right region, labelled by its title, and asks `close` when the person closes it or the window is too narrow. One object for as long as it is the same record.
   const quick = useSyncExternalStore(host.inspectors.subscribe, () => (activeId === null ? undefined : host.inspectors.get(activeId)));
-  const inspector = useMemo<ShellInspector | undefined>(() => (quick === undefined ? undefined : { label: quick.record.title, content: <QuickView view={quick} />, onClose: quick.close }), [quick]);
+  const inspector = useMemo<ShellInspector | undefined>(() => (quick === undefined ? undefined : { label: quick.record.panel.title, content: <QuickView view={quick} />, onClose: quick.close }), [quick]);
   const published = useSyncExternalStore(sidebarNodes.subscribe, () => (shown === undefined ? undefined : sidebarNodes.get(shown.id)));
   const activeVisit = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().activeVisit);
   // A different rail owner gets a different lease holder in useSidebarMount, even with the same active document.

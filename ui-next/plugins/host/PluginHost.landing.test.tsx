@@ -975,10 +975,10 @@ describe('a custom page that shows a quick view', () => {
 
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
-    expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')).map(([line]) => line)).toEqual([
-      '[plugins] acme page landing: primary.onSelect threw',
-      '[plugins] acme page landing: onClose threw',
-      '[plugins] acme page landing: onClose threw',
+    expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([
+      ['[plugins] acme page landing: primary.onSelect threw', new Error('select boom')],
+      ['[plugins] acme page landing: onClose threw', new Error('close boom')],
+      ['[plugins] acme page landing: onClose threw', new Error('close boom')],
     ]);
     error.mockRestore();
   });
@@ -1008,7 +1008,7 @@ describe('a custom page that shows a quick view', () => {
       await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));
 
       await waitFor(() => {
-        expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')).map(([line]) => line)).toEqual(['[plugins] acme page landing: onClose threw']);
+        expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: onClose threw', new Error('close boom')]]);
       });
       expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
       expect(screen.queryByRole('complementary')).toBeNull();
@@ -1110,6 +1110,7 @@ describe('a custom page that shows a quick view', () => {
         }
       });
     };
+
     const { user } = mount(entry(true), { plugins, link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
     await user.click(await screen.findByRole('button', { name: 'Inspect here' }));
     await region('Widget north');

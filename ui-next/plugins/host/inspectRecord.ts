@@ -1,34 +1,28 @@
-import { isIconName, type IconName, type InspectorPanelMenu, type InspectorPanelNotice, type InspectorPanelRow, type NoticeTone, type PageHeaderState, type StatusRole } from '@omniviewdev/kit';
+import { isIconName, type IconName, type InspectorPanelMenu, type InspectorPanelNotice, type InspectorPanelProps, type InspectorPanelRow, type NoticeTone, type PageHeaderState, type StatusRole } from '@omniviewdev/kit';
 import { line } from '../../shell/core/notices/text';
 
-// What a custom page's quick view is admitted as (LH4c, `CustomPageContextV1.inspector.show`, `InspectRecordV1` in the contract). The record is plugin data, read as such and never trusted to its type: every text goes through the host's text gate (`line`: one line, escapes, control and format
-// characters out) and has a bound, every count has one, and a record that fails anywhere is refused whole with the reason, so that a half of one is never drawn. What comes out is the plain data the kit's `InspectorPanel` takes, built here and never the page's own object; the only functions in it are
-// the page's own callbacks, which the host holds to the page (`inspectors.ts`).
+// What a custom page's quick view is admitted as (LH4c, `CustomPageContextV1.inspector.show`; `InspectRecordV1` says the bounds). The record is plugin data, read as such and never trusted to its type: every text goes through the host's text gate; text that is only read is cut at its bound, and what a cut would
+// make a wrong fact (a value that is copied, an identity, a count) is refused; a record that fails anywhere, or cannot be read at all (a getter or a Proxy that throws), is refused whole with the reason, so that a half of one is never drawn. What comes out is plain data for the kit's `InspectorPanel`,
+// built here and never the page's own object, and the page's two functions, CONTAINED: one that throws is said (`Caught`) and harms nothing, so the host may call them from an effect or a listener.
 
-/** The bounds, stated in `InspectRecordV1`: characters of the text the plugin gave, and counts. A text is refused when it is longer, never cut. */
-export const LIMITS = { title: 120, label: 40, value: 512, item: 64, key: 256, rows: 24, items: 16 } as const;
+/** What the kit's panel is given, and the page's own `onClose`. */
+export type AdmittedRecord = {
+  readonly panel: Pick<InspectorPanelProps, 'title' | 'icon' | 'meta' | 'status' | 'rows' | 'notice' | 'primary' | 'menu'>;
+  readonly onClose: (() => void) | undefined;
+};
+
+type RecordAsked = { readonly record: AdmittedRecord } | { readonly problem: string };
+/** Says that a function of the page's own threw: which, and what it threw. */
+type Caught = (what: string, error: unknown) => void;
+
+/** The bounds, in characters as given, and counts. */
+const LIMITS = { title: 120, label: 40, value: 512, item: 64, key: 256, rows: 24, items: 16 } as const;
 
 /** The glyph of a record whose `icon` is text that the kit's registry does not name, as for a tab's glyph. */
 const FALLBACK_ICON: IconName = 'box';
 /** The closed sets, written so that the compiler holds them to the kit's types. */
 const ROLES: Readonly<Record<StatusRole, true>> = { healthy: true, running: true, progress: true, attention: true, error: true, stopped: true, info: true };
 const TONES: Readonly<Record<NoticeTone, true>> = { info: true, success: true, warning: true, error: true };
-
-/** A record the host holds: nothing in it is the page's but its two callbacks. */
-export type AdmittedRecord = {
-  readonly title: string;
-  readonly icon: IconName | undefined;
-  readonly meta: string | undefined;
-  readonly status: PageHeaderState | undefined;
-  readonly rows: readonly InspectorPanelRow[] | undefined;
-  readonly notice: InspectorPanelNotice | undefined;
-  readonly primary: { readonly label: string; readonly onSelect: () => void; readonly disabledReason: string | undefined; readonly busy: boolean | undefined } | undefined;
-  readonly menu: InspectorPanelMenu | undefined;
-  readonly onClose: (() => void) | undefined;
-};
-
-/** The record the page asked to show, or what is wrong with it. */
-export type RecordAsked = { readonly record: AdmittedRecord } | { readonly problem: string };
 
 /** What a reader says when the record is not admitted: caught once, in `askedRecord`. */
 class Refused extends Error {}
@@ -37,17 +31,15 @@ const refuse = (problem: string): never => {
   throw new Refused(problem);
 };
 
-const member = (from: Record<string, unknown>, name: string): unknown => from[name];
-
 const objectOf = (given: unknown, what: string): Record<string, unknown> => (typeof given === 'object' && given !== null && !Array.isArray(given) ? (given as Record<string, unknown>) : refuse(`${what} is not an object`));
 
-/** Text, at most `max` characters as given, through the text gate. */
-function text(given: unknown, max: number, what: string): string {
+/** Text through the host's text gate, cut at `max` characters with the gate's ellipsis; with `whole` it is refused over `max` instead, for what a cut would make a wrong fact. */
+function text(given: unknown, max: number, what: string, whole = false): string {
   if (typeof given !== 'string') {
     return refuse(`${what} is not text`);
   }
 
-  return given.length > max ? refuse(`${what} is longer than ${String(max)} characters`) : line(given, max);
+  return whole && given.length > max ? refuse(`${what} is longer than ${String(max)} characters`) : line(given, max);
 }
 
 /** As `text`, and not nothing once it is cleaned. */
@@ -68,90 +60,97 @@ function flag(given: unknown, what: string): boolean {
 /** `read` of a member that may be left out: `undefined` is out, anything else is read. */
 const optional = <T>(given: unknown, read: (value: unknown) => T): T | undefined => (given === undefined ? undefined : read(given));
 
+/** A function of the page's own, made safe to call from an effect or a listener: one that throws is said, and nothing else is harmed. */
+const contained = (call: () => void, what: string, caught: Caught) => (): void => {
+  try {
+    call();
+  } catch (error) {
+    caught(what, error);
+  }
+};
+
 function rowOf(given: unknown, index: number): InspectorPanelRow {
   const where = `row ${String(index + 1)}`;
   const row = objectOf(given, where);
-  const label = named(member(row, 'label'), LIMITS.label, `the label of ${where}`);
-  const value = member(row, 'value');
+  const label = named(row.label, LIMITS.label, `the label of ${where}`);
+  const { value } = row;
   if (Array.isArray(value)) {
     return value.length > LIMITS.items
       ? refuse(`the list of ${where} has more than ${String(LIMITS.items)} items`)
-      : { label, value: value.map((item) => text(item, LIMITS.item, `an item of ${where}`)).filter((item) => item !== '') };
+      : { label, value: Array.from(value, (item) => text(item, LIMITS.item, `an item of ${where}`)).filter((item) => item !== '') };
   }
 
-  const copy = optional(member(row, 'copy'), (flagged) => flag(flagged, `copy of ${where}`));
-  return { label, value: text(value, LIMITS.value, `the value of ${where}`), mono: optional(member(row, 'mono'), (flagged) => flag(flagged, `mono of ${where}`)), copyLabel: copy === true ? label : undefined };
+  const copy = optional(row.copy, (flagged) => flag(flagged, `copy of ${where}`)) === true;
+  return { label, value: text(value, LIMITS.value, `the value of ${where}`, copy), mono: optional(row.mono, (flagged) => flag(flagged, `mono of ${where}`)), copyLabel: copy ? label : undefined };
 }
 
 function statusOf(given: unknown): PageHeaderState {
   const status = objectOf(given, 'the status');
-  const role = member(status, 'role');
-  const label = named(member(status, 'label'), LIMITS.label, 'the label of the status');
+  const { role } = status;
+  const label = named(status.label, LIMITS.label, 'the label of the status');
   if (typeof role !== 'string' || !Object.hasOwn(ROLES, role)) {
     return refuse('the role of the status is not one of the kit\'s');
   }
 
-  return role === 'progress' ? { label, role, queued: member(status, 'queued') === true } : { label, role: role as Exclude<StatusRole, 'progress'> };
+  return role === 'progress' ? { label, role, queued: status.queued === true } : { label, role: role as Exclude<StatusRole, 'progress'> };
 }
 
 function noticeOf(given: unknown): InspectorPanelNotice {
   const notice = objectOf(given, 'the notice');
-  const tone = member(notice, 'tone');
+  const { tone } = notice;
   if (tone !== undefined && (typeof tone !== 'string' || !Object.hasOwn(TONES, tone))) {
     return refuse('the tone of the notice is not one of the kit\'s');
   }
 
   return {
     tone: tone as NoticeTone | undefined,
-    title: optional(member(notice, 'title'), (title) => text(title, LIMITS.title, 'the title of the notice')),
-    message: named(member(notice, 'message'), LIMITS.value, 'the message of the notice'),
+    title: optional(notice.title, (title) => text(title, LIMITS.title, 'the title of the notice')),
+    message: named(notice.message, LIMITS.value, 'the message of the notice'),
   };
 }
 
-function primaryOf(given: unknown): NonNullable<AdmittedRecord['primary']> {
+function primaryOf(given: unknown, caught: Caught): NonNullable<InspectorPanelProps['primary']> {
   const primary = objectOf(given, 'the primary command');
-  const onSelect = member(primary, 'onSelect');
+  const { onSelect } = primary;
   if (typeof onSelect !== 'function') {
     return refuse('the primary command has no onSelect');
   }
 
   return {
-    label: named(member(primary, 'label'), LIMITS.label, 'the label of the primary command'),
-    onSelect: onSelect as () => void,
-    disabledReason: optional(member(primary, 'disabled'), (reason) => named(reason, LIMITS.value, 'the reason the primary command is disabled')),
-    busy: optional(member(primary, 'busy'), (busy) => flag(busy, 'busy of the primary command')),
+    label: named(primary.label, LIMITS.label, 'the label of the primary command'),
+    onSelect: contained(onSelect as () => void, 'primary.onSelect', caught),
+    disabledReason: optional(primary.disabled, (reason) => named(reason, LIMITS.value, 'the reason the primary command is disabled')),
+    busy: optional(primary.busy, (busy) => flag(busy, 'busy of the primary command')),
   };
 }
 
 function menuOf(given: unknown): InspectorPanelMenu {
   const menu = objectOf(given, 'the menu');
-  return { id: identity(member(menu, 'id'), LIMITS.item, 'the id of the menu'), key: identity(member(menu, 'key'), LIMITS.key, 'the key of the menu') };
+  return { id: identity(menu.id, LIMITS.item, 'the id of the menu'), key: identity(menu.key, LIMITS.key, 'the key of the menu') };
 }
 
 /**
- * The record `show` was given, admitted: the plain data for the kit's panel, or the first thing that is wrong with it, named. Nothing is drawn for a refusal. A text that is nothing once cleaned is a mistake for the title, a label and a message, and a missing value for a row's value, a meta line and a list's item.
+ * The record `show` was given, admitted: the plain data for the kit's panel, or the first thing that is wrong with it, named (`the record could not be read` for one that throws as it is read). Nothing is drawn for a refusal. A text that is nothing once cleaned is a mistake for the title, a label and a message, and a missing value for a row's value, a meta line and a list's item.
  */
-export function askedRecord(given: unknown): RecordAsked {
+export function askedRecord(given: unknown, caught: Caught): RecordAsked {
   try {
     const record = objectOf(given, 'the record');
     return {
       record: {
-        title: named(member(record, 'title'), LIMITS.title, 'the title'),
-        icon: optional(member(record, 'icon'), (name) => (typeof name === 'string' ? (isIconName(name) ? name : FALLBACK_ICON) : refuse('the icon is not text'))),
-        meta: optional(member(record, 'meta'), (meta) => text(meta, LIMITS.title, 'the meta line')),
-        status: optional(member(record, 'status'), statusOf),
-        rows: optional(member(record, 'rows'), (rows) => (!Array.isArray(rows) ? refuse('the rows are not a list') : rows.length > LIMITS.rows ? refuse(`there are more than ${String(LIMITS.rows)} rows`) : rows.map(rowOf))),
-        notice: optional(member(record, 'notice'), noticeOf),
-        primary: optional(member(record, 'primary'), primaryOf),
-        menu: optional(member(record, 'menu'), menuOf),
-        onClose: optional(member(record, 'onClose'), (close) => (typeof close === 'function' ? (close as () => void) : refuse('onClose is not a function'))),
+        panel: {
+          title: named(record.title, LIMITS.title, 'the title'),
+          icon: optional(record.icon, (name) => (typeof name === 'string' ? (isIconName(name) ? name : FALLBACK_ICON) : refuse('the icon is not text'))),
+          meta: optional(record.meta, (meta) => text(meta, LIMITS.title, 'the meta line')),
+          status: optional(record.status, statusOf),
+          rows: optional(record.rows, (rows) => (!Array.isArray(rows) ? refuse('the rows are not a list') : rows.length > LIMITS.rows ? refuse(`there are more than ${String(LIMITS.rows)} rows`) : Array.from(rows, rowOf))),
+          notice: optional(record.notice, noticeOf),
+          primary: optional(record.primary, (primary) => primaryOf(primary, caught)),
+          menu: optional(record.menu, menuOf),
+        },
+        onClose: optional(record.onClose, (close) => (typeof close === 'function' ? contained(close as () => void, 'onClose', caught) : refuse('onClose is not a function'))),
       },
     };
   } catch (error) {
-    if (error instanceof Refused) {
-      return { problem: error.message };
-    }
-
-    throw error;
+    return { problem: error instanceof Refused ? error.message : 'the record could not be read' };
   }
 }

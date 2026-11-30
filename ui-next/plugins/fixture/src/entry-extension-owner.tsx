@@ -263,7 +263,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
 /**
  * The lobby: the board's body, read in no connection, with the three verbs a custom page has to open things (LH1), each a plain control that asks the host through the page's context and holds no state of its own but what it was told. "Settings" shows the window's Settings on this plugin's own page;
  * "Open page" opens the owner's `note` page with a parameter, as a link would (the open model's smart open: this tab goes there); "New window" opens a connected connection in a window of its own, which a browser has none of, so the page says the host's sentence. A host without a member leaves the control with nothing to do.
- * "Inspect" and "Inspect another" show a quick view of a widget in the window's right region (LH4c): a record with a title, three rows (one with a Copy control), a notice for the second, a primary command and the lobby's own menu for More actions, which `context.extensions.menu` adds the contributors' items to as it does for a card. The page says what its
+ * "Inspect" and "Inspect another" show a quick view of a widget in the window's right region (LH4c): a record with a title, three rows (one with a Copy control), a notice for the second, a primary command and the lobby's own menu for More actions, which `context.extensions.menu` adds the contributors' items to as it does for a card, naming the widget (`about`) so that a contributed command says it was chosen for it. The page says what its
  * own callbacks did (the primary, and `onClose`), so that a check sees that they ran.
  */
 function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
@@ -272,7 +272,7 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
   const [said, setSaid] = useState('');
   const [inspected, setInspected] = useState('');
   const connected = view.connections.find((connection) => connection.state === 'connected');
-  const quick = useMenu((key) => (key === 'quick' ? (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]) }, 'quick', QUICK_ITEMS, 'Widget') ?? QUICK_ITEMS) : null));
+  const quick = useMenu((key) => (key === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]) }, key, QUICK_ITEMS, `Widget ${key}`) ?? QUICK_ITEMS)));
   const inspect = (name: 'alpha' | 'beta') => {
     inspector?.show({
       title: `Widget ${name}`,
@@ -291,7 +291,7 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
           setInspected(`Opened ${name}`);
         },
       },
-      menu: { id: quick, key: 'quick' },
+      menu: { id: quick, key: name },
       onClose: () => {
         setInspected('Closed');
       },
