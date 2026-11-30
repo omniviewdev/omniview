@@ -425,11 +425,7 @@ func (m *Manager) attachLive(s *session, caller Owner, req AttachRequest) (*Atta
 	m.told(s, hand.replaced)
 	// The directory and the foreground are read from the system, outside the locks.
 	path, reason := s.directory()
-	busy := UnknownForeground(ReasonQueryFailed)
-	if shell, group, known := s.groups(); known {
-		busy = foregroundOf(shell, group)
-	}
-	busy = s.withMarks(busy)
+	busy := s.holding()
 	return &Attached{
 		Session: s.info, Replay: hand.view.replay(), Cwd: Directory{Path: path, Reason: reason}, Busy: busy, Ended: nil,
 		Attachment: hand.attachment, NextInputSeq: s.queue.expects(),

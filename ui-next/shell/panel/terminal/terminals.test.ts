@@ -396,7 +396,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
   });
 
   it('asks, and names the program, when the host says something runs; the session is still there until the person says yes, and then it closes', async () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'busy', name: 'sleep' }));
+    const r = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
     r.terminals.store.closeSession(r.id);
     await settle();
     const dialog = screen.getByRole('alertdialog');
@@ -415,7 +415,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
     store.registerTool(TERMINAL_TOOL);
     const terminals = createTerminals(store);
     const stop = terminals.sessions.attach();
-    const busy = async (): Promise<TerminalBusy> => Promise.resolve({ state: 'busy', name: 'sleep' });
+    const busy = async (): Promise<TerminalBusy> => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' });
     terminals.sessions.open({ plugin: HOST, id: 'one', title: 'zsh', open: () => fakeTerminalFeed({ busy }) });
     const second = terminals.sessions.open({ plugin: HOST, id: 'two', title: 'zsh', open: () => fakeTerminalFeed({ busy }) });
     render(terminals.prompt);
@@ -477,7 +477,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
     }));
     r.terminals.store.closeSession(r.id);
     r.feed.set({ state: 'ended', exit: { code: 0 } });
-    answer({ state: 'busy', name: 'sleep' });
+    answer({ state: 'busy', cause: 'foreground', name: 'sleep' });
     await settle();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(r.store.getSnapshot().sessions[r.id]).toBeUndefined();
@@ -485,7 +485,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
   });
 
   it('closes a session that has ended with no question and no wait, as it always did', () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'busy', name: 'sleep' }));
+    const r = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
     r.feed.set({ state: 'ended', exit: { code: 0 } });
     expect(r.terminals.store.closeSession(r.id).status).toBe('done');
     expect(r.store.getSnapshot().sessions[r.id]).toBeUndefined();
@@ -712,7 +712,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
     const r = withTerminal(async () => promise);
     r.terminals.store.closeSession(r.id);
     r.feed.write('x');
-    resolve({ state: 'busy', name: 'sleep' });
+    resolve({ state: 'busy', cause: 'foreground', name: 'sleep' });
     await settle();
     expect(screen.getByRole('alertdialog').textContent).toContain('sleep is running in this terminal.');
     r.stop();
@@ -729,7 +729,7 @@ describe('the close question follows what runs in the session (IsBusy: the host 
   });
 
   it('still keeps what the host said when it names a program, for a feed that cannot count what was typed: only an idle answer is in doubt', async () => {
-    const busy = withTerminal(async () => Promise.resolve({ state: 'busy', name: 'sleep' }), { inputs: undefined });
+    const busy = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }), { inputs: undefined });
     busy.terminals.store.closeSession(busy.id);
     await settle();
     expect(screen.getByRole('alertdialog').textContent).toContain('sleep is running in this terminal.');

@@ -186,13 +186,29 @@ describe('the question a close asks (S115, L12: a close with a process running a
   });
 
   it('names the program when the producer says what runs', () => {
-    expect(closeQuestionOf(snap('running'), { state: 'busy', name: 'sleep' })).toEqual({
+    expect(closeQuestionOf(snap('running'), { state: 'busy', cause: 'foreground', name: 'sleep' })).toEqual({
       title: 'Terminate session?',
       body: 'sleep is running in this terminal. This ends the terminal session and stops it.',
       confirm: 'Terminate session',
     });
-    expect(closeQuestionOf(snap('running'), { state: 'busy' })?.body).toBe('A program is running in this terminal. This ends the terminal session and stops it.');
-    expect(closeQuestionOf(snap('running'), { state: 'busy', name: '   ' })?.body).toBe('A program is running in this terminal. This ends the terminal session and stops it.');
+    expect(closeQuestionOf(snap('running'), { state: 'busy', cause: 'foreground' })?.body).toBe('A program is running in this terminal. This ends the terminal session and stops it.');
+    expect(closeQuestionOf(snap('running'), { state: 'busy', cause: 'foreground', name: '   ' })?.body).toBe('A program is running in this terminal. This ends the terminal session and stops it.');
+  });
+
+  it('words a command the shell said runs', () => {
+    expect(closeQuestionOf(snap('running'), { state: 'busy', cause: 'command' })?.body).toBe('A command is running in this terminal. This ends the terminal session and stops it.');
+  });
+
+  it.each([
+    ['one stopped program, named', { jobs: 1, stopped: 1, name: 'vim' }, 'vim is stopped in this terminal. This ends the terminal session and stops it.'],
+    ['one stopped program, not named', { jobs: 1, stopped: 1 }, 'A job is stopped in this terminal. This ends the terminal session and stops it.'],
+    ['one job in the background, named', { jobs: 1, stopped: 0, name: 'sleep' }, 'sleep is running in the background in this terminal. This ends the terminal session and stops it.'],
+    ['one job in the background, not named', { jobs: 1, stopped: 0 }, 'A job is running in the background in this terminal. This ends the terminal session and stops it.'],
+    ['two jobs that run', { jobs: 2, stopped: 0 }, '2 jobs are running in this terminal. This ends the terminal session and stops them.'],
+    ['two jobs that are stopped', { jobs: 2, stopped: 2 }, '2 jobs are stopped in this terminal. This ends the terminal session and stops them.'],
+    ['three jobs, one of them stopped', { jobs: 3, stopped: 1 }, '3 jobs are running or stopped in this terminal. This ends the terminal session and stops them.'],
+  ] as const)('words the children of the shell the producer counts: %s', (_what, counted, body) => {
+    expect(closeQuestionOf(snap('running'), { state: 'busy', cause: 'children', ...counted })).toEqual({ title: 'Terminate session?', body, confirm: 'Terminate session' });
   });
 
   it('does not ask when the producer says that nothing runs but the shell at its prompt: that is the "any other close" of S115', () => {
@@ -201,7 +217,7 @@ describe('the question a close asks (S115, L12: a close with a process running a
 
   it.each(['starting', 'ended', 'failed'] as const)('does not ask for a session that is %s, whatever the producer says: there is nothing running to end', (state) => {
     expect(closeQuestionOf(snap(state))).toBeUndefined();
-    expect(closeQuestionOf(snap(state), { state: 'busy', name: 'sleep' })).toBeUndefined();
+    expect(closeQuestionOf(snap(state), { state: 'busy', cause: 'foreground', name: 'sleep' })).toBeUndefined();
     expect(closeQuestionOf(snap(state), { state: 'unknown' })).toBeUndefined();
   });
 
@@ -308,7 +324,7 @@ describe('a terminal this page lost, and one the host closed when no tab took it
       ['closed when no tab took it back in time', snap('ended', { exit: { closedBy: 'detach-timeout' } })],
     ])('when it was %s', (_name, snapshot) => {
       expect(closeQuestionOf(snapshot)).toBeUndefined();
-      expect(closeQuestionOf(snapshot, { state: 'busy', name: 'vim' })).toBeUndefined();
+      expect(closeQuestionOf(snapshot, { state: 'busy', cause: 'foreground', name: 'vim' })).toBeUndefined();
     });
   });
 });
@@ -371,7 +387,7 @@ describe('a terminal whose taker has gone (T2d: the tab that took it has closed,
 
   it('closes with no question, as every session that has ended does', () => {
     expect(closeQuestionOf(freed())).toBeUndefined();
-    expect(closeQuestionOf(freed(), { state: 'busy', name: 'vim' })).toBeUndefined();
+    expect(closeQuestionOf(freed(), { state: 'busy', cause: 'foreground', name: 'vim' })).toBeUndefined();
   });
 });
 

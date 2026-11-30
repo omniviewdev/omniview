@@ -25,7 +25,7 @@
 //   start      a start the host refuses: no shell could be started, from the error's code, the lane and the two transcript lines, every path the host tried on the screen (start.unavailable); any other refusal (start.failed)
 //   keys       A14, never trap: Escape and Tab stay in the shell (keys.escape, keys.tab), F6 leaves (keys.f6), Ctrl+C is the interrupt (keys.interrupt), copy and paste chords (keys.copy, keys.paste)
 //   close      the question a close of a running terminal asks, when the host says something runs and not otherwise: a program named in a modal whose Cancel has the focus (close.modal, close.cancel, close.words, close.busy), Escape and Cancel say no (close.no),
-//              Terminate session ends the process and the focus goes to the tool's tab (close.yes); a shell at its prompt asks nothing and the tab goes at once (close.idle); a host that cannot say (close.unknown) or never answers (close.hang) gets the general question;
+//              Terminate session ends the process and the focus goes to the tool's tab (close.yes); a shell at its prompt asks nothing and the tab goes at once (close.idle); a host that cannot say (close.unknown) or never answers (close.hang) gets the general question; a host that counts jobs below the shell (a stopped vim, jobs in the background) has them worded as it counted (close.children);
 //              after a no (Escape, Cancel, a press on the scrim) the focus is on the session's own tab, never on the pointer-only close button, whether the close was pressed with the mouse or asked for with Delete on the tab, and axe finds nothing there;
 //              each of the six paths must be asked and answered: a question that does not come, or does not go, fails it (close.focus)
 //   resize     the first size at once (resize.first), a drag of the splitter is one message after it settles (resize.messages) and it is the size the screen has (resize.last)
@@ -196,6 +196,8 @@ const CONTROLS = {
   'busy-always': { assertion: 'close.idle', section: 'close', engines: ['chromium'], query: 'control=busy-always' },
   'busy-nameless': { assertion: 'close.busy', section: 'close', engines: ['chromium'], query: 'control=busy-nameless' },
   'unknown-idle': { assertion: 'close.unknown', section: 'close', engines: ['chromium'], query: 'control=unknown-idle' },
+  // The host counts the shell's children (a stopped vim, jobs in the background) and says idle all the same: nothing is asked and what is there is ended.
+  'children-idle': { assertion: 'close.children', section: 'close', engines: ['chromium'], query: 'control=children-idle' },
   'ask-never': { assertion: 'close.hang', section: 'close', engines: ['chromium'], stage: 'hang', after: (page) => page.evaluate(() => { const original = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...rest) => original(fn, ms === 1500 ? 1_000_000 : ms, ...rest); }) },
   // The host's refusal to find a shell has its words and no code; its plain start failure carries the code of a missing shell.
   'code-less': { assertion: 'start.unavailable', section: 'start', engines: ['chromium'], query: 'control=code-less' },
@@ -1008,6 +1010,24 @@ async function close(ctx) {
   await hang.getByRole('alertdialog').waitFor({ timeout: 6000 }).catch(() => undefined);
   const silent = await askedOf(hang);
   const silentAfter = await hang.evaluate(() => (window.__closing.questions[0] ?? Infinity) - (window.__closing.pressed[0] ?? 0));
+  // The host counts the children of the shell (docs/ui-next/status/T8-busy.md): a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
+  const children = [
+    ['stopped', 'vim is stopped in this terminal. This ends the terminal session and stops it.'],
+    ['jobs', '2 jobs are running in this terminal. This ends the terminal session and stops them.'],
+    ['mixed', '3 jobs are running or stopped in this terminal. This ends the terminal session and stops them.'],
+  ];
+  const wording = [];
+  for (const [mode, words] of children) {
+    const kids = await open(browser, origin, viewport, { query: `renderer=dom&busy=${mode}`, control: ctx.control });
+    await start(kids);
+    await watchClose(kids);
+    await kids.click('[data-shell-part="sessionClose"]');
+    await kids.getByRole('alertdialog').waitFor({ timeout: 5000 }).catch(() => undefined);
+    const asked = await askedOf(kids);
+    wording.push({ mode, words, title: asked?.title, body: asked?.body, closed: await kids.evaluate(() => window.__pty.log.closed.length) });
+    await kids.context().close();
+  }
+  check('close.children', wording.every((one) => one.title === TITLE && one.body === one.words && one.closed === 0), `${engine}: the host counts what is below the shell and the question says ${JSON.stringify(wording.map((one) => ({ [one.mode]: one.body })))} (${JSON.stringify(children.map(([, words]) => words))}); nothing was closed without the question`);
   check('close.hang', silent?.title === TITLE && silent.body === GENERAL && silentAfter >= 1_400 && silentAfter <= 4_000, `${engine}: the host never answered: the question says ${JSON.stringify(silent)} (${JSON.stringify(GENERAL)}) ${String(round(silentAfter))} ms after the press (after the wait of 1,500 ms: not before 1,400 and within 4,000)`);
   await hang.context().close();
 }

@@ -2007,14 +2007,45 @@ describe('leaving (the page is going away)', () => {
 
 describe('what runs in the terminal', () => {
   it('asks the host and reads its answer: idle, busy with the program\'s name, and unknown for what it cannot read', async () => {
-    const answers: unknown[] = [{ state: 'idle' }, { state: 'busy', name: 'vim' }, { state: 'busy' }, { state: 'unknown' }, { state: 'sleeping' }, 'x', null];
+    const answers: unknown[] = [
+      { state: 'idle', cause: 'idle' },
+      { state: 'busy', cause: 'foreground', name: 'vim', pgid: 9 },
+      { state: 'busy', cause: 'foreground', pgid: 9 },
+      { state: 'busy', cause: 'command' },
+      { state: 'busy', cause: 'children', name: 'vim', jobs: 1, stopped: 1 },
+      { state: 'busy', cause: 'children', jobs: 2, stopped: 0 },
+      { state: 'unknown', reason: 'query-failed' },
+      { state: 'busy' },
+      { state: 'busy', cause: 'children', jobs: 0, stopped: 0 },
+      { state: 'busy', cause: 'children', jobs: 1, stopped: 2 },
+      { state: 'busy', cause: 'whim' },
+      { state: 'sleeping' },
+      'x',
+      null,
+    ];
     const r = await running({}, { channels: { busy: () => answers.shift() } });
     const got = [];
-    for (let at = 0; at < 7; at += 1) {
+    for (let at = 0; at < 14; at += 1) {
       got.push(await r.feed.busy?.());
     }
 
-    expect(got).toEqual([{ state: 'idle' }, { state: 'busy', name: 'vim' }, { state: 'busy' }, { state: 'unknown' }, { state: 'unknown' }, { state: 'unknown' }, { state: 'unknown' }]);
+    expect(got).toEqual([
+      { state: 'idle' },
+      { state: 'busy', cause: 'foreground', name: 'vim' },
+      { state: 'busy', cause: 'foreground' },
+      { state: 'busy', cause: 'command' },
+      { state: 'busy', cause: 'children', name: 'vim', jobs: 1, stopped: 1 },
+      { state: 'busy', cause: 'children', jobs: 2, stopped: 0 },
+      { state: 'unknown' },
+      // A busy with no cause, with a count that is no count, or with a cause the page does not know says nothing the page can word: it asks.
+      { state: 'unknown' },
+      { state: 'unknown' },
+      { state: 'unknown' },
+      { state: 'unknown' },
+      { state: 'unknown' },
+      { state: 'unknown' },
+      { state: 'unknown' },
+    ]);
     expect(r.channels.of('busy')[0]).toEqual({ kind: 'busy', id: 'term-1' });
   });
 
@@ -2895,39 +2926,17 @@ const finish = (end: number, extra: Readonly<Record<string, unknown>> = {}): Rea
 const prompt = (end: number): Readonly<Record<string, unknown>> => ({ kind: 'prompt-start', at: end - 8, end, id: 'c2', trust: 'unverified' });
 
 describe('the marks of the shell', () => {
-  it('knows that a command is running from its start mark though the host says idle, and takes the host\'s name when it has one', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle' }) } });
+  it('infers nothing from a start mark: what runs is the host\'s word (its answer carries the command the shell said), and the page asks the host', async () => {
+    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle', cause: 'idle' }) } });
     r.stream().output(0, 'x'.repeat(40));
     r.stream().marks(start(40));
-    expect(await r.feed.busy?.()).toEqual({ state: 'busy' });
-    const named = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', name: 'make', pgid: 9 }) } });
-    named.stream().output(0, 'x'.repeat(40));
-    named.stream().marks(start(40, { command: 'FOO=1 make' }));
-    expect(await named.feed.busy?.()).toEqual({ state: 'busy', name: 'make' });
+    expect(await r.feed.busy?.(), 'a start mark the page saw is no fact of the page').toEqual({ state: 'idle' });
+    const said = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', cause: 'command' }) } });
+    expect(await said.feed.busy?.()).toEqual({ state: 'busy', cause: 'command' });
     const failed = await running({ end: 0 }, { channels: { busy: async () => Promise.reject(new Error('x')) } });
     failed.stream().output(0, 'x'.repeat(40));
     failed.stream().marks(start(40));
-    expect(await failed.feed.busy?.()).toEqual({ state: 'busy' });
-  });
-
-  it('is idle for the host to say once the end mark or a later prompt has come', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle' }) } });
-    r.stream().output(0, 'x'.repeat(80));
-    r.stream().marks(start(40));
-    r.stream().marks(finish(60));
-    expect(await r.feed.busy?.()).toEqual({ state: 'idle' });
-    const replaced = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle' }) } });
-    replaced.stream().output(0, 'x'.repeat(80));
-    replaced.stream().marks(start(40));
-    replaced.stream().marks(prompt(60));
-    expect(await replaced.feed.busy?.(), 'a shell that was replaced never prints the end').toEqual({ state: 'idle' });
-  });
-
-  it('does not take a start that the host did not prove for a command that runs: trust is the host\'s word', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle' }) } });
-    r.stream().output(0, 'x'.repeat(40));
-    r.stream().marks(start(40, { trust: 'unverified', command: undefined }));
-    expect(await r.feed.busy?.()).toEqual({ state: 'idle' });
+    expect(await failed.feed.busy?.(), 'a question that failed is a question not answered, whatever a mark said').toEqual({ state: 'unknown' });
   });
 
   it('keeps the marks it was given, oldest first, each with what the host typed, and the same list object until another comes', async () => {
@@ -3026,7 +3035,7 @@ describe('the marks of the shell', () => {
     expect(r.feed.marks?.().map((mark) => mark.end)).toEqual([40]);
   });
 
-  it('says idle when the host says the terminal is gone, whatever a start mark said, and busy for any other failure of the question', async () => {
+  it('says idle when the host says the terminal is gone, whatever a start mark said', async () => {
     const gone = await running({ end: 0 }, { channels: { busy: async () => Promise.reject(goneError()) } });
     gone.stream().output(0, 'x'.repeat(40));
     gone.stream().marks(start(40));
@@ -3156,10 +3165,10 @@ describe('the title a program sets', () => {
   });
 
   it('does not infer that a program runs: a busy fact, output and a start mark with no title frame make no title, and a title frame that says no program makes none', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', name: 'vim', pgid: 9 }) } });
+    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', cause: 'foreground', name: 'vim', pgid: 9 }) } });
     r.stream().output(0, '\u001b]2;looks like a title\u0007');
     r.stream().marks(start(40));
-    expect(await r.feed.busy?.()).toEqual({ state: 'busy', name: 'vim' });
+    expect(await r.feed.busy?.()).toEqual({ state: 'busy', cause: 'foreground', name: 'vim' });
     expect(r.feed.getSnapshot().title).toBeUndefined();
     r.stream().title('shell title', false);
     expect(r.feed.getSnapshot().title).toBeUndefined();

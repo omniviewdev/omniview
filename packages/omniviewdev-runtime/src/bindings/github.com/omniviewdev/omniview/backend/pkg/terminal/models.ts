@@ -135,6 +135,38 @@ export class Attached {
 }
 
 /**
+ * BusyCause says why a terminal is busy, or that it is not: the producer states the fact and the page words it.
+ */
+export enum BusyCause {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CauseIdle: the shell holds the foreground, no command the shell said it started is running, and no live process descends from
+     * the shell in a group of its own.
+     */
+    CauseIdle = "idle",
+
+    /**
+     * CauseForeground: a program other than the shell holds the foreground (the shell replaced by `exec` is such a program).
+     */
+    CauseForeground = "foreground",
+
+    /**
+     * CauseCommand: the shell said a command is running and holds the foreground itself (a builtin loop).
+     */
+    CauseCommand = "command",
+
+    /**
+     * CauseChildren: the shell holds the foreground and has live descendants in groups of their own: jobs, stopped or in the
+     * background. Jobs counts them.
+     */
+    CauseChildren = "children",
+};
+
+/**
  * ChannelListed is one terminal of ListChannels: what a page that comes back needs to match it with a tab, for a
  * capability it holds. It never holds the capability, and it names the terminal by its id, which is a label.
  */
@@ -705,15 +737,31 @@ export class Foreground {
     "state": State;
 
     /**
-     * Name is the busy process's name, when the platform gives it (see foreground_*.go). Empty: the
-     * platform did not say, which does not make the state less true.
+     * Cause is why the state is idle or busy; empty when it is unknown.
+     */
+    "cause"?: BusyCause;
+
+    /**
+     * Name is the busy process's name, when the platform gives it (see foreground_*.go); for CauseChildren, the name of the job when
+     * there is one. Empty: the platform did not say, which does not make the state less true.
      */
     "name"?: string;
 
     /**
-     * PGID is the foreground process group, when busy.
+     * PGID is the foreground process group, when busy for CauseForeground.
      */
     "pgid"?: number;
+
+    /**
+     * Jobs is the number of live process groups below the shell that are not its own (CauseChildren): a job is a pipeline, a
+     * background command or a stopped program, with every process it started. A zombie is not alive.
+     */
+    "jobs"?: number;
+
+    /**
+     * Stopped is how many of those jobs are stopped.
+     */
+    "stopped"?: number;
 
     /**
      * Reason is set when State is unknown.
@@ -1784,12 +1832,12 @@ export enum State {
     $zero = "",
 
     /**
-     * StateIdle: the shell itself holds the foreground. Background jobs do not count.
+     * StateIdle: the shell itself holds the foreground and nothing is left running or stopped under it.
      */
     StateIdle = "idle",
 
     /**
-     * StateBusy: a process other than the shell holds the foreground.
+     * StateBusy: the terminal holds something a close would end: Cause says what.
      */
     StateBusy = "busy",
 

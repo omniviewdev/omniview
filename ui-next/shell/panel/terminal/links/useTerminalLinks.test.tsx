@@ -702,13 +702,20 @@ describe('the file links', () => {
     });
 
     it.each<[string, TerminalBusy]>([
-      ['a program holds the foreground (ssh, a container exec)', { state: 'busy', name: 'ssh' }],
+      ['a program holds the foreground (ssh, a container exec)', { state: 'busy', cause: 'foreground', name: 'ssh' }],
+      ['a command runs in the shell itself', { state: 'busy', cause: 'command' }],
       ['the host cannot say what runs', { state: 'unknown' }],
     ])('asks the host nothing while %s: the answer would be about this machine\'s disk, and there are no links', async (_what, state) => {
       const rig = mountFiles({ state, table: { 'a.go:1': SRC } });
       expect(await rig.handler().resolve(0, ['a.go:1'])).toEqual([]);
       expect(rig.busy).toHaveBeenCalledTimes(1);
       expect(rig.resolveLink).not.toHaveBeenCalled();
+    });
+
+    it('asks the host about a file while jobs are stopped or in the background: the foreground is the shell\'s prompt', async () => {
+      const rig = mountFiles({ state: { state: 'busy', cause: 'children', jobs: 1, stopped: 1, name: 'vim' }, table: { 'a.go:1': SRC } });
+      expect(await rig.handler().resolve(0, ['a.go:1'])).not.toEqual([]);
+      expect(rig.resolveLink).toHaveBeenCalled();
     });
 
     it('asks the host what runs once for a line, and not for each candidate', async () => {
@@ -827,7 +834,7 @@ describe('the file links', () => {
     });
 
     it('lists nothing while a program holds the foreground, and asks the host nothing about the lines', async () => {
-      const rig = mountFiles({ state: { state: 'busy', name: 'ssh' }, candidates: [{ row: 0, texts: ['a.go:1'] }], table: { 'a.go:1': SRC } });
+      const rig = mountFiles({ state: { state: 'busy', cause: 'foreground', name: 'ssh' }, candidates: [{ row: 0, texts: ['a.go:1'] }], table: { 'a.go:1': SRC } });
       await act(async () => {
         await rig.links().files?.warm();
       });

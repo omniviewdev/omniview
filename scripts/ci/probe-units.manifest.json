@@ -529,6 +529,7 @@
       "busy-always",
       "busy-nameless",
       "unknown-idle",
+      "children-idle",
       "ask-never",
       "code-less",
       "start-typed",

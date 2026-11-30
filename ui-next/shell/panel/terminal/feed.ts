@@ -36,12 +36,15 @@ export type TerminalExit = {
 };
 
 /**
- * What runs in a session besides its shell, asked at the moment it matters (a close): `idle` is the shell at its prompt, `busy` is a program (named when its producer names it), `unknown` is a producer that
- * cannot tell, which a close treats as a program that may be running.
+ * What runs in a session besides its shell, asked at the moment it matters (a close): `idle` is the shell at its prompt with nothing left below it, `busy` says why (`foreground`: a program holds the terminal, named
+ * when its producer names it; `command`: the shell said a command runs; `children`: the shell has jobs below it, counted, of which some are stopped), `unknown` is a producer that cannot tell, which a close treats as a program
+ * that may be running.
  */
 export type TerminalBusy =
   | { readonly state: 'idle' }
-  | { readonly state: 'busy'; readonly name?: string | undefined }
+  | { readonly state: 'busy'; readonly cause: 'foreground'; readonly name?: string | undefined }
+  | { readonly state: 'busy'; readonly cause: 'command' }
+  | { readonly state: 'busy'; readonly cause: 'children'; readonly jobs: number; readonly stopped: number; readonly name?: string | undefined }
   | { readonly state: 'unknown' };
 
 /** A size in cells. */

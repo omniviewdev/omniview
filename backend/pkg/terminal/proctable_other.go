@@ -12,6 +12,9 @@ const sessionKeyIsStable = false
 
 // processTable is not available on a platform where the host has no cheap way to list processes: the ladder then signals the shell
 // and the foreground group, as it did before.
+// exited says that a process is one that has exited and is only waiting to be reaped: no row says so here.
+func exited(byte) bool { return false }
+
 func processTable() ([]procInfo, bool) { return nil, false }
 
 func processStart(int) (uint64, bool) { return 0, false }

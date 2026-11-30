@@ -422,11 +422,7 @@ func (m *Manager) serveLive(ch Channel, s *session, req attachRequest) {
 // whereAndWhat reads where the shell is and what holds its terminal, from the system and outside every lock.
 func (s *session) whereAndWhat() (Directory, Foreground) {
 	path, reason := s.directory()
-	busy := UnknownForeground(ReasonQueryFailed)
-	if shell, group, known := s.groups(); known {
-		busy = foregroundOf(shell, group)
-	}
-	return Directory{Path: path, Reason: reason}, s.withMarks(busy)
+	return Directory{Path: path, Reason: reason}, s.holding()
 }
 
 // serveEnded serves a stream that opened the kept end of a terminal: the ready frame (which says how it ended), what it wrote

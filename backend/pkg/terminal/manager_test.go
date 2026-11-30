@@ -248,9 +248,23 @@ func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 func openDescriptors(t *testing.T) int {
 	t.Helper()
 	waitForNoScan()
-	entries, err := os.ReadDir("/dev/fd")
-	require.NoError(t, err)
-	return len(entries)
+	count := func() int {
+		entries, err := os.ReadDir("/dev/fd")
+		require.NoError(t, err)
+		return len(entries)
+	}
+	// The terminal of an earlier test is closed by its cleanup, and the host closes its master a moment after the shell has been reaped: a reading
+	// taken in that moment counts descriptors that are on their way out. The reading is the one that stood still for several readings in a row.
+	last, steady := count(), 0
+	for deadline := time.Now().Add(5 * time.Second); steady < 5 && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+		if now := count(); now == last {
+			steady++
+		} else {
+			last, steady = now, 0
+		}
+	}
+	return last
 }
 
 // 2. HOW A SESSION ENDED.
@@ -488,12 +502,12 @@ func TestTheLastOutputIsDeliveredBeforeTheCloseWhateverTheShellDoes(t *testing.T
 func busyState(m *Manager, id string) Foreground {
 	got, err := m.Busy(id)
 	if err != nil {
-		return Foreground{State: "error", Name: err.Error(), PGID: 0, Reason: ""}
+		return Foreground{State: "error", Cause: "", Name: err.Error(), PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
 	return got
 }
 
-func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgroundJob(t *testing.T) {
+func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob(t *testing.T) {
 	m, rec := newTestManager(t)
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
@@ -512,6 +526,7 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgr
 	assert.Positive(t, got.PGID)
 	assert.NotEqual(t, info.PID, got.PGID, "the foreground group is not the shell's")
 	assert.Empty(t, got.Reason)
+	assert.Equal(t, CauseForeground, got.Cause)
 
 	require.NoError(t, m.Write(info.ID, 0, []byte{3})) // ^C ends it
 	require.Eventually(t, func() bool { return busyState(m, info.ID).State == StateIdle }, 10*time.Second, 10*time.Millisecond,
@@ -524,8 +539,12 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgr
 	background, err := strconv.Atoi(bgPid.FindStringSubmatch(rec.text(info.ID))[1])
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = syscall.Kill(background, syscall.SIGKILL) }) // it outlives its shell: stop it by its pid
+	// A background job does not hold the foreground, and it is a live child of the shell: a close would end it.
 	for range 10 {
-		assert.Equal(t, StateIdle, busyState(m, info.ID).State, "a background job does not hold the terminal")
+		held := busyState(m, info.ID)
+		assert.Equal(t, StateBusy, held.State, "a background job is something a close ends")
+		assert.Equal(t, CauseChildren, held.Cause)
+		assert.Zero(t, held.PGID, "and it does not hold the foreground")
 		time.Sleep(20 * time.Millisecond)
 	}
 }
@@ -540,7 +559,7 @@ func TestForegroundOfASessionThatIsGoneIsNotFound(t *testing.T) {
 }
 
 func TestForegroundStatesAreDistinctAndAPlatformThatCannotTellSaysUnknown(t *testing.T) {
-	assert.Equal(t, Foreground{State: StateIdle, Name: "", PGID: 0, Reason: ""}, foregroundOf(100, 100))
+	assert.Equal(t, Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}, foregroundOf(100, 100))
 	assert.Equal(t, StateBusy, foregroundOf(100, 200).State)
 	assert.Equal(t, 200, foregroundOf(100, 200).PGID)
 	unknown := UnknownForeground(ReasonQueryFailed)

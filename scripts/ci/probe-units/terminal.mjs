@@ -101,13 +101,13 @@ export const units = [
   },
 
   // The question a close asks when what the host says is wrong (docs/ui-next/status/T1-go.md 2.3), in Chromium: `IsBusy` says a program named sleep runs while the shell is at its prompt (a question that must not be asked), says one
-  // runs and does not name it, a host that cannot say is told idle, and the page's wait of 1.5 s for an answer never ends.
+  // runs and does not name it, a host that cannot say is told idle, a host that counts jobs below the shell and says idle, and the page's wait of 1.5 s for an answer never ends.
   {
     id: 'terminal-controls-close',
     name: 'Probe that the terminal probe sees a close that asks wrongly',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['busy-always', 'busy-nameless', 'unknown-idle', 'ask-never'],
+    controls: ['busy-always', 'busy-nameless', 'unknown-idle', 'children-idle', 'ask-never'],
     plants: 'page',
     seconds: 55,
   },

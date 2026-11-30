@@ -4,6 +4,7 @@
 export {
     AttachRequest,
     Attached,
+    BusyCause,
     ChannelListed,
     ClosedBy,
     Command,

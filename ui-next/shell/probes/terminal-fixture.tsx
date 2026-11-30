@@ -22,7 +22,7 @@
 //   ?renderer=dom   the emulator keeps its DOM renderer (text a probe can read); the default is the GPU's while the terminal is on screen, as the product is
 //   ?shell=<name>   the shell the create call says it started (`terminal.Session.shell.name`): default zsh
 //   ?fail=<how>     the create call fails: `shell-unavailable` is the host's typed 422 (the detail names every path it tried), `start` is the host's typed start failure (500)
-//   ?busy=<how>     what `ChannelTerminalBusy` answers while the shell runs: `unknown` is `{ state: 'unknown', reason: 'query-failed' }`, `hang` is no answer at all; by default `idle` at the prompt and `busy` while `sleep` runs
+//   ?busy=<how>     what `ChannelTerminalBusy` answers while the shell runs: `unknown` is `{ state: 'unknown', reason: 'query-failed' }`, `hang` is no answer at all, `stopped` is one stopped vim below the shell, `jobs` two jobs in the background, `mixed` three jobs one of them stopped; by default `idle` at the prompt and `busy` while `sleep` runs
 //   ?control=<name> the negative controls that perturb the far end or the page's side of the stream, each for the assertion of the probe it is named for. The ones of the emulator: big-scrollback, leaky-heap, the two of the screen
 //                   reader switch, reader-claims (the emulator is never put in screen reader mode while the window says it is) and reader-stuck (it is put in it and never taken out of it), early-size (the emulator's
 //                   renderer is said to be in place before it is, and something measures the host again once it is, as the first version of the product did: `resize.none`), drop-held (the emulator is never given two of
@@ -82,6 +82,7 @@ const HOST_FAULTS: Readonly<Record<string, string>> = {
   'closed-lost': 'closedLost',
   'busy-always': 'busyAlways',
   'busy-nameless': 'busyNameless',
+  'children-idle': 'childrenIdle',
   'unknown-idle': 'unknownIdle',
   'code-less': 'codeLess',
   'start-typed': 'startTyped',
@@ -105,7 +106,7 @@ const macrotask = ((): ((task: () => void) => void) => {
   };
 })();
 
-const localHost = shared ? undefined : createHost({ shell: shellName, defer: macrotask, ...(failure === 'shell-unavailable' || failure === 'start' ? { fail: failure } : {}), ...(busyMode === 'unknown' || busyMode === 'hang' ? { busy: busyMode } : {}), faults: Object.fromEntries(Object.entries(HOST_FAULTS).filter(([name]) => name === control).map(([, fault]) => [fault, true])) });
+const localHost = shared ? undefined : createHost({ shell: shellName, defer: macrotask, ...(failure === 'shell-unavailable' || failure === 'start' ? { fail: failure } : {}), ...(busyMode === 'unknown' || busyMode === 'hang' || busyMode === 'stopped' || busyMode === 'jobs' || busyMode === 'mixed' ? { busy: busyMode } : {}), faults: Object.fromEntries(Object.entries(HOST_FAULTS).filter(([name]) => name === control).map(([, fault]) => [fault, true])) });
 
 // ---- the probe's host, when it is shared ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
