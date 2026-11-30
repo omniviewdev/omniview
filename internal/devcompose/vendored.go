@@ -167,7 +167,11 @@ const (
 	magicAt, magicEnd   = 257, 265
 	prefixAt, prefixEnd = 345, 500
 	plainUstar          = "ustar\x0000" // the magic and the version of the headers that npm pack writes
+	gnuUstar            = "ustar  \x00" // GNU tar's, which pnpm pack writes for a file name over 100 characters or a path over 255
+	extendedTypes       = "xgLK"        // the headers that carry a PAX record or a GNU long name or link for the entry after them
 	unreadable          = "is not a readable npm tarball"
+	shorten             = "shorten the name and pack the archive again with npm pack or pnpm pack"
+	repack              = "pack the archive again with npm pack or pnpm pack, which write plain files and directories"
 )
 
 // member is what a header says about an entry: its path (a directory's without the slash that ends it), whether it is a directory, and its size.
@@ -239,18 +243,23 @@ func nextHeader(stream io.Reader, block *[blockSize]byte) (*member, bool, string
 	return m, false, why
 }
 
-// readHeader checks a header against plain ustar and returns the entry it describes, or what is wrong with it. The magic is compared with its version
-// because archive/tar takes any version for ustar, while pnpm reads the name prefix of a version 00 header only (found with the real pnpm).
+// readHeader checks a header against plain ustar and returns the entry it describes, or what is wrong with it, in words that say what to do. The magic is
+// compared with its version because archive/tar takes any version for ustar, while pnpm reads the name prefix of a version 00 header only (found with the
+// real pnpm). An extended header is looked for before the magic, since pnpm pack writes its long-name header in GNU's format.
 func readHeader(block *[blockSize]byte) (*member, string) {
-	if stated, _ := octal(block[sumAt:sumEnd]); stated != checksum(block) {
+	if stated, ok := octal(block[sumAt:sumEnd]); !ok || stated != checksum(block) {
 		return nil, "has an entry whose header is corrupt (its checksum is wrong)"
 	}
-	if format := string(block[magicAt:magicEnd]); format != plainUstar {
-		return nil, fmt.Sprintf("has an entry in the header format %q, not plain ustar (%q)", format, plainUstar)
-	}
-	kind := block[typeAt]
-	if kind != tar.TypeReg && kind != tar.TypeDir {
-		return nil, fmt.Sprintf("has an entry of the type %q, which is neither a regular file nor a directory", string(kind))
+	kind, format := block[typeAt], string(block[magicAt:magicEnd])
+	switch {
+	case strings.IndexByte(extendedTypes, kind) >= 0:
+		return nil, fmt.Sprintf("has an extended header (type %q), which packers write for a file name over 100 characters or a path over 255: %s", string(kind), shorten)
+	case format == gnuUstar:
+		return nil, fmt.Sprintf("has an entry in the header format %q (GNU tar's), which pnpm pack writes for a file name over 100 characters or a path over 255: %s", format, shorten)
+	case format != plainUstar:
+		return nil, fmt.Sprintf("has an entry in the header format %q, not plain ustar (%q): %s", format, plainUstar, repack)
+	case kind != tar.TypeReg && kind != tar.TypeDir:
+		return nil, fmt.Sprintf("has an entry of the type %q, which is neither a regular file nor a directory: %s", string(kind), repack)
 	}
 	path, clean := entryPath(block)
 	size, sized := octal(block[sizeAt:sizeEnd])
@@ -259,7 +268,9 @@ func readHeader(block *[blockSize]byte) (*member, string) {
 		path = strings.TrimSuffix(path, "/")
 	}
 	switch {
-	case !clean || !plainPath(path):
+	case !clean:
+		return nil, fmt.Sprintf("has an entry whose name or prefix has bytes after its first NUL (%q), which two readers take differently: %s", path, repack)
+	case !plainPath(path):
 		return nil, fmt.Sprintf("has an entry with the path %q, which is not a plain relative path (no '.', '..', empty or backslash segment, not absolute)", path)
 	case !sized || size > maxVendoredBytes || dir && size != 0:
 		return nil, fmt.Sprintf("has an entry %q with a size that is not an octal number of at most 64 MiB (a directory has none)", path)
@@ -804,14 +815,19 @@ func CheckInstalled(p Plan, lock []byte) error {
 }
 
 // checkResolved reads what pnpm resolved for the tarballs it installed as they are. What they ask for that is no registry package, no package the workspace
-// builds and no other vendored tarball (a link: or file: path, a URL, a directory) reaches outside the tree, whatever the archive said to the scan.
+// builds and no other vendored tarball (a link: or file: path, a URL, a directory) reaches outside the tree, whatever the archive said to the scan. The
+// oracle must have something to read: a tarball that pnpm installed has a snapshot, so a lock with none for it is refused, not passed.
 func checkResolved(p Plan, doc map[string]any) error {
 	snapshots := mapping(doc[lockSnapshots])
 	for _, v := range p.Vendored {
-		for _, key := range sortedKeys(snapshots) {
-			if !isRecordOf(key, v.Name+"@"+fileProtocol+v.Tarball) {
-				continue
-			}
+		if v.Host {
+			continue
+		}
+		keys := snapshotKeys(snapshots, v.Name+"@"+fileProtocol+v.Tarball)
+		if len(keys) == 0 {
+			return refusal("pnpm wrote no snapshot for the vendored tarball %q of %q, so what it resolved for it cannot be read; the install is not adopted", v.Tarball, v.Name)
+		}
+		for _, key := range keys {
 			if dependency, value := unplanned(p, mapping(snapshots[key])); dependency != "" {
 				return refusal("pnpm resolved the dependency %q of the vendored tarball %q as %q, which is no registry package and no package the workspace builds; "+
 					"the install is not adopted (re-pack the tarball with npm pack or pnpm pack)", dependency, v.Tarball, value)
@@ -825,6 +841,17 @@ func checkResolved(p Plan, doc map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// snapshotKeys lists the keys of the snapshots of the package at base: its own and its forms with peers.
+func snapshotKeys(snapshots map[string]any, base string) []string {
+	var keys []string
+	for _, key := range sortedKeys(snapshots) {
+		if isRecordOf(key, base) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // unplanned finds the first dependency of a snapshot that pnpm resolved to something outside the rules.

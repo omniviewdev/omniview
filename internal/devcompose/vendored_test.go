@@ -594,10 +594,13 @@ func TestPlainArchivesOfTheShapesPackersWriteAreAccepted(t *testing.T) {
 
 func TestArchiveRefusals(t *testing.T) {
 	good := rawEntry{name: "package/package.json", body: manifestOf(runtimeName)}
-	rows := []struct {
+	const longNames = "for a file name over 100 characters or a path over 255: shorten the name and pack the archive again"
+	const repacks = "pack the archive again with npm pack or pnpm pack"
+	type row struct {
 		name, want string
 		raw        []byte
-	}{
+	}
+	rows := []row{
 		{"bytes that are not gzip", "not a gzip archive", []byte("not a tarball")},
 		{"a byte after the gzip stream", "after its gzip stream", append(gz(t, ended(good)), 0)},
 		{"a second gzip member of zeros", "after its gzip stream", append(gz(t, ended(good)), gz(t, make([]byte, 2*blockSize))...)},
@@ -611,14 +614,18 @@ func TestArchiveRefusals(t *testing.T) {
 			return raw
 		}()},
 		{"a wrong checksum", "checksum is wrong", gz(t, ended(rawEntry{name: "package/package.json", body: "{}", sum: "0000000\x00"}))},
+		{"a checksum with a sign", "checksum is wrong", func() []byte {
+			sum := checksum((*[blockSize]byte)(rawEntry{name: "package/x"}.blocks()))
+			return gz(t, ended(good, rawEntry{name: "package/x", sum: fmt.Sprintf("+%06o\x00", sum)}))
+		}()},
 		{"a header that was changed after its checksum was written", "checksum is wrong", func() []byte {
 			raw := ended(good)
 			raw[len("package/")] = 'X'
 			return gz(t, raw)
 		}()},
-		{"a magic of another format (GNU)", `format "ustar  \x00"`, gz(t, ended(good, rawEntry{name: "package/x", format: "ustar  \x00"}))},
-		{"a version of ustar that archive/tar takes and pnpm does not", `format "ustar\x0001"`, gz(t, ended(good, rawEntry{name: "package/x", format: "ustar\x0001"}))},
-		{"a header with no magic (v7)", "header format", gz(t, ended(good, rawEntry{name: "package/x", format: "\x00\x00\x00\x00\x00\x00\x00\x00"}))},
+		{"a magic of another format (GNU), which pnpm pack writes for a long name", longNames, gz(t, ended(good, rawEntry{name: "package/x", format: "ustar  \x00"}))},
+		{"a version of ustar that archive/tar takes and pnpm does not", repacks, gz(t, ended(good, rawEntry{name: "package/x", format: "ustar\x0001"}))},
+		{"a header with no magic (v7)", repacks, gz(t, ended(good, rawEntry{name: "package/x", format: "\x00\x00\x00\x00\x00\x00\x00\x00"}))},
 		{"a directory with a size", "a directory has none", gz(t, ended(good, rawEntry{name: "package/d/", kind: "5", size: "00000000010\x00"}))},
 		{"a size that is no number", "not an octal number", gz(t, ended(good, rawEntry{name: "package/x", size: "00000000009\x00"}))},
 		{"a size with a sign", "not an octal number", gz(t, ended(good, rawEntry{name: "package/x", size: "+0000000010\x00"}))},
@@ -642,24 +649,21 @@ func TestArchiveRefusals(t *testing.T) {
 		{"a dependency repeated, the last a link", "registry", withManifest(t, `{"name":"@test/runtime","dependencies":{"leak":"1.0.0","leak":"link:/tmp/secret"}}`)},
 		{"a dependencies key repeated, the last a link", "registry", withManifest(t, `{"name":"@test/runtime","dependencies":{},"dependencies":{"leak":"link:/tmp/secret"}}`)},
 	}
-	// Each of these is an entry that pnpm and archive/tar read differently or that is no file at all.
-	for _, kind := range []string{"1", "2", "3", "4", "6", "7", "x", "g", "L", "K", "S", "\x00", escape[:1]} {
-		rows = append(rows, struct {
-			name, want string
-			raw        []byte
-		}{"an entry of the type " + strconv.Quote(kind), "neither a regular file nor a directory", gz(t, ended(good, rawEntry{name: "package/x", kind: kind}))})
+	// An extended header says what it is and what to do about it; the other entries that are no file or directory are links, devices and sparse files.
+	for _, kind := range []string{"x", "g", "L", "K"} {
+		rows = append(rows, row{"an extended header of the type " + strconv.Quote(kind), longNames, gz(t, ended(good, rawEntry{name: "package/x", kind: kind}))})
+	}
+	for _, kind := range []string{"1", "2", "3", "4", "6", "7", "S", "\x00", escape[:1]} {
+		rows = append(rows, row{"an entry of the type " + strconv.Quote(kind), "neither a regular file nor a directory: " + repacks, gz(t, ended(good, rawEntry{name: "package/x", kind: kind}))})
 	}
 	// A path that is not spelled the one way that every reader takes it. A directory is named with the slash that ends it, a file is not.
-	for _, name := range []string{"package/../x", "../x", "/etc/passwd", "package//x", "package/./x", "./package/x", "package/x/", `package\x`, "", "package/x\x00y"} {
-		rows = append(rows, struct {
-			name, want string
-			raw        []byte
-		}{"the path " + strconv.Quote(name), "not a plain relative path", gz(t, ended(good, rawEntry{name: name}))})
+	for _, name := range []string{"package/../x", "../x", "/etc/passwd", "package//x", "package/./x", "./package/x", "package/x/", `package\x`, ""} {
+		rows = append(rows, row{"the path " + strconv.Quote(name), "not a plain relative path", gz(t, ended(good, rawEntry{name: name}))})
 	}
-	rows = append(rows, struct {
-		name, want string
-		raw        []byte
-	}{"a prefix that is followed by more", "not a plain relative path", gz(t, ended(good, rawEntry{name: "x", prefix: "a\x00b"}))})
+	// A field with bytes after its NUL is no path to judge: two readers take its text differently.
+	rows = append(rows,
+		row{"a name that is followed by more", "bytes after its first NUL", gz(t, ended(good, rawEntry{name: "package/x\x00y"}))},
+		row{"a prefix that is followed by more", "bytes after its first NUL", gz(t, ended(good, rawEntry{name: "x", prefix: "a\x00b"}))})
 	for _, tc := range rows {
 		t.Run(tc.name, func(t *testing.T) {
 			if name, why := scanTarball(tc.raw); name != "" || !strings.Contains(why, tc.want) {
@@ -737,11 +741,11 @@ func TestArchivesThatPnpmReadsDifferentlyAreRefusedBeforeAndAfterTheInstall(t *t
 		name, want string
 		entries    []rawEntry
 	}{
-		{"two PAX path records", `of the type "x"`, []rawEntry{good, pax("path=evil/package.json", "path=package/readme"), {name: "zzz", body: leak}}},
-		{"two PAX size records", `of the type "x"`, []rawEntry{good, pax("size=0", "size="+strconv.Itoa(len(hidden.blocks()))), {name: "package/index.js"}, hidden}},
+		{"two PAX path records", `(type "x")`, []rawEntry{good, pax("path=evil/package.json", "path=package/readme"), {name: "zzz", body: leak}}},
+		{"two PAX size records", `(type "x")`, []rawEntry{good, pax("size=0", "size="+strconv.Itoa(len(hidden.blocks()))), {name: "package/index.js"}, hidden}},
 		{"a ustar prefix of another version", `format "ustar\x0001"`, []rawEntry{good, {name: "package.json", body: leak, prefix: "a/b", format: "ustar\x0001"}}},
 		{"a GNU header with a prefix", `format "ustar  \x00"`, []rawEntry{good, {name: "package.json", body: leak, prefix: "a/b", format: "ustar  \x00"}}},
-		{"a PAX sparse name", `of the type "x"`, []rawEntry{good, pax(sparse...), hidden}},
+		{"a PAX sparse name", `(type "x")`, []rawEntry{good, pax(sparse...), hidden}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, roots, targets := vendoring(t)
@@ -770,8 +774,8 @@ func TestArchivesThatPnpmReadsDifferentlyAreRefusedBeforeAndAfterTheInstall(t *t
 	}
 }
 
-// installed is the aggregate lock that pnpm writes for the plan's tarballs: a record for each one it installs as it is, with the integrity that was checked and
-// the snapshot body the test gives; packages and snapshots are other records, as lines of those sections.
+// installed is the aggregate lock that pnpm writes for the plan's tarballs: a record for each one it installs as it is, with the integrity that was checked, and
+// a snapshot with the body the test gives (none when it is empty); packages and snapshots are other records, as lines of those sections.
 func installed(p Plan, snapshot, packages, snapshots string) []byte {
 	var lock strings.Builder
 	lock.WriteString("lockfileVersion: '9.0'\nimporters: {}\npackages:\n" + packages)
@@ -782,7 +786,7 @@ func installed(p Plan, snapshot, packages, snapshots string) []byte {
 	}
 	lock.WriteString("snapshots:\n" + snapshots)
 	for _, v := range p.Vendored {
-		if !v.Host {
+		if !v.Host && snapshot != "" {
 			fmt.Fprintf(&lock, "  '%s@file:%s':\n    %s\n", v.Name, v.Tarball, snapshot)
 		}
 	}
@@ -815,6 +819,8 @@ func TestCheckInstalledReadsWhatPnpmResolvedForATarball(t *testing.T) {
 		{"an optional dependency", "optionalDependencies: {leak: link:../../tmp/secret}", "", "", `"leak"`},
 		{"the form of the tarball with peers", "{}", "", "  '" + pointsName + "@file:" + tarball + "(react@19.0.0)':\n    dependencies: {leak: link:../../tmp/secret}\n", `"leak"`},
 		{"a directory resolution of any package", "{}", "  'dir@file:x':\n    resolution: {directory: x, type: directory}\n", "", "from a directory"},
+		{"no snapshot of the tarball", "", "", "", "no snapshot"},
+		{"a snapshot of another package only", "", "", "  other@1.0.0: {}\n", "no snapshot"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := CheckInstalled(plan, installed(plan, tc.snapshot, tc.packages, tc.snapshots))
@@ -838,7 +844,8 @@ func TestCheckInstalledComparesTheLockWithWhatWasChecked(t *testing.T) {
 		return "  '" + name + "@file:" + tarball + "':\n    resolution: {integrity: " + integrity + ", tarball: file:" + tarball + "}\n    version: 1.0.0\n"
 	}
 	lock := func(records ...string) []byte {
-		return []byte("---\nlockfileVersion: '9.0'\nimporters: {}\n---\nlockfileVersion: '9.0'\nimporters: {}\npackages:\n" + strings.Join(records, "") + "snapshots: {}\n")
+		return []byte("---\nlockfileVersion: '9.0'\nimporters: {}\n---\nlockfileVersion: '9.0'\nimporters: {}\npackages:\n" + strings.Join(records, "") +
+			"snapshots:\n  '" + pointsName + "@file:p/ui/vendor/points-1.0.0.tgz': {}\n")
 	}
 	points := record(pointsName, "p/ui/vendor/points-1.0.0.tgz", "sha512-checked")
 	for _, tc := range []struct {

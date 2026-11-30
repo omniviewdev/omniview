@@ -151,6 +151,14 @@ func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
 			} else {
 				require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
 			}
+			// A leftover packages/kit with no package.json (ignored build output stays when a branch without the kit is checked out) is no kit: the plan does not
+			// fail on it, whatever the flavour.
+			require.NoError(t, os.Remove(filepath.Join(root, "host/packages/kit/package.json")))
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "host/packages/kit/dist"), 0700))
+			registerCompositionFixture(t, &w)
+			plan, err = makeLinkPlan(w)
+			require.NoError(t, err)
+			require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
 			// A host with no kit (the protocol probe's synthetic host, which checks pnpm and not the flavour) is planned without it, whatever the flavour.
 			require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
 			registerCompositionFixture(t, &w)
@@ -572,10 +580,11 @@ func TestCompositionInstallChecksWhatPnpmRecordedForAVendoredTarball(t *testing.
 		return "  vend@file:host/vendor/vend.tgz:\n    resolution: {integrity: " + integrity + ", tarball: file:host/vendor/vend.tgz}\n    version: 1.0.0\n"
 	}
 	for _, tc := range []struct{ name, packages, snapshots, want string }{
-		{"the integrity that was checked", record("sha512-checked"), "{}", ""},
+		{"the integrity that was checked", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz: {}\n", ""},
 		{"another integrity", record("sha512-swapped"), "{}", "not the"},
 		{"no record of the tarball", "  other@1.0.0: {}\n", "{}", "did not install"},
 		{"a dependency that pnpm linked outside the tree", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz:\n    dependencies: {leak: link:../../tmp/secret}\n", `"leak"`},
+		{"no snapshot of the tarball", record("sha512-checked"), "{}", "no snapshot"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
