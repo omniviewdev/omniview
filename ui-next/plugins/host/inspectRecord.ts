@@ -101,8 +101,11 @@ function noticeOf(given: unknown): InspectorPanelNotice {
     return refuse('the tone of the notice is not one of the kit\'s');
   }
 
-  const title = optional(member(notice, 'title'), (given) => text(given, LIMITS.title, 'the title of the notice'));
-  return { tone: tone as NoticeTone | undefined, title: title === '' ? undefined : title, message: named(member(notice, 'message'), LIMITS.value, 'the message of the notice') };
+  return {
+    tone: tone as NoticeTone | undefined,
+    title: optional(member(notice, 'title'), (title) => text(title, LIMITS.title, 'the title of the notice')),
+    message: named(member(notice, 'message'), LIMITS.value, 'the message of the notice'),
+  };
 }
 
 function primaryOf(given: unknown): NonNullable<AdmittedRecord['primary']> {
@@ -120,44 +123,28 @@ function primaryOf(given: unknown): NonNullable<AdmittedRecord['primary']> {
   };
 }
 
+function menuOf(given: unknown): InspectorPanelMenu {
+  const menu = objectOf(given, 'the menu');
+  return { id: identity(member(menu, 'id'), LIMITS.item, 'the id of the menu'), key: identity(member(menu, 'key'), LIMITS.key, 'the key of the menu') };
+}
+
 /**
  * The record `show` was given, admitted: the plain data for the kit's panel, or the first thing that is wrong with it, named. Nothing is drawn for a refusal. A text that is nothing once cleaned is a mistake for the title, a label and a message, and a missing value for a row's value, a meta line and a list's item.
  */
 export function askedRecord(given: unknown): RecordAsked {
   try {
     const record = objectOf(given, 'the record');
-    const rows = member(record, 'rows');
-    if (rows !== undefined && !Array.isArray(rows)) {
-      return { problem: 'the rows are not a list' };
-    }
-
-    if (rows !== undefined && rows.length > LIMITS.rows) {
-      return { problem: `there are more than ${String(LIMITS.rows)} rows` };
-    }
-
-    const title = named(member(record, 'title'), LIMITS.title, 'the title');
-    const meta = optional(member(record, 'meta'), (given) => text(given, LIMITS.title, 'the meta line'));
-    const icon = optional(member(record, 'icon'), (name) => (typeof name === 'string' ? (isIconName(name) ? name : FALLBACK_ICON) : refuse('the icon is not text')));
-    const menu = optional(member(record, 'menu'), (value) => {
-      const spoken = objectOf(value, 'the menu');
-      return { id: identity(member(spoken, 'id'), LIMITS.item, 'the id of the menu'), key: identity(member(spoken, 'key'), LIMITS.key, 'the key of the menu') };
-    });
-    const onClose = member(record, 'onClose');
-    if (onClose !== undefined && typeof onClose !== 'function') {
-      return { problem: 'onClose is not a function' };
-    }
-
     return {
       record: {
-        title,
-        icon,
-        meta: meta === '' ? undefined : meta,
+        title: named(member(record, 'title'), LIMITS.title, 'the title'),
+        icon: optional(member(record, 'icon'), (name) => (typeof name === 'string' ? (isIconName(name) ? name : FALLBACK_ICON) : refuse('the icon is not text'))),
+        meta: optional(member(record, 'meta'), (meta) => text(meta, LIMITS.title, 'the meta line')),
         status: optional(member(record, 'status'), statusOf),
-        rows: (rows as readonly unknown[] | undefined)?.map(rowOf),
+        rows: optional(member(record, 'rows'), (rows) => (!Array.isArray(rows) ? refuse('the rows are not a list') : rows.length > LIMITS.rows ? refuse(`there are more than ${String(LIMITS.rows)} rows`) : rows.map(rowOf))),
         notice: optional(member(record, 'notice'), noticeOf),
         primary: optional(member(record, 'primary'), primaryOf),
-        menu,
-        onClose: onClose as (() => void) | undefined,
+        menu: optional(member(record, 'menu'), menuOf),
+        onClose: optional(member(record, 'onClose'), (close) => (typeof close === 'function' ? (close as () => void) : refuse('onClose is not a function'))),
       },
     };
   } catch (error) {

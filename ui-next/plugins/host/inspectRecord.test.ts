@@ -95,6 +95,7 @@ describe('the admission of a quick view record', () => {
     ['a primary command with no function', { title: 'T', primary: { label: 'P' } }, 'the primary command has no onSelect'],
     ['a disabled flag in place of a reason', { title: 'T', primary: { label: 'P', onSelect: () => undefined, disabled: true } }, 'the reason the primary command is disabled is not text'],
     ['a menu with no key', { title: 'T', menu: { id: 'm' } }, 'the key of the menu is not text of 1 to 256 characters'],
+    ['a menu with an empty key', { title: 'T', menu: { id: 'm', key: '' } }, 'the key of the menu is not text of 1 to 256 characters'],
     ['an onClose that is not a function', { title: 'T', onClose: 'close' }, 'onClose is not a function'],
   ])('refuses %s, naming it', (_name, given, problem) => {
     expect(refusedFor(given)).toBe(problem);
