@@ -60,14 +60,11 @@ export type ConnectionsStore = {
    * plugin's list for it, and a list with nothing in it must not pass for a plugin with no connections), until the next read that lands.
    */
   readonly reload: (plugin: string) => Promise<void>;
-  /**
-   * Reads the host's list again after a change this window made to it that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before the change is not shared, so the list the call waits for is one that saw it. Never rejects.
-   */
+  /** Reads the host's list again after a change of this window's own that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before it is not shared, so the list the call waits for saw it. Never rejects. */
   readonly changed: () => Promise<void>;
   /**
-   * Keeps the window in step with the host for as long as it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists (read again after every read), and reads again 100 ms after the first
-   * event of a burst. A plugin that comes after the attach is followed when `onPlugins` says so, and the list is read once more for it: what it told before is lost. Answers the function that undoes it: no event is followed afterwards, no read is scheduled, and a read that was in flight changes nothing.
-   * Attached twice, one set of events stays until both are undone.
+   * Keeps the window in step with the host while it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists, and reads again 100 ms after the first event of a burst; a plugin that comes after the attach is followed when `onPlugins` says
+   * so, and the list is read once more for it. Answers the function that undoes it: nothing is followed or scheduled afterwards and a read in flight changes nothing. Attached twice, one set of events stays until both are undone.
    */
   readonly attach: () => () => void;
 };

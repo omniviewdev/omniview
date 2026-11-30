@@ -16,8 +16,7 @@ import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './w
 // A STOP AND A REMOVAL ASK FIRST, and the host asks (`questions.ts`): the dialog names the connection and, for a stop, how many tabs and sessions of it are open. A verb that would be refused is refused before it asks, and when the person says
 // yes the operation runs, holding the connection, inside the dialog.
 //
-// A RENAME HOLDS NOTHING and asks nothing: the host admits the name (or says why not, and the page is told its sentence), keeps it and tells every window by the plugin's sync event. It changes nothing a start, a check or a stop depends on, so it runs beside them.
-// The verb answers once the list was read again, so the page that asked finds its view saying the name: that takes as long as the read does, and a read that fails leaves the view as it was.
+// A RENAME HOLDS NOTHING and asks nothing: it changes nothing a start, a check or a stop depends on, so it runs beside them.
 
 export type ConnectionVerbs = {
   /** Starts the connection and opens nothing; answers when it is connected (a connection that is connected is already). */

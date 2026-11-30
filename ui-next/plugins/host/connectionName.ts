@@ -142,9 +142,7 @@ export class ConnectionNames {
     return this.held.names.get(JSON.stringify([plugin, key]));
   }
 
-  /**
-   * Follows the host's list of connections: `listed` says what it holds from now on, and `onListed` is told when a name in it changed, was added or went (a change of a connection's state is none). Answers the function that lets it go. One list at a time: following another takes the first's place.
-   */
+  /** Follows the host's list of connections: `listed` says what it holds from now on, and `onListed` is told when a name in it changed, was added or went. One list at a time. Answers the function that lets it go. */
   follow(list: ListedConnections): () => void {
     this.list = list;
     this.held = readNames(list, undefined);
