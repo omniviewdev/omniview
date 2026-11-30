@@ -15893,6 +15893,13 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     const quickMore = async () => quickView('Widget alpha').getByRole('button', { name: 'More actions', exact: true }).click();
     const quickDecoy = decoyIn(quickMore);
+    if (process.env.SEAM_SHOTS) {
+      await quickMore();
+      await menu.waitFor({ timeout: 30_000 });
+      await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-quick-view-menu-${engine}.png`) });
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached', timeout: 30_000 });
+    }
     await asserting(
       'inspect-menu',
       quickDecoy.perturb,
@@ -15948,6 +15955,7 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual({ regions: await quickRegions(), told: await inspectedSays.allTextContents() }, { regions: [], told: ['Closed'] }, `${engine}: Escape inside the quick view closes it and calls the record's own onClose`),
     );
     await waitUntil('the focus to return to the control that opened the quick view', async () => (await focusedOn()) === 'Inspect', 30_000);
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-quick-view-closed-${engine}.png`) });
     const elsewhere = focusing(lobbyVerb('Settings'));
     await asserting('inspect-returns', elsewhere.perturb, elsewhere.undo, async () => assert.equal(await focusedOn(), 'Inspect', `${engine}: the focus returns from the closed quick view to the control that opened it`));
     await lobbyVerb('Inspect').focus();
