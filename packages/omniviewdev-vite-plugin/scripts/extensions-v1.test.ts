@@ -45,8 +45,9 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 10);
+  assert.equal(data.offers.length, 11);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
+  assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
   assert.deepEqual(data.bindings.slice(-3), [
     {offer:'gated-tab',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},

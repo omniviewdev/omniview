@@ -145,6 +145,10 @@ function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at
     problems.push(`${at}.list needs a page and a label`);
   }
 
+  if (definition.tabPoints !== undefined && !(Array.isArray(definition.tabPoints) && definition.tabPoints.every(isExtensionIdSegment))) {
+    problems.push(`${at}.tabPoints is not a list of point IDs`);
+  }
+
   checkTabs(definition, at, problems);
 }
 
@@ -273,7 +277,7 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
   }
 
-  for (const member of ['rowMenu', 'rowOutlet'] as const) {
+  for (const member of ['rowMenu', 'rowOutlet', 'rowDetail'] as const) {
     if (definition[member] !== undefined && !isFunction(definition[member])) {
       problems.push(`${at}.definition.${member} is not a function`);
     }

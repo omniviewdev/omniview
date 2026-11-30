@@ -198,6 +198,94 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
   });
 
+  it('applies the terminal’s choice to the showing of the page it opened: Back before the page is ready and Forward after it select no tab', async () => {
+    let origin: ShellOrigin;
+    let loaded = false;
+    const waiting = new Set<() => void>();
+    const subscribe = (fn: () => void) => {
+      waiting.add(fn);
+      return () => {
+        waiting.delete(fn);
+      };
+    };
+
+    function TerminalAction() {
+      const menu = useContext(ExtensionMenuNavigationContext);
+      const authority = useContext(ExtensionAuthorityContext);
+      return <button onClick={() => {
+        const binding = authority?.point(`${owner}/actions`)[0];
+        if (binding) {
+          menu?.openDetail(binding, origin, () => true);
+        }
+      }}>Open resource tab</button>;
+    }
+
+    function useObject() {
+      const here = useSyncExternalStore(subscribe, () => loaded);
+      return { source: here
+        ? { state: { kind: 'ready' as const }, refreshing: false, refresh: async () => undefined, view: { extensionScopeKey: 'original-uid', tabOutlet: { point, context: {} }, tabs: { overview: { kind: 'overview' as const, sections: [] } } } }
+        : { state: { kind: 'loading' as const }, view: undefined, refreshing: false, refresh: async () => undefined } };
+    }
+
+    const shell: CustomPageV1 = { ...custom('Console'), Body: TerminalAction };
+    const object: DetailPageV1 = { ...deployment, usePage: useObject };
+    const start: Route = { plugin: owner, contribution: 'console', params: { connection: 'west' } };
+    const { tabs, entry } = await workspace({ menu: 'detail-tab', routeLess: true,
+      owner: { ...contribution, pages: { ...contribution.pages, console: shell, deployment: object } }, documents: [saved('T', [start])] });
+    origin = { entry, connection: 'west', extensionScopeKey: 'original-uid', route: { page: 'deployment', params: { name: 'gateway-sample' } },
+      current: () => true, verify: async () => true, onRetire: () => () => undefined };
+    fireEvent.click(await screen.findByRole('button', { name: 'Open resource tab' }));
+    await waitFor(() => {
+      expect(tabs.getSnapshot().tabs.T?.history.entries).toEqual([start, detail]);
+    });
+    fireEvent.click(navigation('Back'));
+    await screen.findByRole('button', { name: 'Open resource tab' });
+    act(() => {
+      loaded = true;
+      for (const fn of waiting) {
+        fn();
+      }
+    });
+    fireEvent.click(navigation('Forward'));
+    expect(await screen.findByRole('tab', { name: 'Tool Manager', selected: false })).toBeVisible();
+    expect(readRole).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('selects the tab of the page already on screen from the terminal only for the incarnation of the resource the session was opened for; matching incarnation: %s', async matching => {
+    let origin: ShellOrigin;
+    function TerminalAction() {
+      const menu = useContext(ExtensionMenuNavigationContext);
+      const authority = useContext(ExtensionAuthorityContext);
+      return <button onClick={() => {
+        const binding = authority?.point(`${owner}/actions`)[0];
+        if (binding) {
+          menu?.openDetail(binding, origin, () => true);
+        }
+      }}>Open resource tab</button>;
+    }
+
+    const shown: DetailPageV1 = { ...deployment, usePage: () => ({
+      source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: {
+        extensionScopeKey: 'live-uid', tabOutlet: { point, context: {} },
+        tabs: { overview: { kind: 'custom', content: <TerminalAction /> }, notes: { kind: 'custom', content: 'Owner notes' } },
+      } },
+    }) };
+    const { tabs, entry } = await workspace({ menu: 'detail-tab', routeLess: true, owner: { ...contribution, pages: { ...contribution.pages, deployment: shown } } });
+    origin = { entry, connection: 'west', extensionScopeKey: matching ? 'live-uid' : 'old-uid', route: { page: 'deployment', params: { name: 'gateway-sample' } },
+      current: () => true, verify: async () => true, onRetire: () => () => undefined };
+    const before = tabs.getSnapshot().tabs.T.history;
+    fireEvent.click(await screen.findByRole('button', { name: 'Open resource tab' }));
+    if (matching) {
+      await screen.findByText(managerBody);
+      expect(screen.getByRole('tab', { name: 'Tool Manager', selected: true })).toBeVisible();
+    } else {
+      expect(screen.getByRole('tab', { name: 'Tool Manager', selected: false })).toBeVisible();
+      expect(readRole).not.toHaveBeenCalled();
+    }
+
+    expect(tabs.getSnapshot().tabs.T.history).toBe(before);
+  });
+
   it('pushes in the resource tab, Back restores its exact subtab/scroll, Forward remounts; neither sibling moves', async () => {
     const useNodes = vi.fn((_context: SidebarContextV1) => nodes);
     const { tabs, expand } = await workspace({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useNodes } } });

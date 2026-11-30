@@ -165,8 +165,8 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
   }, [scope, point, choose]);
   const { tabs, tabId, route, source } = host;
   useLayoutEffect(() => {
-    // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff.
-    if (snapshot() !== displayed || document.hidden || source.state.kind === 'loading' || pending) {
+    // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff. A page that is refreshing names no scope key (`useOwnerScope`), so it is not settled either: the handoff waits for the refresh to end, which runs this effect again.
+    if (snapshot() !== displayed || document.hidden || source.state.kind === 'loading' || source.refreshing || pending) {
       return;
     }
 

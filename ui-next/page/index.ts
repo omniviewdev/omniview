@@ -2,7 +2,7 @@
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
-export type { ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState, MenuOutlet } from './definition';
+export type { ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState, MenuOutlet, RowDetail } from './definition';
 export { DetailPage } from './DetailPage';
 export type { DetailPageProps } from './DetailPage';
 export type {

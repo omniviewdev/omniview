@@ -1200,7 +1200,7 @@ function useSidebarMenuNavigation(
 ) {
   const { placement: sidebarPlacement, scope: mountedScopeKey, group } = mount;
   const { connections: hostConnections, tabs } = host;
-  const detailNavigation = useDetailMenuNavigation(tabs, authority, openView);
+  const detailNavigation = useDetailMenuNavigation(tabs, authority, openView, host.notices.store);
   return useMemo<ExtensionMenuNavigation>(() => {
     function destination(menu: ExtensionBinding, connection: string | undefined) {
       if (!authority || !sidebarPlacement || mountedScopeKey === undefined || (connection ?? null) !== mountedScopeKey ||

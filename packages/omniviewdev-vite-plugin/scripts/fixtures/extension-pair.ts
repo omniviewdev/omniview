@@ -99,6 +99,7 @@ const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}]
 const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
 const note = defineMenuOffer(menu.protocol, {...opts, label:'Describe', action:{kind:'info'}});
 const show = defineMenuOffer(menu.protocol, {...opts, label:'Open', action:{kind:'openView',point:sidebar,offer:'tools-view'}});
+const showEdges = defineMenuOffer(menu.protocol, {requests:['manager'], targets:[{point:menu, when:[{field:'manager', equals:'other'}]}], label:'Show edges', action:{kind:'openView',point:details,offer:'detail'}});
 const fact = defineOffer(cpu.protocol, {label:'Used', requests:['used','capacity'], targets:[cpu]});
 const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], targets:[legacy]});
 const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
@@ -107,7 +108,7 @@ const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], t
 const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
 const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
 const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
-export default definePlugin({id:'${PEER}', offers:{note,show,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool}});`;
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool}});`;
 export const features = `import type plugin from './extension.js';
 import type {OfferInput, OfferResult} from '${SDK}';
 import { build, format } from './private.js';
