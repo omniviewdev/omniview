@@ -159,3 +159,9 @@ func (m *Manager) SetIntegration(_ func() (bool, error)) {}
 func (m *Manager) ChannelRevealPath(_, _, _ string) (string, RevealReason, error) {
 	return "", "", unsupportedError()
 }
+
+// SetWindowLife is accepted and ignored: no channel terminal can exist.
+func (m *Manager) SetWindowLife(_ WindowLife) {}
+
+// WindowRetired is accepted and ignored: no channel terminal can exist.
+func (m *Manager) WindowRetired(_ Owner) {}

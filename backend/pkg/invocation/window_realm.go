@@ -155,6 +155,14 @@ func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 	r.mu.Unlock()
 }
 
+// Live says the realm holds the window and has not retired it: a window that was never admitted is not live, and a retired one is
+// refused before its retirement is announced, so a subscriber that is told of it finds it not live.
+func (r *WindowRealm) Live(key WindowIdentity) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.scopes[key] != nil
+}
+
 // pageConnected reports whether the page of a client id has an events socket registered with Wails' server (never, in a build that is not a server).
 func pageConnected(client string) bool { return application.GetBrowserWindow(client) != nil }
 

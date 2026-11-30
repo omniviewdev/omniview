@@ -23,6 +23,22 @@ type WindowRealm interface {
 	invocation.ContextScope
 	AdmitWindow(window application.Window) (*invocation.Scope, error)
 	OnScopeRetire(fn func(invocation.WindowIdentity, *invocation.Scope))
+	// Live says the realm holds the window and has not retired it.
+	Live(key invocation.WindowIdentity) bool
+}
+
+// realmWindows is the realm as the terminal manager asks of it: which windows are alive.
+type realmWindows struct{ realm WindowRealm }
+
+func (w realmWindows) Live(window terminal.Owner) bool {
+	key, ok := window.(invocation.WindowIdentity)
+	return ok && w.realm.Live(key)
+}
+
+// windowedTerminals is what the wrapper hands the realm to: a controller whose channel terminals are kept by their window.
+type windowedTerminals interface {
+	SetTerminalWindowLife(life terminal.WindowLife, admit func(application.Window) error)
+	TerminalWindowRetired(window terminal.Owner)
 }
 
 // ServiceWrapper is an explicit delegation wrapper around exec.Controller.
@@ -47,9 +63,27 @@ func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application
 	if ss, ok := s.Ctrl.(interface {
 		ServiceStartup(context.Context, application.ServiceOptions) error
 	}); ok {
-		return ss.ServiceStartup(ctx, options)
+		if err := ss.ServiceStartup(ctx, options); err != nil {
+			return err
+		}
 	}
+	s.holdTerminalsByWindow()
 	return nil
+}
+
+// holdTerminalsByWindow lets a channel terminal live as long as the window that holds it: the manager asks the realm which windows
+// are alive, and the realm's retirement of a window starts the lease of the terminals it held. With no realm (a server with no
+// windows) no terminal has a window, and each is kept for its lease when its stream ends.
+func (s *ServiceWrapper) holdTerminalsByWindow() {
+	held, ok := s.Ctrl.(windowedTerminals)
+	if !ok || s.Realm == nil {
+		return
+	}
+	held.SetTerminalWindowLife(realmWindows{realm: s.Realm}, func(window application.Window) error {
+		_, err := s.Realm.AdmitWindow(window)
+		return err
+	})
+	s.Realm.OnScopeRetire(func(key invocation.WindowIdentity, _ *invocation.Scope) { held.TerminalWindowRetired(key) })
 }
 func (s *ServiceWrapper) ServiceShutdown() error {
 	if ss, ok := s.Ctrl.(interface{ ServiceShutdown() error }); ok {

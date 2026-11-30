@@ -121,6 +121,9 @@ type channelState struct {
 	capability capability
 	holder     *channelConn
 	holderPtr  atomic.Pointer[channelConn]
+	// window is the live window of the stream that held the terminal last, guarded by the session's mu: while it is alive, a terminal
+	// that no stream holds runs no lease. Nil: none (the lease runs as soon as the stream ends).
+	window Owner
 	// ended is set once, by finish, to how the terminal ended, after the last byte of its output is in the ring: the stream that
 	// holds the terminal sends it after the last output and closes.
 	ended atomic.Pointer[End]
@@ -152,7 +155,7 @@ func newChannelState(channel bool, secret capability) *channelState {
 		return nil
 	}
 	return &channelState{
-		capability: secret, holder: nil, holderPtr: atomic.Pointer[channelConn]{}, ended: atomic.Pointer[End]{}, wake: make(chan struct{}, 1),
+		capability: secret, holder: nil, holderPtr: atomic.Pointer[channelConn]{}, window: nil, ended: atomic.Pointer[End]{}, wake: make(chan struct{}, 1),
 		paused: false, stalled: false, waits: atomic.Uint64{}, stallReleases: atomic.Uint64{}, noHolderReleases: atomic.Uint64{},
 		admitted: atomic.Uint64{}, refused: atomic.Uint64{}, roomWaits: atomic.Uint64{},
 		writers: nil, watchers: nil,

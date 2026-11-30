@@ -188,8 +188,8 @@ export class ChannelListed {
     "size": Size;
 
     /**
-     * Attached says a stream holds the terminal; false: it is detached and ends at LeaseExpiresUnixMs unless a stream
-     * shows its capability before.
+     * Attached says a stream holds the terminal; false: it is detached and, when LeaseExpiresUnixMs is not zero, ends then
+     * unless a stream shows its capability before. A detached terminal whose window is alive has no lease (zero).
      */
     "attached": boolean;
 
@@ -200,7 +200,8 @@ export class ChannelListed {
     "replay_start": number;
 
     /**
-     * LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached.
+     * LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached, or detached with no
+     * lease running because the window that held it is alive.
      */
     "lease_expires_unix_ms": number;
 

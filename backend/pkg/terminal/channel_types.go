@@ -29,6 +29,20 @@ type Channel interface {
 	Done() <-chan struct{}
 }
 
+// WindowedChannel is a Channel that knows the window whose page opened it: the host's transport (GoStream) does, a test's pipe
+// may. The window is the one the realm admitted, and nil says the stream has none (server mode with no page, a window the realm
+// refuses), which keeps the lease of a terminal whose stream ends exactly as it was before windows held terminals.
+type WindowedChannel interface {
+	Channel
+	Window() Owner
+}
+
+// WindowLife says which windows are alive. The host's window realm answers it; Live must not call the manager, because the manager
+// asks while it holds a terminal's lock.
+type WindowLife interface {
+	Live(window Owner) bool
+}
+
 // ChannelListed is one terminal of ListChannels: what a page that comes back needs to match it with a tab, for a
 // capability it holds. It never holds the capability, and it names the terminal by its id, which is a label.
 type ChannelListed struct {
@@ -41,13 +55,14 @@ type ChannelListed struct {
 	Params map[string]string `json:"params"`
 	// Size is the size now.
 	Size Size `json:"size"`
-	// Attached says a stream holds the terminal; false: it is detached and ends at LeaseExpiresUnixMs unless a stream
-	// shows its capability before.
+	// Attached says a stream holds the terminal; false: it is detached and, when LeaseExpiresUnixMs is not zero, ends then
+	// unless a stream shows its capability before. A detached terminal whose window is alive has no lease (zero).
 	Attached bool `json:"attached"`
 	// NextOffset is the offset the next output will have and ReplayStart is the oldest offset the host keeps.
 	NextOffset  uint64 `json:"next_offset"`
 	ReplayStart uint64 `json:"replay_start"`
-	// LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached.
+	// LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached, or detached with no
+	// lease running because the window that held it is alive.
 	LeaseExpiresUnixMs int64 `json:"lease_expires_unix_ms"`
 	// Ended is set for a terminal that ended and is kept until it is dismissed or its lease would have run out: how it
 	// ended. Its output is still there to attach to.

@@ -270,6 +270,8 @@ type channelConn struct {
 	wake chan struct{}
 	// finished is closed when the sender has returned.
 	finished chan struct{}
+	// window is the live window the stream came from, set before the stream takes the terminal; nil: it has none.
+	window Owner
 }
 
 func newChannelConn(ch Channel, clk clock) *channelConn {
@@ -277,7 +279,7 @@ func newChannelConn(ch Channel, clk clock) *channelConn {
 		ch: ch, clock: clk, sent: atomic.Uint64{}, begun: atomic.Uint64{}, sentBytes: atomic.Uint64{}, acked: atomic.Uint64{}, lost: atomic.Uint64{},
 		ackSeen: atomic.Bool{}, began: clk.Now(), progressAt: atomic.Int64{}, replayEnd: 0, displaced: atomic.Bool{}, stopped: atomic.Bool{},
 		released: atomic.Bool{}, evicted: atomic.Bool{}, closeRefused: atomic.Bool{}, reported: 0, writerID: "", writer: nil, writerKnown: false, marks: false, markNext: 0, title: false, titleSeen: 0, lane: newInputLane(),
-		gone: make(chan struct{}), goneOnce: sync.Once{}, wake: make(chan struct{}, 1), finished: make(chan struct{}),
+		gone: make(chan struct{}), goneOnce: sync.Once{}, wake: make(chan struct{}, 1), finished: make(chan struct{}), window: nil,
 	}
 }
 
@@ -382,6 +384,7 @@ func (m *Manager) serveLive(ch Channel, s *session, req attachRequest) {
 	from := req.From
 	c := newChannelConn(ch, m.clock)
 	c.writerID = req.Writer
+	c.window = m.liveWindowOf(ch)
 	c.marks = marksVersionFor(s.ring, req.Marks) != 0
 	c.title = titleVersionFor(s.ring, req.Title) != 0
 	view, err := s.claim(c, from)
@@ -500,6 +503,7 @@ func (s *session) claim(c *channelConn, from *uint64) (replayView, error) {
 	c.reported = c.writer.admitted.Load()
 	s.channel.holder = c
 	s.channel.holderPtr.Store(c)
+	s.channel.window = c.window
 	s.endLeaseLocked()
 	s.attachment++
 	c.progress()
@@ -508,7 +512,7 @@ func (s *session) claim(c *channelConn, from *uint64) (replayView, error) {
 }
 
 // release lets go of a terminal a stream held, when it still holds it: the stream was the holder, so the terminal is detached and
-// its lease starts, unless its end is decided. A stream that was displaced has nothing to let go.
+// its lease starts, unless its end is decided or the window the stream came from is alive. A stream that was displaced has nothing to let go.
 func (m *Manager) release(s *session, c *channelConn) {
 	s.mu.Lock()
 	s.channel.unwatchLocked(c)
@@ -516,7 +520,11 @@ func (m *Manager) release(s *session, c *channelConn) {
 		s.channel.holder = nil
 		s.channel.holderPtr.Store(nil)
 		if !s.fate.set && !s.ending.Load() {
-			s.armLeaseLocked(s.lease)
+			// The window that holds the terminal keeps it for as long as it exists: no lease runs while it is alive, and its
+			// retirement (WindowRetired) starts one. No window, or one the realm has retired, is the lease of old.
+			if !m.windowAlive(s.channel.window) {
+				s.armLeaseLocked(s.lease)
+			}
 			// The terminal runs and nobody holds it: the fact is stated to every watcher in this step, so that a stream that attaches
 			// after it is nobody's business to them. A terminal whose end is decided is never free: its watchers are told the end.
 			s.channel.freeLocked()
@@ -936,4 +944,60 @@ func markStart(from *uint64, start uint64) uint64 {
 		return start
 	}
 	return start + 1
+}
+
+// liveWindowOf is the window a stream came from when the manager can say it is alive, and nil otherwise.
+func (m *Manager) liveWindowOf(ch Channel) Owner {
+	w, ok := ch.(WindowedChannel)
+	if !ok {
+		return nil
+	}
+	window := w.Window()
+	if !m.windowAlive(window) {
+		return nil
+	}
+	return window
+}
+
+// windowAlive says the window exists, for the manager that knows which do. A nil window, or a manager that was told nothing of
+// windows, has none alive.
+func (m *Manager) windowAlive(window Owner) bool {
+	return window != nil && m.windows != nil && m.windows.Live(window)
+}
+
+// SetWindowLife tells the manager which windows are alive. It is called before any stream is served.
+func (m *Manager) SetWindowLife(life WindowLife) { m.windows = life }
+
+// WindowRetired is what the retirement of a window does to the channel terminals it held: the window no longer holds them, and one
+// that no stream holds starts its lease now (the terminal a stream still holds starts it when the stream ends, and finds the window
+// gone). It is the realm's retirement signal; it runs once for each window.
+func (m *Manager) WindowRetired(window Owner) {
+	if window == nil {
+		return
+	}
+	m.mu.RLock()
+	sessions := make([]*session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		if s.channel != nil {
+			sessions = append(sessions, s)
+		}
+	}
+	m.mu.RUnlock()
+	for _, s := range sessions {
+		s.retireWindow(window)
+	}
+}
+
+// retireWindow is WindowRetired for one terminal, decided under its lock so that it and the end of the stream that holds it have one
+// outcome: whichever comes second finds the other's work done.
+func (s *session) retireWindow(window Owner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.channel.window != window {
+		return
+	}
+	s.channel.window = nil
+	if s.channel.holder == nil && !s.detached && !s.fate.set && !s.ending.Load() {
+		s.armLeaseLocked(s.lease)
+	}
 }

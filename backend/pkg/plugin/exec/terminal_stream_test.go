@@ -28,11 +28,13 @@ type fakeStreamConn struct {
 	closes int
 	ctx    context.Context
 	cancel context.CancelFunc
+	// window is the window Wails says opened the stream: nil, as in the server build.
+	window application.Window
 }
 
 func newFakeStreamConn() *fakeStreamConn {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &fakeStreamConn{mu: sync.Mutex{}, in: make(chan []byte, 16), sent: nil, closes: 0, ctx: ctx, cancel: cancel}
+	return &fakeStreamConn{mu: sync.Mutex{}, in: make(chan []byte, 16), sent: nil, closes: 0, ctx: ctx, cancel: cancel, window: nil}
 }
 
 var errFakeStreamClosed = errors.New("stream closed")
@@ -65,6 +67,9 @@ func (c *fakeStreamConn) Close() error {
 }
 
 func (c *fakeStreamConn) Context() context.Context { return c.ctx }
+
+// Window is nil unless a test says which window opened the stream: a stream whose window is gone, or a server with none.
+func (c *fakeStreamConn) Window() application.Window { return c.window }
 
 // The adapter passes a frame each way unchanged and without a copy (GoStream queues the slice it is given and the caller never
 // reuses it), a Recv waits for the page and fails once the connection is gone, Done is closed with the connection whichever end

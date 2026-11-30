@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -338,7 +339,31 @@ func (c *controller) ListTerminals(owner terminal.Owner, pageKey string) []termi
 // ServeTerminalChannel serves one stream of the terminal channel until it ends: the stream's first frame names the
 // terminal by its capability, and the connection is the terminal's holder for as long as it lasts. It opens no span: a
 // stream lives as long as a page does.
-func (c *controller) ServeTerminalChannel(ch terminal.Channel) { c.terminalManager.ServeChannel(ch) }
+func (c *controller) ServeTerminalChannel(ch terminal.Channel) {
+	if stream, ok := ch.(streamChannel); ok {
+		stream.admit = c.windowAdmit
+		ch = stream
+	}
+	c.terminalManager.ServeChannel(ch)
+}
+
+// SetTerminalWindowLife tells the terminal manager which windows are alive, so that a channel terminal is kept, with no lease, for as
+// long as the window that holds it exists, and how a stream's window is admitted to the realm (a window that is never admitted is not
+// alive). It is called once, when the service starts.
+func (c *controller) SetTerminalWindowLife(life terminal.WindowLife, admit func(application.Window) error) {
+	c.windowAdmit = admit
+	if c.terminalManager != nil {
+		c.terminalManager.SetWindowLife(life)
+	}
+}
+
+// TerminalWindowRetired is the window realm's retirement signal for the channel terminals: the window that held them is gone, and
+// those that no stream holds start their lease.
+func (c *controller) TerminalWindowRetired(window terminal.Owner) {
+	if c.terminalManager != nil {
+		c.terminalManager.WindowRetired(window)
+	}
+}
 
 // CloseChannelTerminal ends the channel terminal that the capability names. The capability is never an attribute of
 // the span, and the answer for a capability that opens nothing holds nothing the caller sent.

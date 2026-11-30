@@ -156,6 +156,7 @@ func NewController(
 		resourceClient:   resourceClient,
 		handlerMap:       make(map[string]map[string]exec.Handler),
 		terminalManager:  nil,
+		windowAdmit:      nil,
 		revealer:         reveal.New(),
 	}
 }
@@ -193,6 +194,8 @@ type controller struct {
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
 	terminalManager   *terminal.Manager
+	// windowAdmit admits the window of a terminal stream to the window realm (SetTerminalWindowLife); nil: no stream has a window.
+	windowAdmit func(application.Window) error
 	// revealer shows a file in the system's file manager (package reveal); a test replaces it with one that records what it was asked.
 	revealer       *reveal.Revealer
 	nativeLauncher nativeTerminalLauncher

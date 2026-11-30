@@ -128,6 +128,9 @@ type Manager struct {
 	ladders *ladderBook
 	// onLadderWait, when set, is called each time Shutdown begins to wait for the ladders that run (the tests' view of it).
 	onLadderWait func()
+	// windows says which windows are alive: a channel terminal that its holder's window outlives is kept without a lease
+	// (SetWindowLife). Nil: no terminal has a window, and every one is kept for its lease when its stream ends.
+	windows WindowLife
 }
 
 // endedMemory is how many ended sessions' ids the manager remembers.
@@ -156,7 +159,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
 		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
-		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil,
+		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, windows: nil,
 	}
 	go m.forwardSignals()
 	go m.shutdownWhenDone()
