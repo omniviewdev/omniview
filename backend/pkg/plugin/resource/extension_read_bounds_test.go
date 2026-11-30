@@ -111,6 +111,10 @@ func TestExtensionReadLookupAReadThatCannotGetASlotInTimeIsPartial(t *testing.T)
 			return objectRecord(request), nil
 		})
 		var other sync.WaitGroup
+		defer func() { // however the test ends, the read that holds the slots finishes
+			close(release)
+			other.Wait()
+		}()
 		other.Go(func() { busy.lookup(owedJobs(context.Background(), evidenceLookupWorkers)) })
 		synctest.Wait()
 
@@ -131,8 +135,6 @@ func TestExtensionReadLookupAReadThatCannotGetASlotInTimeIsPartial(t *testing.T)
 		require.Zero(t, allowed)
 		require.Equal(t, 10, refused)
 		require.True(t, starved.limited, "coverage says the Gets did not happen")
-		close(release)
-		other.Wait()
 	})
 }
 
