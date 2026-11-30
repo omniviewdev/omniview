@@ -30,7 +30,7 @@ export type SheetProps = {
  * window, drawing nothing of its own; the frame inside it has a `size`: a `narrow`, `standard` (the default) or `wide` dialog as high as its content up to the window, whose body is the one scroller, or `settings`, the
  * preferred size of the Settings window, whose caller lays out its own scrollers.
  *
- * Naming: a `Sheet` is the modal dialog, and it keeps the name. The mock's `.sheet` is something else, the drawer at the right-hand side of the window; that will be a separate inspector part, never a variant of this one.
+ * Naming: a `Sheet` is the modal dialog, and it keeps the name. The mock's `.sheet` is something else, the drawer at the right-hand side of the window; that is `InspectorPanel`, a separate part and never a variant of this one.
  *
  * Two layers: the content (the header, the body and the footer, `SheetFrame`) knows nothing of how it is presented, and the modal (the dialog element, Escape, Tab and the focus) is a thin layer around it. What goes in
  * the body and the footer must not lean on the modal either: no reliance on a dialog ancestor, a backdrop or the top layer, and a control that wants the focus takes it in its own effect.
