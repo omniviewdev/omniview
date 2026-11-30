@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellInspector, ShellRegistration } from './registration';
 import { Shell } from './Shell';
@@ -41,10 +42,15 @@ function renderShell(first: Scene = {}, options: { readonly strict?: boolean } =
   const view = render(shellOf(first));
   return {
     ...view,
-    show: async (next: Scene, during?: () => void) => {
-      // The region gives the focus back in a microtask, after the commit that removes it; `during` runs in the same turn as the commit.
+    show: async (next: Scene) => {
+      // The region gives the focus back in a microtask, after the commit that removes it.
       await act(async () => {
-        during?.();
+        view.rerender(shellOf(next));
+      });
+    },
+    /** A commit that is not put off, in the turn that calls it: the microtasks of what the caller did just before have not run yet. */
+    showNow: (next: Scene) => {
+      flushSync(() => {
         view.rerender(shellOf(next));
       });
     },
@@ -251,8 +257,9 @@ describe('the right region', () => {
     act(() => {
       screen.getByRole('button', { name: 'Details control' }).focus();
     });
-    await view.show({ inspector: detailsOf(<p>A record with no control</p>) }, () => {
+    await act(async () => {
       inspect().focus();
+      view.showNow({ inspector: detailsOf(<p>A record with no control</p>) });
     });
 
     expect(inspect()).toHaveFocus();
@@ -270,6 +277,45 @@ describe('the right region', () => {
     await view.show({ inspector: detailsOf(<p>A record with no control</p>) });
 
     expect(document.body).toHaveFocus();
+  });
+
+  it('follows the focus inside the region: moved from one control to another, it is the one that has it whose removal the region answers', async () => {
+    const view = renderShell({
+      inspector: detailsOf(
+        <>
+          <button type="button">First</button>
+          <button type="button">Second</button>
+        </>,
+      ),
+    });
+    act(() => {
+      screen.getByRole('button', { name: 'First' }).focus();
+    });
+    act(() => {
+      screen.getByRole('button', { name: 'Second' }).focus();
+    });
+    await view.show({ inspector: detailsOf(<button type="button">First</button>) });
+
+    expect(screen.queryByRole('button', { name: 'Second' })).toBeNull();
+    expect(region()).toHaveFocus();
+  });
+
+  it('keeps following the control that has the focus across a replacement that does not remove it, and answers the one that does', async () => {
+    const record = (more: boolean) => (
+      <>
+        <button type="button">First</button>
+        {more ? <p>More</p> : null}
+      </>
+    );
+    const view = renderShell({ inspector: detailsOf(record(false)) });
+    act(() => {
+      screen.getByRole('button', { name: 'First' }).focus();
+    });
+    await view.show({ inspector: detailsOf(record(true)) });
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+
+    await view.show({ inspector: detailsOf(<p>three</p>) });
+    expect(region()).toHaveFocus();
   });
 });
 

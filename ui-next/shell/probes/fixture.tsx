@@ -204,12 +204,13 @@ Reflect.set(window, '__panel', panel?.store);
 Reflect.set(window, '__lines', () => Object.fromEntries([...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [el.getAttribute('data-session'), Number(el.getAttribute('data-lines'))])));
 
 /** What `?case=inspector` lets the probe read and drive: set once here, and the frame below sets what drives it. */
-const inspected: { closed: number; swap: () => void; drop: () => void } = { closed: 0, swap: () => undefined, drop: () => undefined };
+const inspected: { closed: number; swap: () => void; bare: () => void; drop: () => void } = { closed: 0, swap: () => undefined, bare: () => undefined, drop: () => undefined };
 Reflect.set(window, '__inspector', inspected);
 
 function InspectorFrame() {
   const [open, setOpen] = useState(false);
   const [record, setRecord] = useState(1);
+  const [bare, setBare] = useState(false);
   const menu = useMenu([
     { kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined },
     { kind: 'action', id: 'open-tab', label: 'Open in new tab', onSelect: () => undefined },
@@ -221,6 +222,11 @@ function InspectorFrame() {
 
   useEffect(() => {
     inspected.swap = () => {
+      setRecord((value) => value + 1);
+    };
+
+    inspected.bare = () => {
+      setBare(true);
       setRecord((value) => value + 1);
     };
 
@@ -244,7 +250,7 @@ function InspectorFrame() {
             { label: 'Identifier', value: 'w-02048ad7d2f67a78c', mono: true, copyLabel: 'identifier' },
             { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
           ]}
-          primary={{ label: 'Open', icon: 'arrow-right', onSelect: () => undefined }}
+          primary={bare ? undefined : { label: 'Open', icon: 'arrow-right', onSelect: () => undefined }}
           menu={{ id: menu, key: `entry-${String(record)}` }}
           onCopy={() => undefined}
           onClose={close}
@@ -259,6 +265,7 @@ function InspectorFrame() {
         type="button"
         data-fixture="opener"
         onClick={() => {
+          setBare(false);
           setOpen(true);
         }}
       >

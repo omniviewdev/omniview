@@ -9,6 +9,7 @@
 //   inspector.fits       the page keeps 360 px or more, and nothing sticks out sideways
 //   inspector.focus      opened with Enter on the control: the focus is on the region's own element
 //   inspector.swap       new content replaces the old in place: the same element, another title, the focus where it was
+//   inspector.kept       a replacement that removes the control that had the focus inside the region (the new record has no primary command) leaves the focus on the region's own element, not on the body
 //   inspector.f6         F6 from the page goes to the region, and on from it to the top row
 //   inspector.menu       Escape closes a menu the content opened, opened with the keyboard and with the pointer, and leaves the region and the owner alone
 //   inspector.escape     the next Escape, from inside the region, asks the owner to close it, once, and the region goes
@@ -174,6 +175,17 @@ async function readViewport({ page, errors, at, fail, record = () => undefined, 
     const menu = await read(page);
     if (!menu.drawn || menu.closed !== 0 || menu.menus !== 0) fail(at('menu'), `after Escape in a menu opened with the ${how}: region drawn ${String(menu.drawn)}, menus ${menu.menus}, the owner was asked ${menu.closed} times; wanted the menu closed, the region drawn and the owner not asked`);
   }
+
+  // A replacement that removes the control that had the focus inside the region (the new record has no primary command): the keyboard stays in the region, on its own element, and does not fall to the body.
+  await page.getByRole('button', { name: 'Open', exact: true }).focus();
+  const pressed = (await read(page)).active;
+  const titled = (await read(page)).title;
+  await page.evaluate(() => {
+    window.__inspector.bare();
+  });
+  await page.waitForFunction(([region, was]) => document.querySelector(`${region} h2`)?.textContent !== was, [REGION, titled]);
+  const kept = await read(page);
+  if (pressed !== 'button' || kept.active !== 'region') fail(at('kept'), `the focus was on "${pressed}" and the replacement has no such control: it is on "${kept.active}", wanted a control and then the region`);
 
   // Each step below rests on the one before: a region that does not go is a failure of its own, and the rest of this viewport is not read.
   const left = async (name, what) => {
