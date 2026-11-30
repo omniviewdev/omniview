@@ -9,8 +9,10 @@ export type PageConnection = {
   readonly chosen: Connection | undefined;
   /** The plugin's connections are on their way. */
   readonly pending: boolean;
-  /** The name the frame gives the connection. Undefined while the connections are on their way, and when the plugin has none. */
+  /** The name the frame gives the connection: what the host lists it as, which a person may have changed. Undefined while the connections are on their way, and when the plugin has none. */
   readonly named: string | undefined;
+  /** What the plugin's own data of the connection is keyed by: its name at its source (the first part of its ID, `sourceOf`), which a person's name for the connection never changes. Undefined with `chosen`. */
+  readonly source: string | undefined;
 };
 
 /** What a connection is called when it has no name. */
@@ -21,12 +23,17 @@ export function chooseConnection(list: readonly Connection[], route: string | un
   return list.find((candidate) => candidate.id === route) ?? list[0];
 }
 
+/** The name a connection has at its source: its ID without the hex that ends it (`<name>-<10 hex>`). A real plugin keys its data by the ID; the fixture keys its static rows by this, so that they stay the connection's when a person gives it another name. */
+export function sourceOf(connection: Connection): string {
+  return connection.id.replace(/-[0-9a-f]{10}$/, '');
+}
+
 export function useChosenConnection(plugin: string, route: string | undefined): PageConnection {
   const { connections } = useConnections({ plugin });
   const list = connections.data ?? [];
   const chosen = chooseConnection(list, route);
   const pending = connections.isPending;
-  return { chosen, pending, named: chosen === undefined ? undefined : chosen.name.trim() || UNNAMED };
+  return { chosen, pending, named: chosen === undefined ? undefined : chosen.name.trim() || UNNAMED, source: chosen === undefined ? undefined : sourceOf(chosen) };
 }
 
 /** What the Connection face says before the plugin's connections have answered, and when the plugin has none. */

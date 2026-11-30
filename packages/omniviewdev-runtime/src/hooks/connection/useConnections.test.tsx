@@ -33,12 +33,13 @@ const told = async (list: Connection[]) => {
   });
 };
 
-let client: QueryClient;
-const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+/** A window of the app: its own query client, which every page of it reads through. */
+const windowOf = (own: QueryClient) => ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={own}>{children}</QueryClientProvider>;
+let wrapper: (props: { readonly children: ReactNode }) => ReactNode;
 const said = (data: readonly Connection[] | undefined) => data?.map((connection) => connection.name);
 
 beforeEach(() => {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  wrapper = windowOf(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   host.list.mockReset().mockResolvedValue(named('north'));
   host.listeners.clear();
   host.subscribed = 0;
@@ -71,11 +72,10 @@ describe('the connections a plugin page reads', () => {
     await waitFor(() => expect(said(second.result.current.connections.data)).toEqual(['north']));
     expect(host.subscribed).toBe(1);
 
-    client = new QueryClient();
-    const other = renderHook(() => useConnections({ plugin: 'cloud' }), { wrapper });
-    await waitFor(() => expect(said(other.result.current.connections.data)).toEqual(['north']));
+    const elsewhere = renderHook(() => useConnections({ plugin: 'cloud' }), { wrapper: windowOf(new QueryClient()) });
+    await waitFor(() => expect(said(elsewhere.result.current.connections.data)).toEqual(['north']));
     expect(host.subscribed).toBe(2);
     await told(named('North prod'));
-    expect(said(other.result.current.connections.data)).toEqual(['North prod']);
+    await waitFor(() => expect(said(elsewhere.result.current.connections.data)).toEqual(['North prod']));
   });
 });

@@ -678,6 +678,16 @@ type OwnerPageProps = {
 };
 
 /**
+ * The NAME a page of a connection says it by, in its heading and its path (`connectionNameOf`), with the host's own list first (LH3b): the list is the host's label for the connection, which a person may have given another name, and the page's own lane is what the plugin says. The page is drawn
+ * again when the list gives a connection another name, also while it is kept alive and hidden, where nothing else of it runs.
+ */
+function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string, connection: string | undefined): string | undefined {
+  const subscribe = useCallback((onChange: () => void) => names.onListed(onChange), [names]);
+  const listed = useSyncExternalStore(subscribe, () => (connection === undefined ? undefined : names.listed(plugin, connection)));
+  return listed ?? connectionNameOf(lane, names, plugin, connection);
+}
+
+/**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
@@ -696,7 +706,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const { definition } = page;
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
-  const name = connectionNameOf(scope, names, entry.id, connection);
+  const name = useConnectionName(scope, names, entry.id, connection);
   const face = useMemo(() => describeDetail(pluginName, route, definition, name), [pluginName, route, definition, name]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
@@ -718,8 +728,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
 
 /**
  * The overview page's own component (HM3), as the detail's: its data hook runs here, for the route's connection and with no parameters (the page is the page of a scope, and a route to it names no object), and the faces of the scope lane it answers are published for the
- * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one this page's lane says,
- * else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
+ * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one the host's list gives it,
+ * else the one this page's lane says, else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
 function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
@@ -735,8 +745,8 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const { definition } = page;
   const detail = useMemo(() => overviewAsDetail(definition), [definition]);
   const pluginName = entry.contribution.plugin.name;
-  // The name the header's heading and the path say the connection by: the one this page's lane says, else the one the window has learned for the connection, else none.
-  const name = connectionNameOf(scope, names, entry.id, connection);
+  // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
+  const name = useConnectionName(scope, names, entry.id, connection);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
   const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(detail, params));
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);

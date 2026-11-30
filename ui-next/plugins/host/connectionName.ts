@@ -218,8 +218,8 @@ export class ConnectionNames {
 }
 
 /**
- * The NAME a page says its connection by, for its header and its path: the one its own lane says (`laneNameOf`), else the one this window has learned for the connection its route names (`ConnectionNames`), else none. A lane that says it has no name
- * (`null`) leaves the page with none, and a name learned before is not put in its place. `undefined`: no name is known, and the page says no connection. The detail page and the overview page both read it this way, so there is one rule for it.
+ * The NAME a page says its connection by when the host's own list does not say it (`ConnectionNames.listed` comes before this, in the detail page and the overview page, through `useConnectionName` of the host): the one its own lane says (`laneNameOf`), else the one this window has
+ * learned for the connection its route names (`ConnectionNames`), else none. A lane that says it has no name (`null`) leaves the page with none, and a name learned before is not put in its place. `undefined`: no name is known, and the page says no connection.
  */
 export function connectionNameOf(lane: unknown, names: ConnectionNames, plugin: string, connection: string | undefined): string | undefined {
   const said = laneNameOf(lane);

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData, type QueryClient } from '@tanstack/react-query';
 import { ListConnections } from '../../resource/v2/client';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { useNotifications } from '../../activity/context';
@@ -18,6 +18,27 @@ export type UseConnectionsOptions = {
 export const connectionListQueryKey = (plugin: string) => [plugin, 'connection', 'list'];
 
 /**
+ * The plugins whose connection sync a window's query client follows. It is followed for as long as the client lives, not while a component that reads the list is drawn: the shell keeps a page alive while it is hidden, with none of its
+ * effects running, and a rename (the host tells every window the plugin's list when a person gives a connection a name) or a refresh that the host tells then must be in what the page reads when it is shown again.
+ */
+const followed = new WeakMap<QueryClient, Set<string>>();
+
+function follow(queryClient: QueryClient, plugin: string): void {
+  const plugins = followed.get(queryClient) ?? new Set<string>();
+  followed.set(queryClient, plugins);
+  if (plugins.has(plugin)) {
+    return;
+  }
+
+  plugins.add(plugin);
+  Events.On(`${plugin}/connection/sync`, (ev: Events.WailsEvent) => {
+    const connections = ev.data as Connection[];
+    console.log('got update to connections', connections);
+    queryClient.setQueryData(connectionListQueryKey(plugin), connections);
+  });
+}
+
+/**
  * Get and retreive connections from a plugin's connection manager..
  */
 export const useConnections = ({ plugin: explicitPlugin }: UseConnectionsOptions) => {
@@ -27,26 +48,10 @@ export const useConnections = ({ plugin: explicitPlugin }: UseConnectionsOptions
 
   const queryKey = connectionListQueryKey(plugin);
 
-  /**
-   * Handle sync of connections from the backend
-   */
-  const onConnectionSync = React.useCallback(
-    (ev: Events.WailsEvent) => {
-      const connections = ev.data as Connection[];
-      console.log('got update to connections', connections);
-      queryClient.setQueryData(queryKey, connections);
-    },
-    [queryClient, queryKey],
-  );
-
-  // Subscribe to connection sync events from the backend.
+  // Follow the sync of connections from the backend.
   React.useEffect(() => {
-    const syncCloser = Events.On(`${plugin}/connection/sync`, onConnectionSync);
-
-    return () => {
-      syncCloser();
-    };
-  }, [plugin, onConnectionSync]);
+    follow(queryClient, plugin);
+  }, [queryClient, plugin]);
 
   // === Queries === //
 
