@@ -39,6 +39,7 @@ import {
   type RailChoice,
   type Route,
   type SettingsControl,
+  type ShellInspector,
   type ShellLaneFace,
   type ShellRail,
   type ShellRegistration,
@@ -91,9 +92,12 @@ import { windowActivation, type PortForwardNetwork, type PortForwarding } from '
 import { useGuardedDefinition, useGuardedHeader } from './pageFailures';
 import { pageMemoryOf } from './pageMemory';
 import { ownData } from './detailScope';
+import { askedRecord } from './inspectRecord';
+import { Inspectors } from './inspectors';
 import { ListWithMenus } from './ListWithMenus';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
+import { QuickView } from './QuickView';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 import { currentRail, failedOf, railOf, type RailEntry } from './rail';
@@ -179,6 +183,8 @@ export type PluginHostProps = {
 
 type Host = {
   readonly frames: Published<FrameV1>;
+  /** The quick view each tab's custom page shows in the shell's right region (LH4c; `inspectors.ts`): the window draws the one of the tab on screen. */
+  readonly inspectors: Inspectors;
   /** The names this window has learned for its connections (`connectionName.ts`): from the lanes its pages publish and from the faces its tabs were saved with. */
   readonly names: ConnectionNames;
   readonly nodes: Published<readonly SidebarNodeV1[] | null>;
@@ -389,6 +395,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const slots = createSlotSwitch();
   return {
     frames,
+    inspectors: new Inspectors(),
     names,
     nodes,
     pluginScopeNodes,
@@ -467,6 +474,8 @@ type FrameInputs = {
   readonly bare: boolean;
   /** The scope lane the page on screen published, as the shell draws it: its connection face a control when the window knows the plugin's connections (HM1; `connectionName.ts`, `laneFor`). */
   readonly lane: readonly ShellLaneFace[] | undefined;
+  /** The quick view the custom page on screen shows (LH4c), as the shell's right region takes it: absent when the page shows none. Only a custom page's registration has it. */
+  readonly inspector: ShellInspector | undefined;
 };
 
 /** The page of a contribution a route names, as the host draws it: the plugin's own first page for one it does not have. */
@@ -506,7 +515,7 @@ const ABSENT = { subscribe: (): (() => void) => () => undefined, getSnapshot: ()
  * plugin has settled once they are held (`held`): reserved empty, chosen when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn. With no plugin
  * that contributes there is nothing to reserve for and nothing to show: the frame is bare.
  */
-function registrationOf({ entries, coming, waiting, held, route, lane, rail, failed, railPlugin, nodes, bare, group }: FrameInputs): ShellRegistration {
+function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, railPlugin, nodes, bare, group }: FrameInputs): ShellRegistration {
   const active = route === undefined ? undefined : entries.find((candidate) => candidate.id === route.plugin);
   const loading = entries.find((candidate) => candidate.phase === 'loading');
 
@@ -578,6 +587,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, rail, fai
     layout: page?.kind === 'detail' || page?.kind === 'overview' ? 'document' : page?.kind === 'custom' ? (page.layout ?? 'document') : 'pane',
     sidebar,
     scope: lane,
+    ...(page?.kind === 'custom' && inspector !== undefined ? { inspector } : {}),
   };
 }
 
@@ -785,6 +795,8 @@ type CustomProps = {
   readonly entries: readonly PluginEntry[];
   /** The window's Settings: `context.settings.open` asks it for the page of this page's plugin. */
   readonly settings: SettingsControl;
+  /** The window's quick views (LH4c): `context.inspector.show` holds a record there for this tab, and the instance of the page takes it away when it goes. */
+  readonly inspectors: Inspectors;
 };
 
 /**
@@ -793,9 +805,10 @@ type CustomProps = {
  * changes (`pageKeyOf`, KL7): a change of the parameters alone, by `setParams`, a link, an entry of the sidebar, Back or Forward, gives the same Body a new context. `setParams` changes the parameters of the route of the tab this page is in, as a link to the same page would, and does it in place:
  * `replace` (the default) takes the tab's history entry, `push` adds one (`navigate` and `replace` of the tab model, which decide the rest: the unsaved-changes question, the singleton rule, the page memory). A call is held to the page instance that made it: this plugin, this page and this connection of this tab, from the commit that draws the instance to the commit that takes it away, so a callback a page left behind (the page of another connection, a page drawn again by a reload of the tab or a return to it, a plugin that came back) changes nothing, and neither does a call from a page that is not on screen (a hidden page's effects are released).
  * The same instance holds `openPage` and `settings.open` (LH1), which are made here and for this plugin alone: `openPage` opens a page of the plugin as a link to it does (`createLinkHandler`: the tab model decides where it lands, and its answer is not the page's to report), and a target that names a page the plugin does not have is ignored, with one line in the console; `settings.open` asks the window's Settings for the page of this plugin, which the host names.
+ * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`), and the cleanup of the instance below drops it. Its lifecycle is written once, at the head of `contract/v1.ts`.
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
-function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl }: CustomProps) {
+function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl, inspectors }: CustomProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'custom') {
     throw new Error(`The plugin has no custom page "${pageId}"`);
@@ -808,12 +821,16 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const drawnFor = connectionOf(route);
   // Whether this instance of the page is the one that is drawn: from the commit that draws it to the commit that takes it away (a page is drawn again for another page, another connection, a reload of the tab, a return to the page and a plugin that came back), and not while its effects are released (a hidden page).
   const drawn = useRef(true);
+  // The page instance, which is what its quick view is held for: the same object for as long as the instance lives.
+  const [owner] = useState(() => Symbol(`${entry.id} page ${pageId}`));
   useLayoutEffect(() => {
     drawn.current = true;
     return () => {
       drawn.current = false;
+      // The quick view goes with the instance that showed it: when the page is hidden, drawn again (another page, connection or tab) or gone. The page's `onClose` is the person's close and is not called.
+      inspectors.drop(tabId, owner);
     };
-  }, []);
+  }, [inspectors, tabId, owner]);
   // The route the tab is at now, when this instance of the page is where it is: this plugin, this page and this connection, drawn and on screen. What the page asks of the window (`setParams`, `openPage`, `settings.open`) is held to it, so a callback a page left behind finds none and does nothing.
   const standing = useCallback((): Route | undefined => {
     const at = tabs.selectors.tab(tabs.getSnapshot(), tabId)?.location.route;
@@ -883,10 +900,35 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     }),
     [settingsControl, entry.id, standing],
   );
+  // The quick view: a call that finds the page gone does nothing, and a record that is not admitted draws nothing and takes the one on screen away, so that the region never says more than the page's last call.
+  const inspector = useMemo<NonNullable<CustomPageContextV1['inspector']>>(
+    () => ({
+      show: (record) => {
+        if (standing() === undefined) {
+          return;
+        }
+
+        const asked = record === null ? undefined : askedRecord(record, (what, error) => {
+          console.error(`[plugins] ${entry.id} page ${pageId}: ${what} threw`, error);
+        });
+        if (asked !== undefined && 'record' in asked) {
+          inspectors.show(tabId, owner, asked.record);
+          return;
+        }
+
+        if (asked !== undefined) {
+          console.warn(`[plugins] ${entry.id} page ${pageId}: inspector.show was refused: ${asked.problem}`);
+        }
+
+        inspectors.drop(tabId, owner);
+      },
+    }),
+    [inspectors, tabId, owner, entry.id, pageId, standing],
+  );
   const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin', page.title);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, settings, extensions }),
-    [entry.id, pageId, connection, params, panelHost, connections, setParams, openPage, settings, extensions],
+    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, settings, inspector, extensions }),
+    [entry.id, pageId, connection, params, panelHost, connections, setParams, openPage, settings, inspector, extensions],
   );
   const { Body } = page;
   return (
@@ -925,6 +967,8 @@ type HostPageProps = {
   readonly slots: SlotSwitch;
   /** The window's Settings, for what a custom page asks of it (`context.settings`). */
   readonly settings: SettingsControl;
+  /** The window's quick views, for a custom page's `context.inspector` (LH4c). */
+  readonly inspectors: Inspectors;
 };
 
 type OwnerStateProps = Pick<HostPageProps, 'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'> & {
@@ -1021,7 +1065,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots, settings }: HostPageProps) {
+function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots, settings, inspectors }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1057,7 +1101,7 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} />
+          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} />
         ) : (
           <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} />
         )}
@@ -1486,6 +1530,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   const key = route === undefined ? undefined : routeKey(route);
   const frame = useSyncExternalStore(frames.subscribe, () => (key === undefined ? undefined : frames.get(key)));
+  // The quick view the page of the tab on screen shows (LH4c): the shell draws it in its right region, labelled by its title, and asks `close` when the person closes it or the window is too narrow. One object for as long as it is the same record.
+  const quick = useSyncExternalStore(host.inspectors.subscribe, () => (activeId === null ? undefined : host.inspectors.get(activeId)));
+  const inspector = useMemo<ShellInspector | undefined>(() => (quick === undefined ? undefined : { label: quick.record.panel.title, content: <QuickView view={quick} />, onClose: quick.close }), [quick]);
   const published = useSyncExternalStore(sidebarNodes.subscribe, () => (shown === undefined ? undefined : sidebarNodes.get(shown.id)));
   const activeVisit = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().activeVisit);
   // A different rail owner gets a different lease holder in useSidebarMount, even with the same active document.
@@ -1777,7 +1824,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} provide={mount.provide} clear={mount.clear} />
       ) : null}
       <Shell
-        registration={registrationOf({ entries, coming, waiting, held, route, lane, frame, rail, failed, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
+        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
         tabs={tabs}
         pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
         renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
@@ -1803,6 +1850,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               source={plugins}
               slots={host.slots}
               settings={host.settings}
+              inspectors={host.inspectors}
             />
           )}
         empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}

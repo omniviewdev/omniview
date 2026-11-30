@@ -10,7 +10,7 @@ import { laneOf } from './lane';
 // facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). The list says where each row's page is (`rowDetail`, EX7c), so that an item that opens a tab opens the row's own page with that tab selected: the list's rows are keyed by the thing's name and its page names a thing by its uid, as a plugin whose rows are keyed by a read does, so `rowDetail` states the uid in its `key`, and the page states the tab points it places (`tabPoints`). A second list, the tasks, is the place of the
 // contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. The lobby adds the three verbs a custom page has to open things (LH1): "Settings" shows the
 // window's Settings on this plugin's own page (the process declares one setting, so the page exists), "Open page" opens the owner's `note` page, another page read in no connection, with a parameter, and "New window" opens a connected connection in a window of its own, which a browser has none of. Its process is the connections fixture's
-// (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
+// (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected. The lobby also shows a quick view of a widget in the window's right region (LH4c): "Inspect" shows a record, "Inspect another" replaces it in place, and the record's own menu is a `useMenu` of the lobby that `context.extensions.menu` adds the contributors' items to.
 
 type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[]; readonly zone?: string };
 
@@ -198,6 +198,9 @@ const tasksPage = {
 
 const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
 
+/** The quick view's own menu items (LH4c), apart from the board's so that a check can tell which menu "More actions" opened. */
+const QUICK_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'archive', label: 'Archive widget', onSelect: () => undefined }];
+
 /**
  * The lobby's presses, in a key of the owner's own saved data (LH2): the count outlives the page, and a window that shows the lobby follows a press made in another. A name that an entry gains is optional (a host that predates it leaves it out), so the plugin tests for it
  * before it asks, and a host without `pluginData` shows a lobby with no counter.
@@ -260,12 +263,41 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
 /**
  * The lobby: the board's body, read in no connection, with the three verbs a custom page has to open things (LH1), each a plain control that asks the host through the page's context and holds no state of its own but what it was told. "Settings" shows the window's Settings on this plugin's own page;
  * "Open page" opens the owner's `note` page with a parameter, as a link would (the open model's smart open: this tab goes there); "New window" opens a connected connection in a window of its own, which a browser has none of, so the page says the host's sentence. A host without a member leaves the control with nothing to do.
+ * "Inspect" and "Inspect another" show a quick view of a widget in the window's right region (LH4c): a record with a title, three rows (one with a Copy control), a notice for the second, a primary command and the lobby's own menu for More actions, which `context.extensions.menu` adds the contributors' items to as it does for a card, naming the widget (`about`) so that a contributed command says it was chosen for it. The page says what its
+ * own callbacks did (the primary, and `onClose`), so that a check sees that they ran.
  */
 function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
-  const { connections, openPage, settings } = context;
+  const { connections, openPage, settings, inspector, extensions } = context;
   const view = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   const [said, setSaid] = useState('');
+  const [inspected, setInspected] = useState('');
   const connected = view.connections.find((connection) => connection.state === 'connected');
+  const quick = useMenu((key) => (key === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]) }, key, QUICK_ITEMS, `Widget ${key}`) ?? QUICK_ITEMS)));
+  const inspect = (name: 'alpha' | 'beta') => {
+    inspector?.show({
+      title: `Widget ${name}`,
+      icon: 'box',
+      meta: 'Lobby fixture',
+      status: { role: 'healthy', label: 'Ready' },
+      rows: [
+        { label: 'Kind', value: 'Widget' },
+        { label: 'ID', value: `widget-${name}`, mono: true, copy: true },
+        { label: 'Tags', value: [name, 'lobby'] },
+      ],
+      ...(name === 'beta' ? { notice: { tone: 'warning' as const, title: 'New', message: 'This widget is new.' } } : {}),
+      primary: {
+        label: 'Open widget',
+        onSelect: () => {
+          setInspected(`Opened ${name}`);
+        },
+      },
+      menu: { id: quick, key: name },
+      onClose: () => {
+        setInspected('Closed');
+      },
+    });
+  };
+
   return (
     <Stack gap={12}>
       <Board context={context} />
@@ -296,10 +328,29 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
         >
           New window
         </Button>
+        <Button
+          onClick={() => {
+            inspect('alpha');
+          }}
+        >
+          Inspect
+        </Button>
+        <Button
+          onClick={() => {
+            inspect('beta');
+          }}
+        >
+          Inspect another
+        </Button>
       </Stack>
       {said === '' ? null : (
         <Notice tone="info" live="status" data-lobby-part="answer">
           {said}
+        </Notice>
+      )}
+      {inspected === '' ? null : (
+        <Notice tone="info" live="status" data-lobby-part="inspected">
+          {inspected}
         </Notice>
       )}
     </Stack>
