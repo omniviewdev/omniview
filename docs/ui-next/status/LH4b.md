@@ -1,12 +1,125 @@
 # LH4b: the shell's right region
 
-Goal: when a page registers an inspector, the shell draws a fixed-width region at the right of the page island, beside the page (the page narrows, nothing overlays it), holding the content the registration gives (LH4c passes a kit `InspectorPanel`). It is the second of three host slices (LH4a the kit part, merged as #875; LH4c `inspector.show` on a custom page). No contract change, no plugin word.
+Goal: when a page registers an inspector, the shell draws a fixed-width region at the right of the page island, beside the page (the page narrows, nothing overlays it), holding the content the registration gives. LH4c passes a kit `InspectorPanel`; this slice passes it in a fixture only. It is the second of three host slices (LH4a the kit part, merged as #875; LH4c `inspector.show` on a custom page). No contract change, no plugin word.
 
 - Worktree: `~/Repos/omniviewdev/worktrees/lh4b-shell-inspector`
-- Branch: `landing/lh4b-shell-inspector` (from `origin/main` `9b47c3d18`, the LH4a merge). Not pushed.
+- Branch: `landing/lh4b-shell-inspector`, cut from `origin/main` `9b47c3d18` (the LH4a merge) and rebased onto `069757424` (LH2, #876). Not pushed.
 - Plan: `~/Notes/omniview/landing-held-plan.md`, sections 3 (LH4) and 4.4 (LH4b).
+- Commits (after the rebase): `950e138f4` the red step (type, unit tests, fixture case, probe section), `48b2c480e` the product, `06d91575b` the follow-up the mutants asked for; the last commit holds this file.
+
+## API as built
+
+```ts
+// ui-next/shell/registration.ts, exported from ui-next/shell/index.ts
+ShellRegistration.inspector?: ShellInspector;
+type ShellInspector = {
+  readonly label: string;       // names the complementary landmark
+  readonly content: ReactNode;  // the owner's: a kit InspectorPanel fills the box; a new element of the same kind replaces the old in place
+  readonly onClose: () => void; // what the owner is asked: Escape pressed inside the region, or a window too narrow to draw it
+};
+```
+
+Files: `Inspector.tsx` and `Inspector.module.css` (the region), `useInspectorRoom.ts` (the narrow-window rule), `useRegionKeys.ts` (a second, optional parameter: the owner's `onClose`), `Shell.tsx` (draws it, after `main`, and sets `data-inspector` on the frame), `Shell.module.css` (the track), `README.md` (a registration row, a regions row, decision 13 and a section "The right region"). Product: about 170 lines; tests, fixture and probe: the rest.
+
+What the region does, each pinned by a test:
+
+- **Landmark.** An `aside` (a `complementary` landmark) named by `label`, after `main` in the document, outside it (axe `landmark-complementary-is-top-level`). `tabindex` -1 and `data-shell-focus`, so it is an F6 stop after the page. No focus ring, as the page island has none (the mock: `.sheet[tabindex='-1']:focus { outline: 0 }`).
+- **Opens with the focus, once.** The layout effect of the region remembers who has the focus (`rememberFocus` of the palette) and focuses the region's own element. It runs on mount only: replacing the content in place moves nothing, and a person who went back to the page keeps the page. The opener is kept once (`useRef`), so React's second effect run in StrictMode does not remember the region itself.
+- **Escape** from inside asks the owner to close (`onClose`) and takes the key (`preventDefault`); the focus does not go to the page, as it does from other regions. It is handled in the shell's one document listener (`useRegionKeys`), after the kit menu's own document listener, so a menu that took the key (`defaultPrevented`) or a control with a draft is left alone. A key pressed inside a `dialog` or a `[popover]` inside the region is theirs too. A React `onKeyDown` on the `aside` would run BEFORE the menu's document listener and close the region along with a menu opened by pointer; this is why it is not there.
+- **Focus returns.** When the region goes away with the focus lost (it was inside), `restoreFocus` of the palette gives it to the remembered element, or to the page (`focusPage`) when that is gone (a tab or a page changed, or the element was removed). A focus the person had moved elsewhere is not taken. Run in a microtask after the cleanup, once the region is out of the document, as the kit `Sheet` does.
+- **Removed with the registration.** The registration has none: no element, no track, no listener, the page has its width again.
+
+## The narrow-window rule
+
+**The region is drawn only in a window at least 1,024 px wide (`INSPECTOR_MIN_WINDOW`). Narrower, it is not drawn and the owner is asked to close it (`onClose`): once when it is registered in a narrow window, once each time the window narrows below it. The shell never closes it itself; a window that widens again draws the region of a registration that is still there, as a new opening.**
+
+Why 1,024: the page keeps the mock's 360 px (`--frame-page-min`) beside the 40 px rail, the 244 px sidebar and its 5 px gutter, the region's 5 px gutter and its 360 px, and the window's two 5 px gutters: 360 + 40 + 244 + 5 + 5 + 360 + 10. At the native window's least size (1280 x 800) the page is 616 px; the rule only ever trips in a browser, where the window can be any width. There is no overlay mode (the mock turns the drawer into an overlay in a frame under 1,200 px; not built, as the plan says) and the region does not give way (a region of 136 px at 800 px would be a sliver, and a floor is needed anyway). The rule counts the window, not the frame, so a frame with no rail or sidebar is held to it too; that is the conservative side.
+
+`useInspectorRoom` reads `window.innerWidth` and listens to `resize` only while a registration has a region (`innerWidth` can force a layout in Blink, and a window with no region should hold neither a listener nor a read: a test counts the listener). The snapshot is a boolean, so a resize that crosses nothing renders nothing.
+
+Width: 360 px, the one the kit draws `InspectorPanel` in (its examples' box). The mock's default is 36% of the window, resizable (518 px at 1440); resize, saving of the width and a collapse are not built.
+
+## The exit test as a person sees it
+
+On the shell fixture (`ui-next/shell/probes/fixture.html?case=inspector`, the real `Shell` and the real kit `InspectorPanel`), pressing **Inspect** with the keyboard opens the quick view at the right of the page: at 1440 x 900 the region is at (1075, 40) and 360 x 823 and the page goes from 1141 to 776 px wide; at 1280 x 800 the region is at (915, 40), 360 x 723, and the page goes from 981 to 616 px. The focus is in the region. F6 from the page goes to it and the next F6 to the top row. Escape in a menu opened from "More actions" (with the keyboard or the pointer) closes the menu only. The next Escape asks the owner to close (the fixture's owner then stops registering it), the page is 1141 px wide again and the focus is back on **Inspect**. In a window 1,023 px wide the region is not drawn and the owner is asked once; at 1,024 px it is, and the page is 360 px. Screenshots, both engines and both viewports: `/tmp/lh4b/inspector-{webkit,chromium}-{1440x900,1280x800}.png`.
+
+## Verification
+
+Order: red first. The type, ten unit tests, the fixture case and the probe section were committed red (`950e138f4`: 10 of 10 unit tests fail with no `complementary` region; the probe section fails with "no region is drawn within 5 s"), then the product.
+
+- **Unit** (`Inspector.test.tsx`, 11 cases, jsdom): the landmark, the track and the DOM order; the focus on open and not on a content swap; Escape asks once and takes the key; Escape taken by a control, a dialog or a popover inside; F6; the focus returns (without and with StrictMode); the page when the opener is gone and a focus that moved is left; the narrow window (1,023, once, again, 1,024 exactly); no listener while no region.
+- **Real engines** (`ui-next/shell/probes/inspector-checks.mjs`, run by `shell-probe.mjs`, section `inspector`, WebKit and Chromium at 1440 x 900 and 1280 x 800 whatever `VIEWPORTS` says): `landmark`, `fixed`, `fills`, `beside`, `fits`, `focus`, `swap`, `f6`, `menu`, `escape`, `gone`, `return`, `narrow`, `axe` and `errors`, with real key presses and the real kit menu. The readings are in the run's output and in `REPORT`: page 1141 / 776 / 360 (1440 x 900) and 981 / 616 / 360 (1280 x 800), region (1075, 40, 360, 823) and (915, 40, 360, 723), menu focus on an item (key) and on the menu (pointer), Escape asked once, 1,023 px asked once with a 724 px page. **Axe: 0 violations in the region in all four runs**; the window shows the two moderate findings every frame of this fixture already has (`page-has-heading-one`, and `region` on the rail's `div`).
+- **Negative controls** (`NEGATIVE_CONTROL=`, Chromium at 1440 x 900, clean and planted; exit 0 detected, 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it; `ASSERTION_OFF=says` takes the control's own assertion out):
+  - `inspector-overlay` (a stylesheet takes the region out of the grid and over the page's right edge, the page keeps 1141 px): detected by `inspector.beside` and by it alone; with `ASSERTION_OFF=says`: NOT DETECTED, exit 1.
+  - `inspector-unfocused` (a `MutationObserver` blurs the focus as soon as the region is drawn): detected by `inspector.focus` and by it alone; with `ASSERTION_OFF=says`: NOT DETECTED, exit 1.
+  - The faults are planted in the page, outside every assertion (the stylesheet and the init script), and the clean run is the same page unplanted. They are two units of the shard table (`shell-controls`, `plants: 'page'`) and two entries of the manifest.
+
+### Mutants (one at a time in this worktree, restored from memory by a scratch harness; the file was checked clean after each run)
+
+Unit tests, 29 of 29 killed:
+
+| Mutant | Killed by |
+|---|---|
+| M01 no focus on open; M02 effect on every render; M03 opener read again on each effect run (StrictMode); M04 focus not given back; M05 given to nobody; M06 stolen back even when the person moved on | the open-focus, content-swap, focus-return (both StrictMode cases) and page/moved tests |
+| M07 no `data-shell-focus`; M08 no `tabIndex`; M09 no `aria-label`; M10 `div` for `aside`; M18 no `data-inspector`; M20 the region before the page | the landmark, F6 and open-focus tests |
+| M11 inspector Escape off; M15 wrong region id; M16 every region closes; M27 `onClose` not wired | the Escape test (and the focus-return tests that press it) |
+| M12 a dialog inside not respected; M13 a popover inside not respected; M17 no layer check | the Escape-taken test (the first version of it let M13 survive: jsdom gives a control in a popover that is not shown no focus, so the key is now dispatched at each control) |
+| M14 Escape not taken; M28 the shared guard ignores a prevented key | the Escape test (`defaultPrevented` of the event); the Escape-taken test |
+| M19 drawn whatever the room; M21 `>` for `>=`; M22 least window 1000; M23 owner never asked; M24 asked every render; M25 asked only the first time; M26 `resize` not listened to; M29 listens with no region | the narrow-window tests (M24 by the second registration in a narrow window, which the first version did not make) |
+
+Real engine (Chromium, the section alone), 10 of 11 killed by the section, the 11th by a unit test:
+
+| Mutant | Seen by |
+|---|---|
+| P01 track 0 px | `landmark` (a region with no width is not drawn: not visible) |
+| P02 width 400 px | `fixed`, `beside`, `narrow` |
+| P03 no gutter | `beside` |
+| P04 region not in its column | `fixed`, and a step that cannot be done (`steps`) |
+| P06 least window 900 | `narrow` |
+| P07 no focus on open | `focus` |
+| P08 focus not given back | `return` |
+| P09 Escape block off | `escape` |
+| P11 no `tabIndex` | `landmark`, `focus`, `f6` |
+| P12 no `data-shell-focus` | `f6` |
+| P10 the shared guard ignores a prevented key | survives the probe (the menu is portaled out of the region and stops the key before the document listener): killed by M28 in the unit tests |
+
+A first round showed `display: flex; flex-direction: column` on the region unneeded (the `fills` check held without it in both engines): removed. A first version of the section crashed on a step it could not do (P04 timed out on a click): a step that cannot be done is now a failure of its own.
+
+## Gates (once, after the last edit of the code, on the rebased branch; machine load average 14 to 37)
+
+| Gate | Result |
+|---|---|
+| root `pnpm lint` (eslint, `lint:ui-policy`, `lint:css`) | 0 errors, 8 warnings (the baseline, all in `ui/`; none in `ui-next/` or the kit) |
+| `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json` | exit 0 |
+| `pnpm --filter @omniviewdev/kit run verify` | exit 0: 131 files, 3,178 tests (includes the plugin-vocabulary guard over `ui-next/`) |
+| root `pnpm test`, `TMPDIR` a fresh directory (cold transform cache) | exit 0: 539 files passed, 1 skipped; 12,573 tests passed, 3 skipped |
+| `node --test scripts/react-compiler.test.mjs` | 13 of 13 |
+| `node scripts/ci/probe-shards.mjs check`, `seam-shards.mjs check`, the CI script tests, `check-tracked-outputs` | ok (119 units, 65 control units, 529 controls; 32 phases, 341 controls); 283 of 283; ok |
+| shell probe, both engines, default viewports, `FONT_DELAY_MS=40`, clean environment (`env -i`) | exit 0, "shell probe: no failures" (48 s); the parity, load, keyboard and variant sections are unchanged |
+| the two controls, with and without their assertion | detected, and NOT DETECTED without it (above) |
+| `OMNIVIEW_UI=next task build:server`, then seam phase `extensions` in Chromium | build exit 0 (47 s; the linker's macOS-version warnings only); the phase passes (`SEAM-PHASE chromium extensions 21.0`, exit 0), LH2's step 9 included |
+
+## The real host
+
+Server mode, the Go host built from `OMNIVIEW_UI=next` on the rebased branch, Chromium of Playwright, `env -i PATH HOME ENGINES=chromium SEAM_PHASES=extensions node ui-next/plugins/e2e/seam.check.mjs` (the seam picks its own temporary state root and free ports): the phase passed in 23 s, so nothing else moved. The host registers no `inspector` yet (LH4c), so the real host does not draw the region: the exit of this slice is the shell fixture's, above. WebKit was not run for the seam (one engine, as asked).
+
+## Not verified
+
+- The native window (WKWebView, Wails): the browser's engines only. The least size 1280 x 800 is the native window's; nothing was run in it.
+- A plugin's page with a real quick view (LH4c passes the record; here the owner is a fixture). The host's `PluginHost` is untouched: it does not register an `inspector` yet.
+- Translucent materials. The kit's `InspectorPanel` paints `--ov-bg-island` (opaque) over a region whose own fill is `--ov-surface-content` (the sidebar's and the page's fill, translucent under the glass appearance): with a translucent window the quick view is the one opaque island. Both are the same colour when opaque. A kit follow-up (TANGENTIAL, the part is LH4a's): paint `--ov-surface-content`, or nothing, in `InspectorPanel`.
+- The keyboard-focused-trigger path of a menu (the menu open while the focus stays on its trigger inside the region): the menu moved the focus into itself on both openings in both engines (the readings say where), so the real engines did not exercise the document-order guarantee; the unit tests do, with a control that takes the key.
+- Other themes and densities, the high-contrast themes and right-to-left: the region uses the sidebar's tokens and the kit panel's own, which the kit's probes cover.
+- Every probe and seam phase that this change does not touch (panel, strip, rail, palette, notices, settings, terminal, logs, kit probes): not run.
+
+## Dev tools
+
+Committed: the fixture case `?case=inspector` (`fixture.tsx`), `inspector-checks.mjs` (the section, its two controls and the control runner) and its wiring in `shell-probe.mjs` (`ONLY=inspector` runs the section alone; `NEGATIVE_CONTROL=`, `ASSERTION_OFF=`); the shard table (`scripts/ci/probe-units/shell.mjs`, the manifest). Scratch, not committed (`/tmp/lh4b/`): `mutate.mjs` (the unit mutants) and `probe-mutate.mjs` (the real-engine mutants), the screenshots, `shell-probe-final.json` (the report).
 
 ## Log
 
-- 2026-11-30: worktree made; `pnpm install --frozen-lockfile` and `task packages` run (load average 10 to 14).
-- 2026-11-30: red step. The type (`ShellRegistration.inspector`, `ShellInspector`), nine unit tests (`Inspector.test.tsx`: 10 cases), the fixture case `?case=inspector`, and the probe section `inspector` with two controls (`inspector-checks.mjs`, run by `shell-probe.mjs`). All 10 unit tests fail with "no `complementary` region"; the section fails with "no region is drawn within 5 s" in Chromium at both viewports.
+- 2026-11-30: worktree made, `pnpm install --frozen-lockfile` and `task packages` run (load average 10 to 14).
+- 2026-11-30: red step committed: the type, ten unit tests, the fixture case, the probe section and its two controls. All red for the right reason.
+- 2026-11-30: product committed: the region, the narrow-window rule, Escape, the focus; unit tests 74 of 74 with `Shell.test.tsx`; the section green in both engines; the full shell probe green; both controls detected and NOT DETECTED without their assertion.
+- 2026-11-30: mutants: 29 unit, 11 real-engine; one survivor in the unit tests (M13) fixed by dispatching the key at each control; the section made to report a step it cannot do; `useInspectorRoom` made idle while no region is registered; the flex column removed.
+- 2026-11-30: `origin/main` moved (LH2, #876): rebased, `task packages` run again, gates run once on the result.

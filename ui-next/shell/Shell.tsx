@@ -31,7 +31,7 @@ import { useInspectorRoom } from './useInspectorRoom';
 import { useRegionKeys } from './useRegionKeys';
 
 export type ShellProps = {
-  /** What the tab on screen's plugin says about its frame: the regions around the page. Plain data; the shell reads it and knows nothing of the plugin behind it. */
+  /** What the tab on screen's plugin says about its frame: the regions around the page. Plain data, but for the right region's content and `onClose`; the shell reads it and knows nothing of the plugin behind it. */
   readonly registration: ShellRegistration;
   /** The tab model: the strip, the status bar's path and the page host read it. The shell never writes to a tab but at a user's request (select, close, back, forward). */
   readonly tabs: TabsStore;
