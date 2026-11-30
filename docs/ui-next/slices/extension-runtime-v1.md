@@ -310,14 +310,14 @@ already contains native actions. One composition serves both. A source may offer
 - **`command`:** the one action that runs a contributor's code to do something, so the host frames
   it from the choice to the notice (EX8, `host/extensionCommand.ts`). Listing and opening run
   nothing. When the offer declares a question the host asks it first, in its own dialog: the
-  manifest's words, the item, the contributor's name and the name of what it was chosen for (a row's `rowLabel`, the page's own heading or title, a custom page's `about`; never a key, and nothing where no name is known), through the text
+  manifest's words, the item, the contributor's name and what it was chosen for (a row's `rowLabel`, the page's heading, which is the object's name where the page has one, or its title, a custom page's `about`; never a key, and nothing where a row or a card has no name), through the text
   gate, before any code of the contributor is read; Cancel, Close and Escape end the choice with
   nothing run and nothing said. The code then runs once, with the facts of the point and
   `{signal, openPage, copyText}` (at most eight pages and one copy for a run; the notice says in the
   host's own words, first, when it copied) and nothing else, linked to the contributor's bound
   runtime copy (A29), under a 60 s deadline. Its outcome is validated as exact data (`{ok,
   message?}` or `{ok: false, reason}`, ≤512 units; no getter runs and no `then` is asked), told as a
-  notice in the contributor's name titled with the item and the name of what it was chosen for and, for
+  notice in the contributor's name titled with the item and what it was chosen for (named as above) and, for
   `ok: false`, a throw, an invalid answer and the deadline, recorded as a failure of
   `<plugin>/<offer>`. An item runs once at a time in the window (`commandsOf`, keyed by the
   contributor's load, the offer and the subject's scope): it is offered disabled ("Running…") in

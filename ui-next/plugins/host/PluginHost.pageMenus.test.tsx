@@ -90,7 +90,7 @@ const boardRoute = { plugin: 'owner', contribution: 'board', params: { connectio
 const landingRoute = { plugin: 'owner', contribution: 'landing', params: {} };
 
 /** What the board last asked of the host: the helper it was given and what it answered, to tell the page's own items given back as they were from a new list. */
-const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined } = { extensions: undefined, last: undefined, notices: undefined };
+const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined; about: unknown } = { extensions: undefined, last: undefined, notices: undefined, about: undefined };
 /** How many times the list's data hook was called. */
 const counts = { usePage: 0 };
 
@@ -125,7 +125,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   probe.notices = useNotices().store;
   const card = useMenu((key) => {
     probe.extensions = extensions;
-    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN, ROWS.find((row) => row.key === key)?.name) ?? OWN;
+    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN, probe.about === undefined ? ROWS.find((row) => row.key === key)?.name : probe.about as string) ?? OWN;
     return probe.last;
   });
   const page = useMenu(() => extensions?.menu({ point: 'actions', context: { tag: 'on' } }, 'board', OWN) ?? OWN);
@@ -319,6 +319,7 @@ beforeEach(() => {
   counts.usePage = 0;
   probe.extensions = undefined;
   probe.last = undefined;
+  probe.about = undefined;
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
   readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
 });
@@ -340,6 +341,7 @@ it('adds what contributors offer to the menu of a row after the page\'s own item
   const { authority } = await mount('list');
   const place = vi.spyOn(authority, 'setPlacement');
   expect(rowOutlet).not.toHaveBeenCalled();
+  expect(rowLabel).not.toHaveBeenCalled();
   expect(place).not.toHaveBeenCalled();
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
@@ -347,6 +349,7 @@ it('adds what contributors offer to the menu of a row after the page\'s own item
   expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Always item']);
   expect(screen.getByRole('menuitem', { name: 'Gated item' })).toHaveAttribute('aria-description', 'peer');
   expect(rowOutlet.mock.calls.map(([row]) => row.key)).toEqual(['a']);
+  expect(rowLabel.mock.calls.map(([row]) => row.key)).toEqual(['a']);
   expect(place).toHaveBeenCalledOnce();
   await userEvent.setup().keyboard('{Escape}');
   openRow('beta');
@@ -1134,6 +1137,21 @@ it('says once for the list, naming what is wrong, that its rowLabel failed, and 
   await userEvent.setup().keyboard('{Escape}');
   openRow('gamma');
   expect(error).not.toHaveBeenCalled();
+});
+
+it.each<[string, unknown]>([['not text', 42], ['longer than a name may be', 'x'.repeat(257)]])('says once for the page, naming what is wrong, that the about of its menu is %s, and a command chosen in it names the page and never the key', async (_what, about) => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  probe.about = about;
+  const { notices } = await commanding(() => {
+    openCard('Card a');
+  }, 'board');
+  await userEvent.setup().click(runIt());
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Run it · Board', 'Run it finished.', 'info']]);
+  });
+  expect(error.mock.calls.filter(([message]) => String(message).includes('the about it gives its menu')).map(([message]) => message)).toEqual(['[plugins] owner page board: the about it gives its menu is not text of at most 256 characters, so a command chosen in it names the page']);
+  openCard('Card b');
+  expect(error.mock.calls.filter(([message]) => String(message).includes('the about it gives its menu'))).toHaveLength(1);
 });
 
 const askOffer = { ...mp, id: 'ask', label: 'Ask it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Ask the cluster', body: 'It changes nothing.', verb: 'Ask' } } } as const;
