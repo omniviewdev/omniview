@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { deferred } from '../core/fields/testing';
-import { createSettingsControl, type SurfaceModule } from './host';
+import { createSettingsControl, type SettingsControl, type SurfaceModule } from './host';
 import { fakeHost, fakeSession } from './model/testing';
 import type { SettingsClient } from './model/types';
 
@@ -56,6 +56,17 @@ describe('where there are native windows', () => {
     control.open();
     await flush();
     expect(openWindow).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the host\'s window for the page a target names, whole, and for none when it is asked for none', async () => {
+    const { module } = moduleOf();
+    const openWindow = vi.fn(async (_target?: string) => undefined);
+    const control = createSettingsControl({ load: async () => module, openWindow });
+    control.open('/settings?section=plugins&plugin=acme');
+    control.open();
+    await flush();
+    expect(openWindow).toHaveBeenNthCalledWith(1, '/settings?section=plugins&plugin=acme');
+    expect(openWindow).toHaveBeenNthCalledWith(2, undefined);
   });
 
   it('leaves the person with the sheet when the host cannot show its window, and says why', async () => {
@@ -177,6 +188,26 @@ describe('the page it was last on', () => {
     control.page.set('terminal');
     control.close();
     control.open();
+    await flush();
+    expect(control.page.get()).toBe('terminal');
+  });
+
+  it('is the page a target names when there is no window to ask, set before the sheet is loaded so that it opens there, and it is left alone when the target names none', async () => {
+    const { module } = moduleOf();
+    const seen: Array<string | undefined> = [];
+    const control: SettingsControl = createSettingsControl({
+      load: async () => {
+        seen.push(control.page.get());
+        return module;
+      },
+    });
+    control.page.set('terminal');
+    control.open('/settings?section=plugins&plugin=acme');
+    await flush();
+    expect(seen).toEqual(['plugin/acme']);
+    control.close();
+    control.page.set('terminal');
+    control.open('/settings');
     await flush();
     expect(control.page.get()).toBe('terminal');
   });

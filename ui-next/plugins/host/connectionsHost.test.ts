@@ -80,6 +80,20 @@ describe('open and the verbs', () => {
     ]);
   });
 
+  it('opens a connection in a window of its own when asked, and the window wins over the tab: the open model\'s `window` is asked for, and `newTab` alone is still a new tab', async () => {
+    const { handle, host } = mount();
+
+    await handle.open('north-1', { newWindow: true });
+    await handle.open('south-2', { newTab: true, newWindow: true });
+    await handle.open('south-2', { newTab: true, newWindow: false });
+
+    expect(host.go.mock.calls).toEqual([
+      ['acme', 'north-1', { how: 'window', source: 'landing' }],
+      ['acme', 'south-2', { how: 'window', source: 'landing' }],
+      ['acme', 'south-2', { how: 'new', source: 'landing' }],
+    ]);
+  });
+
   it('makes every verb the plugin\'s own, whatever the key: a page asks for its plugin\'s connections and for no other plugin\'s, and says what the window answered', async () => {
     const { handle, verbs } = mount();
     verbs.remove.mockResolvedValueOnce({ ok: false, reason: 'This connection is not in the list.' });

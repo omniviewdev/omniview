@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageOfTarget } from './target';
+import { pageOfTarget, pluginPageId, pluginTarget } from './target';
 
 describe('pageOfTarget', () => {
   it('reads the category of a settings route', () => {
@@ -19,5 +19,13 @@ describe('pageOfTarget', () => {
     expect(pageOfTarget('/settings?section=plugins&category=terminal')).toBeUndefined();
     expect(pageOfTarget('/settings?category=')).toBeUndefined();
     expect(pageOfTarget(`/settings?category=${'x'.repeat(300)}`)).toBeUndefined();
+  });
+});
+
+describe('pluginTarget', () => {
+  it('names the page of one plugin whatever its id holds: what pageOfTarget reads back is that plugin\'s page and no other', () => {
+    for (const id of ['terminal', 'a/b.x', 'a&plugin=b', 'a#b?category=general', 'a b']) {
+      expect(pageOfTarget(pluginTarget(id)), id).toBe(pluginPageId(id));
+    }
   });
 });
