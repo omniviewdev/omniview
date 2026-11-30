@@ -43,7 +43,8 @@ func TestSuccessfulWritesTellTheKey(t *testing.T) {
 	}
 	counts := Changed{PluginID: "test", Key: "counts"}
 
-	if err := c.Set("test", "counts", 1); err != nil {
+	err := c.Set("test", "counts", 1)
+	if err != nil {
 		t.Fatal(err)
 	}
 	check("Set", counts)
@@ -52,19 +53,20 @@ func TestSuccessfulWritesTellTheKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a read")
-	if ok, err := c.CompareAndSwap("test", "counts", first.Revision, 2); err != nil || !ok {
-		t.Fatalf("swap on the current revision: %v, %v", ok, err)
+	swapped, err := c.CompareAndSwap("test", "counts", first.Revision, 2)
+	if err != nil || !swapped {
+		t.Fatalf("swap on the current revision: %v, %v", swapped, err)
 	}
 	check("a swap that wrote", counts)
-	if err := c.Delete("test", "counts"); err != nil {
+	if err = c.Delete("test", "counts"); err != nil {
 		t.Fatal(err)
 	}
 	check("Delete of a key that was there", counts)
 
-	// The page reads these two names from the event.
+	// The page listens for this name and reads these two names from the payload.
 	wire, err := json.Marshal(counts)
-	if err != nil || string(wire) != `{"pluginID":"test","key":"counts"}` {
-		t.Fatalf("the event's payload is %s, %v", wire, err)
+	if err != nil || ChangedEvent != "plugin/data/changed" || string(wire) != `{"pluginID":"test","key":"counts"}` {
+		t.Fatalf("the event %s carries %s, %v", ChangedEvent, wire, err)
 	}
 }
 
@@ -72,33 +74,35 @@ func TestWritesThatChangedNothingTellNothing(t *testing.T) {
 	var told heard
 	state := appstate.NewTestService(t)
 	c := NewController(logging.NewNop(), state, told.tell)
-	if err := c.Set("test", "counts", 1); err != nil {
+	err := c.Set("test", "counts", 1)
+	if err != nil {
 		t.Fatal(err)
 	}
 	stale, err := c.GetSnapshot("test", "counts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Set("test", "counts", 2); err != nil {
+	if err = c.Set("test", "counts", 2); err != nil {
 		t.Fatal(err)
 	}
 	told.take()
 
-	if ok, err := c.CompareAndSwap("test", "counts", stale.Revision, 3); err != nil || ok {
-		t.Fatalf("swap on a stale revision: %v, %v", ok, err)
+	swapped, err := c.CompareAndSwap("test", "counts", stale.Revision, 3)
+	if err != nil || swapped {
+		t.Fatalf("swap on a stale revision: %v, %v", swapped, err)
 	}
-	if err := c.Delete("test", "never-written"); err != nil {
+	if err = c.Delete("test", "never-written"); err != nil {
 		t.Fatal(err)
 	}
 	root, err := state.PluginData("test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := root.WriteFile("corrupt.json", []byte("{broken json"), dataFilePerm); err != nil {
+	if err = root.WriteFile("corrupt.json", []byte("{broken json"), dataFilePerm); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := c.CompareAndSwap("test", "corrupt", "", 1); err == nil || ok {
-		t.Fatalf("swap over an unreadable key: %v, %v", ok, err)
+	if swapped, err = c.CompareAndSwap("test", "corrupt", "", 1); err == nil || swapped {
+		t.Fatalf("swap over an unreadable key: %v, %v", swapped, err)
 	}
 	broken := NewController(logging.NewNop(), brokenState{err: errors.New("scoped root unavailable")}, told.tell)
 	if broken.Set("test", "counts", 1) == nil || broken.Delete("test", "counts") == nil {
@@ -111,9 +115,9 @@ func TestWritesThatChangedNothingTellNothing(t *testing.T) {
 }
 
 func TestKeyIsToldOnceTheStoreIsFreeAndWritten(t *testing.T) {
-	var c *controller
 	var committed []string
-	c = NewController(logging.NewNop(), appstate.NewTestService(t), func(change Changed) {
+	c := &controller{logger: logging.NewNop(), state: appstate.NewTestService(t)}
+	c.changed = func(change Changed) {
 		// A window reads the key as soon as it is told: it must find the new value, and must not wait for the store.
 		if !c.mu.TryLock() {
 			t.Errorf("told of %s while the store was still held", change.Key)
@@ -125,17 +129,19 @@ func TestKeyIsToldOnceTheStoreIsFreeAndWritten(t *testing.T) {
 			t.Errorf("read of %s: %v", change.Key, err)
 		}
 		committed = append(committed, string(data))
-	}).(*controller)
+	}
 
-	if err := c.Set("test", "counts", 7); err != nil {
+	err := c.Set("test", "counts", 7)
+	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := c.GetSnapshot("test", "counts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := c.CompareAndSwap("test", "counts", snapshot.Revision, 8); err != nil || !ok {
-		t.Fatalf("swap: %v, %v", ok, err)
+	swapped, err := c.CompareAndSwap("test", "counts", snapshot.Revision, 8)
+	if err != nil || !swapped {
+		t.Fatalf("swap: %v, %v", swapped, err)
 	}
 	if want := []string{"7", "8"}; !reflect.DeepEqual(committed, want) {
 		t.Fatalf("the files read when the windows were told: %q, want %q", committed, want)

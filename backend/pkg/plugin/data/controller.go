@@ -155,25 +155,30 @@ func (c *controller) read(pluginID, key string) (any, []byte, error) {
 	return value, data, nil
 }
 
-func (c *controller) Set(pluginID, key string, value any) (err error) {
-	// Registered before the lock is taken, so it runs after the lock is released.
-	defer func() {
-		if err == nil {
-			c.tell(pluginID, key)
-		}
-	}()
+func (c *controller) Set(pluginID, key string, value any) error {
+	if err := c.set(pluginID, key, value); err != nil {
+		return err
+	}
+	c.tell(pluginID, key)
+	return nil
+}
+
+func (c *controller) set(pluginID, key string, value any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.write(pluginID, key, value)
 }
 
 // CompareAndSwap writes only when expectedRevision matches the current raw JSON.
-func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (swapped bool, err error) {
-	defer func() {
-		if swapped {
-			c.tell(pluginID, key)
-		}
-	}()
+func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
+	swapped, err := c.compareAndSwap(pluginID, key, expectedRevision, value)
+	if swapped {
+		c.tell(pluginID, key)
+	}
+	return swapped, err
+}
+
+func (c *controller) compareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, data, err := c.read(pluginID, key)
@@ -225,30 +230,32 @@ func (c *controller) write(pluginID, key string, value any) error {
 }
 
 func (c *controller) Delete(pluginID, key string) error {
-	removed := false
-	defer func() {
-		if removed {
-			c.tell(pluginID, key)
-		}
-	}()
+	removed, err := c.remove(pluginID, key)
+	if removed {
+		c.tell(pluginID, key)
+	}
+	return err
+}
+
+// remove reports whether it removed a file: a delete of a key that is not there changes nothing.
+func (c *controller) remove(pluginID, key string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	logger := c.logger.With(logging.Any("pluginID", pluginID), logging.Any("key", key))
 
 	root, err := c.state.PluginData(pluginID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = root.Remove(key + ".json"); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return false, nil
 		}
 		logger.Errorw(context.Background(), "failed to delete data file", "error", err)
-		return err
+		return false, err
 	}
 
-	removed = true
-	return nil
+	return true, nil
 }
 
 func (c *controller) Keys(pluginID string) ([]string, error) {
