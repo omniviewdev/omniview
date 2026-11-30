@@ -115,7 +115,7 @@ func (s *ServiceWrapper) GetAllConnectionStates(ctx context.Context) (map[string
 	return s.Ctrl.GetAllConnectionStates(s.realmContext(ctx))
 }
 func (s *ServiceWrapper) GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
-	return s.Ctrl.GetConnection(s.realmContext(ctx), pluginID, connectionID)
+	return s.Ctrl.GetDisplayedConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
 	return s.Ctrl.GetConnectionMetadata(s.realmContext(ctx), pluginID, connectionID)

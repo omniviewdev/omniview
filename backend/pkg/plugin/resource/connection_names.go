@@ -13,10 +13,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -35,33 +37,46 @@ import (
 //
 // Where the name goes. The cache of a plugin's connections (controller.connections) stays what the source said, and a name is put on
 // a copy by displayed at each place the host answers a window with connections: the list reads (ListConnections, ListAllConnections,
-// GetAllConnectionStates, LoadConnections), the results of a start, a stop and a check, the events that carry a list (the plugin's
-// connection/sync, built only by emitConnectionSync) and the events that carry a name (connection/status, built only by
-// emitConnectionStatus). What reads the cache to act on a connection never sees a name: GetConnection, which every plugin context is
-// built from (exec, logs, metric, networker, the MCP relay's tools), the connections another plugin borrows, the profiles a person
-// edits and the plugin applies, and the signature that decides an automatic connection is started again. The name is the person's
-// text, and it is sent to no plugin.
+// GetAllConnectionStates, LoadConnections), the bound GetConnection (GetDisplayedConnection), the results of a start, a stop and a
+// check, the events that carry a list (the plugin's connection/sync, built only by emitConnectionSync) and the events that carry a
+// name (connection/status, built only by emitConnectionStatus). What reads the cache to act on a connection never sees a name:
+// GetConnection, which every plugin context is built from (exec, logs, metric, networker, the MCP relay's tool calls), the
+// connections another plugin borrows, the profiles a person edits and the plugin applies, and the signature that decides an automatic
+// connection is started again. The name is the person's text, and it is sent to no plugin.
 //
-// What is kept. One file in the plugin's store, connection-names-v1: {"version":1,"names":{"<connection id>":"<name>"}}. A name is 1
-// to 120 characters on one line, trimmed, with no control character; a plugin keeps at most 4,096. A name outlives the source
-// listing its connection, so that it is there when the connection is back; RemoveConnection and an uninstall erase it.
+// The name. It is kept in its canonical form: trimmed, in Unicode normal form C, at most 120 characters counted after that, on one
+// line, with no control character, no bidirectional control and no other format character (a zero-width joiner and non-joiner stay,
+// for emoji and for the scripts that need them), and with at least one character that shows (U+3164 or U+2800 alone, or nothing but
+// spaces and marks, is refused). An empty name gives the source's own back. Two connections may have the same name: the connection ID
+// is the key, and a list sorts by name and then by ID.
+//
+// What is kept. One file in the plugin's store, connection-names-v1: {"version":1,"names":{"<connection id>":"<name>"}}, at most 4,096
+// names. A name outlives the source listing its connection, so that it is there when the connection is back (a connection ID that is
+// used again has it too); RemoveConnection and an uninstall erase it.
 //
 // File operations. Read: the file, with a limit on its size, when the plugin starts and before a name is given or erased, and never
 // by a list, which says what was read. Write: a name given or cleared writes the whole file with writeStoreFile (a private temporary
 // file, fsync, rename over the file, fsync of the directory), so that a reader sees the old file or the new and a crash leaves at most
-// a temporary file; clearing the last name removes the file. A file that cannot be used (not JSON, another version, a field it does
-// not know, a name or a count past the limits) is moved aside with Quarantine, counts as empty and is reported in one line of the log.
-// A file that cannot be read is left alone: the source's names are shown, no name can be given until it can be read, and that is
-// reported once. Catalog B-81 (a save that overlaps a plugin update fails on Windows) is a hazard of this store as of the profile
-// store: both write through writeStoreFile, and the fix, a bounded retry of its rename, is theirs.
+// a temporary file; clearing the last name removes the file. A file that is not what this version wrote as a whole (not JSON, another
+// version, a field it does not know, a second document, more than 4,096 names, past the size limit) is moved aside with Quarantine,
+// counts as empty and is reported in one line of the log. An entry in a file that is otherwise good (an empty connection ID, a name
+// that is not in its canonical form or is not one) is left out, the rest are shown, and that is reported in one line. A file that
+// cannot be read is left alone: the source's names are shown, no name can be given until it can be read, and that is reported once.
+// Catalog B-81 (a save that overlaps a plugin update fails on Windows) is a hazard of this store as of the profile store: both write
+// through writeStoreFile, and the fix, a bounded retry of its rename, is theirs.
 //
 // Locking. connectionNames.mu guards the map of plugins and nothing else: it is a leaf. Each plugin has pluginNames.mu, which orders
 // its file and is held across the disk I/O of a read, a write and an erase; under it only controller.connsMu (a read of the cache, a
 // leaf) and connectionNames.mu are taken. A list never waits for it: it reads pluginNames.shown, which a change installs after its
-// write has committed and which nothing changes. A rename takes pluginsMu only to find the plugin running, before it takes
-// pluginNames.mu, and takes no profilesMu: it does not wait for the refresh of a source or for a start, and a provider may call it
-// from inside a start. It emits its event after it lets go of pluginNames.mu, under syncMu, which orders every event that carries a
-// list.
+// write has committed and which nothing changes, and it never makes an entry for a plugin it has not heard of. A rename takes
+// pluginsMu only to find the plugin running, before it takes pluginNames.mu, and takes no profilesMu: it does not wait for the
+// refresh of a source or for a start, and a provider may call it from inside a start. It emits its event after it lets go of
+// pluginNames.mu, under syncMu, which orders every event that carries a list.
+//
+// Stop and uninstall. The stop of a plugin settles its names (settle): it waits, for 3 seconds at most, for the write that is
+// running, and no write begins after it until the plugin starts again, so none opens a file under a store that an update is moving.
+// An uninstall erases them (erase): the file goes, and the plugin stays marked gone, which refuses every write, until it is installed
+// and started again, so a write that was waiting for the lock cannot bring the file back.
 const (
 	// connectionNamesStoreName is the file of a plugin's store that holds the names a person gave its connections.
 	connectionNamesStoreName = "connection-names-v1"
@@ -73,6 +88,11 @@ const (
 	maxConnectionNameRunes = 120
 	// maxConnectionNamesFileBytes is the largest file that is written or read.
 	maxConnectionNamesFileBytes = 4 << 20
+	// connectionNamesQuitWait is how long the stop of a plugin waits for a write that is running.
+	connectionNamesQuitWait = 3 * time.Second
+
+	nameNotAcceptedTitle = "Name not accepted"
+	nameNotSavedTitle    = "The name could not be saved"
 )
 
 var errConnectionNamesFile = errors.New("connection names file is not what this version wrote")
@@ -92,12 +112,14 @@ type connectionNames struct {
 	// write replaces a file of a plugin's store with data; tests replace it. committed says the rename took effect.
 	write        func(root *appstate.ScopedRoot, name string, data []byte) (committed bool, err error)
 	maxFileBytes int
+	// quitWait is how long settle waits for a write that is running; tests lower it.
+	quitWait time.Duration
 }
 
 func newConnectionNames(logger logging.Logger, storeFn func(pluginID string) (*appstate.ScopedRoot, error)) *connectionNames {
 	return &connectionNames{
 		mu: sync.Mutex{}, plugins: make(map[string]*pluginNames), storeFn: storeFn, logger: logger,
-		write: writeStoreFile, maxFileBytes: maxConnectionNamesFileBytes,
+		write: writeStoreFile, maxFileBytes: maxConnectionNamesFileBytes, quitWait: connectionNamesQuitWait,
 	}
 }
 
@@ -109,14 +131,26 @@ type pluginNames struct {
 	shown atomic.Pointer[map[string]string]
 	// told says a failed read of the file was reported, so that it is reported once. It is guarded by mu.
 	told bool
+	// stopped says the plugin's backend has stopped: no change begins until the plugin starts again. gone says the plugin was
+	// uninstalled: the same, and nothing is kept for it. stopped is set before the stop waits for the lock; gone is guarded by mu.
+	stopped atomic.Bool
+	gone    bool
 }
 
+// existing is the names of a plugin the host has heard of, or nil. It makes none: a list names whatever plugin it is asked about.
+func (n *connectionNames) existing(pluginID string) *pluginNames {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.plugins[pluginID]
+}
+
+// pluginOf is the names of a plugin, made if there are none. A plugin that starts and a rename of one that runs are the callers.
 func (n *connectionNames) pluginOf(pluginID string) *pluginNames {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	p := n.plugins[pluginID]
 	if p == nil {
-		p = &pluginNames{mu: sync.Mutex{}, shown: atomic.Pointer[map[string]string]{}, told: false}
+		p = &pluginNames{mu: sync.Mutex{}, shown: atomic.Pointer[map[string]string]{}, told: false, stopped: atomic.Bool{}, gone: false}
 		n.plugins[pluginID] = p
 	}
 	return p
@@ -126,38 +160,70 @@ func (n *connectionNames) pluginOf(pluginID string) *pluginNames {
 // It says what the plugin's start read and what a change has saved since: it takes no lock that a write holds and touches no disk, so
 // a list never waits.
 func (n *connectionNames) of(pluginID string) map[string]string {
-	if shown := n.pluginOf(pluginID).shown.Load(); shown != nil {
-		return *shown
+	if p := n.existing(pluginID); p != nil {
+		if shown := p.shown.Load(); shown != nil {
+			return *shown
+		}
 	}
 	return nil
 }
 
-// start reads a plugin's names when the plugin starts, before the first list of its connections.
+// start reads a plugin's names when the plugin starts, before the first list of its connections, and accepts writes for it again.
 func (n *connectionNames) start(pluginID string) {
 	p := n.pluginOf(pluginID)
+	p.stopped.Store(false)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.gone = false
 	n.readLocked(p, pluginID)
 }
 
-// erase is what an uninstall does: the plugin's names go, in memory and on disk, after any write that is running.
+// settle is what the stop of a plugin does: it refuses every write that has not begun, and waits for the one that has, so that none is
+// writing under the store when the plugin's update moves it. A disk that hangs does not hold the stop up: the wait is given up after
+// quitWait.
+func (n *connectionNames) settle(pluginID string) {
+	p := n.existing(pluginID)
+	if p == nil {
+		return
+	}
+	p.stopped.Store(true)
+	n.within("the stop of the plugin", func() {
+		// A write that began before the flag was set holds the lock: this ends when it has.
+		p.mu.Lock()
+		defer p.mu.Unlock()
+	})
+}
+
+// erase is what an uninstall does: the plugin's names go, in memory and on disk, after any write that is running, and the plugin
+// stays marked gone until it starts again, so that no write that was waiting for the lock puts the file back.
 func (n *connectionNames) erase(pluginID string) error {
-	n.mu.Lock()
-	p := n.plugins[pluginID]
-	n.mu.Unlock()
+	p := n.existing(pluginID)
 	if p == nil {
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.gone = true
 	p.shown.Store(nil)
-	err := n.removeFile(pluginID)
-	n.mu.Lock()
-	if n.plugins[pluginID] == p {
-		delete(n.plugins, pluginID)
+	return n.removeFile(pluginID)
+}
+
+// within runs f and waits for it for the longest a stop may wait, and says whether it ended.
+func (n *connectionNames) within(what string, f func()) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	timer := time.NewTimer(n.quitWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		n.logger.Warnw(context.Background(), "saved connection names were still being written; the wait for them was given up", "waitedFor", what)
+		return false
 	}
-	n.mu.Unlock()
-	return err
 }
 
 // readLocked reads the plugin's file unless that has succeeded already. The caller holds p.mu. A read that fails leaves the names
@@ -180,7 +246,7 @@ func (n *connectionNames) readLocked(p *pluginNames, pluginID string) {
 }
 
 // read is what the plugin's file holds: no names for a plugin with no file or no store. A file that this version did not write is moved
-// aside and counts as empty; a failure to read is returned.
+// aside and counts as empty, and an entry of one that is good is left out when it is not a name; a failure to read is returned.
 func (n *connectionNames) read(pluginID string) (map[string]string, error) {
 	empty := map[string]string{}
 	root, err := n.storeFn(pluginID)
@@ -197,7 +263,7 @@ func (n *connectionNames) read(pluginID string) (map[string]string, error) {
 	if !found {
 		return empty, nil
 	}
-	names, err := decodeConnectionNames(data, n.maxFileBytes)
+	names, leftOut, err := decodeConnectionNames(data, n.maxFileBytes)
 	if err != nil {
 		moved, quarantineErr := root.Quarantine(connectionNamesStoreName)
 		if quarantineErr != nil {
@@ -206,6 +272,10 @@ func (n *connectionNames) read(pluginID string) (map[string]string, error) {
 		n.logger.Warnw(context.Background(), "saved connection names could not be used; moved aside, and the source's names are shown",
 			"pluginID", pluginID, "quarantine", moved, "errorClass", telemetryutil.ErrorClass(err))
 		return empty, nil
+	}
+	if leftOut > 0 {
+		n.logger.Warnw(context.Background(), "saved connection names held entries that are not names; they are left out and the others are shown",
+			"pluginID", pluginID, "leftOut", leftOut)
 	}
 	return names, nil
 }
@@ -228,48 +298,90 @@ func readConnectionNamesFile(root *appstate.ScopedRoot, limit int) ([]byte, bool
 	return data, true, nil
 }
 
-// decodeConnectionNames is the names of a file: one JSON object of this version with no field of another, and names that are what a
-// person could have given, within the limits. The file may have been written by another version, or by hand.
-func decodeConnectionNames(data []byte, limit int) (map[string]string, error) {
+// decodeConnectionNames is the names of a file, and how many entries were left out. The file as a whole must be what this version
+// writes: one JSON object of its version, with no field of another, no more than limit bytes and no more than 4,096 names. An entry
+// is kept when its connection ID is text and its name is exactly what a rename would have stored; the file may have been written by
+// another version, or by hand.
+func decodeConnectionNames(data []byte, limit int) (map[string]string, int, error) {
 	if len(data) > limit {
-		return nil, errConnectionNamesFile
+		return nil, 0, errConnectionNamesFile
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var doc connectionNamesFile
 	if err := decoder.Decode(&doc); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) || doc.Version != connectionNamesVersion || len(doc.Names) > maxConnectionNames {
-		return nil, errConnectionNamesFile
+		return nil, 0, errConnectionNamesFile
 	}
+	names := make(map[string]string, len(doc.Names))
+	leftOut := 0
 	for id, name := range doc.Names {
-		if checked, err := checkConnectionName(name); id == "" || !utf8.ValidString(id) || name == "" || err != nil || checked != name {
-			return nil, errConnectionNamesFile
+		canonical, err := canonicalConnectionName(name)
+		if id == "" || !utf8.ValidString(id) || err != nil || canonical != name {
+			leftOut++
+			continue
 		}
+		names[id] = name
 	}
-	if doc.Names == nil {
-		return map[string]string{}, nil
-	}
-	return doc.Names, nil
+	return names, leftOut, nil
 }
 
-// checkConnectionName is the name a person's text is kept as: trimmed, and empty when there is nothing to keep. A name is 1 to 120
-// characters on one line, with no control character. The sentence of a refusal is the host's and never holds the text.
-func checkConnectionName(name string) (string, error) {
+// renameError is an error of a rename in the host's own words: its own title and a sentence a person can act on, and never the
+// person's text. cause stays attached for the log and is not shown.
+func renameError(code, title, sentence string, cause error) error {
+	return &resourcev2.ResourceOperationError{Err: cause, Code: code, Title: title, Message: sentence, Suggestions: nil}
+}
+
+func nameNotAccepted(sentence string) error {
+	return renameError("INVALID_REQUEST", nameNotAcceptedTitle, sentence, nil)
+}
+
+func nameNotSaved(sentence string, cause error) error {
+	return renameError("UNAVAILABLE", nameNotSavedTitle, sentence, cause)
+}
+
+func tooManyNames() error {
+	return renameError("RESOURCE_LIMIT", "Too many names", "Omniview keeps at most 4,096 connection names for one plugin. Reset a name to make room for another.", nil)
+}
+
+// canonicalConnectionName is what a person's text is kept as, or why it cannot be. See the comment at the head of the file for the rules.
+func canonicalConnectionName(name string) (string, error) {
 	if !utf8.ValidString(name) {
-		return "", resourcev2.NewError("INVALID_REQUEST", "A connection name is text.")
+		return "", nameNotAccepted("A connection name must be valid text.")
 	}
-	name = strings.TrimSpace(name)
+	name = norm.NFC.String(strings.TrimSpace(name))
 	if utf8.RuneCountInString(name) > maxConnectionNameRunes {
-		return "", resourcev2.NewError("INVALID_REQUEST", "A connection name is 120 characters at most.")
+		return "", nameNotAccepted("A connection name is 120 characters at most.")
 	}
+	shows := false
 	for _, r := range name {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return "", resourcev2.NewError("INVALID_REQUEST", "A connection name is one line with no control characters.")
+		switch {
+		case unicode.IsControl(r), r == '\u2028', r == '\u2029', isFormatCharacter(r):
+			return "", nameNotAccepted("A connection name is one line of text, with no tabs, line breaks or invisible formatting characters.")
+		case showsAsText(r):
+			shows = true
 		}
 	}
+	if !shows {
+		return "", nameNotAccepted("A connection name needs at least one character that shows.")
+	}
 	return name, nil
+}
+
+// isFormatCharacter says r is a format character that a name does not hold: the bidirectional controls, the zero-width space and
+// the byte order mark, the word joiner, the tag characters and the rest of the Cf category, but not the zero-width joiner and
+// non-joiner, which emoji and some scripts are written with.
+func isFormatCharacter(r rune) bool {
+	return unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d'
+}
+
+// showsAsText says r is a character that is seen when it is drawn: a letter, a number, a punctuation mark or a symbol, other than
+// the ones that draw as nothing (the Hangul fillers, the blank braille pattern and the rest of the default-ignorable ones).
+func showsAsText(r rune) bool {
+	return (unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)) &&
+		r != '\u2800' && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
 // set gives a connection of a plugin the name, or takes the name away when it is empty, and says whether anything changed. The
@@ -279,10 +391,13 @@ func (n *connectionNames) set(pluginID, connectionID, name string, listed func()
 	p := n.pluginOf(pluginID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.stopped.Load() || p.gone {
+		return false, apperror.PluginNotFound(pluginID)
+	}
 	n.readLocked(p, pluginID)
 	shown := p.shown.Load()
 	if shown == nil {
-		return false, resourcev2.NewError("UNAVAILABLE", "The saved connection names could not be read, so none can be changed now.")
+		return false, nameNotSaved("The names saved earlier could not be read, so none can be changed now. Check that Omniview's data folder can be read, then try again.", nil)
 	}
 	names := *shown
 	_, kept := names[connectionID]
@@ -300,7 +415,7 @@ func (n *connectionNames) set(pluginID, connectionID, name string, listed func()
 		next[connectionID] = name
 	}
 	if len(next) > maxConnectionNames {
-		return false, resourcev2.NewError("RESOURCE_LIMIT", "Too many connection names are saved. Clear one to give another.")
+		return false, tooManyNames()
 	}
 	if err := n.persist(pluginID, next); err != nil {
 		return false, err
@@ -331,7 +446,7 @@ func (n *connectionNames) persist(pluginID string, names map[string]string) erro
 		return connectionNamesFailure(err)
 	}
 	if len(data) > n.maxFileBytes {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Too many connection names are saved. Clear one to give another.")
+		return tooManyNames()
 	}
 	root, err := n.storeFn(pluginID)
 	if err != nil {
@@ -364,7 +479,7 @@ func connectionNamesFailure(err error) error {
 	if err == nil {
 		return nil
 	}
-	return apperror.Internal(err, "The connection name could not be saved")
+	return nameNotSaved("Omniview could not save the name in its data folder. Check that the disk has room and that the folder can be written to, then try again.", err)
 }
 
 // displayed is a copy of src in which each connection a person named says that name. It never changes src, which is the cache or a
@@ -400,6 +515,17 @@ func (c *controller) displayedStatus(pluginID string, status types.ConnectionSta
 	return status
 }
 
+// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. The bound GetConnection
+// is this one. GetConnection itself, which the plugin contexts are built from, says the source's name.
+func (c *controller) GetDisplayedConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	connection, err := c.GetConnection(ctx, pluginID, connectionID)
+	if err != nil {
+		return connection, err
+	}
+	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
+	return connection, nil
+}
+
 // emitConnectionSync tells every window that the connections of a plugin changed, with the list as a window reads it. It is the only
 // place that builds the payload, from the cache and the names as they are when it emits and under syncMu, so that of two events the
 // later never says less than the earlier did: the event of a rename, of a refresh of the source and of a start cannot cross.
@@ -416,9 +542,9 @@ func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 }
 
 // RenameConnection gives a connection of a running plugin the name a person typed, which every window then says wherever it lists the
-// connection, or gives the source's own name back when name is empty. The name is trimmed and is one line of 1 to 120 characters
-// with no control character. It is kept by the host and is not sent to the plugin. Windows are told with the plugin's connection/sync
-// event. It takes neither the profile lock nor the plugin lock, and changes nothing else of the connection.
+// connection, or gives the source's own name back when name is empty. The name is kept in its canonical form (see the comment at the
+// head of the file). It is kept by the host and is not sent to the plugin. Windows are told with the plugin's connection/sync event.
+// It takes neither the profile lock nor the plugin lock, and changes nothing else of the connection.
 func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	ctx, end := h3StartOperation(
 		ctx,
@@ -439,16 +565,19 @@ func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionI
 // renameConnection is RenameConnection once the call is admitted.
 func (c *controller) renameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	if connectionID == "" || !utf8.ValidString(connectionID) {
-		return resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
+		return nameNotAccepted("A connection ID is required to give a connection a name.")
 	}
-	name, err := checkConnectionName(name)
-	if err != nil {
+	if name != "" {
+		canonical, err := canonicalConnectionName(name)
+		if err != nil {
+			return err
+		}
+		name = canonical
+	}
+	if _, err := c.getProvider(pluginID); err != nil {
 		return err
 	}
-	if _, err = c.getProvider(pluginID); err != nil {
-		return err
-	}
-	if err = ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	listed := func() bool {

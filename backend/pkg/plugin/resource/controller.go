@@ -82,6 +82,9 @@ type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
 	Service
+	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
+	// plugin contexts are built from, says the source's name.
+	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
 	// RetireSourceOwner releases a native window's sources without exposing a browser binding.
 	RetireSourceOwner(owner string)
@@ -443,6 +446,9 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// What is pending for the plugin is written before the stop returns, and after the lifecycle lock is released: a write that
 	// fired later could hold a file under the plugin's store while the manager moves or removes it.
 	defer c.lastKnown.settle(pluginID)
+	// So are the names a person gave the plugin's connections: a write that is running ends before the stop returns, and none begins
+	// until the plugin starts again.
+	defer c.names.settle(pluginID)
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStop")
@@ -807,7 +813,7 @@ func (c *controller) ListConnections(ctx context.Context, pluginID string) (_res
 	// is valid both before discovery and when no connections are configured.
 	conns := c.displayed(pluginID, c.getConnections(pluginID))
 	slices.SortFunc(conns, func(a, b types.Connection) int {
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
 	return conns, nil
 
