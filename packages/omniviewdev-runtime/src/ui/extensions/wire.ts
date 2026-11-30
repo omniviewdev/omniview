@@ -12,8 +12,8 @@ type Row = Readonly<Record<string, 'string' | 'number'>>;
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type Read = { readonly id: string; readonly row: Row };
 type Section = { readonly kind: 'section' } & (
-  | { readonly fields: Fields; readonly schema: { readonly label: 'string'; readonly value: 'string' } }
-  | { readonly fields?: never; readonly schema?: never }
+  | { readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: { readonly label: 'string'; readonly value: 'string' } }
+  | { readonly fields?: never; readonly optional?: never; readonly schema?: never }
 );
 type Menu = { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] };
 type View = { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[]; readonly read?: Read };
@@ -174,13 +174,13 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
   const owner = ownerOf(v.protocol);
   if (reservedOwner(owner) || (pointOwner !== undefined && pointOwner !== owner)) fail(`${at}.protocol`, 'a supported publication or a private protocol of the point owner');
   fieldMap(v.fields, `${at}.fields`, 0, FACT_TAGS);
+  if (v.optional !== undefined) keyList(v.optional, `${at}.optional`, v.fields, 1);
   if (v.kind === 'section') {
-    omitted(v, at, ['read', 'optional']);
+    omitted(v, at, ['read']);
     record(v.schema, `${at}.schema`, ['label', 'value']);
     if (v.schema.label !== 'string' || v.schema.value !== 'string') fail(`${at}.schema`, 'exactly {label:"string", value:"string"}');
   } else {
     omitted(v, at, ['schema']);
-    if (v.optional !== undefined) keyList(v.optional, `${at}.optional`, v.fields, 1);
     if (v.read !== undefined) {
       if (v.kind !== 'view') fail(`${at}.read`, 'this member only on a private view');
       record(v.read, `${at}.read`, ['id', 'row']);
@@ -273,7 +273,7 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>, 
     if (!row) reads.set(read.id, read.row);
     else if (!sameFields(row, read.row)) fail(`${at}.read.row`, 'one row definition per versioned read ID');
   }
-  const optional = v.kind === 'section' ? undefined : v.optional;
+  const { optional } = v;
   const previous = protocols.get(v.protocol);
   if (!previous) {
     protocols.set(v.protocol, { kind: v.kind, fields, optional: optional && new Set(optional), readId: read?.id });

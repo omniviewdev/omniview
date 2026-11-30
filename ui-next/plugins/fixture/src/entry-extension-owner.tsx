@@ -10,13 +10,14 @@ import { laneOf } from './lane';
 // contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
-type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
+type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[]; readonly zone?: string };
 
-// `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one.
+// `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one. `zone` is the one fact of the Overview's `where` section that the owner may not know: the second thing's zone is not
+// known, so its page gives the section no `zone` at all, which the contributor's card for it says, and the others' say their zone.
 const THINGS: readonly Thing[] = [
-  { name: 'alpha', uid: 'uid-alpha', manager: 'tools', used: 3, tags: ['on'] },
+  { name: 'alpha', uid: 'uid-alpha', manager: 'tools', used: 3, tags: ['on'], zone: 'eu' },
   { name: 'beta', uid: 'uid-beta', manager: 'other', used: 5, tags: [] },
-  { name: 'gamma', uid: 'uid-gamma', manager: 'tools', used: 7, tags: ['off'] },
+  { name: 'gamma', uid: 'uid-gamma', manager: 'tools', used: 7, tags: ['off'], zone: 'us' },
 ];
 
 const PLUGIN_NAME = 'Seam Extension Owner';
@@ -67,8 +68,8 @@ const thingsPage = {
   usePage: useThings,
 } satisfies ListPageV1<Thing>;
 
-/** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, and `used` over a capacity for the utilization section. */
-function viewOf({ uid, manager, used, tags }: Thing): DetailView {
+/** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, `used` over a capacity for the utilization section, and `name` and, where it is known, `zone` for the section that may leave it out. */
+function viewOf({ name, uid, manager, used, tags, zone }: Thing): DetailView {
   const facts = { kind: 'Thing', manager, tags };
   return {
     extensionScopeKey: uid,
@@ -82,6 +83,7 @@ function viewOf({ uid, manager, used, tags }: Thing): DetailView {
         outlets: [
           { point: 'cpu', context: { used, capacity: 10 } },
           { point: 'legacy', context: { used, unit: 'GiB' } },
+          { point: 'where', context: { name, ...(zone === undefined ? {} : { zone }) } },
         ],
       },
       activity: { kind: 'custom', content: <Text tone="muted">Nothing happened lately.</Text> },

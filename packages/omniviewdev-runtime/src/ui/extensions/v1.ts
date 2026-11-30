@@ -10,7 +10,7 @@ type Versioned = `${string}/${string}@${number}`;
 type ReadRef = { readonly id: string; readonly row: RowFields };
 
 type Definition =
-  | { readonly kind: 'section'; readonly fields: Fields; readonly schema: FactSchema }
+  | { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: FactSchema }
   | { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] }
   | { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[]; readonly read?: ReadRef };
 

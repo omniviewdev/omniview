@@ -28,10 +28,11 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   await compile(root);
   assert.deepEqual(files(root), ['entry.js', 'extensions.v1.json']);
   const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
-  assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy'].map(name => ({ package: POINTS, version, export: name })));
+  assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy', 'where'].map(name => ({ package: POINTS, version, export: name })));
   assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', warmOnPage:'overview', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
   assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
+  assert.deepEqual(records[5], { id:'where', label:'Where', placement:'overview-section', kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'}, contract:records[5].contract }); // A section may leave a fact out, as a tab and a menu may.
   assert.deepEqual([records[3].fields, records[3].optional], [{ capabilities:'list' }, ['capabilities']]); // A sidebar may publish a list fact, and the tab and the menu carry one too.
   assert.equal(records[1].fields.tags, 'list');
   assert.deepEqual(offers, []); assert.deepEqual(bindings, []);
@@ -45,7 +46,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 15);
+  assert.equal(data.offers.length, 16);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
@@ -55,6 +56,9 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
     {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
     {offer:'spare',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
   ]);
+  // The card of the owner's section whose zone it may not know requests it with the fact it always knows, and the offer carries the same definition as the point, optional facts included.
+  assert.deepEqual(data.offers.find((offer: { id: string }) => offer.id === 'zone'), { id:'zone', label:'Zone', requests:['name','zone'], kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'} });
+  assert.deepEqual(data.bindings.find((binding: { offer: string }) => binding.offer === 'zone'), {offer:'zone',target:`${OWNER}/where`});
   // A command is a feature export, with the confirmation it declares in the manifest's own words; one with no confirmation has none.
   const commands = Object.fromEntries(data.offers.filter((offer: { action?: { kind: string } }) => offer.action?.kind === 'command').map((offer: { id: string; action: unknown }) => [offer.id, offer.action]));
   assert.deepEqual(commands, {

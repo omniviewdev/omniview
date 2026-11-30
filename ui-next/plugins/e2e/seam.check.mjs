@@ -531,6 +531,7 @@ const EXTENSIONS_CONTROLS = {
   'gated-tab': /the first thing's page has the contributor's gated tab/,
   'north-leaves': /in north the sidebar lists the contributor's entries/,
   'beta-no-gated': /the second thing's page has the contributor's tabs and not the gated one/,
+  'zone-unknown': /the second thing's Overview, whose zone the owner does not know, draws the contributor's card with that fact left out/,
   'south-leaves': /in south the sidebar lists the contributor's entry that tests that the facts arrived/,
   'row-menu': /a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row/,
   'list-header': /the owner's list adds the contributor's two items to its header menu after its own/,
@@ -14832,11 +14833,12 @@ async function checkExtensions(browser, engine, binary, work) {
       tabs: await strip.getByRole('tab').allTextContents(),
       headings: await overview.getByRole('heading', { level: 2 }).allTextContents(),
       used: await overview.getByRole('group', { name: 'Used', exact: true }).getByRole('definition').allTextContents(),
+      zone: await overview.getByRole('group', { name: 'Zone', exact: true }).getByRole('definition').allTextContents(),
       sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
     });
-    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], sidebar: ['Browse'] };
-    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used'], used: [`3 (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
-    const OFF = { tabs: [], headings: [], used: [], sidebar: [] };
+    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], zone: [], sidebar: ['Browse'] };
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used', 'Zone'], used: [`3 (${build})`], zone: [`eu (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
+    const OFF = { tabs: [], headings: [], used: [], zone: [], sidebar: [] };
     /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
     const OWN_MENU = ['Copy name', 'Edit labels'];
     const SHOWN_MENU = [...OWN_MENU, '—', 'Describe', 'Open'];
@@ -14872,7 +14874,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const drawnAs = async (build, what) => {
       const seen = await drawn();
       assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its group of the sidebar`);
-      assert.deepEqual(seen.headings, ['Facts', 'Used'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
+      assert.deepEqual(seen.headings, ['Facts', 'Used', 'Zone'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
     };
     /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
     const plant = async (selector, html) => page.locator(selector).first().evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), html);
@@ -14952,7 +14954,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'stale-contract',
       async () => {
         await install(pair.archives.compatible, "the archive built against the owner's own contract");
-        await reaches({ ...shown('one'), headings: ['Facts', 'Used', 'Stale'] }, "the window to draw the stale offer of a contributor built against the owner's contract");
+        await reaches({ ...shown('one'), headings: ['Facts', 'Used', 'Stale', 'Zone'] }, "the window to draw the stale offer of a contributor built against the owner's contract");
       },
       async () => {
         await install(pair.archives.first, 'the first archive again');
@@ -14998,6 +15000,16 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => plant('main', DECOY_TABS.replace('Edges', 'Gated')),
       unplant,
       async () => assert.deepEqual(await strip.getByRole('tab').allTextContents(), WITHOUT_GATED, `${engine}: the second thing's page has the contributor's tabs and not the gated one, which its empty list does not include`),
+    );
+    // THE OPTIONAL FACT OF A SECTION (EX13): the owner's `where` section may leave out its `zone`. The second thing's zone is not known, so its page gives the section no zone at all, and the contributor's card for it is drawn and says that it is not known, which its code tells from
+    // an empty zone because the key is not there. The first thing's page says its zone (`eu`) in every `drawn()` above.
+    const zoneCard = hiding(page.locator('div[role="group"][aria-label="Zone"]'));
+    await waitUntil("the second thing's Overview to draw the contributor's zone card", async () => (await drawn()).zone.length === 1, 30_000);
+    await asserting(
+      'zone-unknown',
+      zoneCard.perturb,
+      zoneCard.undo,
+      async () => assert.deepEqual((await drawn()).zone, ['not known (one)'], `${engine}: the second thing's Overview, whose zone the owner does not know, draws the contributor's card with that fact left out: its code says the zone is not known, which it tells from an empty one`),
     );
     await sidebar.getByRole('treeitem', { name: 'Things' }).click();
     await page.getByRole('link', { name: 'alpha', exact: true }).click();
