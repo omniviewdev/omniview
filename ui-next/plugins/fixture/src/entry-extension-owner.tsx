@@ -272,7 +272,7 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
   const [said, setSaid] = useState('');
   const [inspected, setInspected] = useState('');
   const connected = view.connections.find((connection) => connection.state === 'connected');
-  const quick = useMenu((key) => (key === 'quick' ? (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]!) }, 'quick', QUICK_ITEMS, 'Widget') ?? QUICK_ITEMS) : null));
+  const quick = useMenu((key) => (key === 'quick' ? (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]) }, 'quick', QUICK_ITEMS, 'Widget') ?? QUICK_ITEMS) : null));
   const inspect = (name: 'alpha' | 'beta') => {
     inspector?.show({
       title: `Widget ${name}`,

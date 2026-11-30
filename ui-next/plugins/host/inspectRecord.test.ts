@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import { askedRecord, LIMITS } from './inspectRecord';
+
+// What a quick view's record is admitted as (LH4c): every text through the host's text gate and bounded, every count bounded, and a record that fails anywhere refused whole with the reason.
+
+const admitted = (given: unknown) => {
+  const asked = askedRecord(given);
+  if ('problem' in asked) {
+    throw new Error(asked.problem);
+  }
+
+  return asked.record;
+};
+
+const refusedFor = (given: unknown): string | undefined => {
+  const asked = askedRecord(given);
+  return 'problem' in asked ? asked.problem : undefined;
+};
+
+const long = (length: number): string => 'x'.repeat(length);
+const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ label: `L${String(index)}`, value: 'v' }));
+
+describe('the admission of a quick view record', () => {
+  it('admits a whole record as the plain data the panel takes, with every text through the host\'s text gate', () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    const record = admitted({
+      title: ' Widget\u202e  alpha\u0007 ',
+      icon: 'a-name-the-kit-does-not-have',
+      meta: ' north\n  1 ',
+      status: { role: 'progress', label: 'Starting\u200b', queued: true },
+      rows: [{ label: 'ID', value: 'w\u200b-1', mono: true, copy: true }, { label: 'Tags', value: ['a', ' ', 'b'], copy: true }, { label: 'Note', value: '' }],
+      notice: { tone: 'warning', title: ' Heads up ', message: 'Careful.\u001b[31m' },
+      primary: { label: 'Open', onSelect, disabled: 'No access.', busy: true },
+      menu: { id: ':r1:', key: ' w-1 ' },
+      onClose,
+    });
+
+    expect(record).toEqual({
+      title: 'Widget alpha',
+      icon: 'box',
+      meta: 'north 1',
+      status: { label: 'Starting', role: 'progress', queued: true },
+      rows: [{ label: 'ID', value: 'w-1', mono: true, copyLabel: 'ID' }, { label: 'Tags', value: ['a', 'b'] }, { label: 'Note', value: '', mono: undefined, copyLabel: undefined }],
+      notice: { tone: 'warning', title: 'Heads up', message: 'Careful.' },
+      primary: { label: 'Open', onSelect, disabledReason: 'No access.', busy: true },
+      menu: { id: ':r1:', key: ' w-1 ' },
+      onClose,
+    });
+  });
+
+  it.each([
+    ['title', (text: string) => ({ title: text }), LIMITS.title, 'the title'],
+    ['meta line', (text: string) => ({ title: 'T', meta: text }), LIMITS.title, 'the meta line'],
+    ['notice title', (text: string) => ({ title: 'T', notice: { title: text, message: 'M' } }), LIMITS.title, 'the title of the notice'],
+    ['status label', (text: string) => ({ title: 'T', status: { role: 'healthy', label: text } }), LIMITS.label, 'the label of the status'],
+    ['row label', (text: string) => ({ title: 'T', rows: [{ label: text, value: 'v' }] }), LIMITS.label, 'the label of row 1'],
+    ['primary label', (text: string) => ({ title: 'T', primary: { label: text, onSelect: () => undefined } }), LIMITS.label, 'the label of the primary command'],
+    ['row value', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: text }] }), LIMITS.value, 'the value of row 1'],
+    ['notice message', (text: string) => ({ title: 'T', notice: { message: text } }), LIMITS.value, 'the message of the notice'],
+    ['reason', (text: string) => ({ title: 'T', primary: { label: 'P', onSelect: () => undefined, disabled: text } }), LIMITS.value, 'the reason the primary command is disabled'],
+    ['list item', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: [text] }] }), LIMITS.item, 'an item of row 1'],
+    ['menu id', (text: string) => ({ title: 'T', menu: { id: text, key: 'k' } }), LIMITS.item, 'the id of the menu'],
+    ['menu key', (text: string) => ({ title: 'T', menu: { id: 'm', key: text } }), LIMITS.key, 'the key of the menu'],
+  ])('takes a %s of its bound and refuses one a character longer, by name', (_name, build, limit, what) => {
+    expect(askedRecord(build(long(limit)))).toHaveProperty('record');
+    expect(refusedFor(build(long(limit + 1)))).toContain(what);
+    expect(refusedFor(build(long(limit + 1)))).toContain(String(limit));
+  });
+
+  it('takes 24 rows and refuses 25, and takes a list of 16 items and refuses 17', () => {
+    expect(admitted({ title: 'T', rows: rows(24) }).rows).toHaveLength(24);
+    expect(refusedFor({ title: 'T', rows: rows(25) })).toBe('there are more than 24 rows');
+
+    const list = (count: number) => ({ title: 'T', rows: [{ label: 'L', value: Array.from({ length: count }, (_, index) => `i${String(index)}`) }] });
+    expect(admitted(list(16)).rows).toEqual([{ label: 'L', value: Array.from({ length: 16 }, (_, index) => `i${String(index)}`) }]);
+    expect(refusedFor(list(17))).toBe('the list of row 1 has more than 16 items');
+  });
+
+  it.each([
+    ['a record that is not an object', null, 'the record is not an object'],
+    ['a list for a record', [], 'the record is not an object'],
+    ['a title that is not text', { title: 3 }, 'the title is not text'],
+    ['a title that is nothing once cleaned', { title: ' \u200b ' }, 'the title is empty'],
+    ['rows that are not a list', { title: 'T', rows: 'none' }, 'the rows are not a list'],
+    ['a row that is not an object', { title: 'T', rows: ['none'] }, 'row 1 is not an object'],
+    ['a row with an empty label', { title: 'T', rows: [{ label: ' ', value: 'v' }] }, 'the label of row 1 is empty'],
+    ['a value that is not text', { title: 'T', rows: [{ label: 'L', value: 3 }] }, 'the value of row 1 is not text'],
+    ['an item that is not text', { title: 'T', rows: [{ label: 'L', value: [3] }] }, 'an item of row 1 is not text'],
+    ['a copy that is not a flag', { title: 'T', rows: [{ label: 'L', value: 'v', copy: 'yes' }] }, 'copy of row 1 is not true or false'],
+    ['an icon that is not text', { title: 'T', icon: 3 }, 'the icon is not text'],
+    ['a role the kit has not', { title: 'T', status: { role: 'fine', label: 'Fine' } }, 'the role of the status is not one of the kit\'s'],
+    ['a tone the kit has not', { title: 'T', notice: { tone: 'loud', message: 'M' } }, 'the tone of the notice is not one of the kit\'s'],
+    ['a notice with no message', { title: 'T', notice: { title: 'T' } }, 'the message of the notice is not text'],
+    ['a primary command with no function', { title: 'T', primary: { label: 'P' } }, 'the primary command has no onSelect'],
+    ['a disabled flag in place of a reason', { title: 'T', primary: { label: 'P', onSelect: () => undefined, disabled: true } }, 'the reason the primary command is disabled is not text'],
+    ['a menu with no key', { title: 'T', menu: { id: 'm' } }, 'the key of the menu is not text of 1 to 256 characters'],
+    ['an onClose that is not a function', { title: 'T', onClose: 'close' }, 'onClose is not a function'],
+  ])('refuses %s, naming it', (_name, given, problem) => {
+    expect(refusedFor(given)).toBe(problem);
+  });
+});

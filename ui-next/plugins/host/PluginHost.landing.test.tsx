@@ -203,8 +203,8 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       <button
         type="button"
         onClick={() => {
-          // Plugin code that is not typed as the contract asks: the host reads what it is given.
-          context.inspector?.show({ title: ' ' } as InspectRecordV1);
+          // A record the host does not admit: a title that is nothing once cleaned.
+          context.inspector?.show({ title: ' ' });
         }}
       >
         Inspect badly
@@ -856,7 +856,7 @@ describe('a custom page that shows a quick view', () => {
       expect(faces()).toHaveLength(2);
     });
     expect(screen.queryByRole('complementary')).toBeNull();
-    await user.click(screen.getAllByRole('tab')[0]!);
+    await user.click(screen.getAllByRole('tab')[0]);
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
     expect(screen.queryByRole('complementary')).toBeNull();
 
