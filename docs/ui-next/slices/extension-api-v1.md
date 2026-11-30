@@ -143,7 +143,7 @@ export { Detail as detail };
 
 | `kind` | `placement` | An offer supplies | Notes |
 |---|---|---|---|
-| `section` | `overview-section` | A feature returning `{ label, value }` | `utilizationV1` (`visuals/utilization@1`, facts `used` and `capacity` of one unit) is the one SDK-published protocol. `warmOnPage` is accepted and nothing reads it. |
+| `section` | `overview-section` | A feature returning `{ label, value }` | `utilizationV1` (`visuals/utilization@1`, facts `used` and `capacity` of one unit) is the one SDK-published protocol. |
 | `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view may declare a `read`. A `sidebar` point may declare facts and never a read. |
 

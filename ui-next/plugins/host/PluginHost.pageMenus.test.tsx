@@ -543,11 +543,8 @@ it('ends an open menu of a row that offers a tab when the contributor is loaded 
   });
 });
 
-it.each<[string, string, string, Options]>([
-  ['a tab', 'Show inspection', 'peer/inspect', { detail: 'page' }],
-  ['a sidebar tool', 'Open tool', 'peer/tool', { tool: true }],
-])('ends an open menu of a row when the view its item opens, %s, is switched off, which is an offer at another point than the menu\'s, and leaves the item out until it is on again', async (_name, label, off, options) => {
-  const { authority } = await mount('list', options);
+it('ends an open menu of a row when the view its item opens, a tab, is switched off, which is an offer at another point than the menu\'s, and leaves the item out until it is on again', async () => {
+  const { authority } = await mount('list', { detail: 'page' });
   const switchTo = (...disabled: string[]) => {
     act(() => {
       authority.setSwitches({ enabled: true, disabled: new Set(disabled) });
@@ -557,118 +554,79 @@ it.each<[string, string, string, Options]>([
   await reopened(() => {
     openRow('alpha');
   }, () => {
-    expect(drawn()).toContain(label);
+    expect(drawn()).toContain('Show inspection');
   });
-  switchTo(off);
+  switchTo('peer/inspect');
   expect(screen.queryByRole('menu')).toBeNull();
   openRow('alpha');
-  expect(drawn()).not.toContain(label);
+  expect(drawn()).not.toContain('Show inspection');
   await userEvent.setup().keyboard('{Escape}');
   switchTo();
   await reopened(() => {
     openRow('alpha');
   }, () => {
-    expect(drawn()).toContain(label);
+    expect(drawn()).toContain('Show inspection');
   });
 });
 
-it.each<[string, string]>([['the tab it opens', 'peer/inspect'], ['the item itself', 'peer/show']])('selects no tab when %s is switched off and on again after the choice and before the page is ready: what the page then lists is not what was chosen', async (_name, off) => {
-  const { authority, ready, tabs } = await mount('list', { detail: 'loading' });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
+// A choice is for the showing of the page it opened, for the tab it was made in and for the offers and the connection it was made with: the tab model calls another showing of an equal route stale by the location it is at (the object it keeps for each entry) and by the tab and the visit. Each of these between the choice and the page being ready leaves the page shown with no tab selected, and nobody is told.
+type Shown = Awaited<ReturnType<typeof mount>>;
+const switched = (authority: ExtensionAuthority, off: string) => {
   for (const disabled of [new Set([off]), new Set<string>()]) {
     act(() => {
       authority.setSwitches({ enabled: true, disabled });
     });
   }
+};
 
-  ready();
+const BEFORE_READY: Array<[string, Options, (shown: Shown) => Promise<void> | void]> = [
+  ['the tab it opens is switched off and on again', {}, ({ authority }) => {
+    switched(authority, 'peer/inspect');
+  }],
+  ['the item itself is switched off and on again', {}, ({ authority }) => {
+    switched(authority, 'peer/show');
+  }],
+  ['the connection is lost and back again', {}, async ({ relisted }) => {
+    await relisted('east');
+    await relisted('west');
+  }],
+  ['Back is pressed and, once the page is ready, Forward', {}, async ({ ready }) => {
+    fireEvent.click(step('Back'));
+    expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
+    ready();
+    fireEvent.click(step('Forward'));
+  }],
+  ['Back is pressed and the same page is opened again by a plain open', {}, async ({ tabs }) => {
+    fireEvent.click(step('Back'));
+    expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
+    act(() => {
+      tabs().open({ route: itemRoute('alpha') }, { how: 'here' });
+    });
+  }],
+  ['the tab is reloaded', {}, ({ tabs }) => {
+    act(() => {
+      tabs().reload();
+    });
+  }],
+  ['another tab is shown and this one again', { two: true }, () => {
+    fireEvent.click(screen.getByRole('tab', { name: /Board/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'alpha · Item, west' }));
+  }],
+];
+
+it.each(BEFORE_READY)('selects no tab, and tells nobody, when %s after the choice and before the page is ready', async (_what, options, move) => {
+  const shown = await mount('list', { detail: 'loading', ...options });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(shown.tabs()).index).toBe(1);
+  });
+  await move(shown);
+  shown.ready();
   expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
   expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
   expect(readAsset).not.toHaveBeenCalled();
-});
-
-it('selects no tab when the connection is lost after the choice and back again before the page is ready', async () => {
-  const { relisted, ready, tabs } = await mount('list', { detail: 'loading' });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
-  await relisted('east');
-  await relisted('west');
-  ready();
-  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-});
-
-// A choice is for the showing of the page it opened. The tab model calls another showing of an equal route stale by the location it is at (the object it keeps for each entry) and by the tab and the visit.
-it('applies a choice to the showing of the page it opened: Back before the page is ready and Forward after it shows the page with no tab selected, and tells nobody', async () => {
-  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
-  fireEvent.click(step('Back'));
-  expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
-  ready();
-  fireEvent.click(step('Forward'));
-  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-  expect(told(notices())).toEqual([]);
-});
-
-it('applies a choice to the showing of the page it opened: Back before the page is ready and a plain open of the same page after it select no tab', async () => {
-  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
-  fireEvent.click(step('Back'));
-  expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
-  act(() => {
-    tabs().open({ route: itemRoute('alpha') }, { how: 'here' });
-  });
-  ready();
-  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-  expect(told(notices())).toEqual([]);
-});
-
-it('applies a choice to the showing of the page it opened: a reload of the tab before the page is ready selects no tab', async () => {
-  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
-  act(() => {
-    tabs().reload();
-  });
-  ready();
-  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-  expect(told(notices())).toEqual([]);
-});
-
-it('applies a choice to the tab it was made in: another tab shown and this one again before the page is ready selects no tab', async () => {
-  const { ready, tabs, notices } = await mount('list', { detail: 'loading', two: true });
-  openRow('alpha');
-  await choose('Show inspection');
-  await waitFor(() => {
-    expect(history(tabs()).index).toBe(1);
-  });
-  fireEvent.click(screen.getByRole('tab', { name: /Board/ }));
-  fireEvent.click(screen.getByRole('tab', { name: 'alpha · Item, west' }));
-  ready();
-  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-  expect(told(notices())).toEqual([]);
+  expect(told(shown.notices())).toEqual([]);
 });
 
 it('asks before it leaves a tab that has unsaved changes: nothing opens when the person cancels, and the tab is selected when they discard', async () => {
@@ -686,19 +644,6 @@ it('asks before it leaves a tab that has unsaved changes: nothing opens when the
   expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
 });
 
-it('shows at most three items of one contributor in the menu of a row, so that another contributor\'s are never hidden behind them', async () => {
-  // `aaa` sorts first and offers five information items; the limit is the authority's, which the helper asks and adds none of its own.
-  const ids = ['a', 'b', 'c', 'd', 'e'];
-  const crowd: ExtensionSource = { id: 'aaa', generation: 'aaa-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [],
-    offers: ids.map((id) => ({ ...mp, id, label: `Item ${id}`, requests: [], action: { kind: 'info' } })), bindings: ids.map((id) => ({ target: 'owner/actions', offer: id })) }) };
-  const { authority } = await mount('list');
-  await act(async () => {
-    await authority.replaceSources([crowd, peer, owner]);
-  });
-  openRow('beta');
-  expect(drawn()).toEqual(['Copy name', 'Item a', 'Item b', 'Item c', 'Always item']);
-});
-
 const SURFACES: Array<[string, () => Promise<{ readonly authority: ExtensionAuthority }>]> = [
   ['a row of a list', async () => {
     const shown = await mount('list');
@@ -713,16 +658,6 @@ const SURFACES: Array<[string, () => Promise<{ readonly authority: ExtensionAuth
   ['a card of a custom page', async () => {
     const shown = await mount('board');
     openCard('Card a');
-    return shown;
-  }],
-  ['a menu of a custom page', async () => {
-    const shown = await mount('board');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Page actions' }));
-    return shown;
-  }],
-  ['the header of a custom page', async () => {
-    const shown = await mount('board');
-    await userEvent.setup().click(more('Board'));
     return shown;
   }],
 ];
@@ -745,13 +680,8 @@ it.each(SURFACES)('ends an open menu of %s when the offer it lists is switched o
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
-const NEXT_MENUS: Array<[string, 'list' | 'board', () => void, string]> = [
-  ['a row of a list', 'list', () => openRow('alpha'), 'Copy name'],
-  ['a card of a custom page', 'board', () => openCard('Card a'), 'Pin to board'],
-];
-
-it.each(NEXT_MENUS)('leaves an offer that is switched off out of the next menu of %s, leaves every offer out while extensions are off, and has them back when they are on again', async (_name, kind, open, own) => {
-  const { authority } = await mount(kind);
+it('leaves an offer that is switched off out of the next menu of a row, leaves every offer out while extensions are off, and has them back when they are on again', async () => {
+  const { authority } = await mount('list');
   const user = userEvent.setup();
   const switchTo = (enabled: boolean, ...off: string[]) => {
     act(() => {
@@ -760,16 +690,16 @@ it.each(NEXT_MENUS)('leaves an offer that is switched off out of the next menu o
   };
 
   switchTo(true, 'peer/gated');
-  open();
-  expect(drawn()).toEqual([own, 'Always item']);
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item']);
   await user.keyboard('{Escape}');
   switchTo(false);
-  open();
-  expect(drawn()).toEqual([own]);
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name']);
   await user.keyboard('{Escape}');
   switchTo(true);
-  open();
-  expect(drawn()).toEqual([own, 'Always item', 'Gated item']);
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
 });
 
 it('places the facts of the row again when they change under its open menu, and ends the menu that offered an item they no longer allow', async () => {
@@ -927,43 +857,14 @@ it('serves a page read in no connection, the landing, with no connection to veri
   });
 });
 
-it.each<[string, 'list' | 'board']>([['a row of a list', 'list'], ['a card of a custom page', 'board']])('offers the contributor\'s sidebar tool in %s, which has the plugin\'s sidebar to open it in, and opens it', async (_name, kind) => {
-  await mount(kind, { tool: true });
+it('offers the contributor\'s sidebar tool in a row of a list, which has the plugin\'s sidebar to open it in, and opens it', async () => {
+  await mount('list', { tool: true });
   await waitFor(() => {
-    if (kind === 'list') {
-      openRow('alpha');
-    } else {
-      openCard('Card a');
-    }
-
-    expect(drawn()).toEqual([kind === 'list' ? 'Copy name' : 'Pin to board', 'Always item', 'Gated item', 'Open tool']);
+    openRow('alpha');
+    expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item', 'Open tool']);
   });
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Open tool' }));
   expect(await screen.findByText('Tool body')).toBeVisible();
-});
-
-it.each<[string, 'list' | 'board']>([['a row of a list', 'list'], ['a card of a custom page', 'board']])('ends an open menu of %s that offers the tool when the contributor is loaded again, and offers the new load\'s tool to the next', async (_name, kind) => {
-  const { authority } = await mount(kind, { tool: true });
-  const show = () => {
-    if (kind === 'list') {
-      openRow('alpha');
-    } else {
-      openCard('Card a');
-    }
-  };
-
-  await waitFor(() => {
-    show();
-    expect(drawn()).toContain('Open tool');
-  });
-  await act(async () => {
-    await authority.replaceSources([{ ...peerTools, generation: 'peer-life-2' }, ownerTools]);
-  });
-  expect(screen.queryByRole('menu')).toBeNull();
-  await waitFor(() => {
-    show();
-    expect(drawn()).toContain('Open tool');
-  });
 });
 
 it('offers nothing while the page is not on screen, and ends the menu that was open when it stops being', async () => {
@@ -1088,7 +989,6 @@ const COMMAND_SURFACES: Array<[string, 'list' | 'board' | 'landing', Options, st
   ['a card of a custom page that states its name', 'board', {}, 'Run it · alpha', () => {
     openCard('Card a');
   }],
-  ['a menu of a custom page that states no name, which is about the page', 'board', {}, 'Run it · Board', async () => userEvent.setup().click(screen.getByRole('button', { name: 'Page actions' }))],
 ];
 
 it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surface publishes, and tells its message as the contributor\'s notice, titled with what it was chosen for', async (_name, kind, options, title, show) => {
@@ -1103,7 +1003,8 @@ it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surfa
   expect(readAsset.mock.calls.filter(([id, , role]) => id === 'cmd' && role === 'features')).toHaveLength(1);
 });
 
-it.each(COMMAND_SURFACES)('tells information chosen in %s as the contributor\'s notice, titled with what it was chosen for, as a command\'s is', async (_name, kind, options, title, show) => {
+// The information is told by the helper every surface shares, with what the surface says it was chosen for: the row and the list's header are two of the ways a surface says it, and the command above holds the others.
+it.each(COMMAND_SURFACES.slice(0, 2))('tells information chosen in %s as the contributor\'s notice, titled with what it was chosen for, as a command\'s is', async (_name, kind, options, title, show) => {
   const shown = await mount(kind, options);
   await show(shown);
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Always item' }));

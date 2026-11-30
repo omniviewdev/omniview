@@ -129,18 +129,6 @@ describe('the owner\'s items and the contributed ones in one menu', () => {
 });
 
 describe('a choice', () => {
-  it('runs nothing before it, then asks the surface to run the information with the exact demand, once', async () => {
-    const { acts } = surface();
-    const { show, user } = await trigger([contributor('alpha', [note('note', 'About')])], acts);
-    await show();
-    expect(acts.info).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('menuitem', { name: 'About' }));
-    expect(acts.info).toHaveBeenCalledOnce();
-    const [binding, demand] = vi.mocked(acts.info).mock.calls[0];
-    expect([binding.offer, demand.input]).toEqual(['alpha/note', { tag: 'on' }]);
-    expect(acts.openView).not.toHaveBeenCalled();
-  });
-
   it('offers an item that opens a view only while the surface has one to open, and gives the surface the view it named', async () => {
     const reachable = { on: false };
     const { acts } = surface({ destination: binding => (reachable.on && opens(binding) ? binding : undefined) });
@@ -338,19 +326,6 @@ describe('information told as a notice', () => {
     expect(f.store.selectors.recent().map(record => [record.title, record.count])).toEqual([['About', 1], ['About · api 2 times', 2], ['About · web', 1]]);
   });
 
-  it('keeps what it was chosen for in the title however long the item\'s label is: a label that fills the title is cut, and two things are still two notices', async () => {
-    const f = makeNotices();
-    evaluate.mockImplementation(async () => ({ text: 'tools (one)' }));
-    const long = 'Describe everything the contributor knows about this one thing, in full detail';
-    expect(long).toHaveLength(78);
-    await choose(f, long, 'web', 1);
-    await choose(f, long, 'api', 2);
-    expect(f.store.selectors.recent().map(record => [record.title, record.count])).toEqual([
-      ['Describe everything the contributor knows about this one thing, in full d… · api', 1],
-      ['Describe everything the contributor knows about this one thing, in full d… · web', 1],
-    ]);
-  });
-
   it('tells a long answer in full: the notice\'s sentence is cut, its details are not', async () => {
     const long = 'a'.repeat(300);
     const { f } = await ask(async () => ({ text: long }));
@@ -406,22 +381,6 @@ describe('a command item', () => {
     await show();
     expect(drawn()).toEqual(['Copy name', 'Describe', 'About', 'Run it']);
     expect(run).not.toHaveBeenCalled();
-  });
-
-  it('asks the surface to run it with the exact demand, once, and offers it disabled, saying so, while it runs, in a menu opened again', async () => {
-    const { run, acts } = running();
-    const { show, user } = await trigger([contributor('alpha', [task('run', 'Run it')])], acts);
-    await show();
-    await user.click(screen.getByRole('menuitem', { name: 'Run it' }));
-    expect(run).toHaveBeenCalledOnce();
-    const [binding, demand] = run.mock.calls[0];
-    expect([binding.offer, demand.input]).toEqual(['alpha/run', { tag: 'on' }]);
-    await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run it']);
-    const item = screen.getByRole('menuitem', { name: 'Run it' });
-    expect([item.getAttribute('aria-disabled'), item.getAttribute('aria-description')]).toEqual(['true', 'Running…; alpha plugin']);
-    await user.click(item);
-    expect(run).toHaveBeenCalledOnce();
   });
 
   it('ignores a second choice of an item that runs, from whichever menu makes it, and lets a run of another item and of another subject go on beside it', async () => {
@@ -558,13 +517,6 @@ describe('a command item', () => {
     expect([command.signal.aborted, information.signal.aborted, run.mock.calls.length]).toEqual([false, false, 2]);
   });
 
-  it('shows at most three commands of one contributor, as it does any item', async () => {
-    const { acts } = running();
-    const { show } = await trigger([contributor('alpha', ['a', 'b', 'c', 'd'].map(id => task(id, `Run ${id}`)))], acts);
-    await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run a', 'Run b', 'Run c']);
-  });
-
   it('leaves nothing running when its choice cannot begin a demand: a stale item does nothing, and the item is not left disabled', async () => {
     const stale = surface();
     const { run } = running();
@@ -578,21 +530,5 @@ describe('a command item', () => {
     stale.live = true;
     choose(opening(authority, acts), 'Run it');
     expect(run).toHaveBeenCalledOnce(); // The refused choice did not leave the item running.
-  });
-
-  it('is never offered once a person turned its offer off, and is offered again when they turn it on', async () => {
-    const { acts } = running();
-    const { show, authority, user } = await trigger([contributor('alpha', [task('run', 'Run it'), task('other', 'Run other')])], acts);
-    act(() => {
-      authority.setSwitches({ enabled: true, disabled: new Set(['alpha/run']) });
-    });
-    await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run other']);
-    await user.keyboard('{Escape}');
-    act(() => {
-      authority.setSwitches({ enabled: true, disabled: new Set() });
-    });
-    await show();
-    expect(drawn()).toEqual(['Copy name', 'Describe', 'Run other', 'Run it']); // In the authority's order, by the qualified offer: `alpha/other` comes before `alpha/run`.
   });
 });

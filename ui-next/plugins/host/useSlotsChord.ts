@@ -9,7 +9,7 @@ export type SlotsChordGuards = {
 };
 
 /**
- * The slot overlay's chord, on the window for as long as the host is mounted (EX5b, RT: `Mod+Shift+E`): Command Shift E on a Mac and Control Shift E elsewhere turn the overlay on or off from anywhere, a text field included, and the key is the overlay's alone. A key held down repeats, and a
+ * The slot overlay's chord, on the window for as long as the host is mounted (EX5b; `extension-runtime-v1.md`, "Extensions page, slot overlay and Plugins card": `Mod+Shift+E`): Command Shift E on a Mac and Control Shift E elsewhere turn the overlay on or off from anywhere, a text field included, and the key is the overlay's alone. A key held down repeats, and a
  * toggle that followed it would undo itself, so only its first press counts; a modal that owns the window keeps the key from the page behind it, and the key is left to whatever is asked then. What the chord comes to is said. The listener is in the capture phase on the window so it sees the
  * key first. It is the one thing the overlay holds while it is off.
  */

@@ -33,7 +33,7 @@ describe('extension manifest decoder', () => {
     const emptyView = { kind: 'view', protocol: 'owner/empty@1', fields: {} };
     const data = {
       points: [
-        tab, menuPoint, { ...factPoint, warmOnPage: 'Overview.1' },
+        tab, menuPoint, factPoint,
         { ...factPoint, ...section, id: 'another', contract: { ...locator, export: 'another' } },
         { ...tab, ...emptyView, id: 'empty', read: undefined, optional: undefined, placement: 'sidebar', contract: { ...locator, export: 'empty' } },
       ],
@@ -126,10 +126,10 @@ describe('bounded duplicate-aware JSON', () => {
 describe('closed wire vocabulary', () => {
   it.each([
     ['point ID', { ...tab, id: 'owner/other' }], ['unsafe ID', { ...tab, id: 'constructor' }], ['foreign kind', { ...tab, kind: 'page' }],
-    ['non-ASCII ID', { ...tab, id: 'détail' }], ['long ID', { ...tab, id: 'a'.repeat(129) }], ['invalid page key', { ...factPoint, warmOnPage: '../home' }],
+    ['non-ASCII ID', { ...tab, id: 'détail' }], ['long ID', { ...tab, id: 'a'.repeat(129) }],
     ['blank label', { ...tab, label: ' \t\n' }], ['long label', { ...tab, label: '😀'.repeat(128) + 'a' }],
     ['foreign member', { ...tab, load: 'file.js' }], ['incompatible placement', { ...menuPoint, placement: 'detail-tab' }],
-    ['implicit placement', { ...tab, placement: undefined }], ['view hint', { ...tab, warmOnPage: 'home' }],
+    ['implicit placement', { ...tab, placement: undefined }], ['the warmOnPage hint, which no point has', { ...factPoint, warmOnPage: 'overview' }],
     ['sidebar read', { ...tab, placement: 'sidebar', fields: {}, optional: undefined }], ['list in a read row', { ...tab, read: { ...view.read, row: { rank: 'list' } } }],
     ['list in a section schema', { ...factPoint, protocol: 'owner/fact@1', fields: {}, schema: { label: 'list', value: 'string' } }],
     ['incomplete private definition', { ...tab, fields: undefined }], ['unsupported type tag', { ...tab, fields: { value: 'boolean' } }],

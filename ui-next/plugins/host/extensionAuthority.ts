@@ -202,7 +202,7 @@ const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
 const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), limited: new Set() };
 const SURFACE_LIMIT = { 'overview-section': 4, 'detail-tab': 4, 'context-menu': 12, sidebar: 16 } as const;
 /**
- * What one contributor can place at one point, so that no plugin hides another's offers behind its own or fills a surface (RT, "Visible fan-out"): its first `EDGE_WINDOW` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions
+ * What one contributor can place at one point, so that no plugin hides another's offers behind its own or fills a surface (`extension-runtime-v1.md`, "Bounds", "Visible fan-out"): its first `EDGE_WINDOW` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions
  * hold, and that a menu's destination screen allows, a placement shows at most `SOURCE_LIMIT` of its kind. The limit comes after the conditions, so an offer that does not apply to what the person is looking at takes no place.
  */
 export const SOURCE_LIMIT = { 'overview-section': 3, 'detail-tab': 3, 'context-menu': 3, sidebar: 8 } as const;

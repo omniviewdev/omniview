@@ -28,7 +28,7 @@ export type Protocol = typeof utilizationV1 | (Definition & { readonly id: strin
 type Kind = Protocol['kind'];
 type ProtocolOf<K extends Kind> = Extract<Protocol, { readonly kind: K }>;
 type Placements = {
-  section: { readonly placement: 'overview-section'; readonly warmOnPage?: string };
+  section: { readonly placement: 'overview-section' };
   menu: { readonly placement: 'context-menu' };
   view: { readonly placement: 'detail-tab' | 'sidebar' };
 };
@@ -203,8 +203,9 @@ export type OfferResult<O extends Offer> = O extends { readonly protocol: { read
 type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } } ? S : never;
 /**
  * What the host hands a command besides the facts of the point. It is all a command can do to the window: the owner's page, credentials and connection are not here, and what a command reads of its own plugin it reads through `@omniviewdev/runtime/ui/v1`.
- * `signal` aborts when the host gives up the run (its contributor was reloaded or removed, the page it was chosen in is no longer on screen, the owner's facts changed, or 60 s passed). `openPage` opens the contributor's OWN page in a new tab that does not
- * take the focus, so that a command which answers some time after it was chosen never takes the person off the page it was chosen in (`connection` is the connection it is read in), and throws when the contributor has no such page. `copyText` puts at most 64 KiB on the clipboard.
+ * `signal` aborts when the host stops the run: its contributor's load ends (it was reloaded or removed, or the window is going), its offer or every offer is turned off, the window's connection to the host is lost, or 60 s pass. Once the run has started, leaving the page it was chosen in,
+ * another tab, a closed menu and a change of the facts, even of the fact that gates the command's own offer, do not end it, and what it came to is told wherever the person is by then. `openPage` opens the contributor's OWN page in a new tab that does not
+ * take the focus, so that a command which answers some time after it was chosen never takes the person off the page it was chosen in (`connection` is the connection it is read in; at most 8 pages for a run), and throws when the contributor has no such page. `copyText` puts at most 64 KiB on the clipboard, once for a run.
  */
 export type CommandContextV1 = {
   readonly signal: Signal;

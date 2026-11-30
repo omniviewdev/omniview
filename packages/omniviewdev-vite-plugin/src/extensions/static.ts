@@ -11,7 +11,7 @@ const builders = { defineRead: sdk.defineRead, defineProtocol: sdk.defineProtoco
 const arity = { defineRead: 2, defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, definePlugin: 1 };
 const optionKeys = {
   defineRead: ['row'], defineProtocol: ['kind', 'fields', 'optional', 'schema', 'read'],
-  definePoint: ['label', 'placement', 'warmOnPage'], definePlugin: ['id', 'points', 'offers'],
+  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'],
   defineOffer: ['label', 'requests', 'targets'], defineMenuOffer: ['label', 'requests', 'targets', 'action'],
   defineViewOffer: ['label', 'requests', 'targets', 'requestRead'],
 };

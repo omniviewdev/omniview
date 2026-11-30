@@ -19,7 +19,7 @@ const read = defineRead('owner/neighbors@1', { row: { name: 'string', weight: 'n
 const neighbors = definePoint('owner', 'neighbors', defineProtocol('owner/neighbors@1', { kind: 'view', fields: {}, read }), {
   placement: 'detail-tab', label: 'Neighbors',
 });
-const section = definePoint('owner', 'usage', utilizationV1, { placement: 'overview-section', label: 'Usage', warmOnPage: 'overview' });
+const section = definePoint('owner', 'usage', utilizationV1, { placement: 'overview-section', label: 'Usage' });
 const privateFact = defineProtocol('owner/fact@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' } });
 const privateSection = definePoint('owner', 'fact', privateFact, { placement: 'overview-section', label: 'Fact' });
 // Facts that are lists of strings, on every kind of point: a tab, a menu, a section and a sidebar, which may publish facts but never a read.
@@ -150,7 +150,7 @@ export function erased(point: PointRef) {
   return tabOutlet(point, {});
 }
 
-const extraDefinition = { kind: 'menu', fields: {}, warmOnPage: 'overview' } as const;
+const extraDefinition = { kind: 'menu', fields: {}, hint: 'overview' } as const;
 // @ts-expect-error Definitions are closed even through a variable.
 defineProtocol('owner/extra@1', extraDefinition);
 const openMap: Readonly<Record<string, 'string'>> = { name: 'string' };
@@ -183,9 +183,9 @@ definePoint('owner', 'fact-sidebar', tabs.protocol, { placement: 'sidebar', labe
 defineRead('owner/list-row@1', { row: { tags: 'list' } });
 // @ts-expect-error Sidebar views cannot have related reads.
 definePoint('owner', 'read-sidebar', neighbors.protocol, { placement: 'sidebar', label: 'Tools' });
-const extraPointOpts = { placement: 'detail-tab', label: 'Tabs', warmOnPage: 'overview' } as const;
-// @ts-expect-error A warm hint is section-only, even via a variable.
-definePoint('owner', 'warm-tab', tabs.protocol, extraPointOpts);
+const extraPointOpts = { placement: 'detail-tab', label: 'Tabs', hint: 'overview' } as const;
+// @ts-expect-error Point options are closed, even via a variable.
+definePoint('owner', 'extra-tab', tabs.protocol, extraPointOpts);
 
 const viewOpts = { label: 'View', requests: ['kind'], targets: [tabs] } as const;
 // @ts-expect-error Offers use the builder for their protocol's kind.

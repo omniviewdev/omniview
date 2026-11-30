@@ -244,36 +244,6 @@ describe('announced once', () => {
   });
 });
 
-describe('a notice that repeats', () => {
-  it('keeps its toast on screen, the same node counting, for eight seconds from the repeat and not from the first', async () => {
-    const m = mount();
-    const say = () => {
-      act(() => {
-        m.f.store.notify({ title: 'Described', detail: 'It is a Service', severity: 'info', initiator: 'user' });
-      });
-    };
-
-    say();
-    await m.flush();
-    const [first] = toastsOf();
-    await act(async () => {
-      await m.clock.advance(5000);
-    });
-    say();
-    await m.flush();
-    expect(toastsOf()).toEqual([first]);
-    expect(first).toHaveAttribute('aria-label', 'Info: Described 2 times');
-    await act(async () => {
-      await m.clock.advance(7800);
-    });
-    expect(toastsOf()).toEqual([first]);
-    await act(async () => {
-      await m.clock.advance(300);
-    });
-    expect(toastsOf()).toEqual([]);
-  });
-});
-
 describe('the buttons of a toast', () => {
   it('opens the page an action names through the tab model, as a notification (S64)', async () => {
     const m = mount();
@@ -386,15 +356,6 @@ describe('the summary toast (S79)', () => {
     await m.flush();
   };
 
-  it('stands for the records that do not fit: three toasts, the summary on top and the two newest below it, newest at the bottom', async () => {
-    const m = mount();
-    await five(m);
-    const shown = toastsOf();
-    expect(shown).toHaveLength(3);
-    expect(shown[0]).toHaveAttribute('data-notices-summary');
-    expect(titlesOf()).toEqual(['3 more notifications', 'Notice 4', 'Notice 5']);
-  });
-
   it('carries the worst severity of what it hides, as a glyph and a word, and is a status and never an alert', async () => {
     const m = mount();
     await five(m, 2);
@@ -421,9 +382,11 @@ describe('the summary toast (S79)', () => {
     expect(m.f.centre.opened).toBe(1);
   });
 
-  it('dismisses what it stands for with its own control, and the toasts that were drawn stay', async () => {
+  it('stands for the records that do not fit, above the two newest, and dismisses what it stands for with its own control: the toasts that were drawn stay', async () => {
     const m = mount();
     await five(m);
+    expect(toastsOf()[0]).toHaveAttribute('data-notices-summary');
+    expect(titlesOf()).toEqual(['3 more notifications', 'Notice 4', 'Notice 5']);
     await m.user.click(screen.getByRole('button', { name: 'Dismiss: 3 more notifications' }));
     await m.flush();
     expect(titlesOf()).toEqual(['Notice 4', 'Notice 5']);

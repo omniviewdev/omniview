@@ -57,7 +57,7 @@ export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/
 const related = defineRead('${OWNER}/edges@1', {row: {name: 'string'}});
 export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload, read: related}), {
   label: 'Detail tabs', placement: 'detail-tab' });
-export const cpu = definePoint('${OWNER}', 'cpu', utilizationV1, {label: 'CPU', placement: 'overview-section', warmOnPage: 'overview'});
+export const cpu = definePoint('${OWNER}', 'cpu', utilizationV1, {label: 'CPU', placement: 'overview-section'});
 export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}/legacy@1', { kind: 'section',
   fields: { used: 'number'${legacy === 'widened' ? ", unit: 'string'" : ''} }, schema: { label: 'string', value: 'string' } }), {
   label: 'Legacy', placement: 'overview-section' });

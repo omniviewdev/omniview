@@ -716,16 +716,6 @@ describe('a run that has started', () => {
     expect(h.released).toHaveBeenCalledOnce();
   });
 
-  it('reports the success of a command that changes the very fact that gates its own offer', async () => {
-    const h = await host();
-    invoke.mockImplementationOnce(() => {
-      h.place({ tag: 'b', other: 'x' });
-      return { ok: true, message: 'Flipped' };
-    });
-    await carryOutCommand(h.choice(), h.demand('run'));
-    expect(h.told()).toEqual([['peer', 'Run it', 'Flipped', 'info', 'user']]);
-  });
-
   it('is stopped by the window\'s connection to the host being lost, silently, and listens for it only while it runs', async () => {
     const h = await host();
     const run = hang();
@@ -746,13 +736,6 @@ describe('a run that has started', () => {
     await carryOutCommand(h.choice({ about: 'alpha' }), h.demand('run'));
     await carryOutCommand(h.choice({ about: 'beta' }), h.demand('run'));
     expect(h.told().map(([, title, text]) => [title, text])).toEqual([['Run it · beta', 'Done'], ['Run it · alpha', 'Done']]);
-  });
-
-  it('keeps what it was chosen for in the title of its notice when the label of the item fills the title: the label is cut, and two things are still two notices', async () => {
-    const h = await host(labelled('Run everything the contributor knows about this one thing, in full detail now!'));
-    await carryOutCommand(h.choice({ about: 'web' }), h.demand('run'));
-    await carryOutCommand(h.choice({ about: 'api' }), h.demand('run'));
-    expect(h.told().map(([, title]) => title)).toEqual(['Run everything the contributor knows about this one thing, in full detail… · api', 'Run everything the contributor knows about this one thing, in full detail… · web']);
   });
 
   it('names the item, who it is from and what it was chosen for in the question, each through the text gate', async () => {

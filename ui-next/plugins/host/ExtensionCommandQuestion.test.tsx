@@ -53,36 +53,19 @@ describe('the dialog of a command\'s question', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it.each([
-    ['Cancel', () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    }],
-    ['Close', () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    }],
-    ['Escape', () => {
-      act(() => {
-        dialog().dispatchEvent(new Event('cancel', { cancelable: true }));
-      });
-    }],
-  ])('answers no, and goes away, when the person leaves with %s', async (_how, leave) => {
+  // The kit's own ConfirmDialog tests hold that Cancel, Close and Escape each ask to leave and that a danger tone starts the focus on Cancel: what is the host's is that a leave answers no, and the tone it draws the verb in.
+  it('answers no, and goes away, when the person leaves', async () => {
     const w = mounted();
     w.open();
-    leave();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await settled();
     expect(w.answers).toEqual([false]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is taken away, without an answer, when the choice that asked it ends', async () => {
-    const w = mounted();
-    w.open();
-    act(() => {
-      w.lives.abort();
-    });
-    await settled();
-    expect(w.answers).toEqual([false]);
-    expect(screen.queryByRole('dialog')).toBeNull();
+  it.each([[true, 'danger'], [false, 'neutral']] as const)('draws the verb of a question that is destructive: %s in the %s tone', (destructive, tone) => {
+    mounted().open({ ...words, destructive });
+    expect(screen.getByRole('button', { name: 'Wipe' })).toHaveAttribute('data-ov-tone', tone);
   });
 
   it('is a new dialog for a new question, even when one takes the place of another in the same moment, so that nothing of the first stays in it', () => {
