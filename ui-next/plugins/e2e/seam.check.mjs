@@ -208,6 +208,8 @@
 //      The owner's lobby, a custom page read in no connection, has the three open verbs of a page (LH1): "Settings" opens Settings on the owner's own page (its process declares one setting), "Open page" opens the owner's `note` page with its parameter in the tab on screen, and "New window" says the host's sentence in a browser, which has one window, and opens no tab. Server mode only: the native Settings window and a new window are not run.
 //      The owner's own SAVED DATA (LH2, step 9; the fixture's `LobbyPresses`): the owner's lobby counts its presses in a key of its own store through `pluginData` of the curated runtime entry. A press says 1, a page that is loaded again says 1 (the host holds the count, the page does not), and a second window, a second page of the host opened afterwards and
 //      never loaded again, says 2 after a press in the first: the host told every window `plugin/data/changed` and the second window read the key again. The contributor's copy of the entry has no such name (the unit test of `extensionRuntime.ts` holds it). Controls: `presses-saved`, `presses-kept`, `presses-follow`, each hiding the readout of the window it reads.
+//      The owner's lobby also shows a QUICK VIEW (LH4c; the fixture's `Lobby`, `context.inspector.show`): "Inspect" draws a record in the window's right region, beside the page (the region named by the record's title: its heading, three rows with a Copy control named for the second, the primary command and More actions), the primary runs the page's own callback, More actions is the lobby's own menu with the contributor's
+//      information item after it, "Inspect another" replaces the record in place (the same region, the focus where it was), Escape inside the region closes it and calls the record's `onClose` and the focus returns to the control, and a page that goes to another page of the plugin drops it. Controls: `inspect-shows`, `inspect-beside`, `inspect-primary`, `inspect-menu`, `inspect-replaces`, `inspect-focus-stays`, `inspect-closes`, `inspect-returns`, `inspect-dropped`.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -552,6 +554,15 @@ const EXTENSIONS_CONTROLS = {
   'lobby-settings': /Settings pressed on the owner's lobby, a page read in no connection, opens on the owner's own page: the page the sheet marks as current and the one it shows, and no other/,
   'lobby-open-page': /Open page pressed on the owner's lobby opens the owner's note page with its parameter in the tab on screen, as a link would/,
   'lobby-new-window': /New window pressed on the owner's lobby says the host's sentence in a browser, which has one window, and opens no tab/,
+  'inspect-shows': /Inspect pressed on the owner's lobby shows a quick view: the region named by the record's title/,
+  'inspect-beside': /the quick view is drawn beside the page, at its right, 360 px wide, and not over it/,
+  'inspect-primary': /the quick view's primary command runs the page's own callback when the person presses it/,
+  'inspect-menu': /More actions in the quick view opens the lobby's own menu, and the contributor's information item after it/,
+  'inspect-replaces': /Inspect another replaces the record in place: the same region/,
+  'inspect-focus-stays': /a record replaced in place takes no focus: it stays on the control that was pressed/,
+  'inspect-closes': /Escape inside the quick view closes it and calls the record's own onClose/,
+  'inspect-returns': /the focus returns from the closed quick view to the control that opened it/,
+  'inspect-dropped': /the quick view is dropped when the page goes to another page of the plugin, and does not come back with the page/,
   'own-backend': /the contributor's tab lists the connections of its own backend and not the owner's/,
   'owner-named': /a call that names the owner's plugin is made as the contributor all the same/,
   'owner-connection': /the owner's connection, asked of the owner's plugin, is asked of the contributor's own backend/,
@@ -15811,6 +15822,151 @@ async function checkExtensions(browser, engine, binary, work) {
         `${engine}: New window pressed on the owner's lobby says the host's sentence in a browser, which has one window, and opens no tab`,
       ),
     );
+    // THE QUICK VIEW OF THE LOBBY (LH4c): the lobby's "Inspect" gives `context.inspector` a record and the host draws it in the window's right region, beside the page, on the kit's panel: the region is named by the record's title, and the page's own callbacks (the primary command, `onClose`) are
+    // told through a line the lobby draws. "Inspect another" replaces the record IN PLACE (the same region element, the focus where it was), "More actions" is the lobby's own menu with the contributor's information item after it, Escape inside the region closes it and calls `onClose` and the focus returns to
+    // the control that opened it, and a page that goes to another page of the plugin drops it. The keyboard opens it (the focus is on the control, which is what the region remembers); the surface is a browser, and the native window is NOT run.
+    const quickView = (title) => page.getByRole('complementary', { name: title, exact: true });
+    const quickRegions = async () => page.getByRole('complementary').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+    const inspectedSays = page.locator('main [data-lobby-part="inspected"]:visible');
+    /** What has the focus, by the name a person hears: the label of a region, else the text of a control. */
+    const focusedOn = async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? null);
+    /** The facts of a quick view as the panel draws them: each row's label and its value, which is the list of the chips for a list. */
+    const quickFacts = async (region) => region.locator('[data-ov-part="row"]').evaluateAll((rows) => rows.map((row) => [row.querySelector('dt')?.textContent ?? '', row.querySelector('dd li') === null ? (row.querySelector('dd')?.textContent ?? '') : [...row.querySelectorAll('dd li')].map((item) => item.textContent ?? '')]));
+    /** A perturbation that moves the focus to `locator`, and its undo, which gives it back to the element that had it when the control found it. */
+    const focusing = (locator) => {
+      let was;
+      return {
+        perturb: async () => {
+          was = await page.evaluateHandle(() => document.activeElement);
+          await locator.focus();
+        },
+        undo: async () => was.evaluate((node) => node.focus()),
+      };
+    };
+    await lobbyVerb('Inspect').focus();
+    await page.keyboard.press('Enter');
+    await quickView('Widget alpha').waitFor({ timeout: 30_000 });
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-quick-view-${engine}.png`) });
+    const alphaButton = hiding(quickView('Widget alpha').getByRole('button', { name: 'Open widget', exact: true }));
+    await asserting(
+      'inspect-shows',
+      alphaButton.perturb,
+      alphaButton.undo,
+      async () => {
+        const region = quickView('Widget alpha');
+        assert.deepEqual(
+          {
+            regions: await quickRegions(),
+            heading: await region.getByRole('heading', { level: 2 }).allTextContents(),
+            facts: await quickFacts(region),
+            buttons: await region.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? node.textContent?.trim())),
+          },
+          {
+            regions: ['Widget alpha'],
+            heading: ['Widget alpha'],
+            facts: [['Kind', 'Widget'], ['ID', 'widget-alpha'], ['Tags', ['alpha', 'lobby']]],
+            buttons: ['Close', 'Copy ID', 'Open widget', 'More actions'],
+          },
+          `${engine}: Inspect pressed on the owner's lobby shows a quick view: the region named by the record's title, its heading, its three rows (the second with a Copy control named for its label), and the primary command and More actions`,
+        );
+      },
+    );
+    const alphaPlace = marking(quickView('Widget alpha'), 'style', 'position: fixed; left: 0; top: 0');
+    await asserting(
+      'inspect-beside',
+      alphaPlace.perturb,
+      alphaPlace.undo,
+      async () => {
+        const box = await quickView('Widget alpha').boundingBox();
+        const island = await page.locator('main[data-shell-region="island"]').boundingBox();
+        assert.deepEqual({ beside: box.x >= island.x + island.width - 1, width: Math.round(box.width) }, { beside: true, width: 360 }, `${engine}: the quick view is drawn beside the page, at its right, 360 px wide, and not over it`);
+      },
+    );
+    await quickView('Widget alpha').getByRole('button', { name: 'Open widget', exact: true }).click();
+    await waitUntil('the lobby to say what the primary command did', async () => (await inspectedSays.count()) === 1, 30_000);
+    const inspectedOff = marking(inspectedSays, 'data-lobby-part', 'inspected-off');
+    await asserting(
+      'inspect-primary',
+      inspectedOff.perturb,
+      inspectedOff.undo,
+      async () => assert.deepEqual(await inspectedSays.allTextContents(), ['Opened alpha'], `${engine}: the quick view's primary command runs the page's own callback when the person presses it: the lobby says it opened the widget`),
+    );
+    const quickMore = async () => quickView('Widget alpha').getByRole('button', { name: 'More actions', exact: true }).click();
+    const quickDecoy = decoyIn(quickMore);
+    await asserting(
+      'inspect-menu',
+      quickDecoy.perturb,
+      quickDecoy.undo,
+      async () => assert.deepEqual(
+        { items: await readMenu(quickMore), regions: await quickRegions() },
+        { items: ['Archive widget', '—', 'Describe'], regions: ['Widget alpha'] },
+        `${engine}: More actions in the quick view opens the lobby's own menu, and the contributor's information item after it, and leaves the quick view where it is`,
+      ),
+    );
+    await quickView('Widget alpha').evaluate((node) => node.setAttribute('data-quick-view', 'first'));
+    await lobbyVerb('Inspect another').focus();
+    await page.keyboard.press('Enter');
+    await quickView('Widget beta').waitFor({ timeout: 30_000 });
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-quick-view-replaced-${engine}.png`) });
+    const betaRegion = marking(quickView('Widget beta'), 'data-quick-view', null);
+    await asserting(
+      'inspect-replaces',
+      betaRegion.perturb,
+      betaRegion.undo,
+      async () => {
+        const region = quickView('Widget beta');
+        assert.deepEqual(
+          {
+            regions: await quickRegions(),
+            same: await region.getAttribute('data-quick-view'),
+            heading: await region.getByRole('heading', { level: 2 }).allTextContents(),
+            facts: await quickFacts(region),
+            notice: await region.locator('[data-ov-part="notice"] [data-ov-part="message"]').allTextContents(),
+          },
+          {
+            regions: ['Widget beta'],
+            same: 'first',
+            heading: ['Widget beta'],
+            facts: [['Kind', 'Widget'], ['ID', 'widget-beta'], ['Tags', ['beta', 'lobby']]],
+            notice: ['New This widget is new.'],
+          },
+          `${engine}: Inspect another replaces the record in place: the same region, with the second record's heading, rows and notice`,
+        );
+      },
+    );
+    const betaFocus = focusing(quickView('Widget beta'));
+    await asserting('inspect-focus-stays', betaFocus.perturb, betaFocus.undo, async () => assert.equal(await focusedOn(), 'Inspect another', `${engine}: a record replaced in place takes no focus: it stays on the control that was pressed`));
+    const closing = await quickView('Widget beta').elementHandle();
+    await quickView('Widget beta').focus();
+    await page.keyboard.press('Escape');
+    await quickView('Widget beta').waitFor({ state: 'detached', timeout: 30_000 });
+    const quickBack = reopening(closing);
+    await asserting(
+      'inspect-closes',
+      quickBack.perturb,
+      quickBack.undo,
+      async () => assert.deepEqual({ regions: await quickRegions(), told: await inspectedSays.allTextContents() }, { regions: [], told: ['Closed'] }, `${engine}: Escape inside the quick view closes it and calls the record's own onClose`),
+    );
+    await waitUntil('the focus to return to the control that opened the quick view', async () => (await focusedOn()) === 'Inspect', 30_000);
+    const elsewhere = focusing(lobbyVerb('Settings'));
+    await asserting('inspect-returns', elsewhere.perturb, elsewhere.undo, async () => assert.equal(await focusedOn(), 'Inspect', `${engine}: the focus returns from the closed quick view to the control that opened it`));
+    await lobbyVerb('Inspect').focus();
+    await page.keyboard.press('Enter');
+    await quickView('Widget alpha').waitFor({ timeout: 30_000 });
+    const leaving = await quickView('Widget alpha').elementHandle();
+    await lobbyVerb('Open page').click();
+    await waitUntil("the owner's note page", async () => (await page.locator('main').getByRole('heading', { level: 1, name: 'Note', exact: true }).count()) === 1, 30_000);
+    await quickView('Widget alpha').waitFor({ state: 'detached', timeout: 30_000 });
+    const quickStays = reopening(leaving);
+    await asserting(
+      'inspect-dropped',
+      quickStays.perturb,
+      quickStays.undo,
+      async () => assert.deepEqual(await quickRegions(), [], `${engine}: the quick view is dropped when the page goes to another page of the plugin, and does not come back with the page`),
+    );
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await lobbyVerb('Inspect').waitFor({ timeout: 30_000 });
+    assert.deepEqual(await quickRegions(), [], `${engine}: the lobby, drawn again by Back, has no quick view: nothing was kept for it`);
     // THE SWITCHES on these surfaces (EX5a): the contributor's information item turned off through the host's settings leaves every menu that lists it. With a row's menu open, that menu closes by itself (the item it listed is withdrawn); the menu of a row, the list's header menu, the
     // board's header menu and the menu of a card hold the owner's items and the contributor's other item alone, and turned on again the item is back.
     const itemsOff = async (...offers) => switchTo({ 'extensions.disabled': JSON.stringify(offers.map((offer) => `${PEER}/${offer}`)) });

@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, MenuItem, MenuSource, StatusRole } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, MenuItem, MenuSource, NoticeTone, PageHeaderState, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
@@ -208,6 +208,14 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // it is admitted and drawn as before: a bundle that never imports the name is unchanged. (3) Rule (3) turns round, as for `ctx.panel`: there is nothing in the artifact for an older admission to refuse, and a host that predates the name has an entry without it, so a plugin that needs it tests for it
 // (`typeof pluginData === 'function'`) and hides what depends on it, and is never drawn wrong. A contributor never has it: the copy of the entry that the host links to a contribution leaves the name out (`../host/extensionRuntime.ts`) and a contributor's build is refused for importing it by name. Any plugin's code can
 // name another plugin's ID, because the host's data service does not check who asks: accepted, and minimisation only (R10, docs/ui-next/decisions.md). The event is told to every window and session of the host: any code there can see THAT a plugin wrote a key, and when, and never the value (it holds none).
+//
+// The quick view of a custom page (LH4c) is minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the host fills in, `inspector`, and `InspectRecordV1` is the data it takes. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and
+// drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `openPage`: admission never refused a member it does not know, so a host that predates it leaves `inspector` absent from the Body's context, which a plugin that offers a quick view tests for. `inspector.show(record)` draws the record in the window's
+// right region, beside the page (`ShellRegistration.inspector`, LH4b), on the kit's `InspectorPanel`; `show(null)` takes it away. The record is DATA that the host maps: the only functions in it are the page's own callbacks (`primary.onSelect` and `onClose`), and the menu behind "More actions" is the page's own `useMenu` (`menu: { id, key }`), whose
+// resolver may add what contributors offer through `context.extensions.menu` as any menu of the page does. ADMISSION comes before anything is drawn: every text goes through the host's text gate (one line, escapes, control and format characters out) and is at most 120 characters (the title, the meta line, a notice's title), 40 (a label), 512 (a value, a notice's
+// message, a reason) or 64 (an item of a list value), a record has at most 24 rows, a list value at most 16 items and a menu key at most 256 characters. A record that fails is REFUSED with one line in the console (`[plugins] <plugin> page <page>: inspector.show was refused: <why>`) and nothing is drawn: the record on screen is dropped with it, so the region never says
+// more than the page's last call. A new record replaces the old in place (the region is not drawn again and the focus does not move). The quick view is dropped, with no call of `onClose`, when the page calls `show(null)` and when the page, its connection or its tab changes (a hidden page holds none); a change of the page's parameters alone keeps it. The person's Close and Escape drop it and call `onClose`, as does a
+// window too narrow to draw it (1,024 px: LH4b). Every callback is held to the page that made it, as `setParams` is: a call from a page that left the screen is refused. A contributor never has the member (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body. Not built: a quick view of a list row, a point for peers to add a section, and any saved open state.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -471,6 +479,12 @@ export type CustomPageContextV1 = ContextV1 & {
    */
   readonly settings?: { readonly open: () => void } | undefined;
   /**
+   * The quick view of one thing the page shows (LH4c), in the window's right region beside the page. `show(record)` draws the record on the kit's `InspectorPanel`, labelled by its title, and a new record replaces the old in place: the region is not drawn again and the focus does not move. `show(null)` drops it. Call it from a person's action or an effect, never while rendering. A record that is not admitted
+   * (`InspectRecordV1` says the bounds) is refused with one line in the console and nothing is drawn: the record on screen is dropped too. The quick view is dropped, and `onClose` is NOT called, when the page, its connection or its tab changes (the page is hidden or drawn again); the person's Close and Escape drop it and call `onClose`, and so does a window narrower than 1,024 px, which cannot draw it. A call is held to the
+   * page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen, so a callback a page left behind is refused, and the record's own callbacks the same. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void } | undefined;
+  /**
    * What the page asks of the host to let other plugins add to the menus it registers itself (EX7b). `menu` is called INSIDE a menu's opening (the definition of a kit `useMenu`, or a `PageHeader`'s `extendMenu.items`) and nowhere else: not while the page renders and not in an effect. It takes the outlet
    * that the plugin's SDK builds for one of its own menu points (`menuOutlet(point, facts)`, the value a list's `rowOutlet` and a header's `headerMenuOutlet` hold), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; the page's own for a menu of the page) and the
    * page's own items. It answers those items and, after one separator, what contributors offer for the point whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's
@@ -483,6 +497,34 @@ export type CustomPageContextV1 = ContextV1 & {
   readonly extensions?: {
     readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
   } | undefined;
+};
+
+/**
+ * One fact of a quick view (LH4c): a label and its value, text or a short list of texts (drawn as chips). `mono` draws a text in the code face (an identifier). `copy` puts a Copy control after a text value that is not empty, named "Copy <label>" from the label: the host copies through its own clipboard function and tells the person; a list has none.
+ */
+export type InspectRowV1 = {
+  readonly label: string;
+  readonly value: string | readonly string[];
+  readonly mono?: boolean | undefined;
+  readonly copy?: boolean | undefined;
+};
+
+/**
+ * What `CustomPageContextV1.inspector.show` takes (LH4c): the quick view of one thing, as data. Every text is cleaned by the host's text gate and bounded: `title`, `meta` and a notice's `title` at most 120 characters; a status's, a row's and the primary's `label` at most 40; a text `value`, a notice's `message` and the primary's `disabled` reason at most 512; an item of a list `value` at most 64 (at most 16 items); at most 24 `rows`.
+ * `title` and a `label` are not empty. `icon` is a name of the kit's registry (an unknown name draws the host's own glyph) and `status` the state vocabulary of a page header (`{ label, role }`, and `queued` for `progress`). `notice` is a message about the thing under its facts, in a box tinted by its `tone` (not a live region). `primary` is the command the view is for: a function of the page's own, and a command that cannot
+ * run says why in `disabled` (a reason, never a bare flag) and `busy` says its request is in flight. `menu` is the page's own menu for "More actions": the `useMenu` id it registered and the key of the thing the menu is about, so what the page's menu offers, including the items contributors add through `context.extensions.menu`, is what the view offers. `onClose` is called when the person closes the view (its Close control, Escape inside it,
+ * or a window too narrow to draw it), after the host has dropped it.
+ */
+export type InspectRecordV1 = {
+  readonly title: string;
+  readonly icon?: IconName | undefined;
+  readonly meta?: string | undefined;
+  readonly status?: PageHeaderState | undefined;
+  readonly rows?: readonly InspectRowV1[] | undefined;
+  readonly notice?: { readonly tone?: NoticeTone | undefined; readonly title?: string | undefined; readonly message: string } | undefined;
+  readonly primary?: { readonly label: string; readonly onSelect: () => void; readonly disabled?: string | undefined; readonly busy?: boolean | undefined } | undefined;
+  readonly menu?: { readonly id: string; readonly key: string } | undefined;
+  readonly onClose?: (() => void) | undefined;
 };
 
 /** How `CustomPageContextV1.setParams` records the change in the tab's history. */

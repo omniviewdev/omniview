@@ -2,11 +2,11 @@ import { Link } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
+import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, InspectRecordV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { PluginHost, type PluginHostProps } from './PluginHost';
@@ -29,6 +29,24 @@ modal.showModal ??= function showModal(this: HTMLDialogElement) {
 modal.close ??= function close(this: HTMLDialogElement) {
   this.removeAttribute('open');
 };
+
+// The host's one clipboard function: a Copy control of a quick view's row copies through it and through nothing else.
+const clipboard = vi.hoisted(() => vi.fn<(text: string) => Promise<boolean>>());
+vi.mock('../../shell/panel/logs/clipboard', () => ({ copyToClipboard: clipboard }));
+
+/** What the quick views of these pages called of their own: the primary command, and `onClose`, by the name of the widget. */
+const calls: { primary: string[]; closed: string[] } = { primary: [], closed: [] };
+/** The record of a widget: a title, two rows (the second with a Copy control) and the page's own callbacks. */
+const quick = (name: string): InspectRecordV1 => ({
+  title: `Widget ${name}`,
+  rows: [{ label: 'Kind', value: 'Widget' }, { label: 'ID', value: `id-${name}`, copy: true }],
+  primary: { label: 'Open widget', onSelect: () => {
+    calls.primary.push(name);
+  } },
+  onClose: () => {
+    calls.closed.push(name);
+  },
+});
 
 // The plugin's landing through the host (KL2), against an invented plugin (Acme) that declares one: a custom page of scope `plugin` that lists the plugin's connections from `context.connections` and opens one. The host's connection API is a fake with two
 // connections of Acme and a start that connects; the list can be held on its way, so that an open that waits for it is seen to wait.
@@ -158,6 +176,39 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Open settings
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.inspector?.show(quick('alpha'));
+        }}
+      >
+        Inspect alpha
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.inspector?.show(quick('beta'));
+        }}
+      >
+        Inspect beta
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.inspector?.show(null);
+        }}
+      >
+        Inspect nothing
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          // Plugin code that is not typed as the contract asks: the host reads what it is given.
+          context.inspector?.show({ title: ' ' } as InspectRecordV1);
+        }}
+      >
+        Inspect badly
+      </button>
       <Link to={{ page: 'landing', params: { filter: 'connected' } }}>Link to connected</Link>
       <Link to={{ page: 'all' }}>Link to all</Link>
       <p role="status">{view.loaded ? `${String(view.connections.length)} connections` : 'Reading the connections…'}</p>
@@ -214,15 +265,15 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings'] } = { setParams: undefined, openPage: undefined, settings: undefined };
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams, openPage, settings } = context;
+  const { setParams, openPage, settings, inspector } = context;
   useEffect(() => {
-    Object.assign(given, { setParams, openPage, settings });
-  }, [setParams, openPage, settings]);
+    Object.assign(given, { setParams, openPage, settings, inspector });
+  }, [setParams, openPage, settings, inspector]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -242,6 +293,14 @@ function Settings({ context }: { readonly context: CustomPageContextV1 }) {
         }}
       >
         Show the logs
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.inspector?.show(quick('north'));
+        }}
+      >
+        Inspect here
       </button>
       <button
         type="button"
@@ -655,6 +714,7 @@ describe('a custom page that changes its own parameters', () => {
         left.setParams?.({ tab: 'logs' });
         left.openPage?.({ page: 'all' });
         left.settings?.open();
+        left.inspector?.show(quick('left'));
       });
     };
 
@@ -663,12 +723,14 @@ describe('a custom page that changes its own parameters', () => {
     expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
     callLeft();
     expect(screen.getByText('Tab: none')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
 
     // Back is north's page again, drawn anew: the callbacks of the page that was are still not its own.
     await user.click(back());
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     callLeft();
     expect(screen.getByText('Tab: none')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(faces()).toHaveLength(1);
     expect(openSettingsWindow).not.toHaveBeenCalled();
 
@@ -677,6 +739,11 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByText('Tab: logs')).toBeInTheDocument();
     expect(screen.getByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    // A quick view the page that is drawn shows is its own: the one that left shows none.
+    act(() => {
+      given.inspector?.show(quick('north'));
+    });
+    expect(await screen.findByRole('complementary', { name: 'Widget north' })).toBeInTheDocument();
     act(() => {
       given.openPage?.({ page: 'all' });
       given.settings?.open();
@@ -728,6 +795,137 @@ describe('a custom page that opens another page of its plugin and its page of Se
 
     expect(await screen.findByText('Tab: metrics')).toBeInTheDocument();
     expect(faces()).toHaveLength(2);
+  });
+});
+
+// A custom page shows a quick view of one thing (LH4c): `context.inspector.show(record)` draws the record on the kit's panel in the window's right region, beside the page. The host admits the record first, drops it with the page, the connection or the tab, and holds the page's own callbacks to the page.
+describe('a custom page that shows a quick view', () => {
+  const region = async (name: string) => screen.findByRole('complementary', { name });
+  const told = () => document.querySelector('[data-notices-part="live"]')?.textContent;
+
+  beforeEach(() => {
+    calls.primary.length = 0;
+    calls.closed.length = 0;
+    clipboard.mockReset().mockResolvedValue(true);
+  });
+
+  it('draws the record beside the page in a region named by its title, with its rows and its primary command, and show(null) takes it away without calling onClose', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+
+    const view = await region('Widget alpha');
+    expect(within(view).getByRole('heading', { level: 2, name: 'Widget alpha' })).toBeInTheDocument();
+    expect(within(view).getByText('id-alpha')).toBeInTheDocument();
+    expect(screen.getByRole('main')).not.toContainElement(view);
+    expect(screen.getByRole('main').compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(view).getByRole('button', { name: 'Open widget' }));
+    expect(calls.primary).toEqual(['alpha']);
+
+    await user.click(screen.getByRole('button', { name: 'Inspect nothing' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls).toEqual({ primary: ['alpha'], closed: [] });
+  });
+
+  it('replaces the record in place: the same region with the new title and rows, and the focus where it was', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+    const view = await region('Widget alpha');
+    expect(view).toHaveFocus();
+
+    const control = screen.getByRole('button', { name: 'Inspect beta' });
+    await user.click(control);
+
+    expect(await region('Widget beta')).toBe(view);
+    expect(within(view).getByText('id-beta')).toBeInTheDocument();
+    expect(control).toHaveFocus();
+    expect(screen.queryByRole('complementary', { name: 'Widget alpha' })).toBeNull();
+  });
+
+  it('drops it, with no call of onClose, when the tab or the page changes, and keeps it when the parameters alone change', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+    await region('Widget alpha');
+
+    await user.click(screen.getByRole('button', { name: 'Set the filter' }));
+    expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Widget alpha' })).toBeInTheDocument();
+
+    // Another tab: the page is hidden, and when it is shown again it has none.
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    await waitFor(() => {
+      expect(faces()).toHaveLength(2);
+    });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    await user.click(screen.getAllByRole('tab')[0]!);
+    expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
+
+    // Another page, and Back to the landing drawn anew.
+    await user.click(screen.getByRole('button', { name: 'Inspect alpha' }));
+    await region('Widget alpha');
+    await user.click(screen.getByRole('button', { name: 'Open all' }));
+    expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Acme home' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls.closed).toEqual([]);
+  });
+
+  it('drops it, with no call of onClose, when the connection the page is read in changes', async () => {
+    const { user } = mount(entry(true), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    await user.click(await screen.findByRole('button', { name: 'Inspect here' }));
+    await region('Widget north');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls.closed).toEqual([]);
+  });
+
+  it('calls onClose once when the person closes it with Close or with Escape inside it', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+    await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls.closed).toEqual(['alpha']);
+
+    await user.click(screen.getByRole('button', { name: 'Inspect beta' }));
+    expect(await region('Widget beta')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls.closed).toEqual(['alpha', 'beta']);
+  });
+
+  it('refuses a record that is not admitted with one line in the console and draws nothing: the record on screen goes with it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+    await region('Widget alpha');
+
+    await user.click(screen.getByRole('button', { name: 'Inspect badly' }));
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: inspector.show was refused: the title is empty']]);
+    warn.mockRestore();
+  });
+
+  it('copies a row through the host\'s own clipboard function and says so, and says when it could not', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
+    await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Copy ID' }));
+
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith('id-alpha');
+    await waitFor(() => {
+      expect(told()).toBe('Copied to the clipboard.');
+    });
+
+    clipboard.mockResolvedValueOnce(false);
+    await user.click(screen.getByRole('button', { name: 'Copy ID' }));
+    await waitFor(() => {
+      expect(told()).toBe('Couldn\'t copy. The clipboard isn\'t available here.');
+    });
   });
 });
 
