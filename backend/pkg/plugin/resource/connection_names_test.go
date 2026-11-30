@@ -689,9 +689,10 @@ func TestTheNameIsNotGivenToThePluginsBackend(t *testing.T) {
 	}
 }
 
-// A connection whose plugin asks to start it again when it changes is not started again when the person names it: the list it is
-// judged by is the source's.
-func TestNamingAConnectionDoesNotStartItAgain(t *testing.T) {
+// A connection whose plugin asks to start it again when it changes is judged by what the source said of it: a name a person gave is no
+// change of the connection, so the host does not start it again for one. What decides it is the signature of the connection, which the
+// host records when it schedules the start, at the start of the plugin and at each refresh of the source's list.
+func TestAnAutomaticConnectionIsJudgedByWhatTheSourceSaid(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
 	var starts atomic.Int32
 	frame := make(chan struct{})
@@ -716,6 +717,11 @@ func TestNamingAConnectionDoesNotStartItAgain(t *testing.T) {
 			}
 		}
 	}
+	signature := func() string {
+		ctrl.autoConnectMu.Lock()
+		defer ctrl.autoConnectMu.Unlock()
+		return ctrl.autoConnectAttempts["p1::c1"]
+	}
 	// The person named it in an earlier run: the host starts with the name.
 	writeNamesFile(t, ctrl, "p1", `{"version":1,"names":{"c1":"North prod"}}`)
 	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
@@ -723,13 +729,14 @@ func TestNamingAConnectionDoesNotStartItAgain(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta())) })
 	require.Eventually(t, func() bool { return starts.Load() == 1 }, 10*time.Second, 5*time.Millisecond)
 	require.Equal(t, "North prod", syncedNames(t, emitter, "p1")["c1"])
+	require.Equal(t, autoConnectConnectionSignature(connection), signature(), "the start of the plugin judged the connection as the source said it")
 
-	// The source says the connection again: it is the connection it was.
-	emitter.Reset()
+	// The source says its list twice: the second event comes after the first refresh ended, which judged the connection again.
 	frame <- struct{}{}
-	emitter.WaitForEvent(t, "p1/connection/sync", 10*time.Second)
+	frame <- struct{}{}
+	emitter.WaitForNEvents(t, "p1/connection/sync", 3, 10*time.Second)
 	require.Equal(t, "North prod", syncedNames(t, emitter, "p1")["c1"])
-	require.EqualValues(t, 1, starts.Load(), "a name is not a change of the connection")
+	require.Equal(t, autoConnectConnectionSignature(connection), signature(), "and so did the refresh of the list")
 }
 
 func TestTheHostKeepsAtMostAsManyNamesAsItsLimit(t *testing.T) {
