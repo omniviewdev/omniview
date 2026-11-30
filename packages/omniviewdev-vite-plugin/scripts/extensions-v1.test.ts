@@ -45,14 +45,15 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 14);
+  assert.equal(data.offers.length, 15);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
-  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['gated-tab', 'gated-tool', 'loaded-tool'].includes(binding.offer)), [
+  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['gated-tab', 'gated-tool', 'loaded-tool', 'spare'].includes(binding.offer)), [
     {offer:'gated-tab',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
     {offer:'gated-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'tier=one'}]},
     {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
+    {offer:'spare',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
   ]);
   // A command is a feature export, with the confirmation it declares in the manifest's own words; one with no confirmation has none.
   const commands = Object.fromEntries(data.offers.filter((offer: { action?: { kind: string } }) => offer.action?.kind === 'command').map((offer: { id: string; action: unknown }) => [offer.id, offer.action]));

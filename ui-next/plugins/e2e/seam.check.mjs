@@ -505,6 +505,7 @@ const EXTENSIONS_CONTROLS = {
   'extensions-refused': /the Extensions page lists the offer built against another definition as Refused with what is wrong and what to do about it/,
   'extensions-failed': /the Extensions page lists the contributor's view that threw as Failed with its own message/,
   'extensions-shows-when': /the Extensions page says that the contributor's tab with a condition shows where it holds/,
+  'extensions-over-limit': /the Extensions page lists the contributor's fourth tab as over the limit, with the limit and the tabs that come before it/,
   'extensions-running-only': /the Extensions page says that only running plugins are listed/,
   'extension-off-says': /the Extensions page says an extension turned off there is Off, with its sentence/,
   'extension-off-removes': /an extension turned off on the Extensions page leaves the owner's page, and the others stay/,
@@ -15123,6 +15124,16 @@ async function checkExtensions(browser, engine, binary, work) {
       whenList.undo,
       async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Gated/.test(row) && /Active/.test(row) && /Shows when tags includes on/.test(row)), `${engine}: the Extensions page says that the contributor's tab with a condition shows where it holds, and not only that it is active`),
     );
+    // The contributor offers a fourth tab where `Gated` applies. The owner's tab point shows three offers of one contributor at a time and `Broken`, `Edges` and `Gated` come before it and apply wherever it does, so it is never shown (until one of them is turned off):
+    // the page says so, with the limit and what comes before it, and not that it shows where its condition holds.
+    await narrow('spare', 'Spare');
+    const overList = hiding(listingBox);
+    await asserting(
+      'extensions-over-limit',
+      overList.perturb,
+      overList.undo,
+      async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Spare/.test(row) && /Over the limit/.test(row) && /can show at most 3 of its offers there at a time, and Broken, Edges and Gated come before it and apply wherever it does\./.test(row) && !/Shows when/.test(row)), `${engine}: the Extensions page lists the contributor's fourth tab as over the limit, with the limit and the tabs that come before it, and not as showing where its condition holds`),
+    );
     // What the page does not list is said on the page: its view's marker is renamed by the control, so that what the assertion reads of the view is not found.
     const viewOff = async () => page.evaluate(() => document.querySelector('[data-ext-part="view"]')?.setAttribute('data-ext-part', 'view-off'));
     const viewOn = async () => page.evaluate(() => document.querySelector('[data-ext-part="view-off"]')?.setAttribute('data-ext-part', 'view'));
@@ -15146,12 +15157,13 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.ok((await pageRows()).some((row) => /Seam Extension Peer › Edges/.test(row) && /Off/.test(row) && /Turned off on the Extensions page\./.test(row)), `${engine}: the Extensions page says an extension turned off there is Off, with its sentence`),
     );
     await windowTab(/^alpha/).click();
-    await reaches({ ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated'] }, 'the owner\'s page to lose the tab that was turned off on the Extensions page');
+    // The tab that was turned off leaves the page and, as the host's limit is of the offers that are considered, the fourth tab the limit had left out takes its place.
+    await reaches({ ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated', 'Spare'] }, 'the owner\'s page to lose the tab that was turned off on the Extensions page and to draw the one the limit had left out');
     await asserting(
       'extension-off-removes',
       async () => plant('[role="tabpanel"]', DECOY_TABS),
       unplant,
-      async () => assert.deepEqual(await strip.getByRole('tab').allTextContents(), ['Overview', 'Activity', 'Broken', 'Gated'], `${engine}: an extension turned off on the Extensions page leaves the owner's page, and the others stay`),
+      async () => assert.deepEqual(await strip.getByRole('tab').allTextContents(), ['Overview', 'Activity', 'Broken', 'Gated', 'Spare'], `${engine}: an extension turned off on the Extensions page leaves the owner's page, and the others stay, and the tab that the limit had left out takes its place`),
     );
     await windowTab('Extensions').click();
     await edgesSwitch.click();
@@ -15460,7 +15472,7 @@ async function checkExtensions(browser, engine, binary, work) {
       edgesTab.undo,
       async () => assert.deepEqual([await drawn(), await headerMenu(), await page.evaluate(() => window.__sameDocument === true)], [shown('one'), SHOWN_MENU, true], `${engine}: with every extension turned on again the window draws the contributions again, in the same document: nothing was reloaded`),
     );
-    const WITHOUT_EDGES = { ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated'] };
+    const WITHOUT_EDGES = { ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated', 'Spare'] }; // The fourth tab, which the limit leaves out while `Edges` is there, takes its place.
     await switchTo({ 'extensions.disabled': JSON.stringify([`${PEER}/detail`]) });
     await reaches(WITHOUT_EDGES, 'the window to draw every contribution but the one offer that was turned off');
     await asserting(

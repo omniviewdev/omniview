@@ -220,6 +220,31 @@ describe('what a limit left out', () => {
     a.dispose();
   });
 
+  it('is true to the placement in every place: no offer it calls over is ever shown, and no offer it says nothing of the limit for is left out where its own condition holds', async () => {
+    // One contributor's offers in host order, with tests of two facts, and places that differ in both. The catalogue is made for no one place, so what it says of an offer must hold for all of them.
+    const tests: ReadonlyArray<Readonly<Record<string, string>>> = [{}, { kind: 'x' }, { kind: 'x', tag: 'a' }, { kind: 'y' }, { tag: 'a' }, { kind: 'x', tag: 'a' }, { kind: 'y', tag: 'b' }, { tag: 'a', kind: 'x' }, {}];
+    const ids = tests.map((_, i) => `p${String(i)}`);
+    const both = { ...offer, requests: ['kind', 'tag'] } as const satisfies ExtensionOffer;
+    const mixed = source('peer', [], ids.map(id => ({ ...both, id })), ids.map((id, i) => ({ target: point, offer: id, ...(Object.keys(tests[i]).length === 0 ? {} : { when: Object.entries(tests[i]).map(([field, equals]) => ({ field, equals })) }) })), { name: 'Peer' });
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, mixed]);
+    const places = ['x', 'y', 'z'].flatMap(kind => [undefined, 'a', 'b'].map((tag): Readonly<Record<string, string>> => ({ kind, ...(tag === undefined ? {} : { tag }) })));
+    const shown = places.map(context => new Set(a.eligible(a.setPlacement({}, outlet({ context }))!).map(binding => binding.offer)));
+    const entries = entriesOf(a);
+    for (const [i, entry] of entries.entries()) {
+      const holds = places.map(context => Object.entries(tests[i]).every(([field, value]) => context[field] === value));
+      if (entry.state === 'over') {
+        expect(shown.some(here => here.has(entry.offer)), `${entry.offer} is called over, and is shown`).toBe(false);
+      } else if (entry.when?.includes('fewer than') !== true) {
+        expect(places.some((_, p) => holds[p] && !shown[p].has(entry.offer)), `${entry.offer} is left out where its condition holds, and the catalogue says nothing of the limit`).toBe(false);
+      }
+    }
+
+    // The table is not vacuous: it has offers of each of the three kinds.
+    expect(entries.map(e => e.state === 'over' ? 'over' : e.when?.includes('fewer than') === true ? 'some' : 'plain')).toEqual(['plain', 'plain', 'plain', 'plain', 'some', 'over', 'plain', 'over', 'some']);
+    a.dispose();
+  });
+
   it('counts a sidebar by its own limit of eight, in the catalogue and in the placement, so that no view is active that is not shown', async () => {
     const views = Array.from({ length: 10 }, (_, i) => `v${String(i)}`);
     const tools = source('tools', [], views.map(id => ({ ...panel, id, label: id, requests: [] })), views.map(id => ({ target: 'owner/side', offer: id })), { name: 'Tools' });

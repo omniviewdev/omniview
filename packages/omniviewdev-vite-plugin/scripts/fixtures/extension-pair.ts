@@ -106,6 +106,8 @@ const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], tar
 const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], requestRead:true});
 const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
 const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
+// The owner's tab point shows three offers of one contributor at a time: Broken, Edges and Gated come before this one wherever it applies, so it is never shown (until one of them is turned off).
+const spare = defineViewOffer(details.protocol, {label:'Spare', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
 const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
 const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
 // Three commands, for what the owner calls a Task: none of its other menu items is (their facts say Thing), so these are all a Task's menu holds. One succeeds, which a check can hold for as long as it likes and which reads its own backend, one fails, and one asks first, as a command with no way back does.
@@ -113,7 +115,7 @@ const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'k
 const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
 const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
 const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge}});`;
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare}});`;
 export const features = `import type plugin from './extension.js';
 import type {CommandContextV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
@@ -160,10 +162,11 @@ function Ready() {
 function Detail({input,related}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {related.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
+function Spare({input}: ViewProps<Offers['spare']>) { return <p>Spare {(input.tags ?? []).join(' ')}</p>; }
 function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 function LoadedTool({input}: ViewProps<Offers['loaded-tool']>) { return <h2>Loaded tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 export { Tools as 'tools-view', Detail as detail, Broken as broken };
-export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool' };`;
+export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool', Spare as spare };`;
 export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy } from '${POINTS}';
 export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy]});`;
 
