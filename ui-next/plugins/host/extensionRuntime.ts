@@ -1,0 +1,136 @@
+import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+
+// What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v1` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's. The
+// shared entry that the owners' pages import is never handed to a contributor. Nothing here is a sandbox: a contributor is trusted code in the host's realm (R10), so this closes what the host links, not what a script can reach on `globalThis`.
+
+/** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */
+export type RuntimeCalls = {
+  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogStream`, once for each call. The pure helpers are not calls. */
+  calls: number;
+  /** The calls the copy refused (its load was withdrawn, or the plugin has no backend) and the failures that the runtime told the window's activity centre of for the contributor's views. A failure that a hook hands back as state (`error`, a `phase` of `error`) is the view's to show, and is not counted. */
+  failed: number;
+  /** The latest call, by the name the copy knows it by, and when it was made. */
+  last?: { readonly call: string; readonly at: number };
+};
+
+/** The load of the contributor that a copy belongs to, as the authority knows it (`ExtensionAuthority.contributorOf`). */
+export type RuntimeScope = {
+  /** Ends when the window withdraws that load. The copy answers nothing after it, and what it opened is closed. */
+  readonly signal: AbortSignal;
+  /** False for a plugin with no process: it has nothing to read from. `undefined` when the inventory did not say, and the host answers the call. */
+  readonly backend: boolean | undefined;
+  readonly calls: RuntimeCalls;
+};
+
+/** Pure helpers: they take no plugin ID, so the contributor gets the entry's own. */
+type Passed = 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'valueToJSON';
+/** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
+type Copied = 'ErrorTypes';
+/** The accessor of an owner's native root: what a contributor never gets. */
+type Withheld = 'extensionRootOf';
+/** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
+type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
+
+/**
+ * The curated entry as one contributor sees it: every plugin-ID parameter is the contributor's, whatever the caller passes or omits, and a call made after its load was withdrawn, or for a plugin with no process, is refused with a sentence. A log stream that it opens is closed
+ * when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
+ */
+export function contributorRuntime(contributor: string, runtime: typeof Runtime, scope: RuntimeScope): Readonly<Record<string, unknown>> {
+  const ready = (call: string): void => {
+    const { calls } = scope;
+    calls.calls++;
+    calls.last = { call, at: Date.now() };
+    const refusal = scope.signal.aborted ? 'Its load was withdrawn, so it can read nothing more.' : scope.backend === false ? 'It has no backend, so it has no data to read.' : undefined;
+    if (refusal !== undefined) {
+      calls.failed++;
+      throw new Error(refusal);
+    }
+  };
+
+  const streams = new Set<WeakRef<Runtime.LogStream>>();
+  scope.signal.addEventListener('abort', () => {
+    for (const stream of streams) {
+      try {
+        void stream.deref()?.close().catch(() => undefined);
+      } catch { /* A stream that cannot be closed costs no other its close. */ }
+    }
+
+    streams.clear();
+  }, { once: true });
+
+  // A function that a hook hands back (`connect`, `retry`, `refresh`, `refetch`) is the runtime's own and outlives the call, so what fences the call fences it: a result is wrapped as far as its members' members, and each function in it has a twin that is counted and refused once
+  // the load is withdrawn. The twin of a function, and the wrapper of an object, is the same for as long as the original is.
+  const twins = new WeakMap<WeakKey, unknown>();
+  const fence = <T>(value: T, call: string, depth = 0): T => {
+    if (typeof value === 'function') {
+      let twin = twins.get(value);
+      if (!twin) {
+        twin = function (this: unknown, ...args: unknown[]) {
+          ready(call);
+          return Reflect.apply(value, this, args);
+        };
+
+        twins.set(value, twin);
+      }
+
+      return twin as T;
+    }
+
+    // Only a plain object is wrapped: a class instance, an error, a date or a map has state that a proxy cannot reach.
+    if (depth === 2 || typeof value !== 'object' || value === null || ![Object.prototype, null].includes(Reflect.getPrototypeOf(value))) {
+      return value;
+    }
+
+    let twin = twins.get(value);
+    if (!twin) {
+      twin = new Proxy(value, { get: (target, key) => fence(Reflect.get(target, key), `${call}.${String(key)}`, depth + 1) });
+      twins.set(value, twin);
+    }
+
+    return twin as T;
+  };
+
+  // Each call builds its options anew with the contributor's ID last: the caller's own object, which may hold a getter, a proxy or another ID, is read once here and never handed on.
+  const bound = {
+    useConnectionReadiness: options => {
+      ready('useConnectionReadiness');
+      return fence(runtime.useConnectionReadiness({ ...options, pluginID: contributor }), 'useConnectionReadiness');
+    },
+    useConnectionMetadata: options => {
+      ready('useConnectionMetadata');
+      return fence(runtime.useConnectionMetadata({ ...options, pluginID: contributor }), 'useConnectionMetadata');
+    },
+    useConnections: options => {
+      ready('useConnections');
+      return fence(runtime.useConnections({ ...options, plugin: contributor }), 'useConnections');
+    },
+    useResourceTypes: options => {
+      ready('useResourceTypes');
+      return fence(runtime.useResourceTypes({ ...options, pluginID: contributor }), 'useResourceTypes');
+    },
+    useResolvedResourceTarget: options => {
+      ready('useResolvedResourceTarget');
+      return fence(runtime.useResolvedResourceTarget({ ...options, pluginID: contributor }), 'useResolvedResourceTarget');
+    },
+    useResources: options => {
+      ready('useResources');
+      return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
+    },
+    openLogStream: (request, options) => {
+      ready('openLogStream');
+      const stream = runtime.openLogStream({ ...request, plugin: contributor }, options);
+      for (const open of streams) {
+        if (open.deref() === undefined) {
+          streams.delete(open);
+        }
+      }
+
+      streams.add(new WeakRef(stream));
+      return stream;
+    },
+  } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
+
+  const { isCancelledError, jsonToValue, parseAppError, valueToJSON } = runtime;
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound,
+    { isCancelledError, jsonToValue, parseAppError, valueToJSON, ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }) }));
+}

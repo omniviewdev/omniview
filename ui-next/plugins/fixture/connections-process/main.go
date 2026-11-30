@@ -13,12 +13,16 @@
 // The file is read on every start, so a check can change it between two presses. A failed start leaves the process running and both connections configured: the SDK keeps a failed start as FAILED until the
 // next start or stop. One resource type, `fixture::v1::Item`, makes the controller valid; it lists three records whose names depend on the connection.
 //
+// A file `connections` next to bin/ gives the process other connections in the place of those two, as a JSON list of `{id, name, description}`: the contributor of the extension pair has a backend of its own that serves one (`writeExtensionPair`), which is how a check tells its data from the
+// owner's, whose process is this same program. Such a connection can be listed and checked, and it has no records and cannot be started.
+//
 //nolint:exhaustruct // A fixture sets the fields its one resource type needs; the SDK's other fields take their zero values on purpose.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +58,9 @@ const (
 	// connectionModeFile is the file in the plugin's own directory (next to bin/) that says how the south connection starts.
 	connectionModeFile = "connection-mode"
 
+	// connectionsFile is the file in the plugin's own directory (next to bin/) that lists the connections it serves in the place of north and south.
+	connectionsFile = "connections"
+
 	// northDelay is how long north takes to start.
 	northDelay = 300 * time.Millisecond
 	// hangFor is how long a start that was told to hang waits.
@@ -87,6 +94,33 @@ func itemsOf(connection string) []string {
 	return nil
 }
 
+// loadConnections is the connections this plugin serves: those its `connections` file lists, else north and south.
+func loadConnections(context.Context) ([]types.Connection, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+
+	text, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "..", connectionsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return []types.Connection{
+			{ID: northID, Name: "north", Description: northDescription, Labels: northLabels()},
+			{ID: southID, Name: "south", Description: southDescription},
+		}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var listed []types.Connection
+	if err = json.Unmarshal(text, &listed); err != nil {
+		return nil, err
+	}
+
+	return listed, nil
+}
+
 type client struct{ connection string }
 
 func main() {
@@ -101,14 +135,9 @@ func main() {
 		},
 		Registrations: []resource.Registration[client]{{Type: resourceType, Enumerate: enumerate, Get: get}},
 		Lifecycle: &resource.Lifecycle[client]{
-			LoadConnections: func(context.Context) ([]types.Connection, error) {
-				return []types.Connection{
-					{ID: northID, Name: "north", Description: northDescription, Labels: northLabels()},
-					{ID: southID, Name: "south", Description: southDescription},
-				}, nil
-			},
-			CreateClient:  create,
-			DestroyClient: func(context.Context, *client) error { return nil },
+			LoadConnections: loadConnections,
+			CreateClient:    create,
+			DestroyClient:   func(context.Context, *client) error { return nil },
 			CheckConnection: func(_ context.Context, connection types.Connection, _ *client) (types.ConnectionStatus, error) {
 				return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
 			},

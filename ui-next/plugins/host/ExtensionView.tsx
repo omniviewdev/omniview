@@ -1,7 +1,9 @@
 import { Button, LinkProvider, Notice, type LinkHandler } from '@omniviewdev/kit';
+import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
-import { QueryClientContext } from '@tanstack/react-query';
-import { Component, createRef, Suspense, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
+// The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
+import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
 import { NoticesProvider } from '../../shell/notices/context';
 import { PaletteProvider } from '../../shell/palette/context';
 import { PanelProvider } from '../../shell/panel/context';
@@ -39,8 +41,25 @@ function RelatedBody({ authority, demand, root, Body }: {
   return <Body key={revision} input={demand.input} related={related} />;
 }
 
+/**
+ * The runtime's hooks tell the window's activity centre when a read fails (`useConnections` turns the failure into an empty list and says so there). For a contributor's view that failure is the contributor's: it is told under the contributor's name, and counted (`ExtensionAuthority.backendCalls`).
+ */
+function Attributed({ authority, binding, children }: { readonly authority: ExtensionAuthority; readonly binding: ExtensionBinding; readonly children: ReactNode }) {
+  const actions = useContext(ActivityActionsContext);
+  const contributor = binding.offer.slice(0, binding.offer.indexOf('/'));
+  const name = authority.sourceName(contributor) ?? contributor;
+  const attributed = useMemo(() => actions && {
+    ...actions,
+    notify: async (options: NotificationOptions) => {
+      authority.countFailure(binding);
+      return actions.notify({ ...options, title: `${name} › ${options.title}` });
+    },
+  }, [actions, authority, binding, name]);
+  return <ActivityActionsContext.Provider value={attributed}>{children}</ActivityActionsContext.Provider>;
+}
+
 /** React checks this snapshot again before a concurrent render commits. A queued parent update alone cannot fence that commit. */
-function LiveBody({ demand, onCommit, body }: { readonly demand: ExtensionDemand; readonly onCommit: (demand: ExtensionDemand) => void; readonly body: ReactElement }) {
+function LiveBody({ authority, demand, onCommit, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly onCommit: (demand: ExtensionDemand) => void; readonly body: ReactElement }) {
   const { signal } = demand;
   const subscribe = useCallback((notify: () => void) => {
     signal.addEventListener('abort', notify, { once: true });
@@ -52,23 +71,23 @@ function LiveBody({ demand, onCommit, body }: { readonly demand: ExtensionDemand
   useLayoutEffect(() => {
     onCommit(demand);
   }, [demand, onCommit]);
-  // Keep kit presentation. Do not lend the peer the surrounding page's stores, session controls, routes or query cache.
+  // Keep kit presentation. Do not lend the peer the surrounding page's stores, session controls or routes. Its data hooks read the window's query cache, in the partition of its own plugin ID (`extensionRuntime.ts`), and a plugin ID that an ancestor provides never takes the place of that one.
   return isWithdrawn ? null : (
     <ExtensionAuthorityContext.Provider value={null}>
       <ExtensionMenuNavigationContext.Provider value={null}>
-        <QueryClientContext.Provider value={undefined}>
+        <PluginContext.Provider value={undefined}>
           <TabsProvider store={null}>
             <PanelProvider panel={null}>
               <PaletteProvider palette={null}>
                 <SettingsProvider settings={null}>
                   <NoticesProvider notices={null}>
-                    <LinkProvider handler={isolatedLinks}>{body}</LinkProvider>
+                    <LinkProvider handler={isolatedLinks}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
                   </NoticesProvider>
                 </SettingsProvider>
               </PaletteProvider>
             </PanelProvider>
           </TabsProvider>
-        </QueryClientContext.Provider>
+        </PluginContext.Provider>
       </ExtensionMenuNavigationContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );
@@ -192,7 +211,7 @@ export class ExtensionView extends Component<Props, State> {
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
           <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
-            <LiveBody demand={live.demand} onCommit={this.committed} body={live.demand.binding.declaration.kind === 'view' && live.demand.binding.declaration.requestRead
+            <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={live.demand.binding.declaration.kind === 'view' && live.demand.binding.declaration.requestRead
               ? <RelatedBody authority={live.authority} demand={live.demand} root={root} Body={Body} />
               : <Body input={live.demand.input} />} />
           </Suspense>

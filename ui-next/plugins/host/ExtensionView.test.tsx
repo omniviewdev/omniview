@@ -125,7 +125,7 @@ describe('selected owner sidebar Body', () => {
     expect(native.linkReact).toHaveBeenCalledTimes(1);
   });
 
-  it('does not inherit the owner’s query client, panel, rename controls, authority or menu navigation', async () => {
+  it('does not inherit the owner’s panel, rename controls, authority or menu navigation, and reads the window’s query client', async () => {
     const h = await host();
     function ScopeProbe() {
       const capabilities = [useContext(QueryClientContext), useMaybePanel(), useMaybeRenaming(),
@@ -151,7 +151,7 @@ describe('selected owner sidebar Body', () => {
       </PanelProvider>
     </QueryClientProvider>);
     expect(screen.getByText('present,present,present,present,present')).toBeVisible();
-    expect(await screen.findByText('absent,absent,absent,absent,absent')).toBeVisible();
+    expect(await screen.findByText('present,absent,absent,absent,absent')).toBeVisible();
   });
 
   it('passes a detail Body only its projected input and, only when requested, an unavailable read for an unproven root', async () => {
@@ -578,7 +578,7 @@ describe('verified view role linker', () => {
     expect((await loadExtensionBody(h.authority, demand, 'detail-tab')).name).toBe('Panel');
   });
 
-  it.each(['react-dom', 'react/jsx-dev-runtime', '@omniviewdev/runtime/ui/v1', '@omniviewdev/runtime/api', './chunk.js', 'https://invalid.example/chunk'])('refuses %s before linking even React', async name => {
+  it.each(['react-dom', 'react/jsx-dev-runtime', '@omniviewdev/runtime/api', './chunk.js', 'https://invalid.example/chunk'])('refuses %s before linking even React', async name => {
     native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('react/compiler-runtime', name))));
     const h = await host();
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;

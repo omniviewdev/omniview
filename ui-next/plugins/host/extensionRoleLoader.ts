@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
+import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionRelated } from './extensionRelated';
 import type { ExtensionInput } from './extensionProjection';
 import { messageOf } from './extensionDiagnostics';
+import { contributorRuntime } from './extensionRuntime';
 
 type Surface = 'detail-tab' | 'sidebar';
 type Role = 'features' | 'views';
@@ -40,7 +42,15 @@ const shared = {
   'react/compiler-runtime': SHARED_V1['react/compiler-runtime'],
   '@omniviewdev/kit': SHARED_V1['@omniviewdev/kit'],
 };
-type Specifier = keyof typeof shared;
+
+/** The curated runtime entry is never linked to the shared module: only to the copy that `contributorRuntime` makes for the contributor of the binding. */
+const RUNTIME = '@omniviewdev/runtime/ui/v1';
+type Specifier = keyof typeof shared | typeof RUNTIME;
+/** What the module of each role may import: a view draws with React and the kit and may read its own plugin's data; a feature has nothing to draw, so it has the data alone. */
+const IMPORTS: Readonly<Record<Role, ReadonlySet<string>>> = {
+  views: new Set([...Object.keys(shared), RUNTIME]),
+  features: new Set([RUNTIME]),
+};
 type Publish = (name: string | Record<string, unknown>, value?: unknown) => unknown;
 type Declare = (publish: Publish) => {
   readonly setters?: ReadonlyArray<(module: Record<string, unknown>) => void>;
@@ -49,7 +59,7 @@ type Declare = (publish: Publish) => {
 type Registration = { readonly dependencies: readonly Specifier[]; readonly declare: Declare };
 type Exports = ReadonlyMap<string, Callable>;
 
-/** The one anonymous `System.register` of a role module's text, linked only to the shared names. ReadExtensionAsset answered these bytes
+/** The one anonymous `System.register` of a role module's text, linked only to the shared names and to the contributor's copy of the runtime. ReadExtensionAsset answered these bytes
  * for the generation of the binding while that load of the plugin was current. Never call this on a URL. */
 function registration(source: string, role: Role): Registration {
   if (typeof source !== 'string' || !source.length || source.length > MAX_BYTES ||
@@ -60,8 +70,8 @@ function registration(source: string, role: Role): Registration {
   let captured: Registration | undefined;
   const system = {
     register(dependencies: unknown, declare: unknown) {
-      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) || dependencies.length > (role === 'views' ? 4 : 0) ||
-          !dependencies.every((d: unknown): d is Specifier => typeof d === 'string' && Object.hasOwn(shared, d)) ||
+      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) ||
+          !dependencies.every((d: unknown): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) ||
           new Set(dependencies).size !== dependencies.length || typeof declare !== 'function') {
         throw unavailable();
       }
@@ -134,7 +144,26 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
   return functions;
 }
 
-async function readRole(binding: ExtensionBinding, role: Role, names: readonly string[], signal: AbortSignal, check: () => void): Promise<Exports> {
+/** One copy of the curated entry for each load of a contributor in a window, whichever of its roles imports it: the key is the signal that ends with the load. */
+const copies = new WeakMap<AbortSignal, Readonly<Record<string, unknown>>>();
+
+async function runtimeOf(authority: ExtensionAuthority, binding: ExtensionBinding, contributor: string): Promise<Readonly<Record<string, unknown>>> {
+  const runtime = await SHARED_V1[RUNTIME]() as typeof Runtime;
+  const scope = authority.contributorOf(binding);
+  if (!scope) {
+    throw new Withdrawn();
+  }
+
+  let copy = copies.get(scope.signal);
+  if (!copy) {
+    copy = contributorRuntime(contributor, runtime, scope);
+    copies.set(scope.signal, copy);
+  }
+
+  return copy;
+}
+
+async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding, role: Role, names: readonly string[], signal: AbortSignal, check: () => void): Promise<Exports> {
   check();
   // Importing Wails boots its platform transport. A browser-only shell must not boot that runtime to list or restore tabs.
   const { PluginManager } = await import('@omniviewdev/runtime/api');
@@ -163,7 +192,7 @@ async function readRole(binding: ExtensionBinding, role: Role, names: readonly s
   check();
   const entry = registration(source, role);
   check();
-  const modules = entry.dependencies.length ? await Promise.all(entry.dependencies.map(async name => shared[name]())) : [];
+  const modules = entry.dependencies.length ? await Promise.all(entry.dependencies.map(async name => name === RUNTIME ? runtimeOf(authority, binding, peer) : shared[name]())) : [];
   return link(entry, modules, names, check);
 }
 
@@ -173,7 +202,7 @@ type Flight = { readonly users: Set<Current>; readonly stop: AbortController; re
 // Cache only code, not a render, selection, invocation or result. The prepared source owns the lifetime of the key.
 const bySource = new WeakMap<readonly string[], Exports | Flight>();
 
-function start(binding: ExtensionBinding, role: Role, names: readonly string[]): Flight {
+function start(authority: ExtensionAuthority, binding: ExtensionBinding, role: Role, names: readonly string[]): Flight {
   const users = new Set<Current>();
   const stop = new AbortController();
   const check = () => {
@@ -206,7 +235,7 @@ function start(binding: ExtensionBinding, role: Role, names: readonly string[]):
   // Reserve the shared flight before the native call or any peer evaluation can reenter the host.
   const work = Promise.resolve().then(async () => {
     try {
-      const functions = await readRole(binding, role, names, stop.signal, check);
+      const functions = await readRole(authority, binding, role, names, stop.signal, check);
       check();
       bySource.set(names, functions);
       return functions;
@@ -246,7 +275,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   const names = role === 'views' ? binding.viewExports : binding.featureExports;
 
   const began = performance.now();
-  const entry = bySource.get(names) ?? start(binding, role, names);
+  const entry = bySource.get(names) ?? start(authority, binding, role, names);
   let functions: Exports;
   if ('users' in entry) {
     const flight = entry;

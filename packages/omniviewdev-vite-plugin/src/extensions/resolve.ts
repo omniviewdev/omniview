@@ -8,19 +8,19 @@ export const packageName = /^(?:@[a-z0-9-][a-z0-9._-]*\/)?[a-z0-9-][a-z0-9._-]*$
 
 export function localFile(specifier: string, importer: string, base: string, options: ts.CompilerOptions, packed: boolean): string {
   if (!/^\.\.?\//.test(specifier) || /[?%#\\\0]/.test(specifier)) {
-    fail('imports must name local source or an allowed public package');
+    fail(`imports must name local source or an allowed public package; '${specifier}' is neither`);
   }
 
   const file = packed ? path.resolve(path.dirname(importer), specifier) :
     ts.resolveModuleName(specifier, importer, options, ts.sys).resolvedModule?.resolvedFileName;
   if (!file || !existsSync(file)) {
-    fail('expected a readable local module');
+    fail(`expected a readable local module for '${specifier}'`);
   }
 
   const canonical = realpathSync(file);
   if (!inside(base, canonical) || path.relative(base, canonical).split(path.sep).includes('node_modules') ||
       !/\.[cm]?[jt]sx?$/.test(canonical) || /\.d\.[cm]?ts$/.test(canonical) || (packed && !/\.[cm]?js$/.test(canonical))) {
-    fail('expected a local code module inside its own package, not an asset, declaration or dependency');
+    fail(`expected '${specifier}' to be a local code module inside its own package, not an asset, declaration or dependency`);
   }
 
   return canonical;

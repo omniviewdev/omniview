@@ -221,7 +221,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
-import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, CONNECTIONS_ID, EXTENSION_OWNER_ID, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin } from '../fixture/build.mjs';
+import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, CONNECTIONS_ID, EXTENSION_OWNER_CONNECTION, EXTENSION_OWNER_ID, EXTENSION_PEER_CONNECTION, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin } from '../fixture/build.mjs';
 import { ASKED, LAPSE_MS, LAPSE_WORDS, LAPSED_LABEL, LONG_ID_LABEL, MANY_LABEL, STOP_ALL_LABEL } from '../fixture/src/ports.ts';
 import { startWithPortRetry } from './hostStart.mjs';
 import { uninstallWords } from '../../shell/plugins-page/core/words.ts';
@@ -523,6 +523,10 @@ const EXTENSIONS_CONTROLS = {
   'row-closes': /the menu of a row that was open when the contributor was uninstalled is closed/,
   'row-own': /after the uninstall the menu of a row and the list's header menu hold the owner's items alone/,
   'lobby-menus': /the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu/,
+  'own-backend': /the contributor's tab lists the connections of its own backend and not the owner's/,
+  'owner-named': /a call that names the owner's plugin is made as the contributor all the same/,
+  'owner-connection': /the owner's connection, asked of the owner's plugin, is asked of the contributor's own backend/,
+  'no-backend': /a contributor with no backend is told so, by the host, in the tab and in Problems/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -946,6 +950,11 @@ const RUNTIME_ALLOW = [
     phases: [PT_GROUP],
     reason: "scenario v makes south of the connections fixture unreachable (its file `connection-mode` says `unreachable-path`) and the window starts it ONCE while it is, from the row of the Problems tool (the failure that makes the row is the check's own call of the host, which is a request of no page and which this allow-list never sees): the host answers that StartConnection with a 422 (`omniview:connection/failed`: the class of the failure is in the body), and the window says it in a sticky error toast, which is what the scenario asserts",
     test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'StartConnection'))},`) && failure.asked.includes(SOUTH_KEY) && failure.answered.includes('omniview:connection/failed'),
+  },
+  {
+    phases: [EXTENSIONS_GROUP],
+    reason: "scenario x's Edges tab asks, naming the OWNER's plugin, whether the owner's connection (north) is ready (EX9): the host makes the call as the contributor, whose own backend does not have that connection, so it answers CheckConnection with a 422 whose cause is the 404 `Connection was not loaded` (`omniview:resource/not-found`), and the tab says `not-found`, which is what the scenario asserts. Only that method, only asked of the contributor and for the owner's connection: the same call asked of the owner, or any other refused call, stays a failure",
+    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'CheckConnection'))},`) && failure.asked.includes(`["${EXTENSION_PEER_ID}","${EXTENSION_OWNER_CONNECTION}"]`) && failure.answered.includes('omniview:resource/not-found'),
   },
   {
     phases: [PORTS_GROUP],
@@ -14753,8 +14762,9 @@ async function checkPorts(browser, engine, binary, work) {
  * Every contribution is fenced by the generation of the load that issued it. An UPDATE (the second archive) with a tool of the old generation mounted withdraws that mount (`View unavailable`: a mounted view is never given the new code, only a Retry reads it), the card says the new build in place with
  * no word of the old one, and the host refuses the old generation's module and reads the new one's. A RELOAD of the contributor with its tab on screen withdraws the tab and draws the same contributions under a third generation; an UNINSTALL takes every one away (the host lists no contributor and
  * reads no module of its last generation); the same archive installed again is drawn again under a fourth, because no generation is issued twice. The OWNER going takes them too: turned off, the window draws none of them while the contributor still runs and its module is still read; turned on and
- * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. Last, in the second connection, the owner's list and its custom page, the board, place the menu point (EX7b): a row's menu, the list's
- * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
+ * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. The contributor has a BACKEND OF ITS OWN (EX9): its tab reads the connections of its own plugin through the runtime's curated entry, also when its
+ * code names the owner's plugin, and asks the owner's plugin for the owner's connection, which the host asks of the contributor's backend, so the tab says `not-found` and never `connected`. In the second connection, the owner's list and its custom page, the board, place the menu point (EX7b): a row's menu, the list's
+ * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Last, the contributor is installed again as a build with no backend at all, and the host tells it so, in its tab and in Problems (EX9). Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
  */
 async function checkExtensions(browser, engine, binary, work) {
   const dir = await mkdtemp(path.join(work, `extensions-${engine}-`));
@@ -14961,6 +14971,40 @@ async function checkExtensions(browser, engine, binary, work) {
       edges.perturb,
       edges.undo,
       async () => assert.deepEqual(await edgesBody().getByRole('paragraph').allTextContents(), ['Thing unavailable (one)'], `${engine}: the contributor's tab draws its body with the owner's fact: the kind of the thing, and no read of the owner's data`),
+    );
+
+    // THE CONTRIBUTOR'S OWN BACKEND (EX9). The tab reads, through the runtime's curated entry, the connections of its own plugin: the contributor's process serves one, `tarn`, where the owner's, which is the same program, serves north and south. It reads them once as its code asks for them and
+    // once naming the OWNER's plugin, which the host answers as the contributor all the same, and it asks the owner's plugin for the owner's connection, which the contributor's own backend does not have (the host says `not-found`, which the allow-list of requests names, and an
+    // answer of `connected` would be the owner's). The check asks the host for both plugins' connections itself, so that the two backends are known to say different things.
+    assert.equal(EXTENSION_OWNER_CONNECTION, NORTH_KEY, `${engine}: the connection that the contributor's tab asks the owner for is the owner's north`);
+    const connectionNames = async (plugin) => (await callBound(host.base, RESOURCE_SERVICE, 'ListConnections', plugin)).map((connection) => connection.name);
+    assert.deepEqual([await connectionNames(OWNER), await connectionNames(PEER)], [['north', 'south'], [EXTENSION_PEER_CONNECTION.name]], `${engine}: the owner's process lists north and south and the contributor's lists its own one connection`);
+    const LISTS = { own: 'Its own connections', named: `Connections asked for as ${OWNER}`, ready: "The owner's connection, asked for as the owner" };
+    const rowsOf = (label) => edgesBody().getByRole('list', { name: label, exact: true }).getByRole('listitem');
+    const TARN = [EXTENSION_PEER_CONNECTION.name];
+    await waitUntil("the tab to read the connections of the contributor's own backend, and the owner's connection to be answered", async () => {
+      const read = [await rowsOf(LISTS.own).allTextContents(), await rowsOf(LISTS.named).allTextContents(), await rowsOf(LISTS.ready).allTextContents()];
+      return JSON.stringify(read) === JSON.stringify([TARN, TARN, ['not-found']]);
+    }, 30_000);
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-own-backend-${engine}.png`) });
+    const decoyRow = (label, text) => async () => plant(`section[aria-label="Edges"] ul[aria-label="${label}"]`, `<li data-decoy>${text}</li>`);
+    await asserting(
+      'own-backend',
+      decoyRow(LISTS.own, 'north'),
+      unplant,
+      async () => assert.deepEqual(await rowsOf(LISTS.own).allTextContents(), TARN, `${engine}: the contributor's tab lists the connections of its own backend and not the owner's`),
+    );
+    await asserting(
+      'owner-named',
+      decoyRow(LISTS.named, 'north'),
+      unplant,
+      async () => assert.deepEqual(await rowsOf(LISTS.named).allTextContents(), TARN, `${engine}: a call that names the owner's plugin is made as the contributor all the same: the tab lists its own connections, not north and south`),
+    );
+    await asserting(
+      'owner-connection',
+      decoyRow(LISTS.ready, 'connected'),
+      unplant,
+      async () => assert.deepEqual(await rowsOf(LISTS.ready).allTextContents(), ['not-found'], `${engine}: the owner's connection, asked of the owner's plugin, is asked of the contributor's own backend, which does not have it`),
     );
     // A view of the contributor that throws is contained by the boundary of its tab: the owner's chrome and the other tabs are as they were.
     await strip.getByRole('tab', { name: 'Broken' }).click();
@@ -15239,6 +15283,37 @@ async function checkExtensions(browser, engine, binary, work) {
       decoyItem.undo,
       async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [ROW_OWN, ['Export things']], `${engine}: after the uninstall the menu of a row and the list's header menu hold the owner's items alone`),
     );
+
+    // 8. A CONTRIBUTOR WITH NO BACKEND (EX9): the contributor, uninstalled by the step before, is installed again as the same build with no process at all (`bare`: the capability `ui` alone). Its Edges tab asks for data, and the host, which knows from the inventory that the plugin serves nothing, refuses the call in
+    // its own words, naming the contributor, its offer and the owner's point: in the tab, and as an error of Problems.
+    await install(pair.archives.bare, 'the build with no backend');
+    await issue(PEER, 'the install of the build with no backend');
+    await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
+    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await reaches(shown('one'), "the window to draw the first thing's page with the contributions of the build with no backend");
+    await strip.getByRole('tab', { name: 'Edges' }).click();
+    const refusal = () => page.getByRole('region', { name: 'Extension view' }).getByText(/^.+ › Edges failed in Seam Extension Owner › .+: It has no backend, so it has no data to read\.$/);
+    await refusal().waitFor({ timeout: 30_000 });
+    if (!(await panelTools.isVisible())) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await panelTools.locator('[data-tab-id="problems"]').click();
+    const NO_BACKEND_ROW = (row) => row.includes('Extension failed') && row.includes('It has no backend, so it has no data to read.');
+    await waitUntil('Problems to list the contributor that has no backend', async () => (await problemRows()).some(NO_BACKEND_ROW), 30_000);
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-no-backend-${engine}.png`) });
+    const noBackendTab = hiding(page.locator('section[aria-label="Extension view"]'));
+    const noBackendProblems = hiding(page.locator('[role="region"][aria-label="Problems"]').first());
+    await asserting(
+      'no-backend',
+      async () => {
+        await noBackendTab.perturb();
+        await noBackendProblems.perturb();
+      },
+      async () => {
+        await noBackendTab.undo();
+        await noBackendProblems.undo();
+      },
+      async () => assert.deepEqual([await refusal().count(), (await problemRows()).filter(NO_BACKEND_ROW).length], [1, 1], `${engine}: a contributor with no backend is told so, by the host, in the tab and in Problems`),
+    );
+    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);
     verdict(engine);

@@ -1,0 +1,355 @@
+import { PluginContext, type PluginContextType } from '@omniviewdev/runtime';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import * as shared from '@omniviewdev/runtime/ui/v1';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { type ReactElement, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { evaluateExtensionFeature } from './extensionFeature';
+import { ExtensionView } from './ExtensionView';
+
+// A contribution's view imports `@omniviewdev/runtime/ui/v1` (A29): what it is linked to, what it reads, and what ends it. Only the lowest transport is replaced (`@wailsio/runtime`'s `Call` and `Events.On`, which the test reads as the host would be asked, and the reading of a role
+// module): the loader, the copy, the authority, React, React Query and the runtime's REAL hooks and functions are the host's own, so what a call is addressed to is read from the wire and not from a spy.
+type WireCall = { readonly method: string; readonly args: readonly unknown[] };
+const wire = await vi.hoisted(async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  // The generated bindings call by id: the names of the methods the page can ask are read from them.
+  const ids = new Map<number, string>();
+  for (const service of ['resource', 'logs']) {
+    const text = readFileSync(path.resolve(process.cwd(), `packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/${service}/servicewrapper.ts`), 'utf8');
+    for (const [, name, id] of text.matchAll(/export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g)) {
+      ids.set(Number(id), String(name));
+    }
+  }
+
+  return { ids, calls: [] as WireCall[], events: [] as string[], failing: new Set<string>(), read: vi.fn() };
+});
+const answer = (method: string, args: readonly unknown[]): unknown => {
+  switch (method) {
+    case 'ListConnections': return [{ id: 'tarn', name: 'tarn' }];
+    case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
+    case 'GetConnectionMetadata': case 'RefreshConnectionMetadata': return { pluginID: args[0], connectionID: args[1], supported: false, transportAvailable: true, registrationID: 'r', revision: '1' };
+    case 'Catalog': return { types: [] };
+    case 'CreateSession': return { id: /session_id\\*":\\*"([^"\\]+)/.exec(JSON.stringify(args))?.[1], active_sources: [] };
+    default: return {};
+  }
+};
+
+/* eslint-disable @typescript-eslint/promise-function-async, @typescript-eslint/naming-convention -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
+const settle = (method: string, args: readonly unknown[]) => Object.assign(
+  wire.failing.has(method) ? Promise.reject(new Error('The backend said no.')) : Promise.resolve(answer(method, args)), { cancel: async () => Promise.resolve() });
+
+vi.mock('@omniviewdev/runtime/api', async load => {
+  const api = await load<typeof RuntimeApi>();
+  return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: wire.read } };
+});
+vi.mock('@wailsio/runtime', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const asked = (method: string, args: unknown[]) => {
+    wire.calls.push({ method, args });
+    return settle(method, args);
+  };
+
+  return {
+    ...actual,
+    Call: {
+      ...(actual.Call as Record<string, unknown>),
+      ByID: (id: number, ...args: unknown[]) => asked(wire.ids.get(id) ?? `id:${String(id)}`, args),
+      ByName: (name: string, ...args: unknown[]) => asked(name.slice(name.lastIndexOf('.') + 1), args),
+    },
+    Events: { ...(actual.Events as Record<string, unknown>), On: (name: string) => {
+      wire.events.push(name);
+      return () => undefined;
+    } },
+  };
+});
+/* eslint-enable @typescript-eslint/promise-function-async, @typescript-eslint/naming-convention */
+
+const OWNER = 'workspace';
+const PEER = 'peer';
+const RUNTIME = '@omniviewdev/runtime/ui/v1';
+const point = 'workspace/sidebar';
+const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as const;
+const ownerSource: ExtensionSource = {
+  id: OWNER, generation: 'owner-1', ordinaryReady: true,
+  manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement: 'sidebar', contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
+};
+const peerSource = (extra: Partial<ExtensionSource> = {}, generation = 'peer-1'): ExtensionSource => ({
+  id: PEER, generation, ordinaryReady: false, ...extra,
+  manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], offers: ['panel', 'sibling'].map(id => ({ ...protocol, id, label: 'Panel', requests: [] })), bindings: ['panel', 'sibling'].map(offer => ({ offer, target: point })) }),
+});
+
+/** What a module's top level and its components leave for the test to read: the copies they were linked to, what they opened and what ran. */
+const seen: unknown[] = [];
+type Copy = Readonly<Record<string, (...args: unknown[]) => unknown>>;
+type Kept = { readonly rt: Copy; readonly connect: () => unknown; readonly retry: () => unknown; readonly refetch: () => unknown };
+
+/** The text of a views module that imports `imports` and binds each, in order, to the variable of `names`; `top` runs when the module does and `body` is the body of its one component. */
+function views(imports: readonly string[], names: readonly string[], body: string, top = ''): string {
+  return `System.register(${JSON.stringify(imports)}, function (publish) {
+    var ${names.join(', ')};
+    return { setters: [${names.map(name => `function (m) { ${name} = m; }`).join(', ')}], execute: function () {
+      ${top}
+      publish({ panel: Panel, sibling: Panel });
+      function Panel() { ${body} }
+    } };
+  });`;
+}
+
+/** A views module that draws with `jsx` and reads through `rt`, the entry as the contributor was given it. */
+const draw = (body: string, top = '') => views(['react/jsx-runtime', RUNTIME], ['runtime_jsx', 'rt'], `var jsx = runtime_jsx.jsx; ${body}`, top);
+
+function cancellable<T>(value: T): PromiseLike<T> & { readonly cancel: () => Promise<void> } {
+  return Object.assign(Promise.resolve(value), { cancel: vi.fn(async () => undefined) });
+}
+
+async function host(contributor: ExtensionSource = peerSource()) {
+  const authority = new ExtensionAuthority();
+  await authority.replaceSources([ownerSource, contributor]);
+  const placement = authority.setPlacement({}, { owner: OWNER, point, placement: 'sidebar', ready: true, visible: true, subject: 'private-subject', connection: 'private-connection', visit: {}, context: {} })!;
+  const frame = (around: (children: ReactElement) => ReactElement = children => children) => around(
+    <ExtensionAuthorityContext.Provider value={authority}>
+      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} />
+    </ExtensionAuthorityContext.Provider>);
+  return { authority, frame };
+}
+
+const recordOf = (authority: ExtensionAuthority, key: string) => authority.diagnostics.getSnapshot().records.get(key);
+/** The plugins that the calls were addressed to: a session is closed by its own ID, which is not a plugin's. */
+const addressed = () => [...new Set(wire.calls.filter(call => call.method !== 'CloseSession').map(call => call.args[0]))];
+/** The methods whose arguments say `text` anywhere. */
+const mentions = (text: string) => wire.calls.filter(call => JSON.stringify(call.args, (_key, value: unknown) => typeof value === 'bigint' ? String(value) : value).includes(text)).map(call => call.method);
+
+/** What the window's activity centre was told. */
+const notify = vi.fn(async (_options: unknown) => Promise.resolve(undefined));
+
+beforeEach(() => {
+  seen.length = 0;
+  wire.calls.length = 0;
+  wire.events.length = 0;
+  wire.failing.clear();
+  wire.read.mockReset();
+  notify.mockClear();
+  vi.stubGlobal('__seen', seen);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** What a window gives a hook of the entry: its query cache, and the activity provider that `useConnections` reports its failures to. */
+const withProviders = (client: QueryClient) => (children: ReactElement) => (
+  <QueryClientProvider client={client}>
+    <ActivityActionsContext.Provider value={{ notify, openNotifications: vi.fn(), startResourceAction: vi.fn(), requestCancellation: vi.fn() }}>
+      <NotificationCountContext.Provider value={0}>{children}</NotificationCountContext.Provider>
+    </ActivityActionsContext.Provider>
+  </QueryClientProvider>);
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the context is only read for its plugin ID, so its meta is never built
+const ownerContext: PluginContextType = { pluginId: OWNER, meta: { name: 'Owner' } as PluginContextType['meta'], settings: {} };
+const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
+
+describe('the runtime entry a contributor’s view imports', () => {
+  it('addresses every call of every forced export to the contributor, whether it names the owner (in either spelling) or no plugin, and under an owner’s plugin context', async () => {
+    wire.read.mockReturnValue(cancellable(draw(`
+      var named = { plugin: '${OWNER}', pluginID: '${OWNER}' }; var route = { connection: 'owner-connection' };
+      rt.useConnectionReadiness({ ...named, connectionID: 'owner-connection' });
+      rt.useConnectionReadiness({ connectionID: 'another-connection' });
+      rt.useConnections(named);
+      rt.useConnectionMetadata({ ...named, connectionID: 'owner-connection' });
+      rt.useResourceTypes({ ...named, route: route });
+      rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
+      rt.useResources({ ...named, request: { targetId: 't', request: { target: { route: route, type: 'thing' } } } });
+      if (__seen.length === 0) __seen.push(rt.openLogStream({ ...named, connection: 'owner-connection', resourceKey: 'k', resourceId: 'i' }));
+      return jsx('p', { children: 'matrix' });`)));
+    const h = await host();
+    render(h.frame(children => withProviders(new QueryClient())(<PluginContext.Provider value={ownerContext}>{children}</PluginContext.Provider>)));
+    expect(await screen.findByText('matrix')).toBeVisible();
+    await waitFor(() => {
+      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'GetConnectionMetadata', 'CreateSession']));
+    });
+    expect(addressed()).toEqual([PEER]);
+    expect(mentions(OWNER)).toEqual([]);
+    expect(wire.events.filter(name => name.startsWith(`${OWNER}/`))).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('reads the contributor’s own data through the window’s one query cache, and leaves what the owner has there as it was', async () => {
+    wire.read.mockReturnValue(cancellable(draw(`var listed = rt.useConnections({ plugin: '${OWNER}' }); return jsx("p", { children: (listed.connections.data || []).map(function (c) { return c.name; }).join(",") });`)));
+    const client = new QueryClient();
+    const cached = [{ id: 'owner-connection', name: 'the owner’s own cached connection' }];
+    client.setQueryData([OWNER, 'connection', 'list'], cached);
+    render((await host()).frame(withProviders(client)));
+    expect(await screen.findByText('tarn')).toBeVisible();
+    expect(screen.queryByText(/owner/)).toBeNull();
+    expect(client.getQueryData([OWNER, 'connection', 'list'])).toBe(cached);
+  });
+
+  it('refuses a function a hook handed back, and every hook of the copy, once its load is withdrawn, and hands back the same function for as long as its original is', async () => {
+    wire.read.mockReturnValue(cancellable(draw(`
+      var readiness = rt.useConnectionReadiness({ connectionID: 'tarn' }); var listed = rt.useConnections({});
+      __seen.push({ rt: rt, connect: readiness.connect, retry: readiness.retry, refetch: listed.connections.refetch });
+      return jsx('p', { children: 'kept' });`)));
+    const h = await host();
+    render(h.frame(withProviders(new QueryClient())));
+    await screen.findByText('kept');
+    await waitFor(() => {
+      expect(wire.calls.some(call => call.method === 'CheckConnection')).toBe(true);
+    });
+    const kept = seen as Kept[];
+    for (const name of ['connect', 'retry', 'refetch'] as const) {
+      expect(new Set(kept.map(each => each[name])).size, `the ${name} of every render`).toBe(1);
+    }
+
+    const last = kept.at(-1)!;
+    wire.calls.length = 0;
+    await act(async () => {
+      await last.retry();
+    });
+    expect(wire.calls.map(call => [call.method, call.args[0]])).toEqual([['CheckConnection', PEER]]); // The twin does what its original does while the load stands.
+    const counts = h.authority.backendCalls(PEER)!;
+    await act(async () => {
+      await h.authority.replaceSources([ownerSource, peerSource({}, 'peer-2')]);
+    });
+    wire.calls.length = 0;
+    const refused = counts.failed;
+    for (const [name, call] of [['connect', last.connect], ['retry', last.retry], ['refetch', last.refetch], ['useConnections', () => last.rt.useConnections({})]] as const) {
+      expect(call, name).toThrow(WITHDRAWN);
+    }
+
+    expect(wire.calls).toEqual([]);
+    expect([counts.failed - refused, counts.last?.call]).toEqual([4, 'useConnections']);
+  });
+
+  it('closes every log stream with its load and gives each load a copy of its own, across eight reloads', async () => {
+    wire.read.mockReturnValue(cancellable(draw(`
+      __seen.push(rt);
+      if (!__opened[__generation]) __opened[__generation] = rt.openLogStream({ plugin: '${OWNER}', connection: 'tarn', resourceKey: 'k', resourceId: 'i' });
+      return jsx('p', { children: 'cycle ' + __generation });`)));
+    vi.stubGlobal('__opened', {});
+    const client = new QueryClient();
+    const h = await host();
+    render(h.frame(withProviders(client)));
+    const cycles = 8;
+    for (let cycle = 0; cycle < cycles; cycle++) {
+      vi.stubGlobal('__generation', cycle);
+      if (cycle > 0) {
+        await act(async () => {
+          await h.authority.replaceSources([ownerSource, peerSource({}, `peer-${String(cycle + 1)}`)]);
+        });
+        cleanup();
+        render(h.frame(withProviders(client)));
+      }
+
+      await screen.findByText(`cycle ${String(cycle)}`);
+    }
+
+    await act(async () => {
+      await h.authority.replaceSources([ownerSource]);
+    });
+    await waitFor(() => {
+      expect(wire.calls.filter(call => call.method === 'CloseSession')).toHaveLength(cycles);
+    });
+    expect(wire.calls.filter(call => call.method === 'CreateSession')).toHaveLength(cycles);
+    expect(new Set(seen).size).toBe(cycles);
+    expect(addressed()).toEqual([PEER]);
+  });
+
+  it('counts what the contributor asks of its runtime, and tells the activity centre of a read that failed under the contributor’s name', async () => {
+    wire.failing.add('ListConnections');
+    wire.read.mockReturnValue(cancellable(draw('var listed = rt.useConnections({}); return jsx("p", { children: "listed " + (listed.connections.data || []).length });')));
+    const h = await host(peerSource({ name: 'Peer' }));
+    render(h.frame(withProviders(new QueryClient())));
+    expect(await screen.findByText('listed 0')).toBeVisible(); // The hook turns the failure into an empty list.
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalled();
+    });
+    expect(notify.mock.calls[0]?.[0]).toMatchObject({ title: 'Peer › Failed to load connections', severity: 'error' });
+    const counts = h.authority.backendCalls(PEER)!;
+    expect([counts.failed, counts.calls > 0, counts.last?.call, typeof counts.last?.at]).toEqual([1, true, 'useConnections', 'number']);
+    expect(h.authority.backendCalls(OWNER)).toEqual({ calls: 0, failed: 0 });
+  });
+
+  it('is never the entry the owners’ pages share, by any name its module gives it', async () => {
+    wire.read.mockReturnValue(cancellable(draw('return jsx("p", { children: "seen" });', '__seen.push(rt, rt.useConnections, rt.openLogStream, rt.extensionRootOf);')));
+    render((await host()).frame());
+    await screen.findByText('seen');
+    const [copy, useConnections, openLogStream, extensionRootOf] = seen;
+    expect(copy).not.toBe(shared);
+    expect(useConnections).not.toBe(shared.useConnections);
+    expect(openLogStream).not.toBe(shared.openLogStream);
+    expect(extensionRootOf).toBeUndefined();
+  });
+
+  it.each([
+    ['the barrel of the runtime', ['@omniviewdev/runtime']],
+    ['the entry as the registry of the owners’ pages names it', [`shared://${RUNTIME}`]],
+    ['the entry twice', [RUNTIME, RUNTIME]],
+  ])('refuses a module that imports %s, before any code of it runs', async (_what, imports) => {
+    wire.read.mockReturnValue(cancellable(views(imports, imports.map((_name, i) => `m${String(i)}`), 'return null;', '__seen.push("ran");')));
+    const h = await host();
+    render(h.frame());
+    expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe('peer › Panel failed in workspace › Tools: Its views module is not valid.');
+    expect(seen).toEqual([]);
+  });
+
+  it('cannot be reached through the registry: the module’s `System` is the one that registers it, and it is handed no context to import with', async () => {
+    const reach = vi.fn();
+    vi.stubGlobal('System', { import: reach, get: reach });
+    wire.read.mockReturnValue(cancellable(`System.register(['react/jsx-runtime'], function (publish, context) { var jsx; return {
+      setters: [function (m) { jsx = m; }], execute: function () { publish({ panel: Panel, sibling: Panel }); function Panel() { return jsx.jsx('p', {children: [typeof System.import, typeof System.get, typeof context].join()}); } } }; });`));
+    render((await host()).frame());
+    expect(await screen.findByText('undefined,undefined,undefined')).toBeVisible();
+    expect(reach).not.toHaveBeenCalled();
+  });
+
+  it('says that a plugin with no backend has none, in the diagnostics of the contribution that asked, asks nothing of the host and counts the refusal', async () => {
+    wire.read.mockReturnValue(cancellable(draw('rt.useConnections({}); return jsx("p", { children: "read" });')));
+    const h = await host(peerSource({ backend: false }));
+    render(h.frame(withProviders(new QueryClient())));
+    const sentence = 'peer › Panel failed in workspace › Tools: It has no backend, so it has no data to read.';
+    expect(await screen.findByText(sentence)).toBeVisible();
+    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe(sentence);
+    expect(wire.calls).toEqual([]);
+    const counts = h.authority.backendCalls(PEER)!;
+    expect(counts.calls).toBeGreaterThan(0); // A render that throws is tried again before its boundary takes it, so there is more than one call.
+    expect(counts).toMatchObject({ failed: counts.calls, last: { call: 'useConnections' } });
+  });
+});
+
+describe('the runtime entry a contributor’s feature imports', () => {
+  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, offers: [], bindings: [], points: [
+    { id: 'menu', label: 'Actions', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, placement: 'context-menu', contract: { package: '@test/points', version: '1.0.0', export: 'menu' } }] }) };
+  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], bindings: [{ offer: 'describe', target: 'workspace/menu' }],
+    offers: [{ id: 'describe', label: 'Describe', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, action: { kind: 'info' }, requests: ['fact'] }] }) };
+  const features = (imports: readonly string[], body: string) => `System.register(${JSON.stringify(imports)}, function (publish) {
+    var ${imports.map((_name, i) => `m${String(i)}`).join(', ') || 'unused'};
+    return { setters: [${imports.map((_name, i) => `function (m) { m${String(i)} = m; }`).join(', ')}], execute: function () { publish({ describe: function () { ${body} } }); } };
+  });`;
+
+  async function describing() {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, peer]);
+    const placement = authority.setPlacement({}, { owner: OWNER, point: 'workspace/menu', placement: 'context-menu', ready: true, visible: true, subject: 'object', connection: 'private', scopeKey: 'opaque', visit: {}, context: { fact: 'yes' } })!;
+    return { authority, demand: () => authority.beginDemand(placement, authority.eligible(placement)[0])! };
+  }
+
+  it('is the contributor’s copy too, and a feature may import that and nothing else', async () => {
+    wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [Object.keys(m0).length, typeof m0.extensionRootOf, typeof m0.parseAppError].join(",") };')));
+    const h = await describing();
+    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '12,undefined,function' });
+    for (const imports of [['react'], ['@omniviewdev/kit'], ['react/jsx-runtime', RUNTIME]]) {
+      wire.read.mockReturnValueOnce(cancellable(features(imports, 'return { text: "ran" };')));
+      const other = await describing();
+      await expect(evaluateExtensionFeature(other.authority, other.demand()), imports.join()).rejects.toThrow('Feature unavailable');
+      expect(recordOf(other.authority, 'workspace/menu|peer/describe')?.failure?.sentence).toBe('peer › Describe failed in workspace › Actions: Its features module is not valid.');
+    }
+  });
+});

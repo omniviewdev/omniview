@@ -66,6 +66,25 @@ describe('window admission', () => {
     }
   });
 
+  it('tells the authority whether a plugin has a process from what the inventory says it serves: any capability but `ui`, none when it says nothing', async () => {
+    const authority = new ExtensionAuthority();
+    const replace = vi.spyOn(authority, 'replaceSources');
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      const rows = [{ ...owner, capabilities: ['resource', 'settings', 'ui'] }, { ...peer, id: 'serving', capabilities: ['settings'] }, { ...peer, id: 'plain', capabilities: ['ui'] },
+        { ...peer, id: 'empty', capabilities: [] }, { ...peer, id: 'null', capabilities: null }, { ...peer, id: 'silent' }];
+      await bridge.inventory(async () => rows);
+      expect(replace.mock.calls[0][0].map(({ id, backend }) => [id, backend])).toEqual([['owner', true], ['serving', true], ['plain', false], ['empty', false], ['null', undefined], ['silent', undefined]]);
+    } finally {
+      stop();
+    }
+  });
+
   it('makes a route-less peer eligible only after its owner page is ready, and never imports the peer', async () => {
     const authority = new ExtensionAuthority();
     const imports: string[] = [];

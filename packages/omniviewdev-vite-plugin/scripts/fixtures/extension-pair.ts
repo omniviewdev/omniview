@@ -16,6 +16,10 @@ export const OWNER = 'fixture-x-owner';
 export const PEER = 'fixture-y-peer';
 export const POINTS = '@fixture/owner-points';
 export const SDK = '@omniviewdev/runtime/ui/extensions/v1';
+/** The curated runtime entry that a view reads its own plugin's data through (A29): the host links it to a copy in which every plugin is the contributor. */
+export const RUNTIME = '@omniviewdev/runtime/ui/v1';
+/** The connection of the owner's process (`connections-process`, its north), which the owner's operator starts and which the contributor's own backend does not have. */
+export const OWNER_CONNECTION = 'north-57a082bd74';
 
 /**
  * How the owner's `legacy` point defines its fields. `original` is the first release of the contract. `widened` is a later minor of the same major that adds one field (`unit`): the protocol ID is the same and its
@@ -114,11 +118,25 @@ export function fact(input: OfferInput<Offers['fact']>, signal: AbortSignal) { r
 export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }`;
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
+import { useConnectionReadiness, useConnections } from '${RUNTIME}';
 import { useState } from 'react';
 import { build } from './private.js';
 type Offers = typeof plugin.offers;
+type Named = {id: string; name: string};
 function Tools(_props: ViewProps<Offers['tools-view']>) { const [title] = useState('Tools'); return <h2>{title} ({build})</h2>; }
-function Detail({input,related}: ViewProps<Offers['detail']>) { return <p>{input.kind} {related.state} ({build})</p>; }
+function Listing({label, items}: {label: string; items: string[]}) { return <><h3>{label}</h3><ul aria-label={label}>{items.map(each => <li key={each}>{each}</li>)}</ul></>; }
+// What its own backend lists, read as its code asks for it (no plugin named) and again naming the owner, which the host answers as the contributor all the same.
+function Own({asked}: {asked: string}) {
+  const {connections} = useConnections(asked === '' ? {} : {plugin: asked});
+  const rows: Named[] = connections.data ?? [];
+  return <Listing label={asked === '' ? 'Its own connections' : 'Connections asked for as ' + asked} items={rows.map(each => each.name)} />;
+}
+// The owner's connection, asked of the owner's plugin: its own backend is the one asked, and it has no such connection.
+function Ready() {
+  const {phase} = useConnectionReadiness({pluginID: '${OWNER}', connectionID: '${OWNER_CONNECTION}'});
+  return <Listing label="The owner's connection, asked for as the owner" items={[phase]} />;
+}
+function Detail({input,related}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {related.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
 function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }

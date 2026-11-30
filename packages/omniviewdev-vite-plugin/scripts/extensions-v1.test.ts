@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { omniviewExtensionsV1 } from '../src/index';
-import { OWNER, PEER, POINTS, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
+import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
 
 const version = '1.4.0-rc.1+packed';
 const base = mkdtempSync(path.join(tmpdir(), 'omniview packed extensions '));
@@ -54,7 +54,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
     {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
   ]);
   assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), []);
-  assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), ['react','react/jsx-runtime']);
+  assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
 
@@ -139,6 +139,37 @@ test('closed module graphs reject forbidden transitive imports, loaders, non-cod
   write(featureFile, features);
   write(body, views + "\nimport 'react/jsx-dev-runtime';");
   await assert.rejects(compile(root), /allowed public package/);
+});
+
+test('a view and a feature may import the curated runtime entry, and no other path of the runtime', async () => {
+  const root = peerProject(base), body = path.join(root, 'src/views.tsx'), featureFile = path.join(root, 'src/features.ts');
+  write(featureFile, features.replace("import { build, format } from './private.js';", `import { build, format } from './private.js';\nimport { jsonToValue } from '${RUNTIME}';`)
+    .replace("{label:'Legacy',value:format(input.used)}", "{label:'Legacy',value:String(jsonToValue(input.used).kind)}"));
+  await compile(root);
+  assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), [RUNTIME]);
+  assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME, 'react', 'react/jsx-runtime']);
+  // Any other path of the runtime is refused, and the sentence names it: a path the package has by the packager's allowlist, and one it does not have by the type checker (TS2882) before the packager looks.
+  const refusing = (specifier: string) => (error: unknown) => error instanceof Error && /allowed public package|TS2882/.test(error.message) && error.message.includes(`'${specifier}'`);
+  for (const specifier of ['@omniviewdev/runtime', '@omniviewdev/runtime/api', `${RUNTIME}/deep`, `${RUNTIME}/dist/ui/v1.js`, SDK]) {
+    write(featureFile, features + `\nimport '${specifier}';`);
+    await assert.rejects(compile(root), refusing(specifier), `a feature that imports ${specifier}`);
+    write(featureFile, features);
+    write(body, views + `\nimport '${specifier}';`);
+    await assert.rejects(compile(root), refusing(specifier), `a view that imports ${specifier}`);
+    write(body, views);
+  }
+
+  // The owner's native root is not something a contribution is given (the host's copy of the entry has no `extensionRootOf`), so its name is refused where the build says so, however it is imported.
+  for (const [file, text] of [[body, views], [featureFile, features]] as const) {
+    for (const statement of [`import { extensionRootOf } from '${RUNTIME}'; void extensionRootOf;`, `import { extensionRootOf as root } from '${RUNTIME}'; void root;`, `export { extensionRootOf } from '${RUNTIME}';`]) {
+      write(file, `${text}\n${statement}`);
+      await assert.rejects(compile(root), /gives a contribution no extensionRootOf/, `${path.basename(file)}: ${statement}`);
+    }
+
+    write(file, `${text}\nimport type { ExtensionRootV1 } from '${RUNTIME}'; export type Root = ExtensionRootV1;`);
+    await compile(root); // The type of the handle is not the handle: a type-only import goes through.
+    write(file, text);
+  }
 });
 
 test('switching between scalar-only and view-only peers removes obsolete role assets', async () => {
