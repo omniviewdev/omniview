@@ -3,7 +3,7 @@ import type { NoticesStore } from '../../shell';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import { carryOutCommand, commandsOf, type CommandChosen, type ExtensionCommands } from './extensionCommand';
+import { carryOutCommand, commandsOf, noticeTitle, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { menuDestination, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
@@ -35,7 +35,8 @@ export type MenuActs = {
   readonly watch: (changed: () => void) => () => void;
   /** The view that an item which opens one names, as the surface can reach it now: the same object for as long as it is the same view. `undefined`: the item names none, or the surface cannot reach it. */
   readonly destination: (binding: ExtensionBinding) => ExtensionBinding | undefined;
-  readonly info: (binding: ExtensionBinding, demand: ExtensionDemand) => void;
+  /** `about` is what the item was chosen for, in the words a person reads (`MenuOpening.about`), or nothing when the surface has none: the notice that tells the answer says it, as a command's does. */
+  readonly info: (binding: ExtensionBinding, demand: ExtensionDemand, about: string | undefined) => void;
   /** `destination` is the view the item named when the menu was offered, and the choice has checked that it is the one `destination(binding)` answers now. A surface that waits before it opens the view asks the demand again. */
   readonly openView: (binding: ExtensionBinding, demand: ExtensionDemand, destination: ExtensionBinding) => void;
   /**
@@ -181,7 +182,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       holding = true;
       command.run(binding, demand, { release: end, about: opening.about });
     } else if (declaration.kind === 'menu' && declaration.action.kind === 'info') {
-      acts.info(binding, demand);
+      acts.info(binding, demand, opening.about);
     } else {
       acts.openView(binding, demand, named.get(binding)!); // The screen passed: an item that opens a view names one.
     }
@@ -272,13 +273,14 @@ export function supersedeOthers(openings: Set<{ readonly menu: Contributed }>, e
   }
 }
 
-/** The information item of a surface with no place of its own for the answer: the contributor's notice, titled with the item's label, said only while the choice still stands. An answer is told in full as the notice's details. */
+/** The information item of a surface with no place of its own for the answer: the contributor's notice, titled with the item and what it was chosen for (`<item> · <subject>`, the item alone when the surface has no words for the subject), said only while the choice still stands. An answer is told in full as the notice's details. */
 export function infoNotice(authority: ExtensionAuthority, notices: NoticesStore, current: () => boolean): MenuActs['info'] {
-  return (binding, demand) => {
+  return (binding, demand, about) => {
     const producer = notices.forSource(contributorOf(binding));
+    const title = noticeTitle(binding.declaration.label, about);
     const say = (text: string, severity: 'info' | 'warning') => {
       if (current() && authority.current(demand)) {
-        producer.notify({ title: binding.declaration.label, detail: text, ...(severity === 'info' ? { details: text } : {}), severity, initiator: 'user' });
+        producer.notify({ title, detail: text, ...(severity === 'info' ? { details: text } : {}), severity, initiator: 'user' });
       }
     };
 

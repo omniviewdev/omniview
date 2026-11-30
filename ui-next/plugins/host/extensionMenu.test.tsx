@@ -55,15 +55,15 @@ function surface(over: Partial<MenuActs> = {}): Surface {
   return state;
 }
 
-/** A menu trigger over a real authority that holds the owner and the contributors, as a surface opens its menu: the definition runs when the menu opens. */
-async function trigger(contributors: readonly ExtensionSource[], acts: MenuActs | ((authority: ExtensionAuthority) => MenuActs)) {
+/** A menu trigger over a real authority that holds the owner and the contributors, as a surface opens its menu: the definition runs when the menu opens. `place` says more of the opening than the owner's own facts do (what the menu is about). */
+async function trigger(contributors: readonly ExtensionSource[], acts: MenuActs | ((authority: ExtensionAuthority) => MenuActs), place: Partial<MenuOpening> = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, ...contributors]);
   const surfaceActs = typeof acts === 'function' ? acts(authority) : acts;
   let opened: Contributed | undefined;
   function Menu() {
     const id = useMenu(() => {
-      opened = contributedMenu(authority, own, opening, surfaceActs);
+      opened = contributedMenu(authority, own, { ...opening, ...place }, surfaceActs);
       return opened ? withContributions(own, opened) : own;
     });
     return <button type="button" {...menuTrigger(id)}>Actions</button>;
@@ -315,6 +315,22 @@ describe('information told as a notice', () => {
       answer.resolve({ text: 'tools (one)' });
     });
     expect(told(f)).toEqual([['alpha', 'About', 'tools (one)', 'info', 'user']]);
+  });
+
+  it('says what it was chosen for after the item, so that one item chosen for two things is two notices and for the same thing twice is one that counts', async () => {
+    const f = makeNotices();
+    evaluate.mockImplementation(async () => ({ text: 'tools (one)' }));
+    for (const [index, about] of ['web', 'api', 'api', undefined].entries()) {
+      const open = await trigger([contributor('alpha', [note('note', 'About')])], authority => ({ ...surface().acts, info: infoNotice(authority, f.store, () => true) }), { about });
+      await open.show();
+      await open.user.click(screen.getByRole('menuitem', { name: 'About' }));
+      await waitFor(() => {
+        expect(f.store.selectors.recent().reduce((sum, record) => sum + record.count, 0)).toBe(index + 1);
+      });
+      cleanup();
+    }
+
+    expect(f.store.selectors.recent().map(record => [record.title, record.count])).toEqual([['About', 1], ['About · api 2 times', 2], ['About · web', 1]]);
   });
 
   it('tells a long answer in full: the notice\'s sentence is cut, its details are not', async () => {

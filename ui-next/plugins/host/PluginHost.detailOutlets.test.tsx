@@ -296,7 +296,7 @@ it('adds the contributor\'s items to the owner\'s header menu after its own, nam
   expect(trigger()).toHaveFocus();
   await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
   await waitFor(() => {
-    expect(told(notices())).toEqual([['peer', 'Describe item', 'About enabled', 'info']]);
+    expect(told(notices())).toEqual([['peer', 'Describe item · wheel', 'About enabled', 'info']]);
   });
   expect(trigger()).toHaveFocus();
   expect(screen.queryByRole('menu')).toBeNull();
@@ -620,7 +620,7 @@ it('does not let unavailable openView destinations consume the visible menu quot
   expect(drawn()).toEqual(['Copy name', 'Describe item', 'Show inspection']);
   await user.click(screen.getByRole('menuitem', { name: 'Describe item' }));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['peer', 'Describe item', 'About enabled', 'info']]);
+    expect(told(notices())).toEqual([['peer', 'Describe item · wheel', 'About enabled', 'info']]);
   });
   expect(readAsset.mock.calls.some(([id]) => id === 'aaa')).toBe(false);
 });

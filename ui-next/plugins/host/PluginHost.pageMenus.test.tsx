@@ -923,7 +923,7 @@ it('serves a page read in no connection, the landing, with no connection to veri
   expect(drawn()).toEqual(['Pin to board', 'Always item', 'Gated item']);
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Always item' }));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['peer', 'Always item', 'Always told', 'info']]);
+    expect(told(notices())).toEqual([['peer', 'Always item · alpha', 'Always told', 'info']]);
   });
 });
 
@@ -1018,7 +1018,7 @@ it('lets a call made while the page renders harm no menu: the one that is open s
   await act(async () => {
     read.resolve(features);
   });
-  expect(told(notices())).toEqual([['peer', 'Gated item', 'About on', 'info']]);
+  expect(told(notices())).toEqual([['peer', 'Gated item · Board', 'About on', 'info']]);
 });
 
 it('ends the lease of a menu that was made and never shown when the page goes', async () => {
@@ -1101,6 +1101,15 @@ it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surfa
   });
   expect(command.mock.calls.map(([input]) => input)).toEqual([{ tag: 'on' }]);
   expect(readAsset.mock.calls.filter(([id, , role]) => id === 'cmd' && role === 'features')).toHaveLength(1);
+});
+
+it.each(COMMAND_SURFACES)('tells information chosen in %s as the contributor\'s notice, titled with what it was chosen for, as a command\'s is', async (_name, kind, options, title, show) => {
+  const shown = await mount(kind, options);
+  await show(shown);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Always item' }));
+  await waitFor(() => {
+    expect(told(shown.notices())).toEqual([['peer', `Always item${title.slice('Run it'.length)}`, 'Always told', 'info']]);
+  });
 });
 
 const NO_ROW = '[plugins] owner page items: its rowLabel failed, so a command chosen in a row names no row';
