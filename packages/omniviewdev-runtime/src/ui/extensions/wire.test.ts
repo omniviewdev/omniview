@@ -328,3 +328,54 @@ describe('list facts and conditions on every kind of binding', () => {
     expect(() => decode(gate(when))).toThrow(sentence);
   });
 });
+
+describe('a command and the confirmation it declares', () => {
+  const confirm = { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true };
+  const command = (action: unknown, id = 'wipe') => ({ ...menu, id, label: 'Wipe', requests: ['tag'], action });
+  const bound = (offer: object) => ({ points: [menuPoint], offers: [offer], bindings: [{ offer: 'wipe', target: 'owner/tools' }] });
+
+  it('decodes a command with a confirmation, one without and one with a plain confirmation, unchanged', () => {
+    const data = { points: [menuPoint], offers: [command({ kind: 'command' }, 'run'), command({ kind: 'command', confirm }), command({ kind: 'command', confirm: { ...confirm, destructive: undefined } }, 'ask')],
+      bindings: ['run', 'wipe', 'ask'].map(offer => ({ offer, target: 'owner/tools' })) };
+    const text = JSON.stringify(document(data));
+    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+  });
+
+  it('is an executable export, as information is, and so has no export named default', () => {
+    expect(() => decode(bound(command({ kind: 'command' }, 'default')))).toThrow(/offers\[0\]\.id/);
+  });
+
+  it.each([
+    ['a blank title', { ...confirm, title: ' \n\t' }, /title of the confirmation of offer "wipe": expected a nonblank string of at most 120 UTF-16 units/],
+    ['a title of 121 units', { ...confirm, title: 'x'.repeat(121) }, /title of the confirmation of offer "wipe": expected a nonblank string of at most 120/],
+    ['a body of 1,025 units', { ...confirm, body: 'x'.repeat(1025) }, /body of the confirmation of offer "wipe": expected a nonblank string of at most 1024/],
+    ['a verb of 33 units', { ...confirm, verb: 'x'.repeat(33) }, /verb of the confirmation of offer "wipe": expected a nonblank string of at most 32/],
+    ['a missing verb', { title: confirm.title, body: confirm.body }, /verb of the confirmation of offer "wipe": expected a nonblank string/],
+    ['a body that is not text', { ...confirm, body: ['Everything it holds is lost.'] }, /expected at most 5 nested containers/],
+    ['a number for a title', { ...confirm, title: 7 }, /title of the confirmation of offer "wipe": expected a nonblank string/],
+    ['destructive that is false', { ...confirm, destructive: false }, /destructive of the confirmation of offer "wipe": expected true, or to be omitted/],
+    ['destructive that is a word', { ...confirm, destructive: 'yes' }, /destructive of the confirmation of offer "wipe": expected true, or to be omitted/],
+    ['a member it does not have', { ...confirm, icon: 'trash' }, /the confirmation of offer "wipe": expected only these members: title, body, verb, destructive/],
+    ['a confirmation that is null', null, /the confirmation of offer "wipe": expected an object/],
+    ['an empty list for a confirmation', [], /the confirmation of offer "wipe": expected an object/],
+  ] as const)('refuses %s with the sentence that names the offer', (_name, bad, sentence) => {
+    expect(() => decode(bound(command({ kind: 'command', confirm: bad })))).toThrow(sentence);
+  });
+
+  it.each([[120, 1024, 32], [1, 1, 1]])('accepts the words at their limits, %i, %i and %i units', (title, body, verb) => {
+    const words = { title: 'x'.repeat(title), body: 'x'.repeat(body), verb: 'x'.repeat(verb) };
+    expect(decode(bound(command({ kind: 'command', confirm: words }))).offers).toHaveLength(1);
+  });
+
+  it('refuses a confirmation on a view that opens, whose destination is there: the sentence is about the action and not about the view', () => {
+    expect(() => decode({ ...linked, offers: [{ ...open, action: { ...open.action, confirm } }, inspect] })).toThrow(/offers\[0\]\.action/);
+    expect(decode(linked).offers).toHaveLength(2);
+  });
+
+  it.each([
+    ['information', { kind: 'info', confirm }],
+    ['a command that names a destination', { kind: 'command', point: 'owner/inspect' }],
+  ] as const)('refuses what is not a command\'s: %s', (_name, action) => {
+    expect(() => decode(bound(command(action)))).toThrow(/offers\[0\]\.action/);
+  });
+});

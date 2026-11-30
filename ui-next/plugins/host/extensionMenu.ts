@@ -3,6 +3,7 @@ import type { NoticesStore } from '../../shell';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
+import { carryOutCommand, commandsOf, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { menuDestination, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
@@ -19,6 +20,8 @@ export type MenuOpening = {
   readonly connection?: string | undefined;
   readonly scopeKey: string;
   readonly visit: Record<string, unknown>;
+  /** What the menu is about, in words a person reads, when the surface has better ones than the key (a terminal's title). A command is chosen for this, or else for `scopeKey`. */
+  readonly about?: string | undefined;
 };
 
 /** What a surface does with a choice and what it can reach. An act owns the demand it is given: it ends it, and the opening ends with it. */
@@ -32,13 +35,20 @@ export type MenuActs = {
   readonly info: (binding: ExtensionBinding, demand: ExtensionDemand) => void;
   /** `destination` is the view the item named when the menu was offered, and the choice has checked that it is the one `destination(binding)` answers now. A surface that waits before it opens the view asks the demand again. */
   readonly openView: (binding: ExtensionBinding, demand: ExtensionDemand, destination: ExtensionBinding) => void;
+  /**
+   * What runs a command item: the window's record of what runs (`commands`: an item that runs is offered disabled, and chosen again it is ignored) and the run itself, which asks the person when the offer says so, runs the code and tells the person what came of it (`carryOutCommand`), and ends the demand it is
+   * given. Absent: this surface runs no command, and none is offered.
+   */
+  readonly command?: { readonly commands: ExtensionCommands; readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, chosen: CommandChosen) => void };
   /** What a contributor is called, for the metadata of each of its items. */
   readonly name: (contributor: string) => string;
 };
 
-/** The contributed items of one opening, as a source that keeps an open menu current (it only ever dismisses it), and the end of the opening. */
+/** The contributed items of one opening, as a source that keeps an open menu current (it only dismisses it, and says which commands run), and the end of the opening. */
 export type Contributed = MenuSource & {
   readonly retire: () => void;
+  /** Another menu opens: the opening ends, unless a command it chose has not started (its question is showing, its code is loading), which holds it until it starts or its choice ends. A scope that ends and a page that goes are `retire`. */
+  readonly supersede: () => void;
   /** Whether the opening still lives: a menu that is closed with none of its items chosen, an item whose demand ended, and `retire` end it. */
   readonly live: () => boolean;
   /** The owner's menu facts changed while the opening lives. They are placed again: a choice whose input is no longer the same ends, and so does an open menu that offered an item they no longer allow. */
@@ -46,10 +56,12 @@ export type Contributed = MenuSource & {
 };
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
+const SEPARATOR: MenuItem = { id: 'extension:separator', kind: 'separator' };
 
-/** Whether an item can be offered now: its scope stands, and an item that opens a view has one to open. */
-export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination'>): (binding: ExtensionBinding) => boolean {
-  return binding => acts.current() && binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'info' || acts.destination(binding) !== undefined);
+/** Whether an item can be offered now: its scope stands, an item that opens a view has one to open, and a command is offered only where the surface runs one. */
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command'>): (binding: ExtensionBinding) => boolean {
+  return binding => acts.current() && binding.declaration.kind === 'menu' &&
+    (binding.declaration.action.kind === 'info' || (binding.declaration.action.kind === 'command' && acts.command !== undefined) || acts.destination(binding) !== undefined);
 }
 
 /**
@@ -127,18 +139,45 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     }
   };
 
+  // A command runs once at a time for each item and what it was chosen for, from whichever menu chose it (`ExtensionCommands`): the item of a run that is under way is offered disabled until the run ends, wherever the person is by then, and chosen again it is ignored. A command that has not started holds its opening; one that has depends on none.
+  const key = (binding: ExtensionBinding) => JSON.stringify([binding.point, binding.offer, binding.contributorGeneration, subject, connection ?? null, scopeKey]);
+  const commandOf = (binding: ExtensionBinding) => binding.declaration.kind === 'menu' && binding.declaration.action.kind === 'command' ? acts.command : undefined;
+  const busy = (binding: ExtensionBinding) => commandOf(binding)?.commands.running(key(binding)) === true;
+  let holding = false;
+
   // A stale item does nothing: beginning its demand is the authority's recheck of the lease, the facts and the surface's screen, as it is for every choice.
   const choose = (binding: ExtensionBinding) => {
+    const command = commandOf(binding);
+    const end = command?.commands.begin(key(binding));
+    if (command && end === undefined) {
+      return;
+    }
+
     const demand = authority.beginDemand(placement, binding, screen);
     if (!demand) {
+      end?.();
       retire();
       return;
     }
 
     chosen = demand;
-    demand.signal.addEventListener('abort', retire, { once: true });
+    const over = () => {
+      retire();
+    };
+
+    // The item stays busy until the run ends (`chosen.release`), which is not when its demand does: a command that has started has ended its demand.
+    if (demand.signal.aborted) {
+      end?.();
+      over();
+      return;
+    }
+
+    demand.signal.addEventListener('abort', over, { once: true });
     const { declaration } = binding;
-    if (declaration.kind === 'menu' && declaration.action.kind === 'info') {
+    if (command && end) {
+      holding = true;
+      command.run(binding, demand, { release: end, about: opening.about ?? scopeKey });
+    } else if (declaration.kind === 'menu' && declaration.action.kind === 'info') {
       acts.info(binding, demand);
     } else {
       acts.openView(binding, demand, named.get(binding)!); // The screen passed: an item that opens a view names one.
@@ -146,15 +185,33 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 
   const reserved = new Set(own.flatMap(item => 'label' in item && typeof item.label === 'string' ? [item.label] : []));
-  const items = offered.map((binding): MenuItem => ({
-    id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label: bindingLabel(binding, offered, reserved), metadata: acts.name(contributorOf(binding)),
+  const rows = offered.map(binding => ({ binding, label: bindingLabel(binding, offered, reserved), metadata: acts.name(contributorOf(binding)) }));
+  const itemsNow = (): MenuItem[] => rows.map(({ binding, label, metadata }): MenuItem => ({
+    id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata, ...(busy(binding) ? { disabled: 'Running…' } : {}),
     onSelect: () => {
       choose(binding);
     },
   }));
+  const items = itemsNow();
+  // An open menu says which items run: it is drawn again when a run starts or ends while it is open.
+  const runningNow = () => offered.map(busy).join();
+  let drawn = runningNow();
+  const redraw = () => {
+    const now = runningNow();
+    if (!ended && update !== undefined && now !== drawn) {
+      drawn = now;
+      update([...own, SEPARATOR, ...itemsNow()]);
+    }
+  };
+
   return {
     items,
     retire,
+    supersede: () => {
+      if (!holding) {
+        retire();
+      }
+    },
     live: () => !ended,
     replace(context) {
       if (!ended) {
@@ -170,6 +227,10 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
       update = notify;
       stops.push(authority.subscribePoint(point, check), acts.watch(check));
+      if (acts.command) {
+        stops.push(acts.command.commands.subscribe(redraw));
+      }
+
       // The view an item opens is an offer at another point, which can be withdrawn or switched off while the menu is open without a word of the menu's own point: it is followed too.
       const opens = new Set(offered.flatMap(({ declaration }) => declaration.kind === 'menu' && declaration.action.kind === 'openView' ? [declaration.action.point] : []));
       if (opens.size > 0) {
@@ -180,6 +241,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       }
 
       check();
+      redraw(); // A run may have started or ended since the items were made.
       return (selected) => {
         update = undefined;
         if (!items.some(item => item.id === selected)) {
@@ -190,9 +252,21 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 }
 
-/** The owner's items, a separator, then the contributed ones. The source is the contributed one's: it only ever dismisses. */
+/** The owner's items, a separator, then the contributed ones. The source is the contributed one's: it dismisses, and draws the items again when a command starts or ends. */
 export function withContributions(own: readonly MenuItem[], contributed: Contributed): MenuSource {
-  return { items: [...own, { id: 'extension:separator', kind: 'separator' }, ...contributed.items], subscribe: contributed.subscribe };
+  return { items: [...own, SEPARATOR, ...contributed.items], subscribe: contributed.subscribe };
+}
+
+/** Another menu opens: every opening of `openings` but `except` ends, unless a command it chose has not started yet, and the ones that ended are forgotten. */
+export function supersedeOthers(openings: Set<{ readonly menu: Contributed }>, except?: { readonly menu: Contributed }): void {
+  for (const open of openings) {
+    if (open !== except) {
+      open.menu.supersede();
+      if (!open.menu.live()) {
+        openings.delete(open);
+      }
+    }
+  }
 }
 
 /** The information item of a surface with no place of its own for the answer: the contributor's notice, titled with the item's label, said only while the choice still stands. An answer is told in full as the notice's details. */
@@ -220,7 +294,19 @@ export function infoNotice(authority: ExtensionAuthority, notices: NoticesStore,
   };
 }
 
-/** What a menu does with a choice on a page that has no strip of its own (a list, a custom page): information is told as a notice, and a view opens in the sidebar where the window can open it. */
+/**
+ * The command act of a surface that has no place of its own to say that a command runs: the person is told through the window's notices, and an item that runs is offered disabled in every menu of the window (`commandsOf`). `reach` is the window's navigation as the surface has it,
+ * for a command that opens a page of its own plugin.
+ */
+export function commandActs(authority: ExtensionAuthority, notices: NoticesStore, current: () => boolean, name: MenuActs['name'], reach: () => ExtensionMenuNavigation | null): NonNullable<MenuActs['command']> {
+  const commands = commandsOf(authority);
+  const host = { name, openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, on: string | undefined) => reach()?.openPage(contributor, page, params, on) === true };
+  return { commands, run: (_binding, demand, chosen) => {
+    void carryOutCommand({ authority, commands, notices, host, current, ...chosen }, demand);
+  } };
+}
+
+/** What a menu does with a choice on a page that has no strip of its own (a list, a custom page): information is told as a notice, a command is run, and a view opens in the sidebar where the window can open it. */
 export function sidebarActs(
   authority: ExtensionAuthority,
   scope: Pick<MenuActs, 'current' | 'watch'> & { readonly connection: string | undefined },
@@ -247,6 +333,7 @@ export function sidebarActs(
         authority.endDemand(demand);
       }
     },
+    command: commandActs(authority, notices, current, name, () => navigation),
     name,
   };
 }

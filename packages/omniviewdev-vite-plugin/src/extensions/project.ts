@@ -129,20 +129,20 @@ function signatureChecks(roles: readonly Role[]): string {
     if (view) {
       lines.push('import type * as views from \'./views.js\';', `import type {ViewProps} from '${SDK}';`, 'import type {ReactElement} from \'react\';');
     } else {
-      lines.push('import type * as features from \'./features.js\';', `import type {OfferInput, OfferResult} from '${SDK}';`,
-        'type ExactResult<R, E> = R extends unknown ? Exclude<keyof R, keyof E> extends never ? true : false : never;');
+      lines.push('import type * as features from \'./features.js\';', `import type {CommandContextV1, OfferInput, OfferResult} from '${SDK}';`,
+        'type ExactResult<R, E> = R extends unknown ? Exclude<keyof R, E extends unknown ? keyof E : never> extends never ? true : false : never;');
     }
 
     for (const name of role.names) {
       const key = JSON.stringify(name);
-      const offer = `O${i}`, impl = `F${i}`, result = `R${i}`;
+      const offer = `O${i}`, impl = `F${i}`, result = `R${i}`, handler = `H${i}`;
       lines.push(`type ${offer} = typeof descriptor.offers[${key}];`,
         `type ${impl} = typeof ${view ? 'views' : 'features'}[${key}];`,
-        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view
-          ? `(props: ViewProps<${offer}>) => ReactElement | null`
-          : `(input: OfferInput<${offer}>, signal: AbortSignal) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>`} ? true : false>;`,
+        // A command takes the host's context where the other features take a signal, and answers its outcome asynchronously.
+        ...(view ? [] : [`type ${handler} = ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, signal: AbortSignal) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
+        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view ? `(props: ViewProps<${offer}>) => ReactElement | null` : handler} ? true : false>;`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
-        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, OfferResult<${offer}>>`}>;`);
+        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, Awaited<OfferResult<${offer}>>>`}>;`);
       i++;
     }
   }

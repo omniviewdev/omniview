@@ -203,6 +203,8 @@
 //      The owner also places the menu point in the rows of its list, in the list's header and in a custom page of its own, the board (EX7b): a right click and Shift+F10 on a row open the owner's item and the contributor's two for that row's facts (a row whose facts the items are not for has the owner's alone), the keyboard chooses the last one and it opens the
 //      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone. The list says where each row's page is (`rowDetail`, EX7c): the second thing's row also offers the contributor's `Show edges`, which opens the thing's own page in the same tab with the contributor's Edges tab selected. The list's rows are keyed by the thing's name and its page names a thing by its uid (as a plugin's detail page names an object by an identity of its own), so `rowDetail` states the uid in its `key`, and the page states the tab points it places.
 //      The person's two recovery switches (EX5a) are settings of the host, and the call that writes them is the one Settings and the Extensions page make: every extension turned off takes every contribution away within a moment and turned on brings them back in the same document, one offer turned off takes that one away and the others stay, and a window opened afterwards never draws it.
+//      The contributor's three COMMANDS (EX8) are in the menus of the owner's list of tasks, which hold nothing else of the contributor: a held command is offered disabled while it runs and is told, as the contributor's notice, the facts of the row or the header it was chosen in and what the contributor's own backend serves; the one that refuses is an error notice and an error of Problems;
+//      the destructive one asks in the host's dialog first (Cancel runs nothing and tells nothing, the verb runs it); a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire (SEAM_SHOTS=<dir> writes `extensions-command-busy`, `-result` and `-dialog` for the engine).
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -536,6 +538,20 @@ const EXTENSIONS_CONTROLS = {
   'switch-menu-closes': /the menu of a row that was open when the offer it lists was turned off is closed/,
   'switch-row-menus': /with the information item turned off the menu of a row and the list's header menu hold the owner's items and the contributor's other item alone/,
   'switch-board-menus': /with the information item turned off the board, a custom page, holds the owner's items and the contributor's other item alone in its header menu and in a card's menu/,
+  'command-menus': /the owner's tasks list adds the contributor's three commands to its header menu and to the menu of each row, after the owner's items, and none of the items that are for a thing/,
+  'command-busy': /a command that runs is offered disabled, saying that it runs, in the menu of the row it was chosen in and in no other, in a menu opened while it runs/,
+  'command-result': /a command chosen in the menu of a row is told, as the contributor's notice, with the facts of that row and what the contributor's own backend serves, after it asked that backend once/,
+  'command-free': /once it has answered the command is offered again, not disabled and not saying that it runs/,
+  'command-header': /a command chosen in the header menu is told the facts of the header, not those of a row/,
+  'command-flipped': /a command whose own offer stops being eligible while it runs, because the fact that gates it changed, still reports its result, and the row's menu no longer offers it/,
+  'command-tab-switch': /a command that was running when the person switched to another tab and came back still reports its result, and its item says that it runs meanwhile/,
+  'command-failure': /a command that refuses is told as an error with its reason and is an error of Problems/,
+  'command-dialog': /a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything/,
+  'command-danger': /the dialog of a destructive command has the focus on Cancel and its verb in the danger tone/,
+  'command-cancel': /Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog/,
+  'command-confirm': /its verb runs the command and its answer is told, after it asked the contributor's backend once/,
+  'command-withdrawn': /a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire/,
+  'command-gone': /after the uninstall the menu of a task's row and the header menu hold the owner's items alone/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -14773,7 +14789,7 @@ async function checkPorts(browser, engine, binary, work) {
  * reads no module of its last generation); the same archive installed again is drawn again under a fourth, because no generation is issued twice. The OWNER going takes them too: turned off, the window draws none of them while the contributor still runs and its module is still read; turned on and
  * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. The contributor has a BACKEND OF ITS OWN (EX9): its tab reads the connections of its own plugin through the runtime's curated entry, also when its
  * code names the owner's plugin, and asks the owner's plugin for the owner's connection, which the host asks of the contributor's backend, so the tab says `not-found` and never `connected`. In the second connection, the owner's list and its custom page, the board, place the menu point (EX7b): a row's menu, the list's
- * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Last, the contributor is installed again as a build with no backend at all, and the host tells it so, in its tab and in Problems (EX9). Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
+ * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Then the commands (EX8: the tasks list, held and released by the check). Last, the contributor is installed again as a build with no backend at all, and the host tells it so, in its tab and in Problems (EX9). Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
  * THE SWITCHES (EX5a): a person turns every extension off and on, and one offer off, through the host's settings (`extensions.enabled`, `extensions.disabled`); the window follows within a moment, in the same document, and a window opened afterwards reads them before it draws anything.
  */
 async function checkExtensions(browser, engine, binary, work) {
@@ -15411,6 +15427,254 @@ async function checkExtensions(browser, engine, binary, work) {
       decoyItem.perturb,
       decoyItem.undo,
       async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [ROW_OWN, ['Export things']], `${engine}: after the uninstall the menu of a row and the list's header menu hold the owner's items alone`),
+    );
+
+    // 7b. THE COMMANDS (EX8): the contributor, uninstalled by the step before, is installed again (the build with a backend of its own), and the owner's list of tasks, whose facts say `Task` (none of the contributor's information or tool items is for one), holds its three commands in its header menu and in the
+    // menu of each row, after the owner's items. The probe is held at a gate that the check opens (`window.__commandGate`), so it runs for as long as the check likes: chosen in the menu of the second task's row it is told that row's facts, and its message is what the contributor's own backend serves (`tarn`), told
+    // as the contributor's notice once the check lets it go; while it runs, the item is offered disabled and says so in a menu opened meanwhile, in that row's menu and in no other; chosen in the header's menu it is told the header's. The command that refuses tells an error and is an error of Problems. The destructive one asks first, in
+    // the host's dialog (the offer's words and the contributor's name, the focus on Cancel, the verb in the danger tone): Cancel runs nothing and tells nothing, the verb runs it. A command whose contributor is uninstalled while it runs tells nothing, and when the check lets it go its call of the backend is refused by the contributor's own copy of the runtime (nothing reaches the wire).
+    const LIST_CONNECTIONS = methodIdOf(RESOURCE_SERVICE, 'ListConnections');
+    const askedOfPeer = [];
+    page.on('request', (request) => {
+      try {
+        const call = JSON.parse(request.postData() ?? '{}')?.args;
+        if (request.url().endsWith('/wails/runtime') && call?.methodID === LIST_CONNECTIONS && call?.args?.[0] === PEER) askedOfPeer.push(call.args);
+      } catch {
+        // not a call
+      }
+    });
+    await install(pair.archives.first, 'the first archive again, for its commands');
+    await issue(PEER, 'the install for its commands');
+    await open(page, host.base, `#/${OWNER}/tasks?connection=${SOUTH_KEY}`);
+    const task = (name) => page.getByRole('table').getByText(name, { exact: true });
+    await task('deploy').waitFor({ timeout: 30_000 });
+    const COMMANDS = ['Probe backend', 'Purge cache', 'Refuse'];
+    const TASK_ROW_MENU = ['Copy name', '—', ...COMMANDS];
+    const taskMenu = async (name) => readMenu(async () => task(name).click({ button: 'right' }));
+    await waitUntil("the tasks' header menu to offer the contributor's commands after the owner's", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Export tasks', '—', ...COMMANDS]), 30_000);
+    await asserting(
+      'command-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await headerMenu(), await taskMenu('compile'), await taskMenu('deploy')], [['Export tasks', '—', ...COMMANDS], TASK_ROW_MENU, TASK_ROW_MENU], `${engine}: the owner's tasks list adds the contributor's three commands to its header menu and to the menu of each row, after the owner's items, and none of the items that are for a thing`),
+    );
+    const shoot = async (name) => {
+      if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-command-${name}-${engine}.png`) });
+    };
+    const hold = async () => page.evaluate(() => {
+      window.__commandGate = new Promise((resolve) => {
+        window.__openCommandGate = resolve;
+      });
+    });
+    const release = async () => page.evaluate(() => window.__openCommandGate());
+    const chooseIn = async (open, name) => {
+      await open();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const inRow = async (row, name) => chooseIn(async () => task(row).click({ button: 'right' }), name);
+    const inHeader = async (name) => chooseIn(async () => moreActions().click(), name);
+    /** An item of a menu as a person reads it: whether it is disabled and whether it says that it runs. A control tampers with what the open menu says (`tamper`), which it must see. */
+    const tamper = { mode: 'none' };
+    const stateOf = async (open, name, shot) => {
+      await open();
+      const menu = page.getByRole('menu');
+      await menu.waitFor({ timeout: 30_000 });
+      if (tamper.mode !== 'none') {
+        await page.evaluate((mode) => {
+          for (const item of document.querySelectorAll('[role="menu"] [role="menuitem"]')) {
+            if (mode === 'free') {
+              item.removeAttribute('aria-disabled');
+              item.removeAttribute('aria-description');
+            } else {
+              item.setAttribute('aria-disabled', 'true');
+              item.setAttribute('aria-description', 'Running…');
+            }
+          }
+        }, tamper.mode);
+      }
+
+      const item = menu.getByRole('menuitem', { name, exact: true });
+      const state = [(await item.getAttribute('aria-disabled')) === 'true', ((await item.getAttribute('aria-description')) ?? '').startsWith('Running…')];
+      if (shot !== undefined) await shoot(shot);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached', timeout: 30_000 });
+      return state;
+    };
+    const probeOf = (row, shot) => stateOf(async () => task(row).click({ button: 'right' }), 'Probe backend', shot);
+    const messages = (notice) => notice.locator('[data-notices-part="message"]').allTextContents();
+    const probed = page.getByRole('status', { name: /^Info: Probe backend/ });
+    const labelsOf = async (locator) => locator.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    const tamperWith = (mode) => ({
+      perturb: async () => {
+        tamper.mode = mode;
+      },
+      undo: async () => {
+        tamper.mode = 'none';
+      },
+    });
+    await hold();
+    const askedBefore = askedOfPeer.length;
+    await inRow('deploy', 'Probe backend');
+    await asserting(
+      'command-busy',
+      tamperWith('free').perturb,
+      tamperWith('free').undo,
+      async () => assert.deepEqual([await probeOf('deploy', 'busy'), await probeOf('compile'), await stateOf(async () => moreActions().click(), 'Probe backend')], [[true, true], [false, false], [false, false]], `${engine}: a command that runs is offered disabled, saying that it runs, in the menu of the row it was chosen in and in no other, in a menu opened while it runs`),
+    );
+    assert.equal(askedOfPeer.length, askedBefore, `${engine}: the command that is held at its gate has asked its backend nothing yet`);
+    await release();
+    await probed.filter({ hasText: 'cluster' }).waitFor({ timeout: 30_000 });
+    await new Promise((resolve) => setTimeout(resolve, 600)); // The toast has come in.
+    await shoot('result');
+    const rowNotice = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]'));
+    await asserting(
+      'command-result',
+      rowNotice.perturb,
+      rowNotice.undo,
+      async () => assert.deepEqual([await labelsOf(probed), await messages(probed), askedOfPeer.length - askedBefore], [['Info: Probe backend · deploy'], ['Probed cluster (one) #1: its own backend serves tarn'], 1], `${engine}: a command chosen in the menu of a row is told, as the contributor's notice, with the facts of that row and what the contributor's own backend serves, after it asked that backend once`),
+    );
+    await asserting(
+      'command-free',
+      tamperWith('busy').perturb,
+      tamperWith('busy').undo,
+      async () => assert.deepEqual(await probeOf('deploy'), [false, false], `${engine}: once it has answered the command is offered again, not disabled and not saying that it runs`),
+    );
+    await inHeader('Probe backend');
+    await probed.filter({ hasText: 'fleet' }).waitFor({ timeout: 30_000 });
+    const headerNotice = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]', { hasText: 'fleet' }));
+    await asserting(
+      'command-header',
+      headerNotice.perturb,
+      headerNotice.undo,
+      async () => assert.deepEqual([await labelsOf(probed.filter({ hasText: 'fleet' })), await messages(probed.filter({ hasText: 'fleet' }))], [['Info: Probe backend · tasks'], ['Probed fleet (one) #2: its own backend serves tarn']], `${engine}: a command chosen in the header menu is told the facts of the header, not those of a row`),
+    );
+
+    // A command that has STARTED depends on nothing it was chosen in. The held probe has been given the facts (it says so: `window.__commandSeen`); then the fact that gates its own offer changes under it (the row is a Thing now, which none of the commands is for, and the row's menu no longer offers
+    // it), or the person switches to another tab and comes back: its result is told all the same, titled with the item and the row, and its item is busy for as long as it runs.
+    const seenBy = async () => page.evaluate(() => Number(window.__commandSeen ?? 0));
+    const given = async (than) => waitUntil('the command to have been given the facts', async () => (await seenBy()) > than, 30_000);
+    const setKind = async (kind) => page.evaluate((to) => window.__fixtureTaskKind(to), kind);
+    const run = (n) => probed.filter({ hasText: `#${String(n)}:` });
+    await hold();
+    const before3 = await seenBy();
+    await inRow('deploy', 'Probe backend');
+    await given(before3);
+    await setKind('Thing');
+    await waitUntil("the row's menu to offer none of the commands now that the row is a Thing", async () => JSON.stringify(await taskMenu('deploy')) === JSON.stringify(['Copy name']), 30_000);
+    await release();
+    await run(3).waitFor({ timeout: 30_000 });
+    const flipped = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]', { hasText: '#3:' }));
+    await asserting(
+      'command-flipped',
+      flipped.perturb,
+      flipped.undo,
+      async () => assert.deepEqual([await taskMenu('deploy'), await labelsOf(run(3)), await messages(run(3))], [['Copy name'], ['Info: Probe backend · deploy'], ['Probed cluster (one) #3: its own backend serves tarn']], `${engine}: a command whose own offer stops being eligible while it runs, because the fact that gates it changed, still reports its result, and the row's menu no longer offers it`),
+    );
+    await setKind('Task');
+    const openTabs = page.getByRole('tablist', { name: 'Open tabs' });
+    await hold();
+    const before4 = await seenBy();
+    await inRow('deploy', 'Probe backend');
+    await given(before4);
+    await openTabs.getByRole('tab', { name: /^Board/ }).click();
+    await card('gamma').waitFor({ timeout: 30_000 });
+    await openTabs.getByRole('tab', { name: /^Tasks/ }).click();
+    await task('deploy').waitFor({ timeout: 30_000 });
+    const returned = await probeOf('deploy');
+    await release();
+    await run(4).waitFor({ timeout: 30_000 });
+    const afterSwitch = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]', { hasText: '#4:' }));
+    await asserting(
+      'command-tab-switch',
+      afterSwitch.perturb,
+      afterSwitch.undo,
+      async () => assert.deepEqual([returned, await labelsOf(run(4)), await messages(run(4))], [[true, true], ['Info: Probe backend · deploy'], ['Probed cluster (one) #4: its own backend serves tarn']], `${engine}: a command that was running when the person switched to another tab and came back still reports its result, and its item says that it runs meanwhile`),
+    );
+
+    // The command that refuses: an error toast with its reason, and an error of Problems naming the contributor, its offer and the owner's point.
+    await inRow('compile', 'Refuse');
+    const refused = page.getByRole('alert', { name: /^Error: Refuse/ });
+    await refused.waitFor({ timeout: 30_000 });
+    const problemsWasShut = !(await panelTools.isVisible());
+    if (problemsWasShut) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await panelTools.locator('[data-tab-id="problems"]').click();
+    const REFUSAL_ROW = (row) => row.includes('Extension failed') && row.includes('The fixture refuses on purpose.');
+    await waitUntil('Problems to list the command that refused', async () => (await problemRows()).some(REFUSAL_ROW), 30_000);
+    const refusedNotice = hiding(page.locator('[role="alert"][aria-label^="Error: Refuse"]'));
+    const refusedProblems = hiding(page.locator('[role="region"][aria-label="Problems"]').first());
+    await asserting(
+      'command-failure',
+      async () => {
+        await refusedNotice.perturb();
+        await refusedProblems.perturb();
+      },
+      async () => {
+        await refusedNotice.undo();
+        await refusedProblems.undo();
+      },
+      async () => assert.deepEqual([await messages(refused), (await problemRows()).filter(REFUSAL_ROW).length], [['The fixture refuses on purpose.'], 1], `${engine}: a command that refuses is told as an error with its reason and is an error of Problems`),
+    );
+    if (problemsWasShut) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+
+    // The destructive command asks first.
+    const askedBeforePurge = askedOfPeer.length;
+    await inRow('deploy', 'Purge cache');
+    const dialog = page.getByRole('dialog', { name: 'Purge the cache' });
+    await dialog.waitFor({ timeout: 30_000 });
+    await shoot('dialog');
+    const dialogBox = hiding(page.locator('dialog[open]', { hasText: 'Purge the cache' }));
+    await asserting(
+      'command-dialog',
+      dialogBox.perturb,
+      dialogBox.undo,
+      async () => assert.deepEqual([await dialog.getByText('Everything the peer cached is lost.').count(), await dialog.getByText(`From ${PEER}`).count(), await dialog.getByRole('button', { name: 'Purge', exact: true }).count(), askedOfPeer.length - askedBeforePurge], [1, 1, 1, 0], `${engine}: a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything`),
+    );
+    await asserting(
+      'command-danger',
+      async () => page.evaluate(() => document.querySelector('dialog[open] button[aria-label="Close"]')?.focus()),
+      async () => page.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Cancel')?.focus()),
+      async () => assert.deepEqual(await page.evaluate(() => [document.activeElement?.textContent?.trim(), [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Purge')?.getAttribute('data-ov-tone')]), ['Cancel', 'danger'], `${engine}: the dialog of a destructive command has the focus on Cancel and its verb in the danger tone`),
+    );
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'detached', timeout: 30_000 });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const purged = page.getByRole('status', { name: /^Info: Purge cache/ });
+    await asserting(
+      'command-cancel',
+      async () => plant('main', '<div role="status" aria-label="Info: Purge cache" data-decoy>Purged</div>'),
+      unplant,
+      async () => assert.deepEqual([await purged.count(), askedOfPeer.length - askedBeforePurge, await dialog.count()], [0, 0, 0], `${engine}: Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog`),
+    );
+    await inRow('deploy', 'Purge cache');
+    await dialog.getByRole('button', { name: 'Purge', exact: true }).click();
+    await purged.waitFor({ timeout: 30_000 });
+    const purgedNotice = hiding(page.locator('[role="status"][aria-label^="Info: Purge cache"]'));
+    await asserting(
+      'command-confirm',
+      purgedNotice.perturb,
+      purgedNotice.undo,
+      async () => assert.deepEqual([await messages(purged), askedOfPeer.length - askedBeforePurge], [['Purged cluster: 1 connection stays with its own backend'], 1], `${engine}: its verb runs the command and its answer is told, after it asked the contributor's backend once`),
+    );
+
+    // The contributor uninstalled while a command runs: nothing is told, and the code, let go, is refused its call of the backend by its own copy of the runtime.
+    await hold();
+    await inRow('compile', 'Probe backend');
+    const askedHeld = askedOfPeer.length;
+    await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
+    await waitUntil("the row's menu to hold the owner's item alone", async () => JSON.stringify(await taskMenu('compile')) === JSON.stringify(['Copy name']), 30_000);
+    await release();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await asserting(
+      'command-withdrawn',
+      async () => plant('main', '<div role="status" aria-label="Info: Probe backend" data-decoy>Probed tools (one): its own backend serves tarn</div>'),
+      unplant,
+      async () => assert.deepEqual([await probed.filter({ hasText: 'tools' }).count(), askedOfPeer.length - askedHeld], [0, 0], `${engine}: a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire`),
+    );
+    await asserting(
+      'command-gone',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await taskMenu('compile'), await headerMenu()], [['Copy name'], ['Export tasks']], `${engine}: after the uninstall the menu of a task's row and the header menu hold the owner's items alone`),
     );
 
     // 8. A CONTRIBUTOR WITH NO BACKEND (EX9): the contributor, uninstalled by the step before, is installed again as the same build with no process at all (`bare`: the capability `ui` alone). Its Edges tab asks for data, and the host, which knows from the inventory that the plugin serves nothing, refuses the call in

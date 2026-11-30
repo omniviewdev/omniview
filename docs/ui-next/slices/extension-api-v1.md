@@ -8,7 +8,7 @@
 |---|---|---|
 | A fact in Overview | Owner places a `section` point; contributor supplies a scalar feature. | A visible, eligible card requests one label/value pair. |
 | A Deployment tab or a Service **Topology** tab | Owner places a `view` point on the detail tab strip; contributor supplies a kit Body. | Mounts that Body **inside the current resource page**. An authorized related read can supply data. |
-| An item in a Pod terminal context menu | Session owner places a `menu` point on a specific terminal surface; contributor declares an action. | Shows read-only information or asks the host to open an independently eligible mounted view. |
+| An item in a Pod terminal context menu | Session owner places a `menu` point on a specific terminal surface; contributor declares an action. | Shows read-only information, asks the host to open an independently eligible mounted view, or runs the contributor's **command** (after the host's question, when the offer declares one). |
 | **Extensions → Kong Admin Manager** | Kubernetes places a `view` point in its ordinary sidebar; Kong supplies its named Body. | Pushes one **Kubernetes-hosted** location in the same workspace tab. Back returns to the previous location; Forward reopens the mount. |
 
 A **point** is a place the owner publishes. An **outlet** places it in a live view. A contributor's **offer** names one piece of content; a **binding** targets one point with it. A **protocol** fixes the input, output and meaning. None of these is permission.
@@ -251,7 +251,7 @@ const menuOptions = {
 } as const;
 ```
 
-**Choose exactly one menu action.** `info` selects an exported scalar feature. `openView` selects an independently bound view **from this contributor under the same owner**. A pointer to the view point alone is ambiguous when many peers target it.
+**Choose exactly one menu action.** `info` selects an exported scalar feature. `openView` selects an independently bound view **from this contributor under the same owner**. A pointer to the view point alone is ambiguous when many peers target it. `command` runs an exported function of this contributor when the person chooses the item, and may declare the question the host asks first (Recipe 4, "Command").
 
 ```ts
 const describePod = defineMenuOffer(terminalActions.protocol, {
@@ -287,6 +287,43 @@ export function describePod(input: OfferInput<Describe>): OfferResult<Describe> 
 ```
 
 Feature signature: `(input: OfferInput<O>, signal: AbortSignal) => OfferResult<O> | PromiseLike<OfferResult<O>>`. A synchronous one-argument function is valid. The host aborts obsolete work and discards late success **and** failure. Cancellation does not undo side effects; these are read-only features.
+
+**Command.** A `command` menu item is the one contribution that does something other than read, so the host frames it: the manifest says whether to ask first, the host asks in its own dialog **before any code of yours is read**, runs your function with the facts of the point, and tells the person what came of it as a notice in your plugin's name, wherever the person is by then (EX8).
+
+```ts
+// ui/src/extension.ts
+const wipe = defineMenuOffer(terminalActions.protocol, {
+  ...menuOptions, label: 'Wipe the cache',
+  action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } },
+});
+
+// ui/src/features.ts
+import type { CommandContextV1, OfferInput, OfferResult } from '@omniviewdev/runtime/ui/extensions/v1';
+import { listConnections } from '@omniviewdev/runtime/ui/v1';
+import type plugin from './extension.js';
+
+type Wipe = typeof plugin.offers.wipe;
+
+export async function wipe(input: OfferInput<Wipe>, context: CommandContextV1): OfferResult<Wipe> {
+  const own = await listConnections({});
+  if (own.length === 0) return { ok: false, reason: 'There is no connection to wipe.' };
+  await context.copyText(own.map((connection) => connection.name).join('\n'));
+  return { ok: true, message: `Wiped ${input.managedBy ?? 'the cache'}.` };
+}
+```
+
+| | Rule |
+|---|---|
+| Asks first | Only when the offer declares `confirm: { title, body, verb, destructive? }`: `title` ≤120, `body` ≤1,024 and `verb` ≤32 UTF-16 units, none blank, `destructive` only `true`; a `confirm` on an `info` or `openView` item is refused (by the SDK types and by the decoder). The dialog is the host's (the kit's confirmation) and nothing of yours has run when it is drawn: your title, body and verb, and as its subject the item's label, `From <your plugin>` and what the command was chosen for (the key of the row, card or object the owner gave, or a terminal's title), each through the host's text gate (one line, no escapes); a body that is nothing once cleaned is replaced by "The plugin did not say what this does.". The verb is in the danger tone with the focus on Cancel when `destructive`. Cancel, Close and Escape run nothing and say nothing. |
+| Input | `OfferInput<O>`: the facts the point declares and the offer `requests`, frozen; for a row, that row's. Nothing of the owner: not its page, route, connection, credentials or backend, and no read. |
+| Context | `{ signal, openPage(page, params?, connection?), copyText(text) }`, frozen, and nothing else. `openPage` opens a page of **your own** plugin (≤16 parameters, each name and value ≤1,024 characters; **at most eight pages for a run**, the ninth throws) in a new tab that does **not** take the focus, so that a command that answers later never takes the person off the page it was chosen in; it throws "<Plugin> has no page <page>." when you have none (a route-less contributor has none). `copyText` puts ≤64 KiB on the clipboard through the host's copy, **once for a run** (a second call throws, and one the clipboard refused counts); the platform may refuse it when it comes long after the choice (WebKit wants a recent gesture), and it then throws. **A command can replace what is on the person's clipboard, and what it puts there may be pasted anywhere:** the host therefore says so in its own words, first in the notice that tells the result, whatever you answer ("Copied N characters to the clipboard."). A contributor is trusted code (R10): the person chose to run it, nothing more is asked, and nothing checks that the text is not misleading. |
+| Your backend | Only through the copy of `@omniviewdev/runtime/ui/v1` that is bound to your plugin (A29). For code that is not a component, `listConnections({ plugin? })` is `useConnections` asked once, and asks your own plugin whatever it is given. The copy is fenced per **load**, not per run (see "What is and is not fenced"). |
+| Result | `{ ok: true, message?: string }` or `{ ok: false, reason: string }`: `message` and `reason` ≤512 UTF-16 units, through the text gate, `reason` nonblank, no other member, getter or symbol. `ok: true` is an information notice in your name (the message, else "<label> finished."); `ok: false` is an error notice with the reason and a failure of `<plugin>/<offer>` in Problems. The notice is titled with the item and what it was chosen for (`Run it · alpha`), so that two results with the same words are two notices and not "Run it 2 times". A throw is the same as `ok: false` with the Error's own `message` (one line of at most 200); an answer that is no outcome is "Its answer was not a valid outcome." |
+| Time | 60 s: then your `signal` aborts and the person is told "It did not finish within 60 s.", a failure of the offer. |
+| One at a time | While it runs the item is offered disabled ("Running…") in every menu of the window, wherever the person has gone, and a second choice of it for the same load of your plugin, offer and subject does nothing until the run ends; the same item for another subject (another row) runs beside it. A menu opened meanwhile does not end it. |
+| Before it starts | From the choice to the moment your code is given the facts (the host's question is showing, your code is loading, a terminal's native side is verifying the facts) the choice must still stand: your plugin is neither withdrawn nor replaced, the offer is not turned off, the owner has not placed other facts than the ones it asked for, and the page, tab, connection and window it was chosen in are on screen. If it does not, nothing runs, nothing is told and nothing is recorded. |
+| After it starts | None of that matters any more. The person may switch tabs, leave the page or close the menu, and the facts you were given may change (a command may flip the very fact that gates its own offer): the result is still told, wherever the person is by then. **Four things stop a started run**: your plugin's load ending (a reload, an update, an uninstall, the window going), the offer being turned off (or every offer), the window losing its connection to the host and getting it back (it can no longer vouch that your plugin is still there), and the 60 s deadline. The first three are silent: your `signal` aborts, `openPage` and `copyText` throw, nothing is told or recorded, whatever you answer. The deadline is told. |
+| What is and is not fenced | Your `signal` aborts on those four and when the run settles. **Your backend is not fenced per run:** the copy of the runtime is bound to your load (A29) and cannot tell which run a call comes from, so after the deadline, a turned-off offer or a lost connection a call that your code goes on to make through it is refused only once your load is withdrawn. A command that wants to stop must watch `signal`. What the run did before is not undone: cancellation is not a rollback. |
 
 **View Bodies.** Author ordinary synchronous function components with `ViewProps<O>`. Use export aliases so component names follow React conventions and public names match the offer keys. No `CustomPageContextV1`, `setParams` or connection handle. Do not inherit the owner's kit `LinkProvider`: even an `href` resolved under it can disclose the owner's connection. Local presentation controls are fine; a Body cannot navigate as its host.
 
@@ -362,10 +399,10 @@ Every `define*` returns **data**, preserving literal IDs, shapes, options and tu
 | `outlet(point, context)`, `tabOutlet(point, context)`, `menuOutlet(point, context)` | Return exactly `{point: point.id, context}`. Require respectively `overview-section`, `detail-tab`, `context-menu` and that point's exact `PointContext`. Sidebar takes only its validated local point ID. |
 | `defineOffer(protocol, options)` | `section` only. Options are `label, requests, targets`. Returns `{protocol, ...options}`. |
 | `defineViewOffer(protocol, options)` | `view` only. Same three options, plus optional `requestRead: true` **only** if the protocol declares a read. Returns `{protocol, ...options}`. |
-| `defineMenuOffer(protocol, options)` | `menu` only. Same three options, plus a required, closed `action`; returns `{protocol, ...options}`. `info` and `openView` cannot be combined. |
+| `defineMenuOffer(protocol, options)` | `menu` only. Same three options, plus a required, closed `action`; returns `{protocol, ...options}`. `info`, `openView` and `command` cannot be combined; only a `command` may carry `confirm`. |
 | `definePlugin({id, points?, offers?})` | Default export of `ui/src/extension.ts`; returns the same typed object. `points` are named values owned by `id`. `offers` is a closed record of built offers keyed by **local offer ID**. |
 
-`Protocol` and `PointRef<P>` are public readonly reference types, not constructors. Other public type exports are `PointContext<T>`, `OfferInput<O>`, `OfferResult<O>` and `ViewProps<O>`. The `ReadPage` below names the shape in the notation; there is no runtime `ReadPage` helper.
+`Protocol` and `PointRef<P>` are public readonly reference types, not constructors. Other public type exports are `PointContext<T>`, `OfferInput<O>`, `OfferResult<O>`, `ViewProps<O>`, and for a command `CommandContextV1`, `CommandResultV1` and `CommandConfirmV1`. The `ReadPage` below names the shape in the notation; there is no runtime `ReadPage` helper.
 
 ### Projection and predicate typing
 
@@ -488,7 +525,7 @@ The SDK import `/v1` and wire `schemaVersion: 1` describe a **contract generatio
 | Asset | Exists when | Contract |
 |---|---|---|
 | `assets/extensions.v1.json` | The plugin declares extensions. | Closed UTF-8 JSON, ≤256 KiB. Produced by the build, never hand-edited. |
-| `assets/extensions.js` | One or more section or `menu`/`info` offers. | One anonymous self-contained `System.register`; no external dependency but the curated runtime entry `@omniviewdev/runtime/ui/v1`. Exact named callable exports from `ui/src/features.ts`. ≤1 MiB decoded. |
+| `assets/extensions.js` | One or more section, `menu`/`info` or `menu`/`command` offers. | One anonymous self-contained `System.register`; no external dependency but the curated runtime entry `@omniviewdev/runtime/ui/v1`. Exact named callable exports from `ui/src/features.ts`. ≤1 MiB decoded. |
 | `assets/views.js` | One or more `view` offers. | One anonymous `System.register`; exact named function-component exports from `ui/src/views.tsx`. ≤1 MiB decoded. Only the shell's existing React/kit names and the curated runtime entry below. |
 | `assets/entry.js` | An ordinary owner/contributor page exists. | Existing page ABI and admission. A route-less Body or scalar contributor does **not** need a home, page, rail or this asset. |
 
@@ -499,6 +536,7 @@ The production view allowlist is a **subset** of the [existing shared list](../.
 A view or a feature that imports `@omniviewdev/runtime/ui/v1` is **not** linked to the entry that the owners' pages share. The host makes one copy for each load of the contributor in a window (`ui-next/plugins/host/extensionRuntime.ts`), in which:
 
 - every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`) and `openLogStream`'s `request.plugin` is **your plugin**, whatever you pass or leave out. Naming the owner's plugin, or any other, reads your own backend all the same. Your reads use the window's query cache, in the partition of your own plugin ID;
+- `listConnections({ plugin? })`, the imperative twin of `useConnections` for code that is not a component (a command), asks your own backend once and answers the connection list or rejects with what the call rejected with; like every other function of the copy it asks as your plugin whatever it is given and is refused once your load is withdrawn;
 - `extensionRootOf` is absent, and so is anything of the owner's: you get the owner's declared facts and its declared read, and nothing else. The owner's connection ID is a fact only when its point publishes it; asking your own backend about it is your own business, and a backend that does not have that connection says so;
 - a plugin with no backend (the capability `ui` alone) has nothing to read: the call fails with "It has no backend, so it has no data to read.", which the host attributes to your offer (the tab says it, and Problems lists it);
 - when the host withdraws your load (a reload, an update, an uninstall, the window going) the copy answers nothing more ("Its load was withdrawn, so it can read nothing more."), and so does every function a hook handed you (`connect`, `retry`, `refresh`, `refetch`: a function you kept from before refuses from then on); a log stream you opened is closed. A view that is merely unmounted keeps no hook running; close a stream you opened in the effect that opened it;
@@ -529,7 +567,7 @@ Every object is closed; reject unknown keys, duplicate JSON members and sparse/n
 | Kind | Additional wire members | Executable lookup |
 |---|---|---|
 | `section` | None | `extensions.js[offer.id]` |
-| `menu` | `action: {kind:'info'}` or `action: {kind:'openView', point: qualified, offer: segment}` | `info`: `extensions.js[offer.id]`; `openView`: no contributed handler. `offer` under `action` names the local destination **view offer**, not this menu offer. |
+| `menu` | `action: {kind:'info'}`, `action: {kind:'openView', point: qualified, offer: segment}` or `action: {kind:'command', confirm?: {title, body, verb, destructive?: true}}` | `info` and `command`: `extensions.js[offer.id]`; `openView`: no contributed handler. `offer` under `action` names the local destination **view offer**, not this menu offer. `confirm` only on a `command`; `title` ≤120, `body` ≤1,024, `verb` ≤32 UTF-16 units, none blank; a refusal names the offer and the member. |
 | `view` | `requestRead?: true` only if `read` declared | `views.js[offer.id]` as a component |
 
 **Bindings** have `offer: segment` (declared in the same manifest) and `target: qualified` (installed owner/local point). Only conditional targets add `when: [{field, equals}, …]` or `[{field, includes}, …]`, as specified above, with exactly one operator in each test, the one its field's type has. Expand one binding per descriptor target. No duplicate pair, even if conditions differ; no zero-target offer. Resolve a same-source typo at build time; an external owner need not be installed. An `openView` must name an existing local `view` offer with an explicit binding to `action.point` under every invoking target's owner. Independently check actual admitted destination and current owner projection on use.

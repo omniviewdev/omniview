@@ -175,9 +175,11 @@ type Options = {
   readonly detail?: 'page' | 'uid' | 'replaced' | 'loading' | 'refreshing' | 'nothing';
   /** The tab points the owner's detail page states that it places (`DetailPageDefinition.tabPoints`). */
   readonly tabPoints?: readonly string[];
+  /** The contributor of commands is a plugin with pages of its own (Acme's), where it is otherwise route-less. */
+  readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, tool = false, eager = false, two = false, detail, tabPoints }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
   let rows = ROWS;
@@ -242,7 +244,8 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     landing: kind === 'landing' ? 'landing' : undefined,
     ...(tool ? { sidebar: { label: 'Owner navigation', title: 'Owner', outlet: 'tools', nodes: SIDEBAR_NODES, useNodes: () => SIDEBAR_NODES } } : {}),
   });
-  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
+  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation },
+    ...(contributor ? [{ id: 'cmd', phase: 'ready' as const, name: 'Cmd', contribution: acme() }] : [])]);
   const here = kind === 'list' ? listRoute : kind === 'board' ? boardRoute : landingRoute;
   const tabs = [
     { id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } },
@@ -1018,4 +1021,145 @@ it.each<[string, Options]>([['a list that places no point', { outlet: false, men
     fireEvent.click(screen.getByRole('tab', { name: /Items/ }));
   });
   expect(counts.usePage).toBe(0);
+});
+
+// THE COMMAND ACTION (EX8) on every surface the helper serves: a contributor `cmd` whose `Run it` takes the facts of the point and whose code the test holds at a gate, added to the window after it was mounted. The real page, the kit's menu and the host's notices; the contributor's code is the test's.
+const commandOffer = { ...mp, id: 'run', label: 'Run it', requests: ['tag'], action: { kind: 'command' } } as const;
+const commander: ExtensionSource = { id: 'cmd', generation: 'cmd-life', ordinaryReady: false, manifest: manifest('cmd', { offers: [commandOffer], bindings: [{ target: 'owner/actions', offer: 'run' }] }) };
+const commandCode = 'System.register([],function(ex){return {execute:function(){ex(\'run\',function(p,c){return __command(p,c);});}};});';
+const command = vi.fn<(input: Readonly<Record<string, unknown>>, context: { readonly signal: AbortSignal; readonly openPage: (page: string, params?: Readonly<Record<string, string>>, connection?: string) => void }) => unknown>();
+
+/** The window mounted, the contributor of commands added to it, and the menu opened by `show`. */
+async function commanding(show: (shown: Awaited<ReturnType<typeof mount>>) => Promise<void> | void, kind: 'list' | 'board' | 'landing' = 'list', options: Options = {}) {
+  vi.stubGlobal('__command', command);
+  command.mockReset().mockReturnValue({ ok: true });
+  const shown = await mount(kind, options);
+  readAsset.mockImplementation((id: string, _generation: string, role: string) => assetRead(role === 'features' ? (id === 'cmd' ? commandCode : features) : views));
+  await act(async () => {
+    await shown.authority.replaceSources([peer, commander, owner]);
+  });
+  await show(shown);
+  return shown;
+}
+
+const runIt = () => screen.getByRole('menuitem', { name: 'Run it' });
+const COMMAND_SURFACES: Array<[string, 'list' | 'board' | 'landing', Options, string, (shown: Awaited<ReturnType<typeof mount>>) => Promise<void> | void]> = [
+  ['a row of a list', 'list', {}, 'Run it · a', () => {
+    openRow('alpha');
+  }],
+  ['the header of a list', 'list', { header: true }, 'Run it · items', async () => userEvent.setup().click(more('Items'))],
+  ['the header of a landing, a page read in no connection', 'landing', {}, 'Run it · board', async () => userEvent.setup().click(more('Board'))],
+];
+
+it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surface publishes, and tells its message as the contributor\'s notice, titled with what it was chosen for', async (_name, kind, options, title, show) => {
+  const { notices } = await commanding(show, kind, options);
+  const user = userEvent.setup();
+  expect(drawn()).toContain('Run it');
+  await user.click(runIt());
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', title, 'Run it finished.', 'info']]);
+  });
+  expect(command.mock.calls.map(([input]) => input)).toEqual([{ tag: 'on' }]);
+  expect(readAsset.mock.calls.filter(([id, , role]) => id === 'cmd' && role === 'features')).toHaveLength(1);
+});
+
+it('keeps the item of a started row command busy, whatever its row becomes: the facts it was chosen for change, its menu opened again says that it runs, and choosing it again starts nothing', async () => {
+  const { notices, set } = await commanding(() => {
+    openRow('alpha');
+  });
+  const gate = Promise.withResolvers<unknown>();
+  command.mockReturnValueOnce(gate.promise);
+  const user = userEvent.setup();
+  await user.click(runIt());
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledOnce();
+  });
+  set(ROWS.map(row => row.key === 'a' ? { ...row, tag: 'off' } : row)); // The row's facts change under the run.
+  expect(command.mock.calls[0][1].signal.aborted).toBe(false);
+  openRow('alpha');
+  expect(runIt()).toHaveAttribute('aria-disabled', 'true');
+  await user.click(runIt());
+  expect(command).toHaveBeenCalledOnce();
+  await user.keyboard('{Escape}');
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Row done' });
+  });
+  expect(told(notices())).toEqual([['cmd', 'Run it · a', 'Row done', 'info']]);
+  openRow('alpha');
+  expect(runIt()).not.toHaveAttribute('aria-disabled');
+});
+
+it('runs a command from a row with that row\'s facts, keeps it running when the menu of another row is opened, and runs the same item of that other row beside it', async () => {
+  const { notices } = await commanding(() => {
+    openRow('alpha');
+  });
+  const first = Promise.withResolvers<unknown>();
+  const second = Promise.withResolvers<unknown>();
+  command.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const user = userEvent.setup();
+  await user.click(runIt());
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledOnce();
+  });
+  openRow('beta'); // Another menu is opened while the first row's command runs: it holds its opening, and this row's item is not the one that runs.
+  expect(drawn()).toEqual(['Copy name', 'Run it', 'Always item']);
+  expect(runIt()).not.toHaveAttribute('aria-disabled');
+  await user.click(runIt());
+  await waitFor(() => {
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+  expect(command.mock.calls.map(([input]) => input)).toEqual([{ tag: 'on' }, { tag: 'off' }]);
+  openRow('alpha');
+  expect(runIt()).toHaveAttribute('aria-disabled', 'true'); // The first row's item says that it runs, in a menu opened again.
+  await user.keyboard('{Escape}');
+  await act(async () => {
+    second.resolve({ ok: true, message: 'Second row' });
+    first.resolve({ ok: true, message: 'First row' });
+  });
+  expect(told(notices()).map(([, , text]) => text).sort()).toEqual(['First row', 'Second row']);
+  openRow('alpha');
+  expect(runIt()).not.toHaveAttribute('aria-disabled');
+});
+
+it('opens a page of its own plugin in a new tab that does not take the focus, so that its answer is still told, and refuses a page that plugin does not have, the owner\'s included, in its own words: it can open nothing else', async () => {
+  const { notices } = await commanding(() => {
+    openRow('alpha');
+  }, 'list', { contributor: true });
+  const user = userEvent.setup();
+  command.mockImplementationOnce((_input, context) => {
+    context.openPage('gadgets', { seen: 'yes' }, 'west');
+    return { ok: true, message: 'Opened its own page' };
+  });
+  expect(screen.queryByRole('tab', { name: /Gadgets/ })).toBeNull();
+  await user.click(runIt());
+  expect(await screen.findByRole('tab', { name: /Gadgets/ })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('tab', { name: /Items/ })).toHaveAttribute('aria-selected', 'true');
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Run it · a', 'Opened its own page', 'info']]);
+  });
+  const tabs = screen.getAllByRole('tab').length;
+  openRow('alpha');
+  command.mockImplementationOnce((_input, context) => {
+    context.openPage('items'); // The owner's page, which the contributor does not have.
+    return { ok: true, message: 'Not reached' };
+  });
+  await user.click(runIt());
+  await waitFor(() => {
+    expect(told(notices())[0]).toEqual(['cmd', 'Run it · a', 'Acme has no page items.', 'error']); // By the name the plugin gives itself; the newest is first.
+  });
+  expect(screen.getAllByRole('tab')).toHaveLength(tabs);
+});
+
+it('says that a contributor with no page of its own has none, whatever it asks to open', async () => {
+  const { notices } = await commanding(() => {
+    openRow('alpha');
+  });
+  command.mockImplementationOnce((_input, context) => {
+    context.openPage('widgets');
+    return { ok: true };
+  });
+  await userEvent.setup().click(runIt());
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Run it · a', 'cmd has no page widgets.', 'error']]);
+  });
 });

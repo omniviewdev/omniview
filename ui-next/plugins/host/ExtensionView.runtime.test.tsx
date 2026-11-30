@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { runExtensionCommand, type CommandHost } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionView } from './ExtensionView';
 
@@ -344,12 +345,65 @@ describe('the runtime entry a contributor’s feature imports', () => {
   it('is the contributor’s copy too, and a feature may import that and nothing else', async () => {
     wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [Object.keys(m0).length, typeof m0.extensionRootOf, typeof m0.parseAppError].join(",") };')));
     const h = await describing();
-    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '12,undefined,function' });
+    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '13,undefined,function' });
     for (const imports of [['react'], ['@omniviewdev/kit'], ['react/jsx-runtime', RUNTIME]]) {
       wire.read.mockReturnValueOnce(cancellable(features(imports, 'return { text: "ran" };')));
       const other = await describing();
       await expect(evaluateExtensionFeature(other.authority, other.demand()), imports.join()).rejects.toThrow('Feature unavailable');
       expect(recordOf(other.authority, 'workspace/menu|peer/describe')?.failure?.sentence).toBe('peer › Describe failed in workspace › Actions: Its features module is not valid.');
     }
+  });
+});
+
+describe('the runtime entry a contributor’s command imports', () => {
+  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, offers: [], bindings: [], points: [
+    { id: 'menu', label: 'Actions', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, placement: 'context-menu', contract: { package: '@test/points', version: '1.0.0', export: 'menu' } }] }) };
+  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], bindings: [{ offer: 'run', target: 'workspace/menu' }],
+    offers: [{ id: 'run', label: 'Run', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, action: { kind: 'command' }, requests: ['fact'] }] }) };
+  // A command that asks its own plugin's backend for its connections, naming the OWNER's plugin as it does, and answers what the backend said.
+  const command = `System.register([${JSON.stringify(RUNTIME)}], function (publish) {
+    var rt;
+    return { setters: [function (m) { rt = m; }], execute: function () { publish({ run: async function (input) {
+      var rows = await rt.listConnections({ plugin: '${OWNER}' });
+      return { ok: true, message: rows.map(function (c) { return c.name; }).join(',') + ' for ' + input.fact };
+    } }); } };
+  });`;
+  const host: CommandHost = { name: id => id, openPage: () => false };
+
+  async function commanding() {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, peer]);
+    const placement = authority.setPlacement({}, { owner: OWNER, point: 'workspace/menu', placement: 'context-menu', ready: true, visible: true, subject: 'object', connection: 'private', scopeKey: 'opaque', visit: {}, context: { fact: 'yes' } })!;
+    return { authority, demand: () => authority.beginDemand(placement, authority.eligible(placement)[0])! };
+  }
+
+  it('asks its own plugin’s backend for the connections, whichever plugin it names, and answers what the backend said', async () => {
+    wire.read.mockReturnValueOnce(cancellable(command));
+    const h = await commanding();
+    await expect(runExtensionCommand(h.authority, h.demand(), host)).resolves.toEqual({ ok: true, message: 'tarn for yes' });
+    expect(wire.calls.map(call => [call.method, call.args])).toEqual([['ListConnections', [PEER]]]);
+    expect(h.authority.backendCalls(PEER)).toMatchObject({ calls: 1, failed: 0, last: { call: 'listConnections' } });
+  });
+
+  it('asks the backend nothing when its load is withdrawn under it, and the run is fenced', async () => {
+    // The command holds at a gate the test opens, so that it is withdrawn while it waits.
+    const gate = vi.fn<() => void>();
+    vi.stubGlobal('__gate', (open: () => void) => {
+      gate.mockImplementation(open);
+    });
+    wire.read.mockReturnValueOnce(cancellable(command.replace('var rows = await', 'await new Promise(function (resolve) { __gate(resolve); }); var rows = await')));
+    const h = await commanding();
+    const running = runExtensionCommand(h.authority, h.demand(), host);
+    running.catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(gate.getMockImplementation()).toBeDefined();
+    });
+    await h.authority.replaceSources([owner]);
+    gate();
+    await expect(running).rejects.toThrow('Command unavailable');
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    }); // The code that was withdrawn goes on to ask for the connections: the copy refuses it.
+    expect(wire.calls).toEqual([]);
   });
 });

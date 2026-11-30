@@ -21,6 +21,8 @@ export type ExtensionMenuNavigation = {
   readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
   readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined) => void;
+  /** A command asks to open a page of its OWN plugin in a new tab that does not take the focus (never the owner's, never a route it supplies), read in `connection` when it names one. False when the plugin has no such page. */
+  readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
 };
 
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);

@@ -10,7 +10,8 @@ import { contributorRuntime } from './extensionRuntime';
 type Surface = 'detail-tab' | 'sidebar';
 type Role = 'features' | 'views';
 type Callable = (...args: never[]) => unknown;
-type Feature = (input: ExtensionInput, signal: AbortSignal) => unknown;
+/** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`). */
+export type Feature = (input: ExtensionInput, second: unknown) => unknown;
 export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly related?: ExtensionRelated }) => ReactElement | null;
 export const EXTENSION_DEADLINE_MS = 5000;
 export const EXTENSION_TIMEOUT = Symbol('extension deadline');
@@ -344,11 +345,11 @@ export async function loadExtensionBody(authority: ExtensionAuthority, demand: E
   return await load(authority, demand, 'views', demand.signal) as ExtensionBody;
 }
 
-/** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. */
+/** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too. */
 export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, signal: AbortSignal): Promise<Feature> {
   const { declaration, placement } = demand.binding;
   if (!(declaration.kind === 'section' && placement === 'overview-section') &&
-      !(declaration.kind === 'menu' && declaration.action.kind === 'info' && placement === 'context-menu')) {
+      !(declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placement === 'context-menu')) {
     throw unavailable();
   }
 

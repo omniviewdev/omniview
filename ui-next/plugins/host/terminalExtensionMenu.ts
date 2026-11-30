@@ -1,12 +1,14 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import { subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { PanelStore } from '../../shell/core/panel';
+import type { NoticesStore } from '../../shell';
 import type { TabsStore } from '../../shell/core/tabs';
 import { navigationOrigin, staleOrigin } from '../../shell/core/tabs/state';
 import { focusPage, focusPanel } from '../../shell/panel/focus';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '../contract/v1';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
+import { carryOutCommand, commandsOf, type CommandChosen } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { contributedMenu, withContributions, type Contributed, type MenuActs } from './extensionMenu';
 import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
@@ -29,11 +31,13 @@ type Dependencies = {
   readonly tabs?: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
   /** What a plugin is called, for the metadata of its items. */
   readonly name: (plugin: string) => string;
+  /** Where a command tells what it came to. Absent: no command is offered in this menu. */
+  readonly notices?: NoticesStore;
   readonly evaluate?: typeof evaluateExtensionFeature;
 };
 
 /** The menu and its selected result own at most one adapter for this window. Opening native rows needs no I/O. What a terminal adds to the shared composition (`extensionMenu.ts`) is the proof that the session is the resource's own shell. */
-export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
+export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, notices, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = null, retire: (() => void) | undefined, serial = 0;
   function show(next: Snapshot) {
@@ -143,19 +147,28 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
       }
 
       // The one choice of this opening. Capture the projection now, not after a round trip: changed predicates, fields, authority, or a replaced view that the row named, abort the demand.
-      async function select(binding: ExtensionBinding, demand: ExtensionDemand, destination?: ExtensionBinding) {
-        const d = binding.declaration;
-        if (invoked || phase !== 'selected' || d.kind !== 'menu') {
-          close(); return;
+      /** The one choice of this opening: whether it can be made. A choice that cannot closes the opening. */
+      function begin(binding: ExtensionBinding, demand: ExtensionDemand): boolean {
+        if (invoked || phase !== 'selected' || binding.declaration.kind !== 'menu') {
+          close(); return false;
         }
 
         invoked = true; chosen = binding;
         if (!selected(binding, demand)) {
-          close(); return;
+          close(); return false;
         }
 
         demand.signal.addEventListener('abort', close, { once: true });
-        if (d.action.kind === 'info') {
+        return true;
+      }
+
+      async function select(binding: ExtensionBinding, demand: ExtensionDemand, destination?: ExtensionBinding) {
+        if (!begin(binding, demand)) {
+          return;
+        }
+
+        const d = binding.declaration;
+        if (d.kind === 'menu' && d.action.kind === 'info') {
           show({ opening, status: 'Loading information…' });
         }
 
@@ -189,6 +202,23 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
       }
 
+      // A command chosen here: the question the host asks first, then the run, then a notice in the contributor's name. Until it starts the opening holds it and ends with it, and with the session, the shell, the facts and the window it was chosen for, as it does for information: the facts are verified
+      // before the code is given them. Once it has started it depends on none of them (a terminal has the window's one outlet, so the next menu opened here ends a command that has not started, and nothing ends one that has).
+      async function run(binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen, notify: NoticesStore) {
+        if (!begin(binding, demand)) {
+          held.release();
+          return;
+        }
+
+        window.removeEventListener('blur', close); // A person who looks away from the window does not drop the question that is showing.
+        await carryOutCommand({
+          authority, commands: commandsOf(authority), notices: notify, current: () => phase === 'selected' && chosen === binding && current(),
+          host: { name, openPage: (contributor, page, params, on) => navigation?.openPage(contributor, page, params, on) === true },
+          authorize: verifyFacts,
+          ...held,
+        }, demand);
+      }
+
       const acts: MenuActs = {
         current,
         name,
@@ -200,6 +230,9 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         openView: (binding, demand, destination) => {
           void select(binding, demand, destination);
         },
+        ...(notices === undefined ? {} : { command: { commands: commandsOf(authority), run: (binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen) => {
+          void run(binding, demand, held, notices);
+        } } }),
       };
 
       const opening: TerminalMenuOpening = { key, title: panel.selectors.sessionItem(panel.getSnapshot(), id)?.name ?? session()?.title ?? '', origin, useOutlet,
@@ -241,7 +274,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
             return;
           }
 
-          tail = contributedMenu(authority, builtins, { owner: entry.id, ownerGeneration: generation, point, context: value.outlet.context, subject: id, connection, scopeKey: extensionScopeKey, visit }, acts);
+          tail = contributedMenu(authority, builtins, { owner: entry.id, ownerGeneration: generation, point, context: value.outlet.context, subject: id, connection, scopeKey: extensionScopeKey, visit, about: opening.title }, acts);
           if (tail) {
             placed = point;
             const merged = withContributions(builtins, tail);

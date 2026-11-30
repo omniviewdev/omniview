@@ -1,12 +1,14 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { extensionRootOf, type HostRecord } from '@omniviewdev/runtime/ui/v1';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import { createPanelStore, HOST } from '../../shell/core/panel';
+import { makeNotices } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
+import { installDialog } from '../../shell/palette/testing';
 import { staticPanel } from '../../shell/panel/testing';
 import { createTerminals } from '../../shell/panel/terminal/terminals';
 import { TERMINAL_TOOL } from '../../shell/panel/terminal/tool';
@@ -17,6 +19,7 @@ import { StaticShell, staticTabs } from '../../shell/testing';
 import type { DetailPageV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionCommandQuestion } from './ExtensionCommandQuestion';
 import { pluginSource } from './homeTesting';
 import { createResourceShells } from './resourceShells';
 import { createTerminalExtensionMenu } from './terminalExtensionMenu';
@@ -70,9 +73,25 @@ function record(key: string): HostRecord {
   } };
 }
 
+// A contributor of commands (EX8), which a window installs when it is asked to: `Run item` and `Wipe item`, which declares a destructive question; the code is the test's, held where it likes.
+const commandPeer = 'unit-cmd';
+const commandOffers = [
+  { ...definition, id: 'run', label: 'Run item', action: { kind: 'command' }, requests: ['mark'] },
+  { ...definition, id: 'wipe', label: 'Wipe item', requests: [], action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } },
+];
+const commandRow: ExtensionSource = { id: commandPeer, generation: 'cmd-life', ordinaryReady: false,
+  manifest: JSON.stringify({ schemaVersion: 1, id: commandPeer, points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ target: point, offer: offer.id })) }) };
+const commandCode = `System.register([],function(ex){return {execute:function(){
+  ex('run',function(input,context){return __terminalCommand('run',input,context);});
+  ex('wipe',function(input,context){return __terminalCommand('wipe',input,context);});
+}};});`;
+const terminalCommand = vi.fn<(name: string, input: Readonly<Record<string, unknown>>, context: { readonly signal: AbortSignal }) => unknown>();
+
 const detach: Array<() => void> = [];
 beforeAll(() => {
   installPopover();
+  installDialog();
+  vi.stubGlobal('__terminalCommand', terminalCommand);
 });
 afterEach(() => {
   cleanup(); for (const fn of detach.splice(0)) {
@@ -83,7 +102,8 @@ afterAll(() => {
   teardown(); vi.unstubAllGlobals();
 });
 
-async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab', realFeature = false, navigation = false) {
+/** `commanding`: the window installs the contributor of commands, and tells what they come to (`told`) or has no notices to tell it in. */
+async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab', realFeature = false, navigation = false, commanding?: { readonly told: boolean }) {
   const panel = createPanelStore(); panel.registerTool(TERMINAL_TOOL); panel.syncPlugins([{ id: owner, tools: [] }]);
   const terminals = createTerminals(panel, {
     load: fakeEngineLoader().load, preferences: DEFAULT_PREFERENCES_SOURCE,
@@ -91,7 +111,8 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   });
   const { sessions } = terminals; detach.push(sessions.attach());
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([ownerRow, peerRow]);
+  await authority.replaceSources([ownerRow, peerRow, ...(commanding ? [commandRow] : [])]);
+  const notices = makeNotices();
   // A targeted menu opens a new, independent source. Its row version, not the original launch view, authorizes disclosure.
   const factSource = new CollectionRootSource(owner, connection, 'facts-view', 'target', 'provider', 'cluster', 'item');
   const currentRecord = record('b');
@@ -137,17 +158,17 @@ async function workspace(surface: TerminalMenuOriginV1['surface'] = 'session-tab
   const pending = Promise.withResolvers<ExtensionFeatureResult>();
   const evaluate = vi.fn<typeof evaluateExtensionFeature>().mockReturnValue(pending.promise);
   const tabs = staticTabs([{ title: 'Other resource', icon: 'box', path: ['Other'] }, { title: 'Another visit', icon: 'box', path: ['Next'] }]);
-  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, name: plugin => `${plugin} plugin`, ...(realFeature ? {} : { evaluate }) });
+  const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, name: plugin => `${plugin} plugin`, ...(commanding?.told ? { notices: notices.store } : {}), ...(realFeature ? {} : { evaluate }) });
   const openDetail = vi.fn<ExtensionMenuNavigation['openDetail']>((_row, _origin, allowed) => allowed());
-  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, onDetailReady: vi.fn() };
+  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, onDetailReady: vi.fn(), openPage: () => false };
   const bindings = {
     ...staticPanel({ store: panel, renderBody: (session, visible) => surface === 'terminal-body' ? terminals.bodyOf(session, visible) : null }),
     terminalMenu: menu.open, terminalMenuContent: <TerminalMenuContent menu={menu} />,
   };
-  render(<ExtensionMenuNavigationContext.Provider value={dispatch}><MenuHost><StaticShell tabs={tabs} registration={{ plugin: { name: 'Terminal test' } }} panel={bindings} /></MenuHost></ExtensionMenuNavigationContext.Provider>);
+  render(<ExtensionMenuNavigationContext.Provider value={dispatch}><MenuHost><StaticShell tabs={tabs} registration={{ plugin: { name: 'Terminal test' } }} panel={bindings} /><ExtensionCommandQuestion authority={authority} /></MenuHost></ExtensionMenuNavigationContext.Provider>);
   const tab = (id: string) => document.querySelector<HTMLElement>(`[data-tab-id="${id}"] [role="tab"]`)!;
   const body = (id: string) => document.querySelector<HTMLElement>(`[data-session-id="${id}"] [data-shell-part="terminalScreen"]`)!;
-  return { panel, terminals, sessions, authority, evaluate, pending, frames, transport, rootSource, factSource, handle, request, activated, shells, a, b, first, second, facts, seen, tab, body, menu, plugins, entry, connections, tabs, openDetail };
+  return { panel, terminals, sessions, authority, evaluate, pending, frames, transport, rootSource, factSource, handle, request, activated, shells, a, b, first, second, facts, seen, tab, body, menu, plugins, entry, connections, tabs, openDetail, notices };
 }
 
 const row = async () => screen.findByRole('menuitem', { name: 'Describe item' });
@@ -505,4 +526,146 @@ it('closes the menu and opens nothing when the view a row named was replaced whi
   });
   expect(w.openDetail).not.toHaveBeenCalled();
   expect(w.evaluate).not.toHaveBeenCalled();
+});
+
+// THE COMMAND ACTION (EX8) in a terminal's menu: the same helper, with the terminal's own rules: the facts are verified by the native side before the code is given them, the menu says that the command runs in its status line, and a terminal has the window's one outlet.
+async function commandWorkspace(told = true) {
+  readAsset.mockReset().mockImplementation(async (_id: string, _generation: string, role: string) => Object.assign(Promise.resolve(role === 'features' ? commandCode : ''), { cancel: async () => undefined }));
+  terminalCommand.mockReset().mockReturnValue({ ok: true });
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
+    return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
+  });
+  return workspace('session-tab', false, false, { told });
+}
+
+const told = (w: { readonly notices: ReturnType<typeof makeNotices> }) => w.notices.store.selectors.recent().map(record => [record.source, record.title, record.text, record.severity]);
+const choice = async (name: string) => screen.findByRole('menuitem', { name });
+
+it('offers a command in a terminal\'s menu only when the window can tell what it came to', async () => {
+  const w = await commandWorkspace(false);
+  await openAndSettle(w.tab(w.second));
+  await row();
+  expect(screen.queryByRole('menuitem', { name: 'Run item' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Wipe item' })).toBeNull();
+});
+
+it('runs a command chosen in a terminal\'s menu only after the native side verified the facts, and tells what it came to as the contributor\'s notice, titled with the session', async () => {
+  const w = await commandWorkspace();
+  const gate = Promise.withResolvers<unknown>();
+  let checked = 0;
+  terminalCommand.mockImplementationOnce(async () => {
+    checked = w.transport.check.mock.calls.length;
+    return gate.promise;
+  });
+  open(w.tab(w.second));
+  expect(terminalCommand).not.toHaveBeenCalled();
+  fireEvent.click(await choice('Run item'));
+  await waitFor(() => {
+    expect(terminalCommand).toHaveBeenCalledOnce();
+  });
+  expect(terminalCommand.mock.calls[0].slice(0, 2)).toEqual(['run', { mark: 'managed' }]);
+  expect(checked).toBe(2); // The menu's own check, then the one of the choice: the code is given the facts after it.
+  expect(JSON.parse(w.transport.check.mock.calls.at(-1)![2])).toMatchObject({ owner, connection, viewId: 'facts-view', reference: { incarnation: 'b' } });
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Ran on b' });
+  });
+  expect(told(w)).toEqual([['unit-cmd', expect.stringMatching(/^Run item · /), 'Ran on b', 'info']]);
+  expect(w.transport.write).not.toHaveBeenCalled(); // A command is the contributor's code and nothing of the shell's.
+  expect(w.transport.close).not.toHaveBeenCalled();
+});
+
+it('gives a command no facts when the native side refuses them at the choice, and tells nothing', async () => {
+  const w = await commandWorkspace();
+  open(w.tab(w.second));
+  const run = await choice('Run item');
+  w.transport.check.mockResolvedValue(false);
+  await act(async () => {
+    fireEvent.click(run);
+  });
+  expect([terminalCommand.mock.calls.length, told(w)]).toEqual([0, []]);
+});
+
+it('drops a command whose facts the owner changes while the native side is verifying them: it never starts, and tells nothing', async () => {
+  const w = await commandWorkspace();
+  open(w.tab(w.second));
+  const run = await choice('Run item');
+  const checking = Promise.withResolvers<boolean>();
+  w.transport.check.mockReturnValueOnce(checking.promise);
+  fireEvent.click(run);
+  act(() => {
+    w.facts.set({ ...w.facts.getSnapshot(), mark: 'other' });
+  });
+  await act(async () => {
+    checking.resolve(true);
+  });
+  expect([terminalCommand.mock.calls.length, told(w)]).toEqual([0, []]);
+});
+
+it('does not end a command that has started when the owner changes the facts it was chosen for, or its session closes: what it came to is told', async () => {
+  for (const end of [
+    (w: Awaited<ReturnType<typeof commandWorkspace>>) => {
+      w.facts.set({ ...w.facts.getSnapshot(), mark: 'other' });
+    },
+    (w: Awaited<ReturnType<typeof commandWorkspace>>) => {
+      w.panel.closeSession(w.second);
+    },
+  ]) {
+    const w = await commandWorkspace();
+    const gate = Promise.withResolvers<unknown>();
+    terminalCommand.mockReturnValueOnce(gate.promise);
+    open(w.tab(w.second));
+    fireEvent.click(await choice('Run item'));
+    await waitFor(() => {
+      expect(terminalCommand).toHaveBeenCalledOnce();
+    });
+    act(() => {
+      end(w);
+    });
+    expect(terminalCommand.mock.calls[0][2].signal.aborted).toBe(false);
+    await act(async () => {
+      gate.resolve({ ok: true, message: 'Late but told' });
+    });
+    expect(told(w)).toEqual([['unit-cmd', expect.stringMatching(/^Run item · /), 'Late but told', 'info']]);
+    cleanup();
+  }
+});
+
+it('does not end a command that has started when the window loses the focus or another menu is opened in the terminal: what it came to is told', async () => {
+  const w = await commandWorkspace();
+  const gate = Promise.withResolvers<unknown>();
+  terminalCommand.mockReturnValueOnce(gate.promise);
+  open(w.tab(w.second));
+  fireEvent.click(await choice('Run item'));
+  await waitFor(() => {
+    expect(terminalCommand).toHaveBeenCalledOnce();
+  });
+  act(() => {
+    window.dispatchEvent(new Event('blur'));
+  });
+  await act(async () => {
+    open(w.tab(w.first)); // Another menu in the terminal.
+  });
+  expect(terminalCommand.mock.calls[0][2].signal.aborted).toBe(false);
+  await act(async () => {
+    gate.resolve({ ok: true, message: 'Survived both' });
+  });
+  expect(told(w)).toEqual([['unit-cmd', expect.stringMatching(/^Run item · /), 'Survived both', 'info']]);
+});
+
+it('asks first, in the host\'s dialog, for a command that declares a question: Cancel runs nothing and says nothing, and the verb runs it', async () => {
+  const w = await commandWorkspace();
+  open(w.tab(w.second));
+  fireEvent.click(await choice('Wipe item'));
+  const dialog = await screen.findByRole('dialog', { name: 'Wipe the cache', description: 'Everything it holds is lost.' });
+  expect(within(dialog).getByText(/^From unit-cmd plugin/)).toBeVisible();
+  expect(terminalCommand).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect([screen.queryByRole('dialog', { name: 'Wipe the cache' }), terminalCommand.mock.calls.length, told(w)]).toEqual([null, 0, []]);
+  await openAndSettle(w.tab(w.second));
+  fireEvent.click(await choice('Wipe item'));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Wipe the cache' })).getByRole('button', { name: 'Wipe' }));
+  await waitFor(() => {
+    expect(told(w)).toEqual([['unit-cmd', expect.stringMatching(/^Wipe item/), 'Wipe item finished.', 'info']]);
+  });
+  expect(terminalCommand.mock.calls.map(([name]) => name)).toEqual(['wipe']);
 });

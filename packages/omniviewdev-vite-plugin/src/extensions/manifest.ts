@@ -161,7 +161,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       views.names.push(offer.id);
     }
 
-    if (offer.kind === 'section' || offer.kind === 'menu' && offer.action?.kind === 'info') {
+    if (offer.kind === 'section' || offer.kind === 'menu' && (offer.action?.kind === 'info' || offer.action?.kind === 'command')) {
       features.names.push(offer.id);
     }
   }
