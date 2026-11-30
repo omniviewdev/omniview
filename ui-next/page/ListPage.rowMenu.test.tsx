@@ -1,0 +1,124 @@
+import { MenuHost, type MenuItem } from '@omniviewdev/kit';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { installPopover, teardown } from '../shell/notices/testing';
+import type { ListPageDefinition, ListSource } from './definition';
+import { ListPage, type ListPageProps } from './ListPage';
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
+// The row menu of a list page, against invented items: one registration for the table, items made for the row of an opening and for no other, and rows that cost what they cost without it.
+
+type Item = { readonly key: string; readonly name: string };
+const item = (key: string, name: string): Item => ({ key, name });
+const ITEMS: readonly Item[] = [item('a', 'alpha'), item('b', 'beta'), item('c', 'gamma')];
+
+const cellRenders: string[] = [];
+const base: ListPageDefinition<Item> = {
+  title: 'Items',
+  nouns: { one: 'Item', other: 'Items' },
+  columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => {
+    cellRenders.push(row.key);
+    return <button type="button">{row.name}</button>;
+  } }],
+  lines: 1,
+  getRowKey: (row) => row.key,
+  searchText: (row) => row.name,
+};
+
+const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
+const own = (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'open', label: `Open ${row.name}`, onSelect: () => undefined }];
+const page = (definition: ListPageDefinition<Item>, rows?: readonly Item[], extra: Partial<ListPageProps<Item>> = {}) => (
+  <MenuHost>
+    <ListPage definition={definition} source={source(rows)} {...extra} />
+  </MenuHost>
+);
+const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
+const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'));
+
+beforeAll(installPopover);
+afterEach(() => {
+  cleanup();
+  cellRenders.length = 0;
+  vi.restoreAllMocks();
+});
+afterAll(teardown);
+
+describe('ListPage: the menu of a row', () => {
+  it('opens the page\'s own items for the row that was right-clicked and makes nothing for a row before that', () => {
+    const rowMenu = vi.fn(own);
+    render(page({ ...base, rowMenu }));
+    expect(rowMenu).not.toHaveBeenCalled();
+    fireEvent.contextMenu(rowOf('beta'), { button: 2, clientX: 40, clientY: 60 });
+    expect(rowMenu).toHaveBeenCalledExactlyOnceWith(ITEMS[1]);
+    expect(drawn()).toEqual(['Open beta']);
+  });
+
+  it('makes the items for the row as the source has it when the menu opens', () => {
+    const rowMenu = vi.fn(own);
+    const { rerender } = render(page({ ...base, rowMenu }));
+    const renamed = item('c', 'gamma-two');
+    rerender(page({ ...base, rowMenu }, [ITEMS[0], ITEMS[1], renamed]));
+    fireEvent.contextMenu(rowOf('gamma-two'), { button: 2 });
+    expect(rowMenu).toHaveBeenCalledExactlyOnceWith(renamed);
+    expect(drawn()).toEqual(['Open gamma-two']);
+  });
+
+  it('hands the row and the page\'s own items to what the host adds, and opens the menu of a page that has no items of its own', () => {
+    const extendRowMenu = vi.fn((row: Item, items: readonly MenuItem[]): readonly MenuItem[] => [...items, { kind: 'action', id: 'more', label: `More for ${row.key}`, onSelect: () => undefined }]);
+    const { rerender } = render(page({ ...base, rowMenu: own }, undefined, { extendRowMenu }));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    expect(extendRowMenu).toHaveBeenCalledExactlyOnceWith(ITEMS[0], [expect.objectContaining({ id: 'open' })]);
+    expect(drawn()).toEqual(['Open alpha', 'More for a']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    rerender(page(base, undefined, { extendRowMenu }));
+    fireEvent.contextMenu(rowOf('beta'), { button: 2 });
+    expect(extendRowMenu).toHaveBeenLastCalledWith(ITEMS[1], []);
+    expect(drawn()).toEqual(['More for b']);
+  });
+
+  it.each<[string, () => readonly MenuItem[]]>([
+    ['throws', () => {
+      throw new Error('Private rowMenu failure');
+    }],
+    ['answers what is not a list', () => 'items' as never],
+  ])('contains a rowMenu that %s: no items of its own, what the host adds still shows, and it is said once for the page', (_how, rowMenu) => {
+    const say = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extendRowMenu = (row: Item, items: readonly MenuItem[]): readonly MenuItem[] => [...items, { kind: 'action', id: 'more', label: `More for ${row.key}`, onSelect: () => undefined }];
+    render(page({ ...base, rowMenu }, undefined, { extendRowMenu }));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    expect(drawn()).toEqual(['More for a']);
+    fireEvent.contextMenu(rowOf('beta'), { button: 2 });
+    expect(drawn()).toEqual(['More for b']);
+    expect(say).toHaveBeenCalledOnce();
+  });
+
+  it('marks no row as a trigger and leaves the contextual menu alone on a page that has no menu for its rows', () => {
+    render(page(base));
+    expect(document.querySelector('[data-ov-menu]')).toBeNull();
+    expect(fireEvent.contextMenu(rowOf('alpha'), { button: 2 })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('renders one row for a patch to one row, with a menu on the rows as without one', () => {
+    const patched = [ITEMS[0], item('b', 'beta-two'), ITEMS[2]];
+    const patch = (definition: ListPageDefinition<Item>) => {
+      const { rerender } = render(page(definition));
+      cellRenders.length = 0;
+      rerender(page(definition, patched));
+      const rendered = [...cellRenders];
+      cleanup();
+      cellRenders.length = 0;
+      return rendered;
+    };
+
+    expect(patch({ ...base, rowMenu: own })).toEqual(['b']);
+    expect(patch(base)).toEqual(['b']);
+  });
+});

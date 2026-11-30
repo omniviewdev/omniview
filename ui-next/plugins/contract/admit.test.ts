@@ -84,6 +84,8 @@ describe('admit', () => {
     ['a page without columns', contribution({ pages: { widgets: page({ definition: definition({ columns: [] }) }) } }), 'pages.widgets.definition.columns is not a list with a column in it'],
     ['a page with three lines to a row', contribution({ pages: { widgets: page({ definition: definition({ lines: 3 }) }) } }), 'pages.widgets.definition.lines is not 1 or 2'],
     ['a page without a row key', contribution({ pages: { widgets: page({ definition: definition({ getRowKey: undefined }) }) } }), 'pages.widgets.definition needs getRowKey and searchText functions'],
+    ['a page whose row menu is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowMenu: [] }) }) } }), 'pages.widgets.definition.rowMenu is not a function'],
+    ['a page whose row outlet is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowOutlet: { point: 'actions' } }) }) } }), 'pages.widgets.definition.rowOutlet is not a function'],
   ])('refuses %s', (_name, value, expected) => {
     expect(problemsOf(value)).toContain(expected);
   });

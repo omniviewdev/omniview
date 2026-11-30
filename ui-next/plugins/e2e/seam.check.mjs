@@ -200,6 +200,8 @@
 //      after the owner's, a card of the Overview with its value, the two items of the owner's page header menu after its own two (one chosen with the pointer and told as a notice, the other chosen with the keyboard, which opens a tool), a group of the sidebar whose tool mounts in the window's one tab and Back returns from). A view that throws is contained by its boundary (`View unavailable`); the offer bound to the point whose definition
 //      moved with the owner's next minor is refused and draws nothing, and draws its card when built against the owner's own contract. The host wrote no grant, policy or receipt file. Each contribution is fenced by the generation of its load: an update with a tool of the old generation mounted withdraws that mount and the card says the new build in place (the host refuses the
 //      old generation's module and reads the new one's), a reload withdraws a mounted tab, an uninstall takes every contribution away, and the same archive installed again is drawn under another generation. The owner turned off takes them away while the contributor runs; turned on again they are drawn again with nothing asked of the contributor.
+//      The owner also places the menu point in the rows of its list, in the list's header and in a custom page of its own, the board (EX7b): a right click and Shift+F10 on a row open the owner's item and the contributor's two for that row's facts (a row whose facts the items are not for has the owner's alone), the keyboard chooses the last one and it opens the
+//      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -514,6 +516,13 @@ const EXTENSIONS_CONTROLS = {
   'north-leaves': /in north the sidebar lists the contributor's entries/,
   'beta-no-gated': /the second thing's page has the contributor's tabs and not the gated one/,
   'south-leaves': /in south the sidebar lists the contributor's entry that tests that the facts arrived/,
+  'row-menu': /a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row/,
+  'list-header': /the owner's list adds the contributor's two items to its header menu after its own/,
+  'row-open': /the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
+  'board-menus': /the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card/,
+  'row-closes': /the menu of a row that was open when the contributor was uninstalled is closed/,
+  'row-own': /after the uninstall the menu of a row and the list's header menu hold the owner's items alone/,
+  'lobby-menus': /the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -14744,7 +14753,8 @@ async function checkPorts(browser, engine, binary, work) {
  * Every contribution is fenced by the generation of the load that issued it. An UPDATE (the second archive) with a tool of the old generation mounted withdraws that mount (`View unavailable`: a mounted view is never given the new code, only a Retry reads it), the card says the new build in place with
  * no word of the old one, and the host refuses the old generation's module and reads the new one's. A RELOAD of the contributor with its tab on screen withdraws the tab and draws the same contributions under a third generation; an UNINSTALL takes every one away (the host lists no contributor and
  * reads no module of its last generation); the same archive installed again is drawn again under a fourth, because no generation is issued twice. The OWNER going takes them too: turned off, the window draws none of them while the contributor still runs and its module is still read; turned on and
- * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
+ * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. Last, in the second connection, the owner's list and its custom page, the board, place the menu point (EX7b): a row's menu, the list's
+ * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
  */
 async function checkExtensions(browser, engine, binary, work) {
   const dir = await mkdtemp(path.join(work, `extensions-${engine}-`));
@@ -14793,9 +14803,9 @@ async function checkExtensions(browser, engine, binary, work) {
         await unplant();
       },
     };
-    /** The page header's menu as a person reads it: opened with the pointer, its items in order, put away with the keyboard. */
-    const headerMenu = async () => {
-      await moreActions().click();
+    /** A menu as a person reads it: opened by `open` (the pointer or the keys), its items in order (a dash for each separator), put away with the keyboard. */
+    const readMenu = async (open) => {
+      await open();
       const menu = page.getByRole('menu');
       await menu.waitFor({ timeout: 30_000 });
       if (decoy.on) await plant('[role="menu"]', '<div role="menuitem" aria-label="Delete" data-decoy></div>');
@@ -14804,6 +14814,8 @@ async function checkExtensions(browser, engine, binary, work) {
       await menu.waitFor({ state: 'detached', timeout: 30_000 });
       return items;
     };
+    /** The page header's menu, opened with the pointer. */
+    const headerMenu = async () => readMenu(async () => moreActions().click());
     const reaches = async (shape, what) => waitUntil(what, async () => JSON.stringify(await drawn()) === JSON.stringify(shape), 30_000);
     /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
     const drawnAs = async (build, what) => {
@@ -15139,6 +15151,93 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => plant('nav[aria-label="Seam Extension Owner navigation"], [role="navigation"][aria-label="Seam Extension Owner navigation"]', '<div role="treeitem" aria-level="2" data-decoy>Gated tools</div>'),
       unplant,
       async () => assert.deepEqual(await entries(), SOUTH, `${engine}: in south the sidebar lists the contributor's entry that tests that the facts arrived and the one that tests nothing, and not the one that tests the connection's list`),
+    );
+
+    // 7. THE LIST AND THE BOARD (EX7b): the owner places its menu point in the rows of its list, in the list's header and in a custom page of its own, the board, whose menus the page registers itself and fills through `context.extensions.menu`. In south, where the contributor is drawn (installed
+    // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has only its own; Shift+F10 on the third thing's link opens the first's menu.
+    // The list's header menu adds the two after the owner's `Export things`, and the keyboard chooses the last item of a row's menu, which opens the contributor's tool in the window's one tab. The board's header menu and the menu of its first card say the same, and its second card's has the owner's item alone.
+    // The contributor uninstalled while a row's menu is open closes that menu by itself, and the menus of the rows and of the list's header are the owner's alone.
+    const ROW_OWN = ['Copy name'];
+    const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
+    const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
+    const rowMenu = async (name, how) => readMenu(async () => {
+      if (how === 'keyboard') {
+        await thing(name).focus();
+        await page.keyboard.press('Shift+F10');
+      } else {
+        await thing(name).click({ button: 'right' });
+      }
+    });
+    await thing('gamma').waitFor({ timeout: 30_000 });
+    await waitUntil("the first thing's row to open the contributor's items after the owner's", async () => JSON.stringify(await rowMenu('alpha', 'pointer')) === JSON.stringify(ROW_SHOWN), 30_000);
+    await asserting(
+      'row-menu',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await rowMenu('beta', 'pointer'), await rowMenu('gamma', 'keyboard')], [ROW_SHOWN, ROW_OWN, ROW_SHOWN], `${engine}: a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row (a right click on the first thing, Shift+F10 on the third), and the second thing, whose manager the items are not for, the owner's item alone`),
+    );
+    await asserting(
+      'list-header',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual(await headerMenu(), ['Export things', '—', 'Describe', 'Open'], `${engine}: the owner's list adds the contributor's two items to its header menu after its own`),
+    );
+    const tabsBefore = await windowTabs();
+    await thing('gamma').focus();
+    await page.keyboard.press('Shift+F10');
+    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await tool('one').waitFor({ timeout: 30_000 });
+    await asserting(
+      'row-open',
+      async () => plant('[role="tablist"][aria-label="Open tabs"]', '<div role="tab" aria-label="Decoy" data-decoy></div>'),
+      unplant,
+      async () => {
+        const now = await windowTabs();
+        assert.deepEqual([now.length, now.filter((label) => label === 'Tools, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+      },
+    );
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await thing('gamma').waitFor({ timeout: 30_000 });
+    const card = (name) => page.locator('[data-ov-part="resource-card"]:visible', { hasText: name }).locator('[data-ov-part="title"]'); // The visible ones: a tab the window kept holds its own cards, hidden.
+    const cardMenu = async (name) => readMenu(async () => card(name).click({ button: 'right' }));
+    await open(page, host.base, `#/${OWNER}/board?connection=${SOUTH_KEY}`);
+    await card('gamma').waitFor({ timeout: 30_000 });
+    await waitUntil("the board's header menu to open the contributor's items after the owner's", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Describe', 'Open']), 30_000);
+    await asserting(
+      'board-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha'), await cardMenu('beta')], [['Sort board', '—', 'Describe', 'Open'], ['Pin to board', '—', 'Describe', 'Open'], ['Pin to board']], `${engine}: the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card, and none to the second thing's, through the helper the page is given`),
+    );
+    // The same body read in NO connection, the lobby (a custom page of scope plugin, which is what a landing is): the plugin's sidebar is not mounted for it, so the contributor's item that opens its tool has nowhere to open and is not offered, and its information item is, in the header's menu and in a card's.
+    await open(page, host.base, `#/${OWNER}/lobby`);
+    await card('gamma').waitFor({ timeout: 30_000 });
+    await waitUntil("the lobby's card menu to offer the contributor's information item after the owner's", async () => JSON.stringify(await cardMenu('alpha')) === JSON.stringify(['Pin to board', '—', 'Describe']), 30_000);
+    await asserting(
+      'lobby-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Describe'], ['Pin to board', '—', 'Describe']], `${engine}: the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu and not the item that opens its tool, which has no sidebar to open in`),
+    );
+    await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
+    await thing('alpha').click({ button: 'right' });
+    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
+    await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
+    await asserting(
+      'row-closes',
+      async () => plant('main', '<div role="menu" data-decoy></div>'),
+      unplant,
+      async () => assert.equal(await page.getByRole('menu').count(), 0, `${engine}: the menu of a row that was open when the contributor was uninstalled is closed`),
+    );
+    await asserting(
+      'row-own',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [ROW_OWN, ['Export things']], `${engine}: after the uninstall the menu of a row and the list's header menu hold the owner's items alone`),
     );
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: the contributor installed from a local archive was drawn at the owner's points (two tabs, a card, the menu's two items, a sidebar tool), its throwing view was contained and its stale offer refused; an update, a reload and an uninstall fenced it by generation (${String(issued.size)} generations), and the owner turned off and on took the contributions away and brought them back`);

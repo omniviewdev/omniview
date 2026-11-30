@@ -10,7 +10,7 @@ import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './d
 import { bindingLabel, detailTabPoint, headerMenuPoint, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import { contributedMenu, infoNotice, menuScreen, type Contributed, type MenuActs } from './extensionMenu';
+import { contributedMenu, menuScreen, sidebarActs, type Contributed, type MenuActs } from './extensionMenu';
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
 import { nameOf } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -38,54 +38,46 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
 }
 
 /**
- * The owner's header menu, extended with what contributors offer for the point the owner placed there. The kit's overflow takes `present` while it renders, so that a header with no item of its own still draws its trigger for these alone, and `items` each time the menu
- * opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or cannot be reached) through one placement of the page and is not computed in a render.
- * One opening at a time: a menu opened again, a scope that ends and a page that goes end the one before, and the owner's facts, when they change, are placed again in the one that lives. A window with no notices has nowhere to tell information and extends nothing.
+ * A page's header menu, extended with what contributors offer for the point the owner placed there (`adapter` is the owner's outlet member: a detail view's, an overview's or a list's `headerMenuOutlet`). The kit's overflow takes `present` while it renders, so that a header with no
+ * item of its own still draws its trigger for these alone, and `items` each time the menu opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or
+ * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again, a scope that ends and a page that goes end the one before, and the owner's facts, when they change, are placed again in the one that lives.
+ * A window with no notices has nowhere to tell information and extends nothing.
  */
-function useHeaderMenu(scope: DetailScope | undefined, view: unknown, entries: readonly PluginEntry[]): PageHeaderProps['extendMenu'] {
+export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[]): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const opening = useRef<{ readonly menu: Contributed; readonly point: string } | undefined>(undefined);
-  const outlet = useMemo(() => scope && headerMenuPoint(scope, view), [scope, view]);
+  const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;
     }
 
     const { authority } = scope;
+    const sidebar = sidebarActs(authority, scope, navigation, notices.store, plugin => nameOf(entries, plugin) ?? plugin);
     // The tab of the strip on screen that a view names, as the function that selects it.
     const selectTab = (view: ExtensionBinding) => view.placement === 'detail-tab' ? detailMenuTarget(authority, scope, view.point, view.offer) : undefined;
 
     return {
-      current: () => scope.current(),
-      watch: changed => scope.watch(changed),
+      ...sidebar,
       destination: binding => {
         const { declaration } = binding;
-        if (declaration.kind !== 'menu' || declaration.action.kind !== 'openView') {
-          return undefined;
+        const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
+        if (!tab) {
+          return sidebar.destination(binding);
         }
 
-        const { point } = declaration.action;
-        const tab = menuDestination(binding, authority.point(point), 'detail-tab');
-        if (tab) {
-          return selectTab(tab) ? tab : undefined;
-        }
-
-        const sidebar = menuDestination(binding, authority.point(point), 'sidebar');
-        return sidebar && navigation?.canOpenSidebar(binding, scope.connection) ? sidebar : undefined;
+        return selectTab(tab) ? tab : undefined;
       },
-      info: infoNotice(authority, notices.store, () => scope.current()),
       openView: (binding, demand, destination) => {
         const select = selectTab(destination);
-        const current = () => scope.current() && authority.current(demand);
         if (select) {
-          select(current);
+          select(() => scope.current() && authority.current(demand));
           authority.endDemand(demand);
-        } else if (!navigation?.openSidebar(binding, scope.connection, current)) {
-          authority.endDemand(demand);
+        } else {
+          sidebar.openView(binding, demand, destination);
         }
       },
-      name: plugin => nameOf(entries, plugin) ?? plugin,
     };
   }, [scope, navigation, notices, entries]);
   // What the screen reads of the strip on screen is outside the authority: the request says when it may have changed.
@@ -127,7 +119,7 @@ function useHeaderMenu(scope: DetailScope | undefined, view: unknown, entries: r
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. */
 export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[]) {
   const owner = useOwnerScope(host);
-  const extendMenu = useHeaderMenu(owner.scope, host.source.view, entries);
+  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,

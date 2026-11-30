@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, StatusRole } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, MenuItem, MenuSource, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
-import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource } from '../../page';
+import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
@@ -178,6 +178,12 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // renamed or given another meaning: a sidebar without it is called as it was, and an extension point that declares no fact is told none. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter for a new member, as for
 // `keywords`: admission never refused a member it does not know, so a host that predates it admits a bundle that has the hook and never calls it, and a contributor's entry that tests one of the facts is not listed there, never listed wrong. The host that ships it refuses a hook that is not a function by name.
 //
+// The menus of a list and of a custom page (EX7b) are minor, on the terms of the sidebar's outlet context: `ListPageDefinition` gains TWO NEW optional members, `rowMenu` (the page's own items for a row's menu) and `rowOutlet` (the extension point of a row's menu and the row's facts for it), `ListPageViewV1` ONE,
+// `headerMenuOutlet` (the point of the list's header menu), and a custom page's context ONE that the host fills in, `extensions`, whose `menu` makes the items of a menu the page registers itself from its own and what contributors offer for a point of the plugin's. (1) Nothing that exists is removed, renamed or
+// given another meaning: a list with none of them draws every row as it did, a custom page that never reads `extensions` is as it was, and a list's header menu is the page's own. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter
+// for new members, as for `keywords`: admission never refused a member it does not know, so a host that predates them admits a bundle that has them and draws a list with no row menu and no contributed item in any header, which is the page's own menu or none, never a wrong one, and `extensions` is absent from a custom
+// page's context, which a plugin that calls it tests for, as it tests for `setParams`. The host that ships them refuses a `rowMenu` or a `rowOutlet` that is not a function by name.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -252,6 +258,11 @@ export type FrameV1 = {
 export type ListPageViewV1<TRow> = {
   readonly frame: FrameV1;
   readonly source: ListSource<TRow>;
+  /**
+   * One place in the list's page header (EX7b): its overflow menu, the same member as `DetailView.headerMenuOutlet`. The host adds what contributors offer for the point after the page's own items (`definition.commands.menu`), behind a separator, after the destructive ones too, and draws the menu for
+   * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
+   */
+  readonly headerMenuOutlet?: MenuOutlet | undefined;
 };
 
 /**
@@ -417,6 +428,17 @@ export type CustomPageContextV1 = ContextV1 & {
    * parameters, nothing is pushed, and the tab's page memory stays) or `push` (a new entry: Back returns to the parameters it left, as it does for a link). A call is held to the page that made it: it never throws and does nothing once that page is gone (the tab is at another plugin, page or connection, or the page was drawn again: a reload of the tab, a return to the page, a plugin that came back) or while it is not on screen, so a callback a page left behind is dropped. Absent on a host that predates it: a plugin tests for it.
    */
   readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
+  /**
+   * What the page asks of the host to let other plugins add to the menus it registers itself (EX7b). `menu` is called INSIDE a menu's opening (the definition of a kit `useMenu`, or a `PageHeader`'s `extendMenu.items`) and nowhere else: not while the page renders and not in an effect. It takes the outlet
+   * that the plugin's SDK builds for one of its own menu points (`menuOutlet(point, facts)`, the value a list's `rowOutlet` and a header's `headerMenuOutlet` hold), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; the page's own for a menu of the page) and the
+   * page's own items. It answers those items and, after one separator, what contributors offer for the point whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's
+   * own items, the same array, when nothing is offered, the outlet is not one of this plugin's menu points, or the page is not the one on screen in a connection that is connected (a page read in no connection needs none). Pass `[]` to get the items to add alone, for `extendMenu`. A call that is no menu's
+   * opening harms no menu that is open and makes a lease that nothing shows, which the next call drops. A choice is checked again when it is made, and a stale item does nothing; a menu that is shown ends the one before. WHAT IS OFFERED: information on every page; an item that opens a view only where the page
+   * has the plugin's sidebar to open it in, which is a page read in a connection, so a page read in no connection (a landing) is offered information alone. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly extensions?: {
+    readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+  } | undefined;
 };
 
 /** How `CustomPageContextV1.setParams` records the change in the tab's history. */

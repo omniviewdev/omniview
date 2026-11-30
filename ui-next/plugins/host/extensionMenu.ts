@@ -4,6 +4,7 @@ import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';
+import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its
 // own order and within its caps; this turns them into items after the owner's own and carries a choice back to the surface. Nothing a contributor wrote runs until an item is chosen, and then only what the surface's act runs.
@@ -38,6 +39,8 @@ export type MenuActs = {
 /** The contributed items of one opening, as a source that keeps an open menu current (it only ever dismisses it), and the end of the opening. */
 export type Contributed = MenuSource & {
   readonly retire: () => void;
+  /** Whether the opening still lives: a menu that is closed with none of its items chosen, an item whose demand ended, and `retire` end it. */
+  readonly live: () => boolean;
   /** The owner's menu facts changed while the opening lives. They are placed again: a choice whose input is no longer the same ends, and so does an open menu that offered an item they no longer allow. */
   readonly replace: (context: unknown) => void;
 };
@@ -152,6 +155,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   return {
     items,
     retire,
+    live: () => !ended,
     replace(context) {
       if (!ended) {
         place(context);
@@ -208,5 +212,36 @@ export function infoNotice(authority: ExtensionAuthority, notices: NoticesStore,
     ).finally(() => {
       authority.endDemand(demand);
     });
+  };
+}
+
+/** What a menu does with a choice on a page that has no strip of its own (a list, a custom page): information is told as a notice, and a view opens in the sidebar where the window can open it. */
+export function sidebarActs(
+  authority: ExtensionAuthority,
+  scope: Pick<MenuActs, 'current' | 'watch'> & { readonly connection: string | undefined },
+  navigation: ExtensionMenuNavigation | null,
+  notices: NoticesStore,
+  name: MenuActs['name'],
+): MenuActs {
+  const { current, watch, connection } = scope;
+  return {
+    current,
+    watch,
+    destination(binding) {
+      const { declaration } = binding;
+      if (declaration.kind !== 'menu' || declaration.action.kind !== 'openView') {
+        return undefined;
+      }
+
+      const sidebar = menuDestination(binding, authority.point(declaration.action.point), 'sidebar');
+      return sidebar && navigation?.canOpenSidebar(binding, connection) ? sidebar : undefined;
+    },
+    info: infoNotice(authority, notices, current),
+    openView(binding, demand) {
+      if (!navigation?.openSidebar(binding, connection, () => current() && authority.current(demand))) {
+        authority.endDemand(demand);
+      }
+    },
+    name,
   };
 }

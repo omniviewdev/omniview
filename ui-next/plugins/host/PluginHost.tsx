@@ -87,6 +87,9 @@ import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedDefinition, useGuardedHeader } from './pageFailures';
 import { pageMemoryOf } from './pageMemory';
+import { ownData } from './detailScope';
+import { ListWithMenus } from './ListWithMenus';
+import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -601,10 +604,15 @@ type ListProps = {
   readonly panelHost: PanelHostV1;
   /** Where the page keeps what the person chose in it (the sort of the list), for this window to give back when the page is drawn again: the tab's own. */
   readonly memory: PageMemory;
+  /** The tab model and the tab this page is drawn for, what the window knows of its connections and the installed plugins, by which a contributor is named: the menus of the rows and of the header are placed in the tab on screen, in a connection that is connected. */
+  readonly tabs: TabsStore;
+  readonly tabId: TabId;
+  readonly connections: HostConnections | undefined;
+  readonly entries: readonly PluginEntry[];
 };
 
 /** The page's own component: its data hook runs here, in its tab's own subtree, and what the hook says about the frame is published for the frame and the tab to read. */
-function ListContribution({ entry, route, page: pageId, frames, panelHost, memory }: ListProps) {
+function ListContribution({ entry, route, page: pageId, frames, panelHost, memory, tabs, tabId, connections, entries }: ListProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'list') {
     throw new Error(`The plugin has no list page "${pageId}"`);
@@ -613,14 +621,21 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   const connection = connectionOf(route);
   // A list page's route has no parameters of its own (`RouteV1.params`): what an address adds to one is not an identity the page reads, so its hook is told none.
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost }), [entry.id, pageId, connection, panelHost]);
-  const { frame, source } = page.usePage(context);
+  const view = page.usePage(context);
+  const { frame, source } = view;
   const definition = useGuardedDefinition(page.definition, entry.id);
+  // A list that places a menu point is drawn through a child that holds the menu hooks (`ListWithMenus`): they read the window's navigation, which changes with every tab switch, and this component, which calls the plugin's data hook, must not be drawn again for that. A list that places none has no such child.
+  const places = definition.rowOutlet !== undefined || ownData(view, 'headerMenuOutlet') !== undefined;
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);
   }, [frames, route, frame]);
 
-  return <ListPage definition={definition} source={source} memory={memory} />;
+  return places ? (
+    <ListWithMenus definition={definition} source={source} memory={memory} host={{ entry, route, tabs, tabId, connections: connections?.store }} entries={entries} view={view} />
+  ) : (
+    <ListPage definition={definition} source={source} memory={memory} />
+  );
 }
 
 type OwnerPageProps = {
@@ -753,6 +768,9 @@ type CustomProps = {
   readonly panelHost: PanelHostV1;
   /** What the plugin asks of the window about its connections: `context.connections`. */
   readonly connections: ConnectionsHostV1;
+  /** What the window knows of its connections and the installed plugins: the menus the page registers are placed in the tab on screen, in the connection it is read in. */
+  readonly hostConnections: HostConnections | undefined;
+  readonly entries: readonly PluginEntry[];
 };
 
 /**
@@ -762,7 +780,7 @@ type CustomProps = {
  * `replace` (the default) takes the tab's history entry, `push` adds one (`navigate` and `replace` of the tab model, which decide the rest: the unsaved-changes question, the singleton rule, the page memory). A call is held to the page instance that made it: this plugin, this page and this connection of this tab, from the commit that draws the instance to the commit that takes it away, so a callback a page left behind (the page of another connection, a page drawn again by a reload of the tab or a return to it, a plugin that came back) changes nothing, and neither does a call from a page that is not on screen (a hidden page's effects are released).
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
-function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections }: CustomProps) {
+function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries }: CustomProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'custom') {
     throw new Error(`The plugin has no custom page "${pageId}"`);
@@ -803,9 +821,10 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, tabId, entry.id, contribution, pageId, drawnFor],
   );
+  const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin');
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams }),
-    [entry.id, pageId, connection, params, panelHost, connections, setParams],
+    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, extensions }),
+    [entry.id, pageId, connection, params, panelHost, connections, setParams, extensions],
   );
   const { Body } = page;
   return (
@@ -972,9 +991,9 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} />
+          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} />
         ) : (
-          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} />
+          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} />
         )}
       </ContributionBoundary>
     </LinkProvider>

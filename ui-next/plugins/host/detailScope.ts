@@ -8,14 +8,15 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import type { PluginEntry } from './pluginStore';
 import { sidebarScope } from './sidebarMount';
 
-export type DetailHost = {
+/** What a scope is made of: the page of a plugin shown in a tab, and what the window knows of its connections. */
+export type PlaceHost = {
   readonly entry: Extract<PluginEntry, { phase: 'ready' }>;
   readonly route: Route;
   readonly tabs: TabsStore;
   readonly tabId: TabId;
-  readonly source: DetailSource;
   readonly connections: ConnectionsStore | undefined;
 };
+export type DetailHost = PlaceHost & { readonly source: DetailSource };
 export type DetailOrigin = {
   readonly owner: string;
   readonly connection: string;
@@ -33,6 +34,9 @@ export type DetailScope = DetailOrigin & {
   readonly current: () => boolean;
   readonly watch: (notify: () => void) => () => void;
 };
+
+/** What a scope holds to once it is made, whatever page it is for: the visit and the tab's location it was made in and the connection verified for it. */
+export type PlaceTerms = Pick<DetailScope, 'visit' | 'current' | 'watch'>;
 
 /** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
 export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
@@ -81,31 +85,82 @@ export function detailResourceParams(identity: DetailIdentity, params: Readonly<
 }
 
 const noop = () => undefined;
+/** The subscription of a store nobody watches: one function for every render, so that the hook never subscribes again to nothing. */
+const idle = () => noop;
 const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 const PENDING_CONNECTION = Symbol('pending owner connection lookup');
 
-/** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation. An object's page and the page of a connection (an overview) are scopes alike. */
-export function useOwnerScope({ entry, route, tabs, tabId, source, connections }: DetailHost): OwnerScope {
+/** The visit of the tab while it shows `route` and the window is on screen, else nothing. */
+function visitOf(tabs: TabsStore, tabId: TabId, route: Route): number | undefined {
+  if (document.hidden) {
+    return undefined;
+  }
+
+  const state = tabs.getSnapshot();
+  return state.active === tabId && state.tabs[tabId]?.location.route === route ? state.activeVisit : undefined;
+}
+
+/** The connection the window has verified for the page: its key while it is connected, nothing for one that is not, and a mark while the window is still reading its connections. */
+function verifiedOf(entry: PlaceHost['entry'], route: Route, connections: ConnectionsStore | undefined): string | null | undefined | typeof PENDING_CONNECTION {
+  const known = connections?.getSnapshot();
+  if (known && !known.loaded && !known.failed) {
+    return PENDING_CONNECTION;
+  }
+
+  return sidebarScope(entry, route, known);
+}
+
+/**
+ * What a placement made in the page holds to: the visit it was made in (the tab on screen at this route) and, for a page read in a connection, that connection still the one the window has verified. `visit` carries the location it was made at. `watch` calls `notify` when any of them may have changed and answers the stop.
+ * `connected` is that connection; a page read in none has no connection to hold to and none to watch.
+ */
+export function placeOf({ entry, route, tabs, tabId, connections }: PlaceHost, visit: number, connected: string | undefined): PlaceTerms {
+  const location = tabs.getSnapshot().tabs[tabId]?.location;
+  return {
+    visit: { tabId, location, visit },
+    current: () => visitOf(tabs, tabId, route) === visit && (connected === undefined || verifiedOf(entry, route, connections) === connected),
+    watch: (notify) => {
+      const stopTab = tabs.subscribe(notify);
+      document.addEventListener('visibilitychange', notify);
+      const stopScope = connected === undefined ? undefined : connections?.subscribe(notify);
+      return () => {
+        stopTab();
+        document.removeEventListener('visibilitychange', notify);
+        stopScope?.();
+      };
+    },
+  };
+}
+
+/**
+ * The page as it stands now, for a menu that opens in it: the connection it is read in (none for a page read in none) and what its placements hold to. Nothing while the page is not the one on screen, or while the connection it is read in is not connected. It reads the stores
+ * once and subscribes to none: a menu that has nothing open costs the page nothing.
+ */
+export function placeNow(host: PlaceHost, bare: boolean): (PlaceTerms & { readonly connection: string | undefined }) | undefined {
+  const { entry, route, tabs, tabId, connections } = host;
+  const visit = visitOf(tabs, tabId, route);
+  if (visit === undefined) {
+    return undefined;
+  }
+
+  if (bare) {
+    return { ...placeOf(host, visit, undefined), connection: undefined };
+  }
+
+  const connected = verifiedOf(entry, route, connections);
+  return typeof connected === 'string' ? { ...placeOf(host, visit, connected), connection: connected } : undefined;
+}
+
+/** What a page asks of its scope: the key and the route parameters of what its placements are about, and the identity of the object when it has one. */
+type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined };
+
+/** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation, for a page that wants one. */
+function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
   const authority = useContext(ExtensionAuthorityContext);
   const { generation } = entry;
-  const pages = entry.contribution.pages;
-  const page = Object.hasOwn(pages, route.contribution) ? pages[route.contribution] : undefined;
-  const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
-  const overview = page?.kind === 'overview';
-  const params = useMemo(() => {
-    if (!authority || !generation) {
-      return undefined;
-    }
-
-    if (identity) {
-      return detailResourceParams(identity, route.params);
-    }
-
-    return overview ? NO_PARAMS : undefined;
-  }, [authority, generation, identity, overview, route.params]);
-  const key = params && source.state.kind === 'ready' && !source.refreshing
-    ? ownData(source.view, 'extensionScopeKey') : undefined;
-  const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
+  const scopeKey = authority && generation ? wanted?.scopeKey : undefined;
+  const params = wanted?.params;
+  const identity = wanted?.identity;
   const watchTab = useCallback((notify: () => void) => {
     if (scopeKey === undefined) {
       return noop;
@@ -117,46 +172,43 @@ export function useOwnerScope({ entry, route, tabs, tabId, source, connections }
       stop(); document.removeEventListener('visibilitychange', notify);
     };
   }, [scopeKey, tabs]);
-  const activeVisit = useCallback(() => {
-    if (scopeKey === undefined || document.hidden) {
-      return undefined;
-    }
-
-    const state = tabs.getSnapshot();
-    return state.active === tabId && state.tabs[tabId]?.location.route === route ? state.activeVisit : undefined;
-  }, [scopeKey, tabs, tabId, route]);
+  const activeVisit = useCallback(() => (scopeKey === undefined ? undefined : visitOf(tabs, tabId, route)), [scopeKey, tabs, tabId, route]);
   const visit = useSyncExternalStore(watchTab, activeVisit);
-  const readScope = useCallback(() => {
-    if (visit === undefined) {
-      return undefined;
-    }
-
-    const known = connections?.getSnapshot();
-    if (known && !known.loaded && !known.failed) {
-      return PENDING_CONNECTION;
-    }
-
-    return sidebarScope(entry, route, known);
-  }, [visit, entry, route, connections]);
-  const connected = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : () => noop, readScope);
+  const readScope = useCallback(() => (visit === undefined ? undefined : verifiedOf(entry, route, connections)), [visit, entry, route, connections]);
+  const connected = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : idle, readScope);
   const scope = useMemo<DetailScope | undefined>(() => {
     if (!authority || !generation || !scopeKey || !params || visit === undefined || typeof connected !== 'string') {
       return undefined;
     }
 
-    const location = tabs.getSnapshot().tabs[tabId]?.location;
     return {
       authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected, subject: identity ? entry.id : connected,
-      identity, route: { page: route.contribution, params }, visit: { tabId, location, visit },
-      current: () => activeVisit() === visit && tabs.getSnapshot().tabs[tabId]?.location === location && readScope() === connected,
-      watch: (notify: () => void) => {
-        const stopTab = watchTab(notify);
-        const stopScope = connections?.subscribe(notify);
-        return () => {
-          stopTab(); stopScope?.();
-        };
-      },
+      identity, route: { page: route.contribution, params }, ...placeOf({ entry, route, tabs, tabId, connections }, visit, connected),
     };
-  }, [authority, generation, scopeKey, params, identity, visit, connected, tabs, tabId, entry.id, route, connections, activeVisit, readScope, watchTab]);
+  }, [authority, generation, scopeKey, params, identity, visit, connected, entry, route, tabs, tabId, connections]);
   return { scope, pending: connected === PENDING_CONNECTION };
+}
+
+/** An object's page and the page of a connection (an overview) are scopes alike, keyed by what their view says. */
+export function useOwnerScope({ source, ...host }: DetailHost): OwnerScope {
+  const { entry, route } = host;
+  const pages = entry.contribution.pages;
+  const page = Object.hasOwn(pages, route.contribution) ? pages[route.contribution] : undefined;
+  const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
+  const overview = page?.kind === 'overview';
+  const params = useMemo(() => {
+    if (identity) {
+      return detailResourceParams(identity, route.params);
+    }
+
+    return overview ? NO_PARAMS : undefined;
+  }, [identity, overview, route.params]);
+  const key = params && source.state.kind === 'ready' && !source.refreshing ? ownData(source.view, 'extensionScopeKey') : undefined;
+  const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
+  return useScope(host, params && scopeKey ? { scopeKey, params, identity } : undefined);
+}
+
+/** A list page's scope, for the menu of its header: the page on screen in a connected connection, keyed by the page itself. Nothing is watched while `wanted` is false. */
+export function useListScope(host: PlaceHost, wanted: boolean): OwnerScope {
+  return useScope(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined } : undefined);
 }

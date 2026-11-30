@@ -17,7 +17,8 @@ type Slot = { readonly holder: Record<string, unknown>; readonly stop: () => voi
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
 const NONE: readonly DetailRequest[] = Object.freeze([]);
 
-function request(scope: DetailScope, surface: Surface, adapter: unknown): DetailRequest | undefined {
+/** The point an owner's outlet names, qualified by the owner, and the facts it gives it: the adapter must be exactly a local point ID and an object, and nothing it holds is called or read through an accessor. */
+export function outletOf(owner: string, adapter: unknown): { readonly point: string; readonly context: Readonly<Record<string, unknown>> } | undefined {
   try {
     if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter) || Reflect.ownKeys(adapter).length !== 2) {
       return undefined;
@@ -33,10 +34,15 @@ function request(scope: DetailScope, surface: Surface, adapter: unknown): Detail
       return undefined;
     }
 
-    return { surface, point: `${scope.owner}/${local}`, context };
+    return { point: `${owner}/${local}`, context: context as Readonly<Record<string, unknown>> };
   } catch {
     return undefined;
   }
+}
+
+function request(scope: DetailScope, surface: Surface, adapter: unknown): DetailRequest | undefined {
+  const outlet = outletOf(scope.owner, adapter);
+  return outlet && { surface, ...outlet };
 }
 
 /** An object's strip only: the page of a connection names no object for a tab to be about. */
@@ -45,9 +51,9 @@ export function detailTabPoint(scope: DetailScope | undefined, view: unknown): r
   return tab ? [tab] : NONE;
 }
 
-/** The point the owner's header menu names, checked as every outlet is. */
-export function headerMenuPoint(scope: DetailScope, view: unknown): DetailRequest | undefined {
-  return request(scope, 'context-menu', ownData(view, 'headerMenuOutlet'));
+/** The point the owner's header menu names (`adapter` is the owner's `headerMenuOutlet`), checked as every outlet is. */
+export function headerMenuPoint(scope: DetailScope, adapter: unknown): DetailRequest | undefined {
+  return request(scope, 'context-menu', adapter);
 }
 
 /** Consult only the bounded owner list. Do not iterate or enumerate an author's projection. */
