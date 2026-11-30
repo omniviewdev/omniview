@@ -75,10 +75,36 @@ func podLabels(from, to int) []string {
 	return labels
 }
 
+// together makes the first Gets of a read wait for each other, so that a read that settles its Gets one at a time is
+// slow by the wait instead of passing by luck. It reports the most Gets that were in flight at once.
+func together(f *brokerFixture) *atomic.Int64 {
+	var inflight atomic.Int64
+	var arrived atomic.Int32
+	peak := new(atomic.Int64)
+	gathered := make(chan struct{})
+	f.provider.getHook = func(_ context.Context, get resourcev2.GetRequest) (resourcev2.Record, bool, error) {
+		if get.Reference.Address.Type == brokerRootType { // the root's own Get is not a lookup
+			return resourcev2.Record{}, false, nil
+		}
+		raise(peak, inflight.Add(1))
+		defer inflight.Add(-1)
+		if arrived.Add(1) == evidenceLookupWorkers {
+			close(gathered)
+		}
+		select {
+		case <-gathered:
+		case <-time.After(300 * time.Millisecond):
+		}
+		return resourcev2.Record{}, false, nil
+	}
+	return peak
+}
+
 func TestExtensionReadVerifiesEveryNeighborOfAnOrdinaryRead(t *testing.T) {
 	for _, pods := range []int{10, 60, 120} {
 		t.Run(strconv.Itoa(pods)+" Pods", func(t *testing.T) {
 			f := newServiceFixture(t, serviceNeighbors(pods))
+			peak := together(f)
 			result := f.read()
 			require.Equal(t, "ready", result.State)
 			require.NotNil(t, result.Page)
@@ -88,6 +114,7 @@ func TestExtensionReadVerifiesEveryNeighborOfAnOrdinaryRead(t *testing.T) {
 			require.False(t, result.Page.Truncated)
 			require.Equal(t, pods, f.provider.getsOf(brokerRelatedType), "one Get for each Pod")
 			require.Equal(t, 2, f.provider.getsOf(brokerSiblingType), "one Get for the slice and one for the Ingress, however many rows cite the slice")
+			require.EqualValues(t, evidenceLookupWorkers, peak.Load(), "the Gets of a read run together, the workers at a time")
 		})
 	}
 }
@@ -370,8 +397,9 @@ func owedJobs(ctx context.Context, n int) []*lookupJob {
 }
 
 // settled counts the jobs allowed and the jobs refused, and fails for a job that is still pending.
-func settled(t *testing.T, jobs []*lookupJob) (allowed, refused int) {
+func settled(t *testing.T, jobs []*lookupJob) (int, int) {
 	t.Helper()
+	allowed, refused := 0, 0
 	for _, job := range jobs {
 		require.False(t, job.entry.pending, "every owed Get is settled")
 		if job.entry.allowed {

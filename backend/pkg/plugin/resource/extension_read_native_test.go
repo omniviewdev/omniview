@@ -31,7 +31,7 @@ type brokerOwner struct {
 	families []string
 	read     func(context.Context, extensionread.Request) (extensionread.Page, error)
 	// getHook answers a lookup itself when it reports handled; every other Get takes the default record.
-	getHook       func(context.Context, resourcev2.GetRequest) (record resourcev2.Record, handled bool, err error)
+	getHook       func(context.Context, resourcev2.GetRequest) (resourcev2.Record, bool, error)
 	calls         atomic.Int32
 	lookups       atomic.Int32
 	deniedLookups atomic.Int32
