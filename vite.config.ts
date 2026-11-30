@@ -49,6 +49,7 @@ const componentTests = [
   'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/context/plugins/PluginContextProvider.test.tsx',
   'packages/omniviewdev-runtime/src/hooks/connection/useConnectionMetadata.test.tsx',
+  'packages/omniviewdev-runtime/src/hooks/connection/useConnections.test.tsx',
   'packages/omniviewdev-runtime/src/hooks/data/usePluginData.test.tsx',
 ];
 

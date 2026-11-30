@@ -528,3 +528,57 @@ describe('an overview with a section that fails to draw (S2)', () => {
     expect(document.body.textContent).not.toContain(KEY);
   });
 });
+
+// A connection a person gave a name (LH3b): the host's list says it, and the heading of the overview is the host's label for the connection, so it says that name and follows a rename, whatever the page's lane says; the plugin's own text (the row of its Details section) is the plugin's.
+describe('an overview of a connection that has a name of the person\'s', () => {
+  const PERSON = 'North prod';
+
+  function listing(first: string) {
+    let current = first;
+    const heard = new Set<() => void>();
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => Promise.resolve({ acme: [{ connection: { id: KEY, name: current }, readiness: 'CONNECTED' }] }),
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: (_plugin, listener) => {
+        heard.add(listener);
+        return () => {
+          heard.delete(listener);
+        };
+      },
+    };
+    return {
+      api,
+      rename: (next: string) => {
+        current = next;
+        for (const listener of [...heard]) {
+          listener();
+        }
+      },
+    };
+  }
+
+  it('says the name the host gives in its heading and its scope lane, though the page\'s lane says the source\'s, and leaves the page\'s own row as the page wrote it', async () => {
+    mount({ link: at(KEY), connections: listing(PERSON).api });
+
+    expect(await screen.findByRole('heading', { level: 1, name: PERSON })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Zone: ${PERSON}` })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'north' })).not.toBeInTheDocument();
+    expect(within(section('details')).getByText('north')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(KEY);
+  });
+
+  it('follows a rename with no reload: the host says the connection was renamed and the heading says the new name', async () => {
+    const host = listing('north');
+    mount({ link: at(KEY), connections: host.api });
+    expect(await screen.findByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
+
+    host.rename(PERSON);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: PERSON })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: `Zone: ${PERSON}` })).toBeInTheDocument();
+  });
+});
