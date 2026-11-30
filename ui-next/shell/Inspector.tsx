@@ -18,7 +18,8 @@ const PAGE = '[data-shell-region="island"]';
  * The right region (LH4b), drawn while the registration has an inspector and the window has room (`useInspectorRoom`): the landmark named by the registration, holding the owner's content. It is a complementary landmark of its own and the
  * content is not: the kit's `InspectorPanel` has none. Its own element takes the focus (`tabIndex` -1, and an F6 stop) when it OPENS, once: when the registration appeared by an action in the page, and the focus was in the page or nowhere. A
  * region that is drawn because another tab was shown or because the window widened leaves the focus where it is (the tab strip, a field the person is typing in). Escape from inside it asks the owner to close (`useRegionKeys`); and when it
- * goes away with the focus lost, the focus returns to the element that had it when it mounted, or to the page when that is gone. It never closes itself: the owner stops registering it.
+ * goes away with the focus INSIDE it, the focus returns to the element that had it when it mounted, or to the page when that is gone: only a focus that its removal displaced is given back, never one that was already somewhere else or lost.
+ * It never closes itself: the owner stops registering it.
  */
 function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
   const element = useRef<HTMLElement>(null);
@@ -27,19 +28,23 @@ function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
   /** Whether it opened, as it mounted: it does not change for as long as the region lives, so a content that is replaced moves no focus. */
   const [opening] = useState(opens);
 
-  // Mounting remembers the focus, and an opening takes it from the page (or from nothing: a focus on the tab strip, the sidebar or a toast is not the page's action). Going away gives it back once the region is out of the document
-  // (a focus that is still lost then, and no other: a person who moved on keeps theirs).
+  // Mounting remembers the focus, and an opening takes it from the page (or from nothing: a focus on the tab strip, the sidebar or a toast is not the page's action). Going away gives it back, but only if the region held the focus as it
+  // went: that is read here, in the cleanup, before React removes the element (a read after it would find the focus already lost, and a focus that was lost or placed elsewhere before the removal is not this region's to restore). The
+  // gift is made once the region is out of the document, and only to a focus that is still lost then (a person who moved on keeps theirs).
   useLayoutEffect(() => {
+    const aside = element.current;
     const kept = opener.current ?? rememberFocus();
     opener.current = kept;
     if (opening && kept.element?.closest(PAGE) !== null) {
-      element.current?.focus({ preventScroll: true });
+      aside?.focus({ preventScroll: true });
     }
 
     return () => {
-      queueMicrotask(() => {
-        restoreFocus(kept);
-      });
+      if (aside?.contains(document.activeElement) === true) {
+        queueMicrotask(() => {
+          restoreFocus(kept);
+        });
+      }
     };
   }, [opening]);
 
