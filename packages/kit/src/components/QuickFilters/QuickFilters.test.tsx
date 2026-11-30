@@ -104,6 +104,36 @@ describe('QuickFilters', () => {
     });
   });
 
+  describe('narrowed by something else (a folder, a saved view)', () => {
+    it('presses no chip, All included, while nothing the strip holds is selected', () => {
+      const { rerender } = render(strip({ selected: null, narrowed: true }));
+      expect(pressed()).toEqual([]);
+      rerender(strip({ selected: 'archived', narrowed: true }));
+      expect(pressed()).toEqual([]);
+    });
+
+    it('still presses the filter that is selected: the narrowing is about All alone', () => {
+      render(strip({ selected: 'failed', narrowed: true }));
+      expect(pressed()).toEqual(['Failed 3']);
+    });
+
+    it('presses All again when the narrowing goes, and when it is said to be false', () => {
+      const { rerender } = render(strip({ selected: null, narrowed: true }));
+      rerender(strip({ selected: null, narrowed: false }));
+      expect(pressed()).toEqual(['All 89']);
+      rerender(strip({ selected: null }));
+      expect(pressed()).toEqual(['All 89']);
+    });
+
+    it('reports a press on All, and keeps the strip one tab stop, on the first chip: leaving the narrowing is the caller\'s rule', () => {
+      const onSelect = vi.fn();
+      render(strip({ selected: null, narrowed: true, onSelect }));
+      expect(screen.getAllByRole('button').map((button) => button.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
+      fireEvent.click(chip('All 89'));
+      expect(onSelect.mock.calls).toEqual([[null]]);
+    });
+  });
+
   describe('tones', () => {
     const toneOf = (name: string) => chip(name).getAttribute('data-ov-tone');
 
@@ -203,6 +233,7 @@ describe('QuickFilters', () => {
   it('has closed props: a label, the filters, a selection and a callback, no className, no style', () => {
     // Types only: these are never rendered.
     const accepted: QuickFiltersProps[] = [
+      { label: 'Item state', total: 89, filters: FILTERS, selected: null, narrowed: true, onSelect: () => undefined },
       { label: 'Item state', total: 89, filters: FILTERS, selected: null, onSelect: () => undefined },
       { label: 'Item state', total: undefined, filters: [{ id: 'a', label: 'A', count: undefined, tone: undefined }], selected: 'a', onSelect: (id) => id },
     ];
@@ -220,7 +251,9 @@ describe('QuickFilters', () => {
     const unknownTone: QuickFiltersProps = { label: 'x', filters: [{ id: 'a', label: 'A', tone: 'blue' }], selected: null, onSelect: () => undefined };
     // @ts-expect-error a count is a number
     const textCount: QuickFiltersProps = { label: 'x', filters: [{ id: 'a', label: 'A', count: '3' }], selected: null, onSelect: () => undefined };
-    expect([accepted, nameless, withClass, withStyle, uncontrolled, badFilter, unknownTone, textCount]).toHaveLength(8);
+    // @ts-expect-error narrowed is a boolean, not an id
+    const idNarrowed: QuickFiltersProps = { label: 'x', filters: [], selected: null, narrowed: 'folder', onSelect: () => undefined };
+    expect([accepted, nameless, withClass, withStyle, uncontrolled, badFilter, unknownTone, textCount, idNarrowed]).toHaveLength(9);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -244,7 +277,7 @@ type Row = {
   /** The chips in document order, as their accessible names read. */
   readonly chips: readonly string[];
   /** The chip that is pressed (the only one). */
-  readonly pressed: string;
+  readonly pressed: string | null;
   /** Whether the counts are shown and add up: the count of All is the sum of the counts of the states. */
   readonly adds?: true;
 };
@@ -253,6 +286,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   FailedSelected: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: 'Failed 3', adds: true },
   EmptyFilters: { chips: ['All 85', 'Running 80', 'Pending 0', 'Failed 3', 'Completed 2'], pressed: 'All 85', adds: true },
   CountsUnknown: { chips: ['All', 'Running', 'Pending', 'Failed', 'Completed'], pressed: 'All' },
+  NarrowedElsewhere: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: null, adds: true },
 };
 
 describe('QuickFilters examples: the a11y matrix', () => {
@@ -273,8 +307,8 @@ describe('QuickFilters examples: the a11y matrix', () => {
       const buttons = within(group).getAllByRole('button');
       expect(buttons.map((button) => button.textContent)).toEqual([...row.chips]);
       // every chip is a toggle with a name from its own text; exactly one is pressed
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)).toEqual([row.pressed]);
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'false')).toHaveLength(row.chips.length - 1);
+      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)).toEqual(row.pressed === null ? [] : [row.pressed]);
+      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'false')).toHaveLength(row.chips.length - (row.pressed === null ? 0 : 1));
       // one tab stop, on a chip
       expect(buttons.filter((button) => button.getAttribute('tabindex') === '0')).toHaveLength(1);
       // a state is never colour alone: every toned chip also says its state in words

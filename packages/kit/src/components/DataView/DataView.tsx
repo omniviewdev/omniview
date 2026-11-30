@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { CardGrid, type CardGridContent } from '../CardGrid';
 import { CollectionFooter, type CollectionFooterProps } from '../CollectionFooter';
 import { DataTable, type DataTableProps } from '../DataTable';
+import type { FormAction } from '../FormActions';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
+import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
 import styles from './DataView.module.css';
 import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
 
@@ -13,7 +15,7 @@ import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
  *
  * - `ready`: the rows, or the cards.
  * - `loading`: the first load: a skeleton with the final column count (eight blocks for cards), after 250 ms.
- * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>".
+ * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>", with its hint and the one action that leads out of it, when there is one.
  * - `no-match`: a search or a filter hid every item: the header, one line, "No <label> match", and the count says how many there were.
  * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom.
  *
@@ -22,7 +24,7 @@ import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
 export type DataViewState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'empty'; readonly hint?: string | undefined }
+  | { readonly kind: 'empty'; readonly hint?: string | undefined; readonly action?: FormAction | undefined }
   | { readonly kind: 'no-match' }
   | { readonly kind: 'error'; readonly message?: string | undefined; readonly onRetry?: (() => void) | undefined };
 
@@ -33,8 +35,14 @@ export type DataViewProps<TRow> = {
   readonly header?: ReactNode;
   /** The quick filters of the collection. They precede the toolbar on the same line when there is room. Their `data-*` reach the strip. */
   readonly quickFilters?: QuickFiltersProps | undefined;
-  /** A `WorkspaceToolbar` for search and commands. It wraps below the quick filters in a narrow pane. */
+  /**
+   * A `WorkspaceToolbar` for search and commands. It shares the quick filters' line while there is room and goes under them when there is not. A lane that holds a search alone,
+   * with at most a command, is as wide as the search (280 px). A lane with an end group (a view switch, the columns) takes the rest of the line: its controls flow from the start,
+   * the end group sits at the end, and they wrap only when the pane itself is too narrow for them.
+   */
   readonly toolbar?: ReactNode;
+  /** The filters in force, as removable chips with a clear command, on a line of their own under the strip and the toolbar. */
+  readonly applied?: DataViewApplied | undefined;
   /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows. */
   readonly footer: CollectionFooterProps;
   /** What the body shows. Ready when absent. */
@@ -95,23 +103,27 @@ function CardsOf<TRow>({ label, cards }: { readonly label: string; readonly card
 }
 
 /**
- * One collection workspace (design 12 section 5; the mock's `H.dataView`): the page's header, the quick filters, the toolbar, the body (a table or cards) and the
+ * One collection workspace (design 12 section 5; the mock's `H.dataView`): the page's header, the quick filters, the toolbar, the filters in force, the body (a table or cards) and the
  * footer in one pane. The header and the footer are as tall as they are, the body takes what is left and holds the one named scroll region (the table's, or
  * the body itself for cards), so the footer stays at the bottom edge of the pane whatever the rows and the state. The states are props: the frame around the
  * body never changes with them, save that a failure with no rows draws no footer and leaves the pane 12 px short of its parent's bottom. Showing cards instead
  * of the table is one prop (`cards` for `table`): the frame stays, and only the body is drawn again. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
  */
-export function DataView<TRow>({ label, header, quickFilters, toolbar, table, cards, footer, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
-  const hasHeader = header != null || quickFilters !== undefined || toolbar != null;
+export function DataView<TRow>({ label, header, quickFilters, toolbar, applied, table, cards, footer, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
+  const root = useRef<HTMLDivElement>(null);
+  const leave = useHandOn(root);
+  const inForce = applied !== undefined && applied.items.length > 0 ? applied : undefined;
+  const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
   // The skeleton and the notice have no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state.
   const region = table === undefined || state.kind === 'loading' || state.kind === 'error';
   const footless = state.kind === 'error';
   const emptyTitle = state.kind === 'empty' ? `No ${label}` : `No ${label} match`;
   const emptyHint = state.kind === 'empty' ? state.hint : undefined;
+  const emptyAction = state.kind === 'empty' ? state.action : undefined;
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>
+    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>
       {hasHeader ? (
         <div className={styles.header} data-ov-part="header">
           {header == null ? null : (
@@ -121,7 +133,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, table, ca
           )}
           {quickFilters === undefined ? null : (
             <div className={styles.filters} data-ov-block="filters">
-              <QuickFilters {...dataAttributes(quickFilters)} label={quickFilters.label} total={quickFilters.total} filters={quickFilters.filters} selected={quickFilters.selected} onSelect={quickFilters.onSelect} />
+              <QuickFilters {...dataAttributes(quickFilters)} label={quickFilters.label} total={quickFilters.total} filters={quickFilters.filters} selected={quickFilters.selected} narrowed={quickFilters.narrowed} onSelect={quickFilters.onSelect} />
             </div>
           )}
           {toolbar === undefined || toolbar === null ? null : (
@@ -129,6 +141,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, table, ca
               {toolbar}
             </div>
           )}
+          {inForce === undefined ? null : <AppliedFilters items={inForce.items} onClear={inForce.onClear} clearLabel={inForce.clearLabel} leave={leave} />}
         </div>
       ) : null}
       <div className={styles.body} data-ov-part="body" role={region ? 'region' : undefined} aria-label={region ? label : undefined} tabIndex={region ? 0 : undefined}>
@@ -141,11 +154,11 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, table, ca
         {state.kind === 'error' ? <ErrorBody title={`Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} /> : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (
           table === undefined ? (
-            <EmptyBody title={emptyTitle} hint={emptyHint} />
+            <EmptyBody title={emptyTitle} hint={emptyHint} action={emptyAction} />
           ) : (
             <div className={styles.tableState}>
               <TableOf label={label} table={table} rows={NO_ROWS} />
-              <EmptyBody title={emptyTitle} hint={emptyHint} />
+              <EmptyBody title={emptyTitle} hint={emptyHint} action={emptyAction} />
             </div>
           )
         ) : null}

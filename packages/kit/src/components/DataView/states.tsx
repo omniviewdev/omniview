@@ -1,4 +1,5 @@
 import { Button } from '../Button';
+import type { FormAction } from '../FormActions';
 import { Icon } from '../Icon';
 import styles from './DataView.module.css';
 
@@ -54,15 +55,27 @@ export function CardsLoadingBody({ label }: { readonly label: string }) {
 }
 
 /**
- * The one line when there is nothing to list ("No Items", "No Items match"), with an optional hint: under the table's header, or alone for cards. It is a
+ * The one line when there is nothing to list ("No Items", "No Items match"), with an optional hint and the one action that leads out of it: under the table's header, or alone for cards. It is a
  * polite status: it appears in answer to a search. The command that clears a search is the toolbar's (plan E9), not this line's.
  */
-export function EmptyBody({ title, hint }: { readonly title: string; readonly hint?: string | undefined }) {
+export function EmptyBody({ title, hint, action }: { readonly title: string; readonly hint?: string | undefined; readonly action?: FormAction | undefined }) {
   return (
     <div className={styles.empty} role="status">
       <Icon name="search-x" />
       <b>{title}</b>
       {hint === undefined ? null : <span>{hint}</span>}
+      {action === undefined ? null : (
+        <Button
+          icon={action.icon}
+          busy={action.busy}
+          disabledReason={action.disabledReason}
+          onClick={() => {
+            action.onSelect();
+          }}
+        >
+          {action.label}
+        </Button>
+      )}
     </div>
   );
 }

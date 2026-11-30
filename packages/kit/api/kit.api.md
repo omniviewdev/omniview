@@ -278,12 +278,24 @@ export type DataTableSortKind = 'text' | 'number';
 function DataView_2<TRow>(input: DataViewProps<TRow>): JSX.Element;
 export { DataView_2 as DataView }
 
+// @public
+export type DataViewApplied = {
+    readonly items: ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly onRemove: () => void;
+    }>;
+    readonly onClear?: (() => void) | undefined;
+    readonly clearLabel?: string | undefined;
+};
+
 // @public (undocumented)
 export type DataViewProps<TRow> = {
     readonly label: string;
     readonly header?: ReactNode;
     readonly quickFilters?: QuickFiltersProps | undefined;
     readonly toolbar?: ReactNode;
+    readonly applied?: DataViewApplied | undefined;
     readonly footer: CollectionFooterProps;
     readonly state?: DataViewState | undefined;
 } & DataAttributes & ({
@@ -302,6 +314,7 @@ export type DataViewState = {
 } | {
     readonly kind: 'empty';
     readonly hint?: string | undefined;
+    readonly action?: FormAction | undefined;
 } | {
     readonly kind: 'no-match';
 } | {
@@ -342,6 +355,7 @@ export type DisclosureProps = {
 export function EmptyBody(input: {
     readonly title: string;
     readonly hint?: string | undefined;
+    readonly action?: FormAction | undefined;
 }): JSX.Element;
 
 // @public
@@ -1104,6 +1118,7 @@ export type QuickFiltersProps = {
     readonly total?: number | undefined;
     readonly filters: readonly QuickFilter[];
     readonly selected: string | null;
+    readonly narrowed?: boolean | undefined;
     readonly onSelect: (id: string | null) => void;
 } & DataAttributes;
 

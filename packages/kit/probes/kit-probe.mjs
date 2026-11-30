@@ -17,6 +17,8 @@
 //   keyboard    every Button and IconButton is reachable by Tab in document order, a reasoned-disabled one included; Enter and Space
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
+//   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
+//   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -554,6 +556,89 @@ async function a11y(page, engineName, where) {
   }
 }
 
+// ---- the lane of a collection: controls flow on one line and wrap only when the pane is too narrow --------------------------------------------
+// A toolbar with an end group takes what the quick filters leave of their line, or the line under them when it does not fit beside them (DataView.module.css). The widths are the
+// window's (1440 and 1280, decision A15), the 1024 below them, a width where the lane no longer fits beside the strip, and one where it does not fit on a line.
+const LANE = [
+  { width: 1440, beside: true, wraps: false },
+  { width: 1280, beside: true, wraps: false },
+  { width: 1024, beside: true, wraps: false },
+  { width: 800, beside: false, wraps: false },
+  { width: 520, beside: false, wraps: true },
+];
+
+async function lane(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=DataView`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="DataView/ToolbarLane"]');
+  for (const { width, beside, wraps } of LANE) {
+    await page.setViewportSize({ width, height: 900 });
+    await awaitFonts(page);
+    const at = await page.evaluate(() => {
+      const figure = document.querySelector('[data-example="DataView/ToolbarLane"]');
+      const rect = (element) => ({ top: element.getBoundingClientRect().top, right: element.getBoundingClientRect().right });
+      const choice = [...figure.querySelectorAll('button')].find((button) => button.textContent?.includes('All groups'));
+      return { header: rect(figure.querySelector('[data-ov-part="header"]')), strip: rect(figure.querySelector('[aria-label="Item state"]')), search: rect(figure.querySelector('input[type="search"]')), choice: rect(choice), end: rect(figure.querySelector('[data-ov-end]')) };
+    });
+    const line = (a, b) => Math.abs(a.top - b.top) < 1;
+    const named = `${where} lane at ${width}`;
+    if (!line(at.search, at.choice)) fail(named, `the search (${at.search.top}) and the choice (${at.choice.top}) are not on one line`);
+    if (wraps === line(at.search, at.end)) fail(named, wraps ? 'the end group did not wrap, though the pane is too narrow for the lane' : `the end group (${at.end.top}) is not on the line of the search (${at.search.top})`);
+    if (!wraps && beside !== line(at.strip, at.search)) fail(named, beside ? 'the lane is not beside the strip' : 'the lane is beside the strip, though they do not fit on one line');
+    if (!wraps && Math.abs(at.end.right - at.header.right) > 1) fail(named, `the end group stops ${at.header.right - at.end.right} px short of the end of the line`);
+  }
+
+  report.notes.push(`${where} lane: ${LANE.map((entry) => entry.width).join(', ')} wide`);
+  await context.close();
+}
+
+// ---- the filters in force: removing a chip by keyboard never drops the focus to the document; with no toolbar it goes to the region of the rows --------
+async function applied(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const active = () =>
+    page.evaluate(() => {
+      const element = document.activeElement;
+      if (element?.matches('input[type="search"]')) return 'the search';
+      if (element?.matches('[role="region"][tabindex]')) return `the region of ${element.closest('[data-example]')?.getAttribute('data-example')}`;
+      return element?.getAttribute('aria-label') ?? element?.tagName;
+    });
+  const load = async () => {
+    await page.goto(`${url}&part=DataView`, { waitUntil: 'load' });
+    await page.waitForSelector('[data-example="DataView/AppliedFilters"]');
+  };
+  const example = page.locator('[data-example="DataView/AppliedFilters"]');
+  const expectFocus = async (named, want) => {
+    const got = await active();
+    if (got !== want) fail(`${where} applied`, `${named}: the focus is on ${got}, expected ${want}`);
+  };
+  await load();
+  await example.getByRole('button', { name: 'Remove Search: api' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('after the first chip was removed', 'Remove Group: checkout');
+  await page.keyboard.press('Enter');
+  await expectFocus('after the last chip was removed', 'the search');
+  await load();
+  await example.getByRole('button', { name: 'Clear filters' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('after Clear filters', 'the search');
+  const bare = page.locator('[data-example="DataView/AppliedFiltersNoToolbar"]');
+  const rows = 'the region of DataView/AppliedFiltersNoToolbar';
+  await load();
+  await bare.getByRole('button', { name: 'Remove Search: api' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after the first chip was removed', 'Remove Group: checkout');
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after the last chip was removed', rows);
+  await load();
+  await bare.getByRole('button', { name: 'Clear filters' }).focus();
+  await page.keyboard.press('Enter');
+  await expectFocus('with no toolbar, after Clear filters', rows);
+  report.notes.push(`${where} applied: the focus follows a removed chip and a cleared row, to the rows with no toolbar`);
+  await context.close();
+}
+
 // ---- MiddleEllipsis: a cut name is announced and copied once, whole -----------------------------------------------------------
 // Head and tail are two boxes of a flex row, which both engines read as two words (`alertmanager-5d5bcf5596 -qxv45`) and copy with a line
 // break between. The name is the single string `data-ov-full` holds: the accessibility tree (Playwright's aria snapshot, both engines) of
@@ -605,6 +690,10 @@ try {
       await keyboard(browser, partsUrl, viewport, engineName, where);
       await a11y(page, engineName, where);
       await ellipsisName(page, where);
+      if (viewportName === viewportNames[0]) {
+        await lane(browser, partsUrl, engineName);
+        await applied(browser, partsUrl, engineName);
+      }
       if (SHOTS) {
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(SHOTS, `${engineName}-${viewportName}-top.png`) });

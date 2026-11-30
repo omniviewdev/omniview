@@ -9,16 +9,20 @@ const STATES: readonly QuickFilter[] = [
   { id: 'completed', label: 'Completed', count: 2, tone: 'muted' },
 ];
 
-// A strip written the way a consumer writes it: the caller owns the choice, and clicking the chosen state again goes back to All.
-function Strip({ total, filters, initial = null }: { readonly total?: number; readonly filters: readonly QuickFilter[]; readonly initial?: string | null }) {
+// A strip written the way a consumer writes it: the caller owns the choice, and clicking the chosen state again goes back to All. `outside` is a narrowing the strip does not hold (a folder):
+// choosing a chip leaves it.
+function Strip({ total, filters, initial = null, outside = false }: { readonly total?: number; readonly filters: readonly QuickFilter[]; readonly initial?: string | null; readonly outside?: boolean }) {
   const [selected, setSelected] = useState<string | null>(initial);
+  const [narrowed, setNarrowed] = useState(outside);
   return (
     <QuickFilters
       label="Item state"
       total={total}
       filters={filters}
       selected={selected}
+      narrowed={narrowed}
       onSelect={(id) => {
+        setNarrowed(false);
         setSelected(id === selected ? null : id);
       }}
     />
@@ -41,3 +45,6 @@ export const EmptyFilters = () => (
 
 /** While the counts load there are none to show: the strip keeps its chips, with no numbers, and nothing is highlighted. */
 export const CountsUnknown = () => <Strip filters={STATES.map(({ id, label, tone }) => ({ id, label, tone }))} />;
+
+/** The page is narrowed by something the strip does not hold (a folder, a saved view): All is not pressed either, so no chip is. Choose a chip and the strip is the page's choice again. */
+export const NarrowedElsewhere = () => <Strip total={89} filters={STATES} outside />;

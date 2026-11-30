@@ -8,6 +8,7 @@ import {
   ResourceCard,
   SearchField,
   Status,
+  ValuePicker,
   WorkspaceToolbar,
   type CardGridGroup,
   type CollectionFooterProps,
@@ -16,6 +17,7 @@ import {
   type DataViewState,
   type QuickFilter,
   type StatusRole,
+  type ValuePickerOption,
 } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import styles from './DataView.examples.module.css';
@@ -43,6 +45,7 @@ const WORDS: ReadonlyArray<readonly [string, StatusRole]> = [
 
 const STEMS = ['orders-api', 'billing-worker', 'cache-primary', 'edge-proxy'];
 const GROUPS = ['checkout', 'billing', 'platform'];
+const GROUP_OPTIONS: readonly ValuePickerOption[] = GROUPS.map((group) => ({ value: group, label: group }));
 
 const ITEMS: readonly Item[] = Array.from({ length: 24 }, (_, index) => {
   const [word, role] = WORDS[index % WORDS.length] ?? ['Running', 'running'];
@@ -134,21 +137,31 @@ type PaneProps = {
   readonly switchable?: boolean | undefined;
   /** The data is being read again: the footer says so at its end. */
   readonly refreshing?: boolean | undefined;
+  /** Draws a choice of groups after the search, with these chosen to begin with. What is chosen narrows the list, and the strip does not hold it: with no state chosen, no chip of the strip is pressed. */
+  readonly initialGroups?: readonly string[] | undefined;
+  /** Draws the search and the groups in force as chips under the toolbar, with the command that clears them, in place of the toolbar's own Clear filters. */
+  readonly applied?: boolean | undefined;
+  /** Draws no toolbar: with the chips as the only controls of the header, the focus of the last chip taken off goes to the region of the rows. */
+  readonly toolbarless?: boolean | undefined;
 };
 
-function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false }: PaneProps) {
+function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false }: PaneProps) {
   const [draft, setDraft] = useState(initialSearch);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
   const [view, setView] = useState(initialView);
+  const [groups, setGroups] = useState<readonly string[]>(initialGroups ?? []);
 
   const listing = state.kind === 'ready';
   const query = draft.trim().toLowerCase();
   // The strip counts what the search left, before the chosen state (design 13 QF1): its counts add up to the count of All.
-  const searched = useMemo(() => (listing ? ITEMS.filter((item) => item.name.includes(query) || item.group.includes(query)) : []), [listing, query]);
+  const searched = useMemo(
+    () => (listing ? ITEMS.filter((item) => (item.name.includes(query) || item.group.includes(query)) && (groups.length === 0 || groups.includes(item.group))) : []),
+    [listing, query, groups],
+  );
   const chosen = STATES.find((candidate) => candidate.id === selected);
   const rows = chosen === undefined ? searched : searched.filter(chosen.test);
-  const filtered = query !== '' || chosen !== undefined;
+  const filtered = query !== '' || chosen !== undefined || groups.length > 0;
   const known = state.kind !== 'loading' && state.kind !== 'error';
 
   const counted: CollectionFooterProps =
@@ -163,7 +176,14 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
     filters: STATES.map((candidate) => ({ id: candidate.id, label: candidate.label, tone: candidate.tone, count: known ? searched.filter(candidate.test).length : undefined })),
     selected,
     onSelect: setSelected,
+    narrowed: groups.length > 0,
   };
+  const clear = () => {
+    setDraft('');
+    setSelected(null);
+    setGroups([]);
+  };
+
   const toolbar = (
     <WorkspaceToolbar
       label="Search and filter items"
@@ -191,21 +211,44 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
       }
     >
       <SearchField label="Search items" value={draft} onValueChange={setDraft} />
-      {filtered ? (
+      {initialGroups === undefined ? null : <ValuePicker label="Group" options={GROUP_OPTIONS} value={groups} onValueChange={setGroups} allOption="All groups" />}
+      {filtered && !applied ? (
         <Button
           variant="ghost"
           size="compact"
           icon="close"
-          onClick={() => {
-            setDraft('');
-            setSelected(null);
-          }}
+          onClick={clear}
         >
           Clear filters
         </Button>
       ) : null}
     </WorkspaceToolbar>
   );
+  const inForce = applied
+    ? {
+      items: [
+        ...(query === ''
+          ? []
+          : [
+            {
+              id: 'search',
+              label: `Search: ${draft.trim()}`,
+              onRemove: () => {
+                setDraft('');
+              },
+            },
+          ]),
+        ...groups.map((group) => ({
+          id: group,
+          label: `Group: ${group}`,
+          onRemove: () => {
+            setGroups(groups.filter((candidate) => candidate !== group));
+          },
+        })),
+      ],
+      onClear: clear,
+    }
+    : undefined;
   const shownState: DataViewState = listing && rows.length === 0 && filtered ? { kind: 'no-match' } : state;
 
   return (
@@ -215,7 +258,8 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
           label="Items"
           header={header}
           quickFilters={quickFilters}
-          toolbar={toolbar}
+          toolbar={toolbarless ? undefined : toolbar}
+          applied={inForce}
           cards={{ groups: groupsOf(rows), getKey: getRowKey, renderCard }}
           footer={footer}
           state={shownState}
@@ -225,7 +269,8 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
           label="Items"
           header={header}
           quickFilters={quickFilters}
-          toolbar={toolbar}
+          toolbar={toolbarless ? undefined : toolbar}
+          applied={inForce}
           table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true }}
           footer={footer}
           state={shownState}
@@ -276,3 +321,17 @@ export const CardsRefreshing = () => <Pane initialView="cards" refreshing />;
 
 /** Switching from the table to the cards (and back) changes the body and nothing else: the header, the strip, the toolbar and the footer stay as they are. Press Cards. */
 export const SwitchingViews = () => <Pane switchable />;
+
+/** A page with several controls in its lane: the search, a choice of groups and, at the end, the view switch. They flow on one line beside the strip while there is room, and wrap only when the pane is too narrow for them. */
+export const ToolbarLane = () => <Pane initialGroups={[]} switchable />;
+
+/** The filters in force are chips under the toolbar: each takes itself off, with the focus moving on to the next chip, and Clear filters takes them all off. A group is chosen, which the strip does not hold, so no chip of the strip is pressed. */
+export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSearch="api" applied switchable />;
+
+/** The same filters in force with no toolbar: the chips are the only controls of the header, so when the last is taken off, or Clear filters is used, the focus goes to the rows' region and not to the page. */
+export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
+
+/** Nothing to list, with the one action that leads out of it under the line. */
+export const EmptyWithAction = () => (
+  <Pane state={{ kind: 'empty', hint: 'Items appear here when they are created.', action: { label: 'Open settings', icon: 'sliders-horizontal', onSelect: () => undefined } }} />
+);
