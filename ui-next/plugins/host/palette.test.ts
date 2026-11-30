@@ -6,9 +6,8 @@ import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINA
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, widgetPage } from '../testing';
 import { ConnectionNames } from './connectionName';
-import type { HostConnections } from './connections';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
-import { connection, connectionStore, hostConnections } from './homeTesting';
+import { connection, connectionStore } from './homeTesting';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
@@ -171,8 +170,6 @@ type Setup = {
   readonly slots?: HostPaletteDeps['slots'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
-  /** What the window knows of its connections: the palette lists each one. */
-  readonly connections?: HostConnections;
 };
 
 /** What a test holds of the palette it built: the palette and its store, the tab store, what the plugins and the published values are, and the handles that change them. */
@@ -216,7 +213,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, connections: setup.connections, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
   return {
     palette,
     store: palette.store,
@@ -1082,8 +1079,7 @@ describe('the connection a row says: its name, and never the key a route carries
   });
 });
 
-// A connection a person renamed (LH3b): the host's list says the name, and every row that says a connection says it with no reload: the connection's own row, and the rows of a page and of a tab, which would otherwise say what the lane of a page
-// that was not drawn again published before the rename.
+// A connection a person renamed (LH3b): the rows of a page and of a tab say the name the host gave it, over what the lane of a page that was not drawn again published before the rename (the connection's own row reads the store, as it did).
 describe('the connection a row says after a rename (LH3b)', () => {
   const ID = 'kind-kind-57a082bd74';
   const ROUTE = routeAt('acme', 'widgets', ID);
@@ -1100,24 +1096,8 @@ describe('the connection a row says after a rename (LH3b)', () => {
     };
   };
 
-  it('lists the connection by the name the host\'s list gives it, and says the new name in the same row while the palette is open', () => {
-    const { store, names, rename } = renamed();
-    const w = build({ names, connections: hostConnections(store) });
-    const stop = w.palette.attach();
-    w.store.open({ kind: 'goto' });
-    const rowOf = () => rowsOf(w, 'goto').find((row) => row.key.endsWith(`|acme:${ID}`));
-    expect(rowOf()?.title.text).toBe('north');
-    const key = rowOf()?.key;
-
-    rename();
-
-    expect(rowOf()?.title.text).toBe('North prod');
-    expect(rowOf()?.key).toBe(key);
-    stop();
-  });
-
   it('says the name the host\'s list gives in the rows of a page and of a tab and in the chip, over what the page that is on screen published before the rename', () => {
-    const { names, rename } = renamed();
+    const { store, names, rename } = renamed();
     const w = build({ names });
     nameConnection(w, ROUTE, 'north');
     w.open({ route: ROUTE });
@@ -1130,6 +1110,10 @@ describe('the connection a row says after a rename (LH3b)', () => {
     expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual(['North prod · Current tab']);
     w.store.close();
     expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Acme' }, { kind: 'scope', id: ID, label: 'North prod' }]);
+
+    store.set({ connections: [] });
+    w.store.open({ kind: 'goto' });
+    expect(rowTitled(w, 'Gadgets').context.text).toBe('North prod · Group');
   });
 });
 

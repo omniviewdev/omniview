@@ -230,7 +230,7 @@ export function historyList(state: TabsState, ctx: Context, id: TabId | null, di
 
 /**
  * Describes the tabs again, because what the plugins say changed (a plugin loaded, one left, one was updated): titles, icons, keys and facets. Only what moved is replaced, and
- * nothing at all (the same state) when nothing did. A plugin that says nothing about a tab leaves it as it is. A plugin that now answers another route for a tab moves the tab to it.
+ * nothing at all (the same state) when nothing did. A plugin that says nothing about a tab leaves it as it is, but for what the host corrects in its face (`restoreFace`). A plugin that now answers another route for a tab moves the tab to it.
  */
 export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsState {
   const tabs: Record<TabId, Tab> = {};
@@ -250,6 +250,13 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
     const rerouted = !sameRoute(route, tab.location.route);
     const looked = ctx.plugins.look(route);
     if (!looked.described && !rerouted) {
+      // The plugin has said nothing yet, so the tab keeps its face; the host may still correct it (the name of its connection, once the host's list has it).
+      const kept = route.kind === undefined ? ctx.plugins.restoreFace(tab.face, route) : tab.face;
+      if (!equalFace(kept, tab.face)) {
+        changed = true;
+        tabs[id] = changeTab(tab, { face: kept });
+      }
+
       continue;
     }
 

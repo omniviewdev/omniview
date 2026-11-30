@@ -5,7 +5,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, DetailPageV1, DetailSource, DetailView } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
-import type { ConnectionsApi } from './connections/api';
+import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -223,13 +223,19 @@ describe('a window restored from a session that holds connection keys', () => {
 describe('a connection the host\'s list names', () => {
   const NEW = 'North prod';
 
-  /** The host's list, which the test changes: a rename is what the host tells every window once it has kept the name (`<plugin>/connection/sync`). */
+  /** The host's list, which the test changes: a rename is what the host tells every window once it has kept the name (`<plugin>/connection/sync`), and a plugin that stops is a list without its connection. */
   function listing(first: string) {
     let current = first;
+    let isGone = false;
+    let reads = 0;
     const heard = new Set<() => void>();
     const api: ConnectionsApi = {
       ...unusedVerbs,
-      states: async () => Promise.resolve({ acme: [{ connection: { id: KEY, name: current }, readiness: 'CONNECTED' }] }),
+      states: async () => {
+        reads += 1;
+        const listed: Record<string, StateRecord[]> = isGone ? {} : { acme: [{ connection: { id: KEY, name: current }, readiness: 'CONNECTED' }] };
+        return Promise.resolve(listed);
+      },
       start: async () => Promise.resolve({ status: 'CONNECTED' }),
       onStatus: () => () => undefined,
       onSync: (_plugin, listener) => {
@@ -239,13 +245,22 @@ describe('a connection the host\'s list names', () => {
         };
       },
     };
+    const tell = () => {
+      for (const listener of [...heard]) {
+        listener();
+      }
+    };
+
     return {
       api,
+      reads: () => reads,
       rename: (next: string) => {
         current = next;
-        for (const listener of [...heard]) {
-          listener();
-        }
+        tell();
+      },
+      drop: () => {
+        isGone = true;
+        tell();
       },
     };
   }
@@ -307,5 +322,37 @@ describe('a connection the host\'s list names', () => {
     expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW, 'Widgets', 'alpha']);
     expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent(NEW);
     expect(keysDrawn()).toEqual([]);
+  });
+
+  it('keeps the name the list gave when the list drops the connection, though the pages go on saying the source\'s: every tab, the scope lane and the status bar', async () => {
+    const host = listing(NAME);
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named), gadgets: widgetPage('Gadgets', named), sprocket: sprocketPage } }) }], { session: session(), connections: host.api });
+    await waitFor(() => {
+      expect(sayingOnly(NAME)).toBe(true);
+    });
+    host.rename(NEW);
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
+    await userEvent.click(tabs()[2]);
+
+    const reads = host.reads();
+    host.drop();
+    await waitFor(() => {
+      expect(host.reads()).toBe(reads + 1);
+    });
+    await act(async () => Promise.resolve());
+
+    expect(sayingOnly(NEW)).toBe(true);
+    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW, 'Widgets', 'alpha']);
+    expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent(NEW);
+  });
+
+  it('says the name the list gives in the tabs of a plugin that is still loading, over the one the session saved: the host corrects the face the tab keeps', async () => {
+    mount([entryLoading()], { session: session(), connections: listing(NEW).api });
+
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
   });
 });

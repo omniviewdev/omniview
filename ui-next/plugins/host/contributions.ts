@@ -297,15 +297,14 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         names.learn(route.plugin, connection, lane);
       }
 
-      // THE HOST'S LIST SAYS THE NAME of a connection it holds (LH3b), the one a person gave it when one did, over what a page said and what the window learned: those are the name the connection had (a page that was not drawn again, a face a session
-      // saved before a rename), and are what the tab says until the list holds the connection and again if it stops holding it. What it says is learned, so that fallback is the last name the tab said.
+      // The host's list says the name of a connection it holds, the one a person gave it when one did (LH3b), and the window keeps it: it stays the name when the list drops the connection, over what a page's lane says.
       const listed = connection === undefined ? undefined : names.listed(route.plugin, connection);
       if (connection !== undefined && listed !== undefined) {
-        names.learn(route.plugin, connection, listed);
+        names.give(route.plugin, connection, listed);
       }
 
       // `null`: the page's lane says it has no name for the connection (a face marked as it, with no text), and a name learned before is not put in its place.
-      const name = connection === undefined ? undefined : (listed ?? (lane === null ? undefined : (lane ?? names.get(route.plugin, connection))));
+      const name = connection === undefined ? undefined : (listed ?? (lane === null ? undefined : names.get(route.plugin, connection, lane)));
       const scope = connection === undefined ? undefined : { id: connection, label: name ?? '' };
       const facets = name === undefined ? [] : [name];
       if (entry.phase !== 'ready') {

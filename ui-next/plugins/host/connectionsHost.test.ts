@@ -114,6 +114,11 @@ describe('open and the verbs', () => {
     expect(verbs.remove).toHaveBeenCalledExactlyOnceWith('acme', 'east-3');
     expect(verbs.rename).toHaveBeenCalledExactlyOnceWith('acme', 'east-3', 'East end');
     expect(verbs.refresh).toHaveBeenCalledExactlyOnceWith('acme');
+
+    // A third argument that names another plugin changes nothing: the handle is the plugin's own.
+    const renameAs = handle.rename as unknown as (key: string, name: string, plugin: string) => Promise<unknown>;
+    await renameAs('west-9', 'West end', 'beta');
+    expect(verbs.rename).toHaveBeenLastCalledWith('acme', 'west-9', 'West end');
   });
 
   it('refuses every verb in words in a window with no connection data, and reads no connection', async () => {

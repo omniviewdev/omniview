@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
 import { createTabsStore, type Face, type Route, type ShellScopeFace } from '../../shell';
 import type { FrameV1 } from '../contract/v1';
@@ -190,6 +190,35 @@ describe('the names the host\'s list gives', () => {
     expect(told).toBe(0);
     expect(names.listed('acme', KEY)).toBeUndefined();
   });
+
+  it('are none for a connection the host gave no name: the placeholder it is listed by says nothing of what a page calls it', () => {
+    const names = new ConnectionNames();
+    const store = connectionStore([{ ...connection('acme', KEY, 'Unnamed connection'), unnamed: true }]);
+    names.follow(store);
+    const heard: Array<string | undefined> = [];
+    names.onListed(() => {
+      heard.push(names.listed('acme', KEY));
+    });
+    expect(names.listed('acme', KEY)).toBeUndefined();
+
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+
+    expect(heard).toEqual(['North prod']);
+  });
+
+  it('are told to a listener until it takes itself off', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    names.follow(store);
+    const told = vi.fn();
+    const off = names.onListed(told);
+
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+    off();
+    store.set({ connections: [connection('acme', KEY, 'North')] });
+
+    expect(told).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('connectionNameOf', () => {
@@ -219,6 +248,33 @@ describe('connectionNameOf', () => {
 
   it('is the lane\'s name for a route that names no connection: a plugin that chose its first connection itself says which', () => {
     expect(connectionNameOf([face('Connection', NAME)], learned(), 'acme', undefined)).toBe(NAME);
+  });
+});
+
+describe('the name the host gave a connection', () => {
+  it('stays the name the window says the connection by when the list drops it, and no lane replaces it: a lane is the name only until the host has given one', () => {
+    const names = new ConnectionNames();
+    const store = connectionStore([connection('acme', KEY, 'North prod')]);
+    names.follow(store);
+    names.learn('acme', KEY, NAME);
+    names.give('acme', KEY, 'North prod');
+    store.set({ connections: [] });
+
+    expect(names.listed('acme', KEY)).toBeUndefined();
+    expect(names.named('acme', KEY)).toBe('North prod');
+    names.learn('acme', KEY, NAME);
+    expect(names.get('acme', KEY, NAME)).toBe('North prod');
+    expect(connectionNameOf([face('Cluster', NAME, 'connection')], names, 'acme', KEY)).toBe('North prod');
+  });
+
+  it('is none for a connection the host never named: the lane says it, the latest is the one, and an empty text gives nothing', () => {
+    const names = new ConnectionNames();
+    names.learn('acme', KEY, 'one');
+    names.give('acme', KEY, '  ');
+
+    expect(names.get('acme', KEY, 'two')).toBe('two');
+    expect(names.get('acme', KEY)).toBe('one');
+    expect(names.named('acme', KEY)).toBeUndefined();
   });
 });
 
@@ -269,6 +325,8 @@ describe('a face a saved tab comes back with', () => {
 
     expect(restoredFace(saved, at(KEY), names)).toBe(saved);
     expect(names.get('acme', KEY)).toBe(NAME);
+    names.learn('acme', KEY, 'the name its source gave');
+    expect(names.get('acme', KEY, 'the name its source gave')).toBe(NAME);
   });
 
   it('puts the name a window has learned where a crumb or a facet is the key', () => {
@@ -279,6 +337,24 @@ describe('a face a saved tab comes back with', () => {
     expect(restored.scope).toEqual({ id: KEY, label: NAME });
     expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', NAME, 'Widgets']);
     expect(restored.facets).toEqual([NAME]);
+  });
+
+  it('says the name the host\'s list gives where the face holds another (a rename made while the tab was kept), in its scope, its crumb and its qualifier, and is the same face once it says it', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, 'North prod')]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: NAME }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: NAME }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([NAME]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', 'North prod', 'Widgets']);
+    expect(restored.facets).toEqual(['North prod']);
+    expect(names.named('acme', KEY)).toBe('North prod');
+    expect(restoredFace(restored, at(KEY), names)).toBe(restored);
   });
 
   it('is the same face when the route names no connection or the face holds no key', () => {

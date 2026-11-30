@@ -529,7 +529,7 @@ describe('an overview with a section that fails to draw (S2)', () => {
   });
 });
 
-// A connection a person gave a name (LH3b): the host's list says it, and the heading of the overview is the host's label for the connection, so it says that name and follows a rename, whatever the page's lane says; the plugin's own text (the row of its Details section) is the plugin's.
+// A connection a person gave a name (LH3b): the heading of the overview is the host's label for the connection, so it says the host's list's name; the plugin's own text (the row of its Details section) is the plugin's.
 describe('an overview of a connection that has a name of the person\'s', () => {
   const PERSON = 'North prod';
 
@@ -559,17 +559,7 @@ describe('an overview of a connection that has a name of the person\'s', () => {
     };
   }
 
-  it('says the name the host gives in its heading and its scope lane, though the page\'s lane says the source\'s, and leaves the page\'s own row as the page wrote it', async () => {
-    mount({ link: at(KEY), connections: listing(PERSON).api });
-
-    expect(await screen.findByRole('heading', { level: 1, name: PERSON })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: `Zone: ${PERSON}` })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: 'north' })).not.toBeInTheDocument();
-    expect(within(section('details')).getByText('north')).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain(KEY);
-  });
-
-  it('follows a rename with no reload: the host says the connection was renamed and the heading says the new name', async () => {
+  it('says the name the host gives in its heading and its scope lane and follows a rename with no reload, though the page\'s lane goes on saying the source\'s and its own row is the plugin\'s text', async () => {
     const host = listing('north');
     mount({ link: at(KEY), connections: host.api });
     expect(await screen.findByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
@@ -580,5 +570,7 @@ describe('an overview of a connection that has a name of the person\'s', () => {
       expect(screen.getByRole('heading', { level: 1, name: PERSON })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: `Zone: ${PERSON}` })).toBeInTheDocument();
+    expect(within(section('details')).getByText('north')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(KEY);
   });
 });

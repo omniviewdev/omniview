@@ -274,6 +274,30 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     expect(tab(h, 'b').face).toMatchObject({ title: 'Instances' });
   });
 
+  it('asks the host again for the face a tab keeps while its plugin is still loading, each time the plugins change, so that it may correct it (the name of its connection once the host\'s list has it)', () => {
+    const world = makeWorld();
+    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
+    let name = 'north';
+    const contributions: Contributions = { ...world.contributions, restoreFace: (kept) => (kept.scope === undefined ? kept : { ...kept, scope: { id: kept.scope.id, label: name } }) };
+    const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'north' }, path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
+    const result = restoreTabs(doc([saved('a', 'page', { face, key: 'later:page' }, 'later')], 'a'), { contributions });
+    if (!result.ok) {
+      throw new Error(`not restored: ${result.reason}: ${result.detail}`);
+    }
+
+    const store = createTabsStore({ contributions, initial: result.state });
+    const kept = () => store.getSnapshot().tabs.a?.face;
+    expect(kept()?.scope?.label).toBe('north');
+
+    name = 'North prod';
+    world.changed();
+    expect(kept()).toMatchObject({ title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'North prod' } });
+
+    const before = store.getSnapshot();
+    world.changed();
+    expect(store.getSnapshot()).toBe(before);
+  });
+
   it('leaves a saved face as it was saved when the host\'s restoreFace throws or answers what is not a face (C1g)', () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const world = makeWorld();

@@ -103,11 +103,8 @@ export type HostPaletteDeps = {
    * reading; the palette says the text of the lane's face marked as the connection, or labelled Connection in a plugin built before the marker (`connectionName.ts`), and no connection when none is known. Absent: no name is known, so no row says a connection.
    */
   readonly frames?: Published<FrameV1> | undefined;
-  /**
-   * The names this window knows for its connections (LH3b): the host's own list says a connection's name, the one a person gave it when one did, and a row says that over what a page published, which is the name a page that was not drawn again had before a rename. Absent: the rows say what
-   * the lanes of the pages say.
-   */
-  readonly names?: Pick<ConnectionNames, 'listed'> | undefined;
+  /** The names this window has for its connections (LH3b): the name the host gave a connection (its list's, which a rename changes at once, else the last it gave) comes before what a page's lane says. Absent: the rows say what the lanes of the pages say. */
+  readonly names?: Pick<ConnectionNames, 'named'> | undefined;
   /** What each plugin may ask of the bottom panel: handed to the plugin's commands as `context.panel`. Absent: the commands are given none. */
   readonly panelHosts?: ((plugin: string) => PanelHostV1) | undefined;
   /** Hears the rows a plugin's provider answered that were left out, and why: a problem for its author, said once for each. Default: the console. */
@@ -341,9 +338,8 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
 }
 
 /**
- * The name the connection a route names has now: the one the host's list gives it (`ConnectionNames.listed`, which a rename changes at once), else the one the scope lane the page at `route` published says (`connectionName.ts`: the face marked as the connection, else the one labelled
- * Connection). A route that names a connection has its face made by `contributions.describe`, which says the name and never the key; this reads the list and the lane for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that
- * was not drawn. `undefined` when none is known: a row then says no connection.
+ * The name the connection a route names has now: the one the host gave it (`ConnectionNames.named`), else the one the scope lane the page at `route` published says (`connectionName.ts`: the face marked as the connection, else the one labelled Connection). A route that names a connection
+ * has its face made by `contributions.describe`; this reads the names for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that was not drawn. `undefined` when none is known: a row then says no connection.
  */
 function connectionNameOf(frames: Published<FrameV1> | undefined, names: HostPaletteDeps['names'], route: Route | undefined): string | undefined {
   if (route === undefined) {
@@ -351,7 +347,7 @@ function connectionNameOf(frames: Published<FrameV1> | undefined, names: HostPal
   }
 
   const key = connectionOf(route);
-  return (key === undefined ? undefined : names?.listed(route.plugin, key)) ?? laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined;
+  return (key === undefined ? undefined : names?.named(route.plugin, key)) ?? laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined;
 }
 
 /**
