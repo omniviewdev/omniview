@@ -2,7 +2,7 @@ import type { ExtensionEdge } from './extensionContract';
 
 // What a contributor's limit at a point (`SOURCE_LIMIT`) can leave out, as far as the declarations alone can tell, with no page and no facts (the catalogue is not made for one place: it is made from what plugins declare). A placement shows the first offers of a
 // contributor, in the host's order, whose conditions hold for its facts, up to the limit. So an offer is out of a place wherever as many offers of its contributor as the limit come before it and hold there, and whether that is every place or some depends on their
-// conditions and its own, which are tests of the facts, so that two tests of one fact for different values are never both true.
+// conditions and its own, which are tests of the facts: two `equals` tests of one scalar fact for different values are never both true, so such offers never crowd each other, where two `includes` tests of one list can both hold.
 
 type When = ExtensionEdge['when'];
 
@@ -15,7 +15,7 @@ export type Offered = {
   readonly sure: boolean;
 };
 
-/** Whether some facts can meet both conditions. Only two tests of one fact for different values cannot: a list holds any number of members, so two tests of it can both be true. */
+/** Whether some facts can meet both conditions. Only two `equals` tests of one scalar fact for different values cannot: a list holds any number of members, so two `includes` tests of one list can both be true. */
 const compatible = (a: When, b: When): boolean => !a?.some(x => 'equals' in x && b?.some(y => 'equals' in y && y.field === x.field && y.equals !== x.equals));
 
 /** Whether `other` holds wherever `row` does: every test of `other` is a test of `row`, and an offer with no condition holds wherever its point is placed. */
