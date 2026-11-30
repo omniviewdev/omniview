@@ -136,7 +136,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
     <div>
       <button type="button" {...menuTrigger(page)}>Page actions</button>
       <button type="button" onClick={() => {
-        context.inspector?.show({ title: 'Board', menu: { id: page, key: 'board' } });
+        context.inspector?.show({ title: 'Board', menu: { id: card, key: 'a' } });
       }}>Show quick view</button>
       <button type="button" {...menuTrigger(card, 'a', 'context')}>Card a</button>
       <button type="button" {...menuTrigger(card, 'b', 'context')}>Card b</button>
@@ -860,7 +860,7 @@ it('serves a page read in no connection, the landing, with no connection to veri
   });
 });
 
-// The quick view of a custom page (LH4c) has no menu of its own to fill: its More actions is the page's own `useMenu` (`menu: { id, key }`), so the page asks for what contributors offer inside its menu's opening, as it does for a card.
+// The quick view of a custom page (LH4c) has no menu of its own to fill: its More actions is the page's own `useMenu` (`menu: { id, key }`), so the page asks for what contributors offer inside its menu's opening, as it does for a card, and names the thing (`about`) so that a contributed command says it was chosen for it and not for the page.
 it('opens the page\'s own menu behind More actions of its quick view, with what contributors offer after its own items, and a chosen one runs as it does in the page', async () => {
   const { notices } = await mount('landing');
   const user = userEvent.setup();
@@ -872,7 +872,7 @@ it('opens the page\'s own menu behind More actions of its quick view, with what 
   expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Pin to board', 'Always item']);
   await user.click(screen.getByRole('menuitem', { name: 'Always item' }));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['peer', 'Always item · Landing', 'Always told', 'info']]);
+    expect(told(notices())).toEqual([['peer', 'Always item · alpha', 'Always told', 'info']]);
   });
 });
 

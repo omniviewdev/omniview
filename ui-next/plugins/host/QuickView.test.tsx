@@ -1,17 +1,12 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AdmittedRecord } from './inspectRecord';
 import type { QuickViewHeld } from './inspectors';
 import { QuickView } from './QuickView';
 
-// The panel of a quick view (LH4c): the page's own primary command is held to the quick view on screen, so a press that finds it replaced or dropped calls nothing.
+// The panel of a quick view (LH4c): the page's own primary command is held to the quick view on screen, so a press that finds it replaced or dropped calls nothing; every part of the record reaches the panel.
 
-const view = (live: () => boolean, onSelect: () => void): QuickViewHeld => ({
-  live,
-  close: vi.fn(),
-  record: { title: 'Widget alpha', icon: undefined, meta: undefined, status: undefined, rows: undefined, notice: undefined, primary: { label: 'Open', onSelect, disabledReason: undefined, busy: undefined }, menu: undefined, onClose: undefined } satisfies AdmittedRecord,
-});
+const view = (live: () => boolean, panel: QuickViewHeld['record']['panel']): QuickViewHeld => ({ live, close: vi.fn(), record: { panel, onClose: undefined } });
 
 afterEach(cleanup);
 
@@ -19,7 +14,7 @@ describe('the quick view\'s panel', () => {
   it('calls the page\'s primary command only while its quick view is the one on screen', async () => {
     const onSelect = vi.fn();
     let onScreen = true;
-    render(<QuickView view={view(() => onScreen, onSelect)} />);
+    render(<QuickView view={view(() => onScreen, { title: 'Widget alpha', primary: { label: 'Open', onSelect } })} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
@@ -30,28 +25,21 @@ describe('the quick view\'s panel', () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it('asks the held quick view to close when the person presses Close', async () => {
-    const held = view(() => true, vi.fn());
-    render(<QuickView view={held} />);
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }));
-
-    expect(held.close).toHaveBeenCalledOnce();
-  });
-
   it('draws every part of the record the page gave, and tells the panel why the primary command cannot run and that it is busy', () => {
-    const held = view(() => true, vi.fn());
-    const record: AdmittedRecord = {
-      ...held.record,
-      icon: 'server',
-      meta: 'north-1',
-      status: { role: 'healthy', label: 'Ready' },
-      rows: [{ label: 'ID', value: 'w-1', copyLabel: 'ID' }],
-      notice: { tone: 'warning', title: 'Heads up', message: 'Careful.' },
-      primary: { label: 'Open', onSelect: vi.fn(), disabledReason: 'No access.', busy: true },
-      menu: { id: 'm', key: 'k' },
-    };
-    render(<QuickView view={{ ...held, record }} />);
+    render(
+      <QuickView
+        view={view(() => true, {
+          title: 'Widget alpha',
+          icon: 'server',
+          meta: 'north-1',
+          status: { role: 'healthy', label: 'Ready' },
+          rows: [{ label: 'ID', value: 'w-1', copyLabel: 'ID' }],
+          notice: { tone: 'warning', title: 'Heads up', message: 'Careful.' },
+          primary: { label: 'Open', onSelect: vi.fn(), disabledReason: 'No access.', busy: true },
+          menu: { id: 'm', key: 'k' },
+        })}
+      />,
+    );
 
     expect(screen.getByRole('heading', { level: 2, name: 'Widget alpha' })).toBeInTheDocument();
     expect(document.querySelector('[data-ov-glyph="server"]')).not.toBeNull();

@@ -48,6 +48,17 @@ const quick = (name: string): InspectRecordV1 => ({
   },
 });
 
+/** A record whose own functions throw: what the host does with a page's bug. */
+const throwing: InspectRecordV1 = {
+  title: 'Widget throwing',
+  primary: { label: 'Open widget', onSelect: () => {
+    throw new Error('select boom');
+  } },
+  onClose: () => {
+    throw new Error('close boom');
+  },
+};
+
 // The plugin's landing through the host (KL2), against an invented plugin (Acme) that declares one: a custom page of scope `plugin` that lists the plugin's connections from `context.connections` and opens one. The host's connection API is a fake with two
 // connections of Acme and a start that connects; the list can be held on its way, so that an open that waits for it is seen to wait.
 
@@ -209,6 +220,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Inspect badly
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          context.inspector?.show(throwing);
+        }}
+      >
+        Inspect throwing
+      </button>
       <Link to={{ page: 'landing', params: { filter: 'connected' } }}>Link to connected</Link>
       <Link to={{ page: 'all' }}>Link to all</Link>
       <p role="status">{view.loaded ? `${String(view.connections.length)} connections` : 'Reading the connections…'}</p>
@@ -315,12 +334,55 @@ function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   );
 }
 
+/**
+ * A page written as the contract asks of one that keeps a quick view open: it mirrors its own open state in an effect that calls `show`, so what the host drops with the page (another tab) is back when the page is on screen again, and its `onClose` is the person's close.
+ */
+function Mirror({ context }: { readonly context: CustomPageContextV1 }) {
+  const { inspector, openPage } = context;
+  const [open, setOpen] = useState<string>();
+  useEffect(() => {
+    inspector?.show(open === undefined ? null : { ...quick(open), onClose: () => {
+      calls.closed.push(open);
+      setOpen(undefined);
+    } });
+  }, [inspector, open]);
+  return (
+    <section aria-label="Acme mirror">
+      <h1>Acme mirror</h1>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen('alpha');
+        }}
+      >
+        Open alpha
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen('beta');
+        }}
+      >
+        Open beta
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          openPage?.({ page: 'mirror' }, { newTab: true });
+        }}
+      >
+        Another tab
+      </button>
+    </section>
+  );
+}
+
 /** Acme, with a landing or without one: the same plugin otherwise. */
 const entry = (landing: boolean, sidebar: ContributionV1['sidebar'] = acme().sidebar): PluginEntry => ({
   id: 'acme',
   name: 'Acme plugin',
   phase: 'ready',
-  contribution: landing ? acme({ pages: { ...acme().pages, landing: { kind: 'custom', scope: 'plugin', title: 'Acme home', icon: 'house', Body: Landing }, all: { kind: 'custom', scope: 'plugin', title: 'Acme all', icon: 'server', Body: All }, settings: { kind: 'custom', scope: 'connection', title: 'Acme settings', icon: 'settings-2', Body: Settings } }, landing: 'landing', sidebar }) : acme(),
+  contribution: landing ? acme({ pages: { ...acme().pages, landing: { kind: 'custom', scope: 'plugin', title: 'Acme home', icon: 'house', Body: Landing }, all: { kind: 'custom', scope: 'plugin', title: 'Acme all', icon: 'server', Body: All }, settings: { kind: 'custom', scope: 'connection', title: 'Acme settings', icon: 'settings-2', Body: Settings }, mirror: { kind: 'custom', scope: 'plugin', title: 'Acme mirror', icon: 'server', Body: Mirror } }, landing: 'landing', sidebar }) : acme(),
 });
 
 const link = (page: string | undefined): HostRoute => ({ plugin: 'acme', page, connection: undefined, params: {} });
@@ -898,6 +960,29 @@ describe('a custom page that shows a quick view', () => {
     expect(calls.closed).toEqual(['alpha', 'beta']);
   });
 
+  it('contains a primary command and an onClose that throw: the page is told in the console, the person\'s Close and Escape still end the view, and the shell stands', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));
+    const view = await region('Widget throwing');
+    await user.click(within(view).getByRole('button', { name: 'Open widget' }));
+    await user.click(within(view).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Inspect throwing' }));
+    await region('Widget throwing');
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
+    expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')).map(([line]) => line)).toEqual([
+      '[plugins] acme page landing: primary.onSelect threw',
+      '[plugins] acme page landing: onClose threw',
+      '[plugins] acme page landing: onClose threw',
+    ]);
+    error.mockRestore();
+  });
+
   it('draws nothing in a window too narrow for the region and calls onClose, as the person\'s close would', async () => {
     const wide = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
@@ -911,6 +996,25 @@ describe('a custom page that shows a quick view', () => {
       expect(screen.queryByRole('complementary')).toBeNull();
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+    }
+  });
+
+  it('contains an onClose that throws in a window too narrow for the region: the effect that asks the page to close it does not take the shell down', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const wide = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    try {
+      const { user } = mount(entry(true), { link: link(undefined) });
+      await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));
+
+      await waitFor(() => {
+        expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')).map(([line]) => line)).toEqual(['[plugins] acme page landing: onClose threw']);
+      });
+      expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
+      expect(screen.queryByRole('complementary')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+      error.mockRestore();
     }
   });
 
@@ -942,6 +1046,85 @@ describe('a custom page that shows a quick view', () => {
     await waitFor(() => {
       expect(told()).toBe('Couldn\'t copy. The clipboard isn\'t available here.');
     });
+  });
+
+  // A page that keeps something open mirrors its own state in an effect (the contract says so): the host drops a quick view with the page, and the effect gives it back when the page is on screen again.
+  it('is brought back by a page that mirrors its open state: dropped with the page by another tab, it is there when the page is shown again, and the person\'s close ends it for good', async () => {
+    const { user } = mount(entry(true), { link: link('mirror') });
+    await user.click(await screen.findByRole('button', { name: 'Open alpha' }));
+    await region('Widget alpha');
+
+    await user.click(screen.getByRole('button', { name: 'Another tab' }));
+    await waitFor(() => {
+      expect(faces()).toHaveLength(2);
+    });
+    expect(screen.queryByRole('complementary')).toBeNull();
+
+    await user.click(screen.getAllByRole('tab')[0]);
+    await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Close' }));
+    expect(calls.closed).toEqual(['alpha']);
+
+    await user.click(screen.getAllByRole('tab')[1]);
+    await user.click(screen.getAllByRole('tab')[0]);
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('holds a quick view for each tab: each page gets its own back when its tab is shown, and closing one leaves the other', async () => {
+    const { user } = mount(entry(true), { link: link('mirror') });
+    await user.click(await screen.findByRole('button', { name: 'Open alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Another tab' }));
+    await waitFor(() => {
+      expect(faces()).toHaveLength(2);
+    });
+    await user.click(await screen.findByRole('button', { name: 'Open beta' }));
+    await region('Widget beta');
+
+    await user.click(screen.getAllByRole('tab')[0]);
+    await region('Widget alpha');
+    expect(screen.queryByRole('complementary', { name: 'Widget beta' })).toBeNull();
+
+    await user.click(screen.getAllByRole('tab')[1]);
+    await user.click(within(await region('Widget beta')).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getAllByRole('tab')[0]);
+    await region('Widget alpha');
+    expect(calls.closed).toEqual(['beta']);
+  });
+
+  it('is dropped when its plugin is reloaded, and a callback the page of before left behind shows nothing in the page that is drawn again', async () => {
+    let entries: readonly PluginEntry[] = [entry(true)];
+    const listeners = new Set<() => void>();
+    const plugins = {
+      getSnapshot: () => entries,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const swap = (next: readonly PluginEntry[]) => {
+      act(() => {
+        entries = next;
+        for (const listener of [...listeners]) {
+          listener();
+        }
+      });
+    };
+    const { user } = mount(entry(true), { plugins, link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    await user.click(await screen.findByRole('button', { name: 'Inspect here' }));
+    await region('Widget north');
+    const left = { ...given };
+
+    swap([{ id: 'acme', name: 'Acme plugin', phase: 'loading' }]);
+    expect(screen.queryByRole('complementary')).toBeNull();
+    swap([entry(true)]);
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    act(() => {
+      left.inspector?.show(quick('left'));
+    });
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(calls.closed).toEqual([]);
   });
 });
 
