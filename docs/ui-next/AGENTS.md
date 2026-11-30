@@ -39,7 +39,7 @@ OMNIVIEW_UI=next pnpm build
 OMNIVIEW_UI=next OMNIVIEW_BUILD_OUTPUT_DIRECTORY=/tmp/ui-next-dist pnpm exec vite build   # same, elsewhere
 
 # the kit (packages/kit); ui-next consumes its dist/, so rebuild it after a change
-pnpm --filter @omniviewdev/kit run build                # generate, vite build, declarations, dist check (1 s); `OMNIVIEW_UI=next task common:build:frontend` runs it itself
+pnpm --filter @omniviewdev/kit run build                # generate, vite build, declarations, dist check (1 s); `OMNIVIEW_UI=next task common:build:frontend` runs it itself; `OMNIVIEW_BUILD_OUTPUT_DIRECTORY=DIR` makes every step write and check DIR instead of `dist/` (the development workspace builds it so)
 pnpm --filter @omniviewdev/kit run generate             # after editing tokens/manifest.ts or tokens/themes.ts; commit src/generated/*
 pnpm --filter @omniviewdev/kit run api:update           # after changing src/index.ts or src/examples.ts; commit api/kit.api.md and api/kit-examples.api.md
 pnpm --filter @omniviewdev/kit run verify               # generate:check, tsc, stylelint, tests, build, API report (3 s)
@@ -53,6 +53,7 @@ node ui-next/shell/probes/rail-probe.mjs                # the rail against the m
 OMNIVIEW_UI=next pnpm dev                   # Vite only: http://127.0.0.1:9245/ (strict port); no Go host, no Wails runtime, no plugins: the window shows the plugin screen (empty here); the kit's parts page is /?screen=parts
 OMNIVIEW_UI=next task build:server          # frontend, then bin/Omniview-server (30 s): the real Go host
 HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server   # http://localhost:34115/, state root $HOME/.omniview-feature-ui-next
+OMNIVIEW_UI=next task dev SERVER=true       # in a development workspace's host checkout (docs/development-workspaces.md, "A linked plugin in the new UI"): builds the kit, the plugins' UIs and the host, serves the window at the printed Browser address; no flag, first run or not
 
 # test
 pnpm test ui-next                           # vitest on ui-next/**/*.{spec,test}.{ts,tsx} (5 tests); needs the kit built
@@ -72,7 +73,7 @@ node --test scripts/react-compiler.test.mjs scripts/ui-flavour.test.mjs   # ui-f
 
 Go commands run as `GOWORK=off GOTOOLCHAIN=local go ...`; Wails bindings are generated only through `task bindings`. Building one flavour replaces `dist/`: the other flavour's output is gone. Both TypeScript projects, eslint, the React Compiler admission test and vitest cover `ui-next/`; the kit has its own tsconfig, vitest and build (Vite 8, plugin-react 6) and is covered by `task packages`, `task check:ui-typecheck`, `pnpm lint` and the CI step "Kit contracts". The root vitest does not run kit tests. The kit commands were run on 2026-11-16 on the head of PR #507.
 
-The workspace supervisor with `OMNIVIEW_UI=next` (`docs/development-workspaces.md`, "A linked plugin in the new UI") was run for EX2b with a throwaway plugin that uses the preset: page load, an edit, a build error and its recovery, an extension compile error and a contribution all worked in the window it served, after a manual build of `packages/kit` in the workspace's host checkout (the build graph has no kit node: a known gap); a `workspace down` then `up` of that workspace failed at `starting-plugins`. The native window, WKWebView and Windows were never launched with the new tree.
+The development workspace supervisor builds and serves the new UI with one command, run in the workspace's host checkout: `OMNIVIEW_UI=next task dev SERVER=true` (`task dev` is `workspace up --mode browser` for that workspace; `docs/development-workspaces.md`, "A linked plugin in the new UI"), the first time and every time, with no flag and no step before it: the build graph builds `packages/kit` under `OMNIVIEW_UI=next`, and the first `up` of a collection runs the pinned pnpm protocol probe once (8 to 11 s where measured; it gives up after 90 s, and says in one sentence when the npm registry cannot be reached) and stores its report. EX2c ran it from a fresh workspace with nothing built and a throwaway plugin that uses the preset: ready in 1 min 27 s; the plugin's page loaded; an edit showed in 0.3 to 1 s; a build error, an extension compile error and a contribution worked; an edit of the kit reached the window after 33 s (the supervisor rebuilds the kit, restarts the host's Vite and the window reloads); and `task workspace:down` then the same command started the plugin again and restored the open page from the window's session. The native window (`task dev` without `SERVER=true`), WKWebView and Windows were never launched with the new tree, and a plugin that vendors `@omniviewdev/*` as `file:` tarballs (the Kubernetes plugin) cannot be composed by the supervisor yet (`status/EX2c.md`).
 
 ## Working rules
 

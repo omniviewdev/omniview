@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -215,6 +216,61 @@ func TestBuildGraphOrdersRuntimeBeforeShimAndConsumers(t *testing.T) {
 		}
 		if n.ID == "runtime" && n.PNPMVersion != "12.14.0" {
 			t.Fatalf("host pin flattened: %+v", n)
+		}
+	}
+}
+
+// The new UI imports the kit as a built package, and in a managed workspace nothing but this graph builds it.
+func TestBuildGraphBuildsTheKitOnlyForTheNewUI(t *testing.T) {
+	for _, flavour := range []string{"", "current", "next"} {
+		t.Run("OMNIVIEW_UI="+flavour, func(t *testing.T) {
+			t.Setenv("OMNIVIEW_UI", flavour)
+			g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+			planned := slices.ContainsFunc(g.Nodes, func(n BuildNode) bool { return n.ID == "kit" })
+			if planned != (flavour == "next") {
+				t.Fatalf("kit planned = %t for the %q flavour: %+v", planned, flavour, g.Nodes)
+			}
+		})
+	}
+}
+
+func TestBuildGraphBuildsTheKitBeforeItsConsumers(t *testing.T) {
+	t.Setenv("OMNIVIEW_UI", "next")
+	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+	position := map[string]int{}
+	for i, n := range g.Nodes {
+		position[n.ID] = i
+	}
+	kit := outputGraphNode(t, g, "kit")
+	if kit.Kind != "javascript" || kit.Directory != filepath.Join(g.workspace.Root, "host/packages/kit") || kit.PNPMVersion != "12.14.0" {
+		t.Fatalf("the kit is not built as the host's package with the host's pin: %+v", kit)
+	}
+	for _, consumer := range []string{"plugin-ui:plugin", "host-frontend"} {
+		if position["kit"] >= position[consumer] || !slices.Contains(outputGraphNode(t, g, consumer).Dependencies, "kit") {
+			t.Fatalf("%s must wait for the kit: %+v", consumer, g.Nodes)
+		}
+	}
+}
+
+func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *testing.T) {
+	t.Setenv("OMNIVIEW_UI", "next")
+	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+	got, err := g.affected([]string{filepath.Join(g.workspace.Root, "host/packages/kit/src/table/Table.tsx")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, n := range got {
+		ids[n.ID] = true
+	}
+	for _, id := range []string{"kit", "plugin-ui:plugin", "host-frontend"} {
+		if !ids[id] {
+			t.Fatalf("a kit edit does not build %s: %+v", id, ids)
+		}
+	}
+	for _, id := range []string{"providers", "runtime", "vite-plugin", "bindings", "host-backend"} {
+		if ids[id] {
+			t.Fatalf("a kit edit builds %s, which does not consume the kit: %+v", id, ids)
 		}
 	}
 }

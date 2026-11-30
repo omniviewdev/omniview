@@ -5,6 +5,7 @@ import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { vitestCaches } from '../../vitest.cache.ts';
 import { FONT_URL_PLACEHOLDER, kitFonts } from './scripts/kitFonts.ts';
+import { outputDirectory } from './scripts/outputDirectory.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const testCaches = vitestCaches(root);
@@ -24,7 +25,7 @@ export default defineConfig({
     lightningcss: { cssModules: { pattern: '[name]_[local]_[hash]' } },
   },
   build: {
-    outDir: 'dist',
+    outDir: outputDirectory(root),
     emptyOutDir: true,
     lib: {
       // Two scripts and one stylesheet. `index` is the plugin-facing API; `examples` is for the parts page, the tests and the

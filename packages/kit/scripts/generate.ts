@@ -6,12 +6,14 @@
  *   node scripts/generate.ts           write the generated files
  *   node scripts/generate.ts --check   fail when a generated file differs from what the manifest and the directories produce
  *
- * The generated files are committed so that the type-check and the build need no step before them; CI runs `--check`.
+ * The generated files are committed so that the type-check and the build need no step before them; CI runs `--check`. A file that is already what the
+ * generator produces is not written again (see writeIfChanged.ts).
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderBarrel, renderExamplesRegistry, scanLayout } from './registry.ts';
+import { writeIfChanged } from './writeIfChanged.ts';
 import { renderTokenNames, renderTokensCss } from '../tokens/render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from '../tokens/themes.ts';
 import { validateThemeDefinitions } from '../tokens/validate.ts';
@@ -40,8 +42,7 @@ for (const [relative, content] of outputs) {
     continue;
   }
 
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, content);
+  await writeIfChanged(file, content);
 }
 
 if (stale.length > 0) {

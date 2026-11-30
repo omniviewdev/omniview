@@ -312,6 +312,8 @@ func feedbackRestartsConsumers(change WatchChange) bool {
 		switch node {
 		case "base-ui", "ai-ui", "editors", "runtime", "vite-plugin":
 			return true
+		case "kit":
+			return true
 		}
 	}
 	return false

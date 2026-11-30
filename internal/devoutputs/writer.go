@@ -606,7 +606,13 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 		return err
 	}
 	if !sameSnapshot(current, physical(parent.Expected)) {
-		return entryConflict(parent, "vite-start", current, fmt.Errorf("node_modules changed before Vite start"))
+		c := entryConflict(parent, "vite-start", current, nil)
+		cause := "node_modules changed before Vite start"
+		if names := c.changes(); names != "" {
+			cause += ": " + names
+		}
+		c.cause = errors.New(cause)
+		return c
 	}
 	if len(current) == 0 {
 		return entryConflict(parent, "vite-start", current, fmt.Errorf("controlled node_modules is missing; reinstall before starting Vite"))

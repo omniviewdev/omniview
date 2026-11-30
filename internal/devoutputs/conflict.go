@@ -54,6 +54,30 @@ func (c *Conflict) Error() string {
 }
 func (c *Conflict) Unwrap() error { return c.cause }
 
+// namedChanges is how many differing paths a refusal names; the conflict itself lists up to twelve.
+const namedChanges = 3
+
+// changes names the first namedChanges paths found different from what was recorded, with what was found there, and says how many more there are.
+func (c *Conflict) changes() string {
+	shown := c.Differences[:min(namedChanges, len(c.Differences))]
+	names := make([]string, 0, len(shown)+1)
+	for _, d := range shown {
+		found := d.ActualKind + ", expected " + d.ExpectedKind
+		if d.ActualKind == d.ExpectedKind {
+			found = d.ActualKind + " changed"
+		}
+		names = append(names, fmt.Sprintf("%q (%s)", d.Path, found))
+	}
+	if more := len(c.Differences) - len(shown); more > 0 || c.MoreChanges {
+		plus := ""
+		if c.MoreChanges {
+			plus = "+"
+		}
+		names = append(names, fmt.Sprintf("and %d%s more", more, plus))
+	}
+	return strings.Join(names, ", ")
+}
+
 func conflict(spec specification, ownership, phase string, actual, expected snapshot, cause error) *Conflict {
 	c := &Conflict{Code: "ownership_conflict", Producer: spec.Kind, Consumer: spec.Consumer, Target: spec.Target, Ownership: ownership, Phase: phase, cause: cause,
 		Guidance: "Preserve these bytes before reconciliation. Do not adopt or delete unknown files. Inspect with workspace ownership. Stop with workspace down before any managed repair."}

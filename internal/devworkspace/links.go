@@ -23,9 +23,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
-// LinkProtocolEvidence is emitted by TestLinkPinnedProtocolProbe, not inferred
-// from the existence of node_modules symlinks. Keep the gate fail-closed until
-// the pinned-version live-dist and peer probe has actually been run.
+// LinkProtocolEvidence is the report of ProbeLinkProtocol (which `workspace up` runs for itself when it has none, and TestLinkPinnedProtocolProbe runs on
+// demand), not inferred from the existence of node_modules symlinks. Keep the gate fail-closed until the pinned-version live-dist and peer probe has actually
+// been run.
 type LinkProtocolEvidence struct {
 	Protocol   string   `json:"protocol"`
 	Versions   []string `json:"versions"`
