@@ -111,14 +111,14 @@ function verifiedOf(entry: PlaceHost['entry'], route: Route, connections: Connec
 }
 
 /**
- * What a placement made in the page holds to: the visit it was made in, the tab still at the location it was at and, for a page read in a connection, that connection still the one the window has verified. `watch` calls `notify` when any of them may have changed and answers the stop.
+ * What a placement made in the page holds to: the visit it was made in (the tab on screen at this route) and, for a page read in a connection, that connection still the one the window has verified. `visit` carries the location it was made at. `watch` calls `notify` when any of them may have changed and answers the stop.
  * `connected` is that connection; a page read in none has no connection to hold to and none to watch.
  */
 export function placeOf({ entry, route, tabs, tabId, connections }: PlaceHost, visit: number, connected: string | undefined): PlaceTerms {
   const location = tabs.getSnapshot().tabs[tabId]?.location;
   return {
     visit: { tabId, location, visit },
-    current: () => visitOf(tabs, tabId, route) === visit && tabs.getSnapshot().tabs[tabId]?.location === location && (connected === undefined || verifiedOf(entry, route, connections) === connected),
+    current: () => visitOf(tabs, tabId, route) === visit && (connected === undefined || verifiedOf(entry, route, connections) === connected),
     watch: (notify) => {
       const stopTab = tabs.subscribe(notify);
       document.addEventListener('visibilitychange', notify);

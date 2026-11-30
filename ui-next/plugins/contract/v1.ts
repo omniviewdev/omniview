@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LogFeed, LogFeedSnapshot, MenuItem, MenuSource, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
-import type { DetailPageDefinition, DetailSource, DetailTab, ListOutlet, ListPageDefinition, ListSource } from '../../page';
+import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
@@ -262,7 +262,7 @@ export type ListPageViewV1<TRow> = {
    * One place in the list's page header (EX7b): its overflow menu, the same member as `DetailView.headerMenuOutlet`. The host adds what contributors offer for the point after the page's own items (`definition.commands.menu`), behind a separator, after the destructive ones too, and draws the menu for
    * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
    */
-  readonly headerMenuOutlet?: ListOutlet | undefined;
+  readonly headerMenuOutlet?: MenuOutlet | undefined;
 };
 
 /**
@@ -429,14 +429,15 @@ export type CustomPageContextV1 = ContextV1 & {
    */
   readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
   /**
-   * What the page asks of the host to let other plugins add to its menus (EX7b). `menu` is called from a kit `useMenu` definition, as the menu opens, for one of the plugin's own menu points by its local ID (not a qualified one), with the page's facts for it as the point declares them
-   * (strings, numbers and lists of strings), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; a menu of the page itself may name the page) and the page's own items. It answers those items and, after one separator, what contributors offer for the point
-   * whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's own items as they were, when there is nothing to add, the point is not a menu point of
-   * this plugin, or the page is not the one on screen in a connection that is connected (a page read in no connection needs none). Pass `[]` to get the items to add alone, for a `PageHeader`'s `extendMenu`. A choice is checked again when it is made, and a stale item does nothing. One menu of the page
-   * is open at a time: calling it again, or leaving the page, ends the one before. The facts are the ones it was given when the menu opened. Absent on a host that predates it: a plugin tests for it.
+   * What the page asks of the host to let other plugins add to the menus it registers itself (EX7b). `menu` is called INSIDE a menu's opening (the definition of a kit `useMenu`, or a `PageHeader`'s `extendMenu.items`) and nowhere else: not while the page renders and not in an effect. It takes the outlet
+   * that the plugin's SDK builds for one of its own menu points (`menuOutlet(point, facts)`, the value a list's `rowOutlet` and a header's `headerMenuOutlet` hold), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; the page's own for a menu of the page) and the
+   * page's own items. It answers those items and, after one separator, what contributors offer for the point whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's
+   * own items, the same array, when nothing is offered, the outlet is not one of this plugin's menu points, or the page is not the one on screen in a connection that is connected (a page read in no connection needs none). Pass `[]` to get the items to add alone, for `extendMenu`. A call that is no menu's
+   * opening harms no menu that is open and makes a lease that nothing shows, which the next call drops. A choice is checked again when it is made, and a stale item does nothing; a menu that is shown ends the one before. WHAT IS OFFERED: information on every page; an item that opens a view only where the page
+   * has the plugin's sidebar to open it in, which is a page read in a connection, so a page read in no connection (a landing) is offered information alone. Absent on a host that predates it: a plugin tests for it.
    */
   readonly extensions?: {
-    readonly menu: (point: string, context: Readonly<Record<string, string | number | readonly string[]>>, scopeKey: string, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+    readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
   } | undefined;
 };
 

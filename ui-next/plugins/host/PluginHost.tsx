@@ -87,7 +87,9 @@ import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedDefinition, useGuardedHeader } from './pageFailures';
 import { pageMemoryOf } from './pageMemory';
-import { useCustomMenus, useListHeaderMenu, useRowMenu } from './pageMenus';
+import { ownData } from './detailScope';
+import { ListWithMenus } from './ListWithMenus';
+import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -622,16 +624,18 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   const view = page.usePage(context);
   const { frame, source } = view;
   const definition = useGuardedDefinition(page.definition, entry.id);
-  // The menus of the rows and of the header add what contributors offer, for the points the owner's definition and view name (`pageMenus.ts`).
-  const place = { entry, route, tabs, tabId, connections: connections?.store };
-  const extendRowMenu = useRowMenu(place, entries, definition, source.rows);
-  const extendMenu = useListHeaderMenu(place, entries, view);
+  // A list that places a menu point is drawn through a child that holds the menu hooks (`ListWithMenus`): they read the window's navigation, which changes with every tab switch, and this component, which calls the plugin's data hook, must not be drawn again for that. A list that places none has no such child.
+  const places = definition.rowOutlet !== undefined || ownData(view, 'headerMenuOutlet') !== undefined;
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);
   }, [frames, route, frame]);
 
-  return <ListPage definition={definition} source={source} memory={memory} extendRowMenu={extendRowMenu} extendMenu={extendMenu} />;
+  return places ? (
+    <ListWithMenus definition={definition} source={source} memory={memory} host={{ entry, route, tabs, tabId, connections: connections?.store }} entries={entries} view={view} />
+  ) : (
+    <ListPage definition={definition} source={source} memory={memory} />
+  );
 }
 
 type OwnerPageProps = {

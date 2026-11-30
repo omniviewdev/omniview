@@ -143,22 +143,23 @@ function useCapabilities({ route, connections }: SidebarContextV1): Readonly<Rec
 const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
 
 /**
- * The board, a custom page of the owner's read in a connection: its things as cards under a header, drawn whole from the kit, with the two menus a page registers itself. A card's menu is one `useMenu` for the page: the owner's item and, after a separator, what contributors offer for
- * the thing's facts (`context.extensions.menu`, which answers the owner's items as they are where nothing is offered). The header's overflow has an item of its own and asks for the contributors' alone (an empty `own`), which the header puts after its own.
+ * The board, a custom page of the owner's, with the two menus a page registers itself: a card's menu is one `useMenu` for the page, and the header's overflow is the kit's, which takes what to add. Both are made INSIDE the menu's opening, as the contract asks: the owner's item and, after a separator,
+ * what contributors offer for the thing's facts (`context.extensions.menu`, which answers the owner's items as they are where nothing is offered); the header asks for the contributors' alone (an empty `own`), which it puts after its own. The same body is the board, read in a connection (its
+ * sidebar can open a view, so the contributor's tool is offered), and the lobby, read in none (it has no sidebar: only information is offered).
  */
 function Board({ context }: { readonly context: CustomPageContextV1 }) {
-  const { extensions } = context;
+  const { extensions, route } = context;
   const cardMenu = useMenu((key) => {
     const thing = THINGS.find((candidate) => candidate.name === key);
-    return thing === undefined ? null : (extensions?.menu('actions', factsOf(thing), thing.name, BOARD_ITEMS) ?? BOARD_ITEMS);
+    return thing === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(thing) }, thing.name, BOARD_ITEMS) ?? BOARD_ITEMS);
   });
   return (
     <Stack gap={12}>
       <PageHeader
-        title="Board"
+        title={route.page === 'lobby' ? 'Lobby' : 'Board'}
         tile={{ icon: 'layers' }}
         commands={{ menu: [{ id: 'sort', label: 'Sort board', onSelect: () => undefined }] }}
-        extendMenu={{ present: true, items: () => extensions?.menu('actions', HEADER_FACTS, 'board', []) ?? [] }}
+        extendMenu={{ present: true, items: () => extensions?.menu(HEADER_OUTLET, route.page, []) ?? [] }}
       />
       <CardGrid label="Things on the board" items={THINGS} getKey={(thing) => thing.name} renderCard={(thing) => <ResourceCard title={thing.name} meta={thing.manager} menu={{ id: cardMenu, key: thing.name }} />} />
     </Stack>
@@ -166,6 +167,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 const boardPage = { kind: 'custom', scope: 'connection', title: 'Board', icon: 'layers', Body: Board } satisfies CustomPageV1;
+const lobbyPage = { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'layers', Body: Board } satisfies CustomPageV1;
 
 export const contributionV1 = {
   plugin: { name: PLUGIN_NAME, accent: 'teal' },
@@ -177,6 +179,6 @@ export const contributionV1 = {
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage },
+  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage },
   home: 'things',
 } satisfies ContributionV1;

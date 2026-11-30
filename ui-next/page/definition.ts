@@ -21,8 +21,8 @@ export type ListQuickFilters<TRow> = {
   readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
 };
 
-/** One place an owner gives contributors in a list page: the local ID of its extension point and the facts it gives for it (strings, numbers and lists of strings by the names the point declares). The pure SDK outlet builders check a point's exact context before erasing its type here. */
-export type ListOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+/** One menu point an owner gives contributors, and the facts it gives for it: the point's local ID and its declared fields (strings, numbers and lists of strings). The SDK's `menuOutlet(point, facts)` builds it and checks the point's exact fields before its type is erased here. */
+export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 export type ListPageDefinition<TRow> = {
   /** The plural name of what the page lists ("Items"): the page's one heading, the name of its table, and the word of its states and of its Refresh command. */
@@ -59,7 +59,7 @@ export type ListPageDefinition<TRow> = {
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
    * placement is `getRowKey(row)`.
    */
-  readonly rowOutlet?: ((row: TRow) => ListOutlet | undefined) | undefined;
+  readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
 };
 
 /** Where the source is, as the page words it. */

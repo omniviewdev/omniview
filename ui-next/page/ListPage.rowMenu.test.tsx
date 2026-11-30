@@ -46,6 +46,7 @@ beforeAll(installPopover);
 afterEach(() => {
   cleanup();
   cellRenders.length = 0;
+  vi.restoreAllMocks();
 });
 afterAll(teardown);
 
@@ -59,12 +60,12 @@ describe('ListPage: the menu of a row', () => {
     expect(drawn()).toEqual(['Open beta']);
   });
 
-  it('opens from Shift+F10 on a control in the row, for the row as the source has it then', () => {
+  it('makes the items for the row as the source has it when the menu opens', () => {
     const rowMenu = vi.fn(own);
     const { rerender } = render(page({ ...base, rowMenu }));
     const renamed = item('c', 'gamma-two');
     rerender(page({ ...base, rowMenu }, [ITEMS[0], ITEMS[1], renamed]));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'gamma-two' }), { key: 'F10', shiftKey: true });
+    fireEvent.contextMenu(rowOf('gamma-two'), { button: 2 });
     expect(rowMenu).toHaveBeenCalledExactlyOnceWith(renamed);
     expect(drawn()).toEqual(['Open gamma-two']);
   });
@@ -80,6 +81,22 @@ describe('ListPage: the menu of a row', () => {
     fireEvent.contextMenu(rowOf('beta'), { button: 2 });
     expect(extendRowMenu).toHaveBeenLastCalledWith(ITEMS[1], []);
     expect(drawn()).toEqual(['More for b']);
+  });
+
+  it.each<[string, () => readonly MenuItem[]]>([
+    ['throws', () => {
+      throw new Error('Private rowMenu failure');
+    }],
+    ['answers what is not a list', () => 'items' as never],
+  ])('contains a rowMenu that %s: no items of its own, what the host adds still shows, and it is said once for the page', (_how, rowMenu) => {
+    const say = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extendRowMenu = (row: Item, items: readonly MenuItem[]): readonly MenuItem[] => [...items, { kind: 'action', id: 'more', label: `More for ${row.key}`, onSelect: () => undefined }];
+    render(page({ ...base, rowMenu }, undefined, { extendRowMenu }));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    expect(drawn()).toEqual(['More for a']);
+    fireEvent.contextMenu(rowOf('beta'), { button: 2 });
+    expect(drawn()).toEqual(['More for b']);
+    expect(say).toHaveBeenCalledOnce();
   });
 
   it('marks no row as a trigger and leaves the contextual menu alone on a page that has no menu for its rows', () => {

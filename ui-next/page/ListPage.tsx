@@ -74,7 +74,7 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
       return null;
     }
 
-    const own = definition.rowMenu?.(row) ?? NO_ITEMS;
+    const own = ownItems(definition, row);
     return extendRowMenu === undefined ? own : extendRowMenu(row, own);
   });
 
@@ -159,4 +159,32 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
       </span>
     </div>
   );
+}
+
+const said = new WeakSet<Record<string, unknown>>();
+
+/**
+ * The page's own items for a row are the plugin's code, called when a menu opens: one that throws, or answers what is not a list, is no items of its own (what the host adds still shows) and is said once for the page's definition. It lives outside the component, which the React Compiler would
+ * not compile around a `try`.
+ */
+function ownItems<TRow>(definition: ListPageDefinition<TRow>, row: TRow): readonly MenuItem[] {
+  try {
+    const items: unknown = definition.rowMenu?.(row);
+    if (items === undefined) {
+      return NO_ITEMS;
+    }
+
+    if (Array.isArray(items)) {
+      return items as readonly MenuItem[];
+    }
+
+    throw new TypeError('rowMenu answered something that is not a list of menu items');
+  } catch (error) {
+    if (!said.has(definition)) {
+      said.add(definition);
+      console.error(`[page] ${definition.title}: its rowMenu failed, so its rows have no menu items of their own`, error);
+    }
+
+    return NO_ITEMS;
+  }
 }

@@ -522,6 +522,7 @@ const EXTENSIONS_CONTROLS = {
   'board-menus': /the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card/,
   'row-closes': /the menu of a row that was open when the contributor was uninstalled is closed/,
   'row-own': /after the uninstall the menu of a row and the list's header menu hold the owner's items alone/,
+  'lobby-menus': /the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -15200,7 +15201,7 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await thing('gamma').waitFor({ timeout: 30_000 });
-    const card = (name) => page.locator('[data-ov-part="resource-card"]', { hasText: name }).locator('[data-ov-part="title"]');
+    const card = (name) => page.locator('[data-ov-part="resource-card"]:visible', { hasText: name }).locator('[data-ov-part="title"]'); // The visible ones: a tab the window kept holds its own cards, hidden.
     const cardMenu = async (name) => readMenu(async () => card(name).click({ button: 'right' }));
     await open(page, host.base, `#/${OWNER}/board?connection=${SOUTH_KEY}`);
     await card('gamma').waitFor({ timeout: 30_000 });
@@ -15210,6 +15211,16 @@ async function checkExtensions(browser, engine, binary, work) {
       decoyItem.perturb,
       decoyItem.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha'), await cardMenu('beta')], [['Sort board', '—', 'Describe', 'Open'], ['Pin to board', '—', 'Describe', 'Open'], ['Pin to board']], `${engine}: the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card, and none to the second thing's, through the helper the page is given`),
+    );
+    // The same body read in NO connection, the lobby (a custom page of scope plugin, which is what a landing is): the plugin's sidebar is not mounted for it, so the contributor's item that opens its tool has nowhere to open and is not offered, and its information item is, in the header's menu and in a card's.
+    await open(page, host.base, `#/${OWNER}/lobby`);
+    await card('gamma').waitFor({ timeout: 30_000 });
+    await waitUntil("the lobby's card menu to offer the contributor's information item after the owner's", async () => JSON.stringify(await cardMenu('alpha')) === JSON.stringify(['Pin to board', '—', 'Describe']), 30_000);
+    await asserting(
+      'lobby-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Describe'], ['Pin to board', '—', 'Describe']], `${engine}: the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu and not the item that opens its tool, which has no sidebar to open in`),
     );
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await thing('alpha').click({ button: 'right' });
