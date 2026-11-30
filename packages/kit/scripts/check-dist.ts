@@ -15,26 +15,19 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
+import { checkPublished, type PublishedManifest } from './published.ts';
 import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from './stylesheet.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems: string[] = [];
 
-const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {
-  exports: Record<string, unknown>;
-  files: string[];
-  publishConfig: { exports: Record<string, unknown> };
-};
+const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
   ['.', './examples', './styles.css'],
   'exports must hold exactly ".", "./examples" and "./styles.css"',
 );
-const { './examples': _examples, ...publishedExports } = manifest.exports;
-assert.deepEqual(manifest.publishConfig.exports, publishedExports, 'publishConfig.exports must be exports without "./examples"');
-for (const excluded of ['!dist/examples.js', '!dist/examples.d.ts', '!dist/generated/examples.d.ts', '!dist/components/**/*.examples.d.ts']) {
-  assert.ok(manifest.files.includes(excluded), `files must exclude ${excluded.slice(1)}: examples are development-only`);
-}
+problems.push(...checkPublished(manifest));
 
 const targets = [
   manifest.exports['./styles.css'],
