@@ -184,7 +184,7 @@ describe('what a row says in its Why column', () => {
     const { rows } = buildExtensionsView(input({ catalogue: actions }), NO_FILTER);
     expect(entriesOf(rows).map((row) => [row.offer, row.action])).toEqual([
       ['peer/note', 'shows information'],
-      ['peer/go', 'opens a view'],
+      ['peer/go', 'opens a view in the plugin\'s sidebar or as a tab; not offered on a page without one'],
       ['peer/sync', 'runs a command'],
       ['peer/ask', 'runs a command, asks first'],
       ['peer/wipe', 'runs a command, asks first (destructive)'],
