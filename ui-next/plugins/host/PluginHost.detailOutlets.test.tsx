@@ -11,7 +11,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { DetailPageV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
+import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -81,7 +81,7 @@ function view(key = 'first', context: Readonly<Record<string, string>> = scope, 
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: readonly unknown[] = []) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = []) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);

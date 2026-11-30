@@ -63,6 +63,14 @@ describe('the rows of the Extensions page', () => {
     ]);
   });
 
+  it('says when an extension shows only for what shows: one that is never shown says why and not when, and one that its contributor\'s limit can leave out says when it is not', () => {
+    const never = entry('owner/tabs', 'peer/never', 'over', 'Peer › Never is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time, and A, B and C come before it and apply wherever it does.', 'Never', 'kind equals x', { problem: 'It is not shown: it can show at most 3 of its offers there at a time, and A, B and C come before it and apply wherever it does.' });
+    const some = entry('owner/tabs', 'peer/some', 'active', '', 'Some', 'kind equals x and fewer than 3 of the offers of its plugin before it apply');
+    const { rows } = buildExtensionsView(input({ catalogue: catalogue({ points: [{ ...tabs, entries: [never, some] }] }) }), NO_FILTER);
+    expect(entryOf(rows, 'peer/never').why.full).not.toContain('Shows when');
+    expect(entryOf(rows, 'peer/some').why.first).toBe('Shows when kind equals x and fewer than 3 of the offers of its plugin before it apply');
+  });
+
   it('says what a point is, what it gives and reads, and who owns it and how its load came to be', () => {
     const view = buildExtensionsView(input({
       catalogue: everyState,
