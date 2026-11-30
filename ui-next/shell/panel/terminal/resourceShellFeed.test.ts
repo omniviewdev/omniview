@@ -51,6 +51,20 @@ describe('native resource shell feed', () => {
     expect(service.read).toHaveBeenCalledTimes(1); expect(service.close).toHaveBeenCalledTimes(1);
   });
 
+  it('sends no close after the host\'s final failed frame, which forgot the shell with it; a live shell is still closed', async () => {
+    const dead = transport(); const { feed, ready } = dead.open(); dead.attach(); await ready;
+    dead.frames[0].resolve({ state: 'failed', data: '' });
+    await vi.waitFor(() => {
+      expect(feed.getSnapshot().state).toBe('failed');
+    });
+    expect(dead.service.close).not.toHaveBeenCalled();
+    await feed.close(); expect(dead.service.close).not.toHaveBeenCalled();
+
+    const live = transport(); const opened = live.open(); live.attach(); await opened.ready;
+    await opened.feed.close();
+    expect(live.service.close).toHaveBeenCalledExactlyOnceWith('id', 'native-lease');
+  });
+
   it('preserves oversized paste order across bounded writes, with only one write in flight', async () => {
     const { service, open, attach } = transport(); const { feed, ready } = open(); attach(); await ready;
     const ack = Promise.withResolvers<undefined>();

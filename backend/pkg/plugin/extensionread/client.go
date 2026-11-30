@@ -94,10 +94,17 @@ func WithReplyLimit(ctx context.Context, maxBytes int) context.Context {
 	return context.WithValue(ctx, getLimitKey{}, min(maxBytes, maxGetReplyBytes))
 }
 
+// ReplyLimit reports the wire byte limit WithReplyLimit reserved for the exact resource Get that ctx makes. The
+// transport enforces it; a replacement transport in a test may enforce it the same way.
+func ReplyLimit(ctx context.Context) (int, bool) {
+	limit, ok := ctx.Value(getLimitKey{}).(int)
+	return limit, ok
+}
+
 type getLimitConn struct{ grpc.ClientConnInterface }
 
 func (c getLimitConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	if limit, ok := ctx.Value(getLimitKey{}).(int); ok && method == resourcepb.ResourceProvider_Call_FullMethodName {
+	if limit, ok := ReplyLimit(ctx); ok && method == resourcepb.ResourceProvider_Call_FullMethodName {
 		if req, isRequest := args.(*resourcepb.Request); isRequest && req.GetGet() != nil {
 			if limit <= 0 {
 				return status.Error(codes.ResourceExhausted, "No resource reply budget.")

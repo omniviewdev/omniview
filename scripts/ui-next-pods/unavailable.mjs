@@ -37,14 +37,14 @@ export function compareAvailability(printed) {
 }
 
 /**
- * The requests the page made that the host refused (status 400 or more), as readable lines, without the page's own cancellation. A 422 answered CANCELLED is a query the page cancelled itself when the
- * connection's readiness changed: Chromium's first load of the Pods page shows one in about one load of three on a healthy cluster with the plugin before #281 (the unchanged plugin, no unavailable group),
- * and the host's allow-list for failed requests (ui-next/plugins/e2e/seam.check.mjs) is explicit for the same reason. Anything else, the 422 of an admission the host refused among them, is a refusal.
+ * The requests the page made that the host refused (status 400 or more), as readable lines, without the page's own cancellation. A 422 answered CANCELLED to an `Enumerate` is a list query the page cancelled itself when the
+ * connection's readiness changed or it left the list: Chromium's first load of the Pods page shows one in about one load of three on a healthy cluster with the plugin before #281 (the unchanged plugin, no unavailable group),
+ * and the host's allow-list for failed requests (ui-next/plugins/e2e/seam.check.mjs) is explicit for the same reason. Anything else, the 422 of an admission the host refused and a cancelled answer to any other call among them, is a refusal.
  *   failures   { status, method, path, asked, answered } of each response of 400 or more
  */
 export function refusedRequests(failures) {
   return failures
-    .filter((failure) => !(failure.status === 422 && /CANCELLED/.test(failure.answered ?? '')))
+    .filter((failure) => !(failure.status === 422 && /CANCELLED/.test(failure.answered ?? '') && /resource\.ServiceWrapper\.Enumerate\b/.test(failure.asked ?? '')))
     .map((failure) => `${failure.method} ${failure.path} -> ${String(failure.status)}: asked ${failure.asked} | answered ${failure.answered}`);
 }
 
