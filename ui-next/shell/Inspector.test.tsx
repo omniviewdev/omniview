@@ -4,6 +4,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellInspector, ShellRegistration } from './registration';
 import { Shell } from './Shell';
+import { useActiveId, useTabIds } from './tabs/hooks';
 import { staticTabs } from './testing';
 
 // The right region (LH4b): the shell draws what a registration says is beside the page, and is plugin-agnostic, so the tests are too: an invented plugin and an invented page with one control that opens the region.
@@ -235,5 +236,104 @@ describe('the right region in a narrow window', () => {
     expect(resizes(removed)).toBe(after + 1);
     added.mockRestore();
     removed.mockRestore();
+  });
+});
+
+/** The product's host in miniature: it reads the tab on screen and registers that tab's region, so that a tab is shown and its registration arrives in one render, as the plugin host's do. */
+function renderTabs(inspectors: ReadonlyArray<ShellInspector | undefined>) {
+  const tabs = staticTabs([widgets, { title: 'Gadgets', icon: 'box', path: ['Acme', 'Gadgets'] }]);
+  function Host() {
+    const order = useTabIds(tabs);
+    const active = useActiveId(tabs);
+    const inspector = inspectors[active === null ? -1 : order.indexOf(active)];
+    return <Shell registration={{ ...frame, inspector }} tabs={tabs} renderPage={() => <button type="button">Inspect</button>} empty={null} />;
+  }
+
+  return { ...render(<Host />), tabs };
+}
+
+describe('the right region among tabs, windows and input methods', () => {
+  it('is another region in another tab, drawn from scratch: its content does not carry its state over', () => {
+    const view = renderTabs([detailsOf(<input aria-label="Note" />), detailsOf(<input aria-label="Note" />)]);
+    const first = region();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'typed in the first tab' } });
+    act(() => {
+      view.tabs.goto(2);
+    });
+
+    expect(region()).not.toBe(first);
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+  });
+
+  it('takes no focus when a tab is shown that already has a region, or that gets its region with the switch', () => {
+    const both = renderTabs([detailsOf(), detailsOf()]);
+    const strip = screen.getByRole('tab', { name: 'Widgets' });
+    act(() => {
+      strip.focus();
+    });
+    act(() => {
+      both.tabs.goto(2);
+    });
+    expect(region()).toBeInTheDocument();
+    expect(strip).toHaveFocus();
+    both.unmount();
+
+    const second = renderTabs([undefined, detailsOf()]);
+    const opener = inspect();
+    act(() => {
+      opener.focus();
+    });
+    act(() => {
+      second.tabs.goto(2);
+    });
+    expect(region()).toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('takes no focus when the window widens and draws a region that was there', () => {
+    resizeTo(1000);
+    renderShell({ inspector: detailsOf() });
+    act(() => {
+      inspect().focus();
+    });
+    resizeTo(1280);
+
+    expect(region()).toBeInTheDocument();
+    expect(inspect()).toHaveFocus();
+  });
+
+  it('takes no focus when its registration appears while the focus is outside the page', async () => {
+    const view = renderShell();
+    const strip = screen.getByRole('tab', { name: 'Widgets' });
+    act(() => {
+      strip.focus();
+    });
+    await view.show({ inspector: detailsOf() });
+
+    expect(region()).toBeInTheDocument();
+    expect(strip).toHaveFocus();
+  });
+
+  it('asks the owner of the tab that is shown when the window is narrow, as it asked the owner of the tab before', () => {
+    resizeTo(1000);
+    const [first, second] = [vi.fn(), vi.fn()];
+    const view = renderTabs([detailsOf(undefined, first), detailsOf(undefined, second)]);
+    expect(first).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      view.tabs.goto(2);
+    });
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an Escape that belongs to an input method: the one that confirms a composition says key code 229, or composing', () => {
+    const onClose = vi.fn();
+    renderShell({ inspector: detailsOf(undefined, onClose) });
+    const control = screen.getByRole('button', { name: 'Details control' });
+    fireEvent.keyDown(control, { key: 'Escape', keyCode: 229 });
+    fireEvent.keyDown(control, { key: 'Escape', isComposing: true });
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -27,6 +27,7 @@ import { TabsProvider } from './tabs/context';
 import { PageHost, type PageTab } from './tabs/PageHost';
 import { useTabChords } from './tabs/useTabChords';
 import { TopRow } from './TopRow';
+import { useInspectorOpening, useInspectorPage } from './useInspectorPage';
 import { useInspectorRoom } from './useInspectorRoom';
 import { useRegionKeys } from './useRegionKeys';
 
@@ -98,7 +99,9 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
   // The right region needs the window to be wide enough; when it is not, the owner is asked to close it (useInspectorRoom). Escape from inside it is that owner's close (useRegionKeys).
+  const page = useInspectorPage(tabs, pageKey);
   const room = useInspectorRoom(inspector);
+  const opens = useInspectorOpening(page, inspector !== undefined, room);
   const drawn = room ? inspector : undefined;
   useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store);
@@ -118,7 +121,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
                 scrolls from the keyboard. A pane scrolls nothing here: its own region is the stop. */}
             <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout === 'split' ? 'pane' : layout} prefix={prefix} panelId={panelId} />
           </main>
-          {drawn === undefined ? null : <Inspector inspector={drawn} />}
+          {drawn === undefined ? null : <Inspector key={page} inspector={drawn} opens={opens} />}
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
         <StatusBar platform={platform} />

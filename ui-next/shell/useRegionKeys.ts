@@ -51,7 +51,8 @@ function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
 }
 
 function onKeyDown(root: HTMLElement, event: KeyboardEvent): Ask | undefined {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+  // `keyCode` 229 is a key that belongs to an input method: Safari and WKWebView say `isComposing` false for the Escape that confirms a composition (the kit's menu reads it the same way), and that Escape is not a close.
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) {
     return undefined;
   }
 

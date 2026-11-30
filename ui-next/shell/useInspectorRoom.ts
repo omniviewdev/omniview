@@ -37,7 +37,7 @@ export function useInspectorRoom(inspector: ShellInspector | undefined): boolean
     if (refused) {
       ask();
     }
-  }, [refused]);
+  }, [refused, inspector]); // another registration while the window is narrow (another tab was shown) is asked too
 
   return room;
 }
