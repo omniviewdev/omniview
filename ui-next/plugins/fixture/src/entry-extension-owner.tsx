@@ -10,13 +10,14 @@ import { laneOf } from './lane';
 // contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
-type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
+type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[]; readonly zone?: string };
 
-// `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one.
+// `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one. `zone` is the one fact of the Overview's `where` section that the owner may not know: the second thing's zone is not
+// known, so its page gives the section no `zone` at all, which the contributor's card for it says, and the others' say their zone.
 const THINGS: readonly Thing[] = [
-  { name: 'alpha', uid: 'uid-alpha', manager: 'tools', used: 3, tags: ['on'] },
+  { name: 'alpha', uid: 'uid-alpha', manager: 'tools', used: 3, tags: ['on'], zone: 'eu' },
   { name: 'beta', uid: 'uid-beta', manager: 'other', used: 5, tags: [] },
-  { name: 'gamma', uid: 'uid-gamma', manager: 'tools', used: 7, tags: ['off'] },
+  { name: 'gamma', uid: 'uid-gamma', manager: 'tools', used: 7, tags: ['off'], zone: 'us' },
 ];
 
 const PLUGIN_NAME = 'Seam Extension Owner';
@@ -62,12 +63,13 @@ const thingsPage = {
     rowMenu: () => [{ kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined }],
     rowOutlet: (row) => ({ point: 'actions', context: factsOf(row) }),
     rowDetail: pageOf,
+    rowLabel: (row) => row.name,
   },
   usePage: useThings,
 } satisfies ListPageV1<Thing>;
 
-/** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, and `used` over a capacity for the utilization section. */
-function viewOf({ uid, manager, used, tags }: Thing): DetailView {
+/** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, `used` over a capacity for the utilization section, and `name` and, where it is known, `zone` for the section that may leave it out. */
+function viewOf({ name, uid, manager, used, tags, zone }: Thing): DetailView {
   const facts = { kind: 'Thing', manager, tags };
   return {
     extensionScopeKey: uid,
@@ -81,6 +83,7 @@ function viewOf({ uid, manager, used, tags }: Thing): DetailView {
         outlets: [
           { point: 'cpu', context: { used, capacity: 10 } },
           { point: 'legacy', context: { used, unit: 'GiB' } },
+          { point: 'where', context: { name, ...(zone === undefined ? {} : { zone }) } },
         ],
       },
       activity: { kind: 'custom', content: <Text tone="muted">Nothing happened lately.</Text> },
@@ -152,12 +155,17 @@ const TASKS: readonly Task[] = [
   { name: 'compile', manager: 'tools' },
   { name: 'deploy', manager: 'cluster' },
 ];
-/** The facts a task gives the owner's menu point, in a row and in the header of the list: a `Task` has no `tags`. */
+/** The key of a task's row as a list that keys its rows by a read has it: a hash, opaque to a person (`row:` and 64 hex), and not the name the row says (`rowLabel`). A check holds that a command's question and its result name the task and show no part of this. */
+const TASK_ROW_KEYS: Readonly<Record<string, string>> = {
+  compile: 'row:3c9a1f0e5b7d4a28c6e19d02f84b5a7731e0c9d4b6a82f15e7d03c4a96b1f8e2',
+  deploy: 'row:99af82bc5dc6cb92d21a77fb3acba267c959f829eb2831deb7e2e0735e438774',
+};
 /** What a task is, in the facts of its menus. A check changes it (`window.__fixtureTaskKind`) to take the commands out of a row's menu while one of them runs: a Task is what the contributor's commands are for. */
 const taskKind = { value: 'Task' };
 Reflect.set(window, '__fixtureTaskKind', (kind: string) => {
   taskKind.value = kind;
 });
+/** The facts a task gives the owner's menu point, in a row and in the header of the list: a `Task` has no `tags`. */
 const taskFacts = ({ manager }: Task) => ({ kind: taskKind.value, manager, tags: [] as readonly string[] });
 const TASK_COLUMNS: ReadonlyArray<DataTableColumn<Task>> = [
   { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Text>{row.name}</Text>, sortKey: (row) => row.name },
@@ -176,11 +184,12 @@ const tasksPage = {
     nouns: { one: 'Task', other: 'Tasks' },
     columns: TASK_COLUMNS,
     lines: 1,
-    getRowKey: (row) => row.name,
+    getRowKey: (row) => TASK_ROW_KEYS[row.name] ?? row.name,
     searchText: (row) => `${row.name} ${row.manager}`.toLowerCase(),
     commands: { menu: [{ id: 'export', label: 'Export tasks', onSelect: () => undefined }] },
     rowMenu: () => [{ kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined }],
     rowOutlet: (row) => ({ point: 'actions', context: taskFacts(row) }),
+    rowLabel: (row) => row.name,
   },
   usePage: useTasks,
 } satisfies ListPageV1<Task>;
@@ -196,7 +205,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   const { extensions, route } = context;
   const cardMenu = useMenu((key) => {
     const thing = THINGS.find((candidate) => candidate.name === key);
-    return thing === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(thing) }, thing.name, BOARD_ITEMS) ?? BOARD_ITEMS);
+    return thing === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(thing) }, thing.name, BOARD_ITEMS, thing.name) ?? BOARD_ITEMS);
   });
   return (
     <Stack gap={12}>

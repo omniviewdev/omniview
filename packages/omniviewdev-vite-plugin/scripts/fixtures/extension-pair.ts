@@ -60,7 +60,11 @@ export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/deta
 export const cpu = definePoint('${OWNER}', 'cpu', utilizationV1, {label: 'CPU', placement: 'overview-section', warmOnPage: 'overview'});
 export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}/legacy@1', { kind: 'section',
   fields: { used: 'number'${legacy === 'widened' ? ", unit: 'string'" : ''} }, schema: { label: 'string', value: 'string' } }), {
-  label: 'Legacy', placement: 'overview-section' });`;
+  label: 'Legacy', placement: 'overview-section' });
+// A section whose fact zone the owner does not always know: it leaves it out for a thing whose zone is not known, and its contributors are given it only when it is there.
+export const where = definePoint('${OWNER}', 'where', defineProtocol('${OWNER}/where@1', { kind: 'section',
+  fields: { name: 'string', zone: 'string' }, optional: ['zone'], schema: { label: 'string', value: 'string' } }), {
+  label: 'Where', placement: 'overview-section' });`;
 
 /**
  * Packs `@fixture/owner-points` at `version` into `<base>/node_modules`, with the packed runtime and React that the projects of `base` resolve, as an owner publishes its contract and an author installs it. A contributor and an
@@ -81,7 +85,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
     peerDependencies: { '@omniviewdev/runtime': JSON.parse(read(path.join(runtime, 'package.json'))).version },
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } });
   write(path.join(publisher, 'src/points.ts'), declarations(legacy));
-  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy } from './points.js';`);
+  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy, where } from './points.js';`);
   const program = ts.createProgram([path.join(publisher, 'src/index.ts')], { module: ts.ModuleKind.ESNext,
     rootDir: path.join(publisher, 'src'),
     moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022, declaration: true,
@@ -94,7 +98,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
 }
 
 export const peerDescriptor = `import { definePlugin, defineOffer, defineMenuOffer, defineViewOffer } from '${SDK}';
-import { cpu, details, legacy, terminal as menu, sidebar } from '${POINTS}';
+import { cpu, details, legacy, terminal as menu, sidebar, where } from '${POINTS}';
 const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}] as const;
 const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
 const note = defineMenuOffer(menu.protocol, {...opts, label:'Describe', action:{kind:'info'}});
@@ -102,10 +106,13 @@ const show = defineMenuOffer(menu.protocol, {...opts, label:'Open', action:{kind
 const showEdges = defineMenuOffer(menu.protocol, {requests:['manager'], targets:[{point:menu, when:[{field:'manager', equals:'other'}]}], label:'Show edges', action:{kind:'openView',point:details,offer:'detail'}});
 const fact = defineOffer(cpu.protocol, {label:'Used', requests:['used','capacity'], targets:[cpu]});
 const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], targets:[legacy]});
+const zone = defineOffer(where.protocol, {label:'Zone', requests:['name','zone'], targets:[where]});
 const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
 const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], requestRead:true});
 const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
 const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
+// The owner's tab point shows three offers of one contributor at a time: Broken, Edges and Gated come before this one wherever it applies, so it is never shown (until one of them is turned off).
+const spare = defineViewOffer(details.protocol, {label:'Spare', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
 const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
 const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
 // Three commands, for what the owner calls a Task: none of its other menu items is (their facts say Thing), so these are all a Task's menu holds. One succeeds, which a check can hold for as long as it likes and which reads its own backend, one fails, and one asks first, as a command with no way back does.
@@ -113,7 +120,7 @@ const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'k
 const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
 const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
 const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge}});`;
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare}});`;
 export const features = `import type plugin from './extension.js';
 import type {CommandContextV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
@@ -123,6 +130,8 @@ type Offers = typeof plugin.offers;
 export function note(input: OfferInput<Offers['note']>): OfferResult<Offers['note']> { return {text:\`\${input.manager ?? 'N/A'} (\${build})\`}; }
 export function fact(input: OfferInput<Offers['fact']>, signal: AbortSignal) { return {label:'Used',value:\`\${format(input.used)} (\${build})\`}; }
 export function stale(input: OfferInput<Offers['stale']>) { return {label:'Legacy',value:format(input.used)}; }
+// The zone is a fact the owner may not know: the card says so when the key is not there, which it tells from an empty zone, so that a fact that is not known is never a fact that is empty.
+export function zone(input: OfferInput<Offers['zone']>): OfferResult<Offers['zone']> { return {label:'Zone',value:\`\${Object.hasOwn(input, 'zone') ? String(input.zone) : 'not known'} (\${build})\`}; }
 // A check holds this command for as long as it likes: it runs while the promise the check puts in \`__commandGate\` is pending (with none it goes on at once), and says that the host gave up when it did.
 export async function probe(input: OfferInput<Offers['probe']>, context: CommandContextV1): OfferResult<Offers['probe']> {
   const run = Number(Reflect.get(globalThis, '__commandSeen') ?? 0) + 1;
@@ -160,12 +169,13 @@ function Ready() {
 function Detail({input,related}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {related.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
+function Spare({input}: ViewProps<Offers['spare']>) { return <p>Spare {(input.tags ?? []).join(' ')}</p>; }
 function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 function LoadedTool({input}: ViewProps<Offers['loaded-tool']>) { return <h2>Loaded tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 export { Tools as 'tools-view', Detail as detail, Broken as broken };
-export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool' };`;
-export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy } from '${POINTS}';
-export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy]});`;
+export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool', Spare as spare };`;
+export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy, where } from '${POINTS}';
+export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy, where]});`;
 
 /** A buildable ui project of the plugin `installed`, with the contract and the runtime that `packOwnerContract` installed under `base`. */
 function project(base: string, installed: string, descriptor: string): string {

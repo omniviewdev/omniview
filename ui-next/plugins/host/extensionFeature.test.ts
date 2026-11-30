@@ -403,3 +403,39 @@ describe('what the contributor’s function did, said of its offer', () => {
     h.a.dispose();
   });
 });
+
+describe('a section whose owner may not know one of its facts', () => {
+  const zoned = { kind: 'section', protocol: 'owner/zoned@1', fields: { name: 'string', zone: 'string' }, optional: ['zone'], schema: { label: 'string', value: 'string' } };
+  const where = { ...zoned, id: 'where', label: 'Where', placement: 'overview-section', contract: { package: '@unit/points', version: '1.0.0', export: 'where' } };
+  const cards = [{ ...zoned, id: 'zone', label: 'Zone', requests: ['name', 'zone'] }, { ...zoned, id: 'eu', label: 'In eu', requests: ['zone'] }];
+  const links = [{ offer: 'zone', target: 'owner/where' }, { offer: 'eu', target: 'owner/where', when: [{ field: 'zone', equals: 'eu' }] }];
+  const zoneOwner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [where], offers: [], bindings: [] }) };
+  const zonePeer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: cards, bindings: links }) };
+  const zoneCode = `System.register([], function (publish) { return { execute: function () {
+  const identity = {}; publish({ eu: (input, signal) => __roleInvocation('eu', input, signal, identity), zone: (input, signal) => __roleInvocation('zone', input, signal, identity) });
+} }; });`;
+
+  /** What the owner's section lists for the facts it gives, what each listed card is handed, and what its code answers when it is told what it was handed. */
+  async function placed(context: Readonly<Record<string, unknown>>) {
+    native.mockImplementation(() => response(zoneCode));
+    invoke.mockImplementation((name, input) => ({ label: name, value: Object.hasOwn(input, 'zone') ? String(input.zone) : 'not known' }));
+    const a = new ExtensionAuthority();
+    await a.replaceSources([zonePeer, zoneOwner]);
+    const placement = a.setPlacement({}, { owner: 'owner', point: 'owner/where', visible: true, ready: true, placement: 'overview-section', visit: {}, connection: 'private', scopeKey: 'opaque', subject: 'object', context })!;
+    const listed = a.eligible(placement);
+    const demands = listed.map(row => a.beginDemand(placement, row));
+    const answers = await Promise.all(demands.map(async demand => demand && evaluateExtensionFeature(a, demand)));
+    a.dispose();
+    return { listed: listed.map(row => row.declaration.id), handed: demands.map(demand => demand?.input), answers };
+  }
+
+  it('hands a card the fact where the owner knows it and no key at all where it does not: the code tells the two apart, and a test of the fact does not hold where it is not known', async () => {
+    expect(await placed({ name: 'wheel', zone: 'eu' })).toEqual({ listed: ['eu', 'zone'], handed: [{ zone: 'eu' }, { name: 'wheel', zone: 'eu' }], answers: [{ label: 'eu', value: 'eu' }, { label: 'zone', value: 'eu' }] });
+    expect(await placed({ name: 'wheel' })).toEqual({ listed: ['zone'], handed: [{ name: 'wheel' }], answers: [{ label: 'zone', value: 'not known' }] });
+  });
+
+  it('never runs the code of a card that was not handed every fact the owner always knows, nor one for a fact that is there and is no string: neither is an unknown fact', async () => {
+    expect(await placed({ zone: 'eu' })).toEqual({ listed: ['eu', 'zone'], handed: [{ zone: 'eu' }, undefined], answers: [{ label: 'eu', value: 'eu' }, undefined] });
+    expect(await placed({ name: 'wheel', zone: undefined })).toEqual({ listed: ['zone'], handed: [undefined], answers: [undefined] });
+  });
+});

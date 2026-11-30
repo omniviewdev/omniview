@@ -187,7 +187,7 @@ describe('what a limit left out', () => {
     await a.replaceSources([owner, crowd('crowd', Array.from({ length: 34 }, (_, i) => `x${String(i).padStart(2, '0')}`))]);
     const entries = entriesOf(a);
     expect(entries.slice(0, 3).map(e => e.state)).toEqual(['active', 'active', 'active']);
-    expect(entries.slice(3, 32).every(e => e.state === 'over' && e.sentence === 'crowd › Detail is not shown in Owner › Detail tabs: crowd can show at most 3 of its offers there at a time.')).toBe(true);
+    expect(entries.slice(3, 32).every(e => e.state === 'over' && e.sentence === 'crowd › Detail is not shown in Owner › Detail tabs: crowd can show at most 3 of its offers there at a time, and Detail (x00), Detail (x01) and Detail (x02) come before it and apply wherever it does.')).toBe(true);
     expect(entries.slice(32).map(e => [e.offer, e.state, e.sentence])).toEqual([
       ['crowd/x32', 'over', 'crowd › Detail is not looked at in Owner › Detail tabs: crowd offers more than 32 there, and only the first 32 count.'],
       ['crowd/x33', 'over', 'crowd › Detail is not looked at in Owner › Detail tabs: crowd offers more than 32 there, and only the first 32 count.'],
@@ -195,13 +195,53 @@ describe('what a limit left out', () => {
     a.dispose();
   });
 
-  it('records the offers with no condition past a contributor’s limit as never shown, and none that a condition could still bring in', async () => {
+  it('records an offer as never shown when as many offers of its contributor as the limit come before it and apply wherever it does, whatever its own condition, and names those', async () => {
     const ids = ['a1', 'a2', 'a3', 'a4', 'c1', 'c2'];
     const mixed = source('peer', [], ids.map(id => ({ ...kind, id })), ids.map(id => ({ target: point, offer: id, ...(id.startsWith('c') ? { when: [{ field: 'kind', equals: 'x' }] } : {}) })), { name: 'Peer' });
     const a = new ExtensionAuthority();
     await a.replaceSources([owner, mixed]);
-    expect(states(entriesOf(a))).toEqual([['peer/a1', 'active'], ['peer/a2', 'active'], ['peer/a3', 'active'], ['peer/a4', 'over'], ['peer/c1', 'active'], ['peer/c2', 'active']]);
-    expect(entriesOf(a)[3].sentence).toBe('Peer › Detail is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time.');
+    expect(states(entriesOf(a))).toEqual([['peer/a1', 'active'], ['peer/a2', 'active'], ['peer/a3', 'active'], ['peer/a4', 'over'], ['peer/c1', 'over'], ['peer/c2', 'over']]);
+    expect(entriesOf(a)[4].sentence).toBe('Peer › Detail is not shown in Owner › Detail tabs: Peer can show at most 3 of its offers there at a time, and Detail (a1), Detail (a2) and Detail (a3) come before it and apply wherever it does.');
+    expect(entriesOf(a)[4]).toMatchObject({ when: 'kind equals x', brief: { problem: expect.stringContaining('at most 3 of its offers') as string } });
+    a.dispose();
+  });
+
+  it('says when an offer shows that only some places leave out, because the offers before it hold only where their conditions do, and calls none over that cannot be crowded', async () => {
+    const x = [{ field: 'kind', equals: 'x' }];
+    const ids = ['a1', 'a2', 'a3', 'd1', 'e1'];
+    const gated = source('peer', [], ids.map(id => ({ ...kind, id })), ids.map(id => ({ target: point, offer: id, ...(id.startsWith('a') ? { when: x } : id === 'e1' ? { when: [{ field: 'kind', equals: 'y' }] } : {}) })), { name: 'Peer' });
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, gated]);
+    expect(entriesOf(a).map(e => [e.offer, e.state, e.when])).toEqual([
+      ['peer/a1', 'active', 'kind equals x'], ['peer/a2', 'active', 'kind equals x'], ['peer/a3', 'active', 'kind equals x'],
+      ['peer/d1', 'active', 'fewer than 3 of the offers of its plugin before it apply'], // Where the three before it hold, the limit leaves it out.
+      ['peer/e1', 'active', 'kind equals y'], // A thing of another kind than the three before it: they never hold where it does.
+    ]);
+    a.dispose();
+  });
+
+  it('is true to the placement in every place: no offer it calls over is ever shown, and no offer it says nothing of the limit for is left out where its own condition holds', async () => {
+    // One contributor's offers in host order, with tests of two facts, and places that differ in both. The catalogue is made for no one place, so what it says of an offer must hold for all of them.
+    const tests: ReadonlyArray<Readonly<Record<string, string>>> = [{}, { kind: 'x' }, { kind: 'x', tag: 'a' }, { kind: 'y' }, { tag: 'a' }, { kind: 'x', tag: 'a' }, { kind: 'y', tag: 'b' }, { tag: 'a', kind: 'x' }, {}];
+    const ids = tests.map((_, i) => `p${String(i)}`);
+    const both = { ...offer, requests: ['kind', 'tag'] } as const satisfies ExtensionOffer;
+    const mixed = source('peer', [], ids.map(id => ({ ...both, id })), ids.map((id, i) => ({ target: point, offer: id, ...(Object.keys(tests[i]).length === 0 ? {} : { when: Object.entries(tests[i]).map(([field, equals]) => ({ field, equals })) }) })), { name: 'Peer' });
+    const a = new ExtensionAuthority();
+    await a.replaceSources([owner, mixed]);
+    const places = ['x', 'y', 'z'].flatMap(kind => [undefined, 'a', 'b'].map((tag): Readonly<Record<string, string>> => ({ kind, ...(tag === undefined ? {} : { tag }) })));
+    const shown = places.map(context => new Set(a.eligible(a.setPlacement({}, outlet({ context }))!).map(binding => binding.offer)));
+    const entries = entriesOf(a);
+    for (const [i, entry] of entries.entries()) {
+      const holds = places.map(context => Object.entries(tests[i]).every(([field, value]) => context[field] === value));
+      if (entry.state === 'over') {
+        expect(shown.some(here => here.has(entry.offer)), `${entry.offer} is called over, and is shown`).toBe(false);
+      } else if (entry.when?.includes('fewer than') !== true) {
+        expect(places.some((_, p) => holds[p] && !shown[p].has(entry.offer)), `${entry.offer} is left out where its condition holds, and the catalogue says nothing of the limit`).toBe(false);
+      }
+    }
+
+    // The table is not vacuous: it has offers of each of the three kinds.
+    expect(entries.map(e => e.state === 'over' ? 'over' : e.when?.includes('fewer than') === true ? 'some' : 'plain')).toEqual(['plain', 'plain', 'plain', 'plain', 'some', 'over', 'plain', 'over', 'some']);
     a.dispose();
   });
 

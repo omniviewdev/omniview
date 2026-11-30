@@ -168,7 +168,7 @@ function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts): Why {
   const failure = record?.failure === undefined ? '' : `failed at ${record.failure.stage}, ${clock(record.failure.at)}`;
   const ran = [times, asked].filter((part) => part !== '').join(' · ');
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
-  const when = entry.when === undefined ? '' : `Shows when ${entry.when}`;
+  const when = entry.when === undefined || entry.state === 'over' ? '' : `Shows when ${entry.when}`;
   const [problem, remedy] = entry.brief === undefined ? [entry.sentence, ''] : [entry.brief.problem, entry.brief.remedy ?? ''];
   const [first, second] = entry.sentence === '' ? (when === '' ? [ran, load] : [when, details]) : [problem, remedy === '' ? details : remedy];
   return { first, second, full: [entry.sentence, when, details].filter((part) => part !== '').join(' · ') };

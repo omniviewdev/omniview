@@ -190,6 +190,11 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter for new members, as for `rowOutlet`: a host that predates them admits a bundle that has them and offers a row no item that opens a tab, never a wrong one. The host that ships them refuses a `rowDetail` that is not a function
 // and `tabPoints` that is not a list of point IDs by name.
 //
+// What a contributed command says it was chosen for (EX13) is minor, on the terms of `rowOutlet`: `ListPageDefinition` gains ONE NEW optional member, `rowLabel` (what a person calls a row), and the `menu` of a custom page's `extensions` ONE NEW optional argument, `about` (what a person calls the card or row it is for). A detail, an
+// overview and a list page need none: the host says the page's own heading or title. (1) Nothing that exists is removed, renamed or given another meaning: a list without `rowLabel`, and a call of `menu` without `about`, are as they were, except that the key of a scope, which the question and the result of a command used to
+// say, is no longer said for it is no name (a command chosen in a row of such a list says no row). (2) Every bundle written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter for new members, as for `rowOutlet`: a host that predates them admits a bundle that has them and says the key, as it
+// did. The host that ships them refuses a `rowLabel` that is not a function by name.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -440,10 +445,12 @@ export type CustomPageContextV1 = ContextV1 & {
    * page's own items. It answers those items and, after one separator, what contributors offer for the point whose conditions the facts meet, in the host's order and within its caps (three of one contributor, twelve in all), as a source that closes the open menu when an item it offers goes away; or the page's
    * own items, the same array, when nothing is offered, the outlet is not one of this plugin's menu points, or the page is not the one on screen in a connection that is connected (a page read in no connection needs none). Pass `[]` to get the items to add alone, for `extendMenu`. A call that is no menu's
    * opening harms no menu that is open and makes a lease that nothing shows, which the next call drops. A choice is checked again when it is made, and a stale item does nothing; a menu that is shown ends the one before. WHAT IS OFFERED: information on every page; an item that opens a view only where the page
-   * has the plugin's sidebar to open it in, which is a page read in a connection, so a page read in no connection (a landing) is offered information alone. Absent on a host that predates it: a plugin tests for it.
+   * has the plugin's sidebar to open it in, which is a page read in a connection, so a page read in no connection (a landing) is offered information alone. A command chosen in the menu says what it was chosen for, in its question and in its result: `about` (the fourth argument, optional, text of at most 256 characters, which the host
+   * says through its text gate in one line of at most 80) is the name of the card or the row the menu is of, and where the page gives none (or gives what is not text of at most 256 characters, which is its error and is said once in the console) it is the page's own `title`; text that is nothing once cleaned is a name that says nothing, not an omission: no
+   * subject is said and the title is not put in its place. The key (`scopeKey`) is never said, for it is an identity and no name. Absent on a host that predates it: a plugin tests for it.
    */
   readonly extensions?: {
-    readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+    readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
   } | undefined;
 };
 

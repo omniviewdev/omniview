@@ -62,7 +62,7 @@ function pairs(fields: ExtensionFields) {
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   // The decoder permits an omitted definition only for the SDK publication and forbids overriding its fields or result.
   const fields = definition.fields ?? utilizationV1.fields;
-  const optional = definition.kind === 'section' ? [] : [...definition.optional ?? []].sort();
+  const optional = [...definition.optional ?? []].sort();
   const schema = definition.kind === 'section' ? pairs(definition.schema ?? utilizationV1.schema) : null;
   const read = definition.kind === 'view' && definition.read ? [definition.read.id, pairs(definition.read.row)] : null;
   return { key: JSON.stringify([definition.protocol, definition.kind, pairs(fields), optional, schema, read]), fields, optional };

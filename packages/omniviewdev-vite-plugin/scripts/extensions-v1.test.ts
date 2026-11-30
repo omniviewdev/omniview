@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -28,10 +28,11 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   await compile(root);
   assert.deepEqual(files(root), ['entry.js', 'extensions.v1.json']);
   const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
-  assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy'].map(name => ({ package: POINTS, version, export: name })));
+  assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy', 'where'].map(name => ({ package: POINTS, version, export: name })));
   assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', warmOnPage:'overview', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
   assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
+  assert.deepEqual(records[5], { id:'where', label:'Where', placement:'overview-section', kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'}, contract:records[5].contract }); // A section may leave a fact out, as a tab and a menu may.
   assert.deepEqual([records[3].fields, records[3].optional], [{ capabilities:'list' }, ['capabilities']]); // A sidebar may publish a list fact, and the tab and the menu carry one too.
   assert.equal(records[1].fields.tags, 'list');
   assert.deepEqual(offers, []); assert.deepEqual(bindings, []);
@@ -45,15 +46,19 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 14);
+  assert.equal(data.offers.length, 16);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
-  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['gated-tab', 'gated-tool', 'loaded-tool'].includes(binding.offer)), [
+  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['gated-tab', 'gated-tool', 'loaded-tool', 'spare'].includes(binding.offer)), [
     {offer:'gated-tab',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
     {offer:'gated-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'tier=one'}]},
     {offer:'loaded-tool',target:`${OWNER}/sidebar`,when:[{field:'capabilities',includes:'loaded'}]},
+    {offer:'spare',target:`${OWNER}/tabs`,when:[{field:'tags',includes:'on'}]},
   ]);
+  // The card of the owner's section whose zone it may not know requests it with the fact it always knows, and the offer carries the same definition as the point, optional facts included.
+  assert.deepEqual(data.offers.find((offer: { id: string }) => offer.id === 'zone'), { id:'zone', label:'Zone', requests:['name','zone'], kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'} });
+  assert.deepEqual(data.bindings.find((binding: { offer: string }) => binding.offer === 'zone'), {offer:'zone',target:`${OWNER}/where`});
   // A command is a feature export, with the confirmation it declares in the manifest's own words; one with no confirmation has none.
   const commands = Object.fromEntries(data.offers.filter((offer: { action?: { kind: string } }) => offer.action?.kind === 'command').map((offer: { id: string; action: unknown }) => [offer.id, offer.action]));
   assert.deepEqual(commands, {
@@ -65,6 +70,45 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
+
+test('a contributor project with no package.json that pins its contract says which file to write and what it must hold, and is not a bare ENOENT', async () => {
+  const root = peerProject(base);
+  rmSync(path.join(root, 'package.json'));
+  await assert.rejects(compile(root), (error: Error) => {
+    assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: expected .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project, to exist and to list ${POINTS} in "dependencies" at the exact version that is installed`));
+    assert.doesNotMatch(error.message, /ENOENT/);
+    return true;
+  });
+});
+
+// A file that is there and cannot be used is not "missing": the sentence says the file and what it must hold, as for a missing one, and gives the reason that the file gave (a syntax error with its place, a refusal of the system), so that its author is not told to write what exists.
+for (const [what, spoil] of [
+  ['a trailing comma', (file: string) => write(file, read(file).replace(/}$/, ',}'))],
+  ['a directory in its place', (file: string) => {
+    rmSync(file);
+    mkdirSync(file);
+  }],
+] as const) {
+  test(`a contributor project whose package.json cannot be used (${what}) says the file, what it must hold and the reason the file gave, and not that the file is missing`, async () => {
+    const root = peerProject(base);
+    const file = path.join(root, 'package.json');
+    spoil(file);
+    let reason = '';
+    try {
+      JSON.parse(read(file));
+    } catch (error) {
+      reason = (error as Error).message;
+    }
+
+    assert.notEqual(reason, '', 'the file must give a reason');
+    await assert.rejects(compile(root), (error: Error) => {
+      assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: could not read .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project \\(`));
+      assert.ok(error.message.includes(`(${reason}), which must be valid JSON that lists ${POINTS} in "dependencies" at the exact version that is installed`), `the sentence gives the file's own reason (${reason}): ${error.message}`);
+      assert.doesNotMatch(error.message, /to exist/);
+      return true;
+    });
+  });
+}
 
 test('failed role build leaves old assets intact; successful role and page removal retire stale files', async () => {
   const root = peerProject(base);

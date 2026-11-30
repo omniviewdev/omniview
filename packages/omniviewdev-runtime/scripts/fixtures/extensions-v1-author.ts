@@ -34,8 +34,13 @@ const taggedSection = definePoint('owner', 'tagged', tagged, { placement: 'overv
 const tagActions = definePoint('owner', 'tag-actions', defineProtocol('owner/tag-actions@1', { kind: 'menu', fields: { tags: 'list' } }), {
   placement: 'context-menu', label: 'Tag actions',
 });
+// Facts a section may leave out, as a tab and a menu may: the owner omits one that it does not know, and an offer is given it only when it is there.
+const measured = defineProtocol('owner/measured@1', {
+  kind: 'section', fields: { name: 'string', node: 'string', restarts: 'number' }, optional: ['node', 'restarts'], schema: { label: 'string', value: 'string' },
+});
+const measuredSection = definePoint('owner', 'measured', measured, { placement: 'overview-section', label: 'Measured' });
 
-definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, privateSection, labelled, capable, taggedSection, tagActions] });
+definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, privateSection, labelled, capable, taggedSection, tagActions, measuredSection] });
 const tool = defineViewOffer(sidebar.protocol, { label: 'Open tool', requests: [], targets: [sidebar] });
 const inspected = defineViewOffer(tabs.protocol, {
   label: 'Inspect', requests: ['count'], targets: [{ point: tabs, when: [{ field: 'count', equals: 0 }] }],
@@ -63,6 +68,8 @@ const gatedCard = defineOffer(tagged, { label: 'Gated card', requests: ['tags'],
 const gatedAction = defineMenuOffer(tagActions.protocol, { label: 'Gated action', requests: ['tags'], action: { kind: 'info' }, targets: [{ point: tagActions, when: [onTag] }] });
 const idle = defineOffer(section.protocol, { label: 'Idle', requests: ['used'], targets: [{ point: section, when: [{ field: 'used', equals: 0 }] }] });
 const gated = definePlugin({ id: 'gated', offers: { gatedTab, gatedTool, gatedCard, gatedAction, idle } });
+const nodeCard = defineOffer(measured, { label: 'Node', requests: ['name', 'node'], targets: [{ point: measuredSection, when: [{ field: 'node', equals: 'n1' }] }] });
+const measuring = definePlugin({ id: 'measure', offers: { node: nodeCard } });
 
 // Identity, projections and result props must survive all the way through the default descriptor.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -89,12 +96,15 @@ export type ContractChecks = [
   Assert<Same<Extract<ViewProps<Peer['related']>['related'], { state: 'ready' }>['rows'][number], { readonly name: string; readonly weight: number }>>,
   Assert<Same<Shape<PointContext<typeof labelled>>, { readonly kind: string; readonly tags?: readonly string[] }>>,
   Assert<Same<Shape<SidebarFacts<typeof capable>>, { readonly capabilities: readonly string[] }>>,
+  Assert<Same<Shape<PointContext<typeof measuredSection>>, { readonly name: string; readonly node?: string; readonly restarts?: number }>>,
+  Assert<Same<OfferInput<typeof measuring.offers.node>, { readonly name?: string; readonly node?: string }>>,
   Assert<Same<OfferInput<typeof gated.offers.gatedTab>, { readonly tags?: readonly string[] }>>,
   Assert<Same<ViewProps<typeof gated.offers.gatedTool>['input'], { readonly capabilities?: readonly string[] }>>,
 ];
 
 export const factFeature = (input: OfferInput<Peer['usage']>): OfferResult<Peer['usage']> => ({ label: 'Used', value: String(input.used ?? 'Unavailable') });
 export const infoFeature = (input: OfferInput<Peer['info']>): OfferResult<Peer['info']> => ({ text: input.kind ?? 'Unknown' });
+export const nodeFeature = (input: OfferInput<typeof measuring.offers.node>): OfferResult<typeof measuring.offers.node> => ({ label: 'Node', value: input.node ?? 'Not scheduled' });
 export const runCommand = async (input: OfferInput<Peer['run']>, context: CommandContextV1): OfferResult<Peer['run']> => {
   context.openPage('settings', { kind: input.kind ?? '' });
   await context.copyText(input.kind ?? '');
@@ -116,6 +126,12 @@ tabOutlet(labelled, { kind: 'Job', tags: ['on'] });
 tabOutlet(labelled, { kind: 'Job' });
 menuOutlet(tagActions, { tags: [] });
 outlet(taggedSection, { tags: ['on', 'off'] });
+outlet(measuredSection, { name: 'pod' });
+outlet(measuredSection, { name: 'pod', node: 'n1', restarts: 0 });
+// @ts-expect-error A required fact of a section must be present, as of a tab.
+outlet(measuredSection, { node: 'n1' });
+// @ts-expect-error A fact that a section may leave out has its declared type when it is there.
+outlet(measuredSection, { name: 'pod', restarts: '0' });
 // @ts-expect-error A menu cannot fill a tab strip.
 tabOutlet(menu, ownerValues);
 // @ts-expect-error A sidebar takes no live outlet or context.
@@ -156,6 +172,10 @@ defineProtocol('owner/schema@1', { kind: 'section', fields: {}, schema: extraSch
 defineProtocol('owner/option@1', { kind: 'view', fields: { kind: 'string' }, optional: ['count'] });
 // @ts-expect-error A key cannot be optional twice.
 defineProtocol('owner/repeated@1', { kind: 'menu', fields: { name: 'string' }, optional: ['name', 'name'] });
+// @ts-expect-error Optional keys of a section must be declared fields.
+defineProtocol('owner/section-option@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' }, optional: ['node'] });
+// @ts-expect-error A key of a section cannot be optional twice.
+defineProtocol('owner/section-repeated@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' }, optional: ['name', 'name'] });
 // @ts-expect-error Menus have one placement.
 definePoint('owner', 'wrong-place', menu.protocol, { placement: 'detail-tab', label: 'Tabs' });
 definePoint('owner', 'fact-sidebar', tabs.protocol, { placement: 'sidebar', label: 'Tools' });
@@ -230,6 +250,8 @@ definePlugin(extraPlugin);
 
 // @ts-expect-error A feature must accept every granted subset, not a required field.
 export const tooNarrow: typeof infoFeature = (input: { kind: string }) => ({ text: input.kind });
+// @ts-expect-error A feature must accept the absence of a fact that its section may leave out.
+export const needsNode: typeof nodeFeature = (input: { node: string }) => ({ label: 'Node', value: input.node });
 // @ts-expect-error A read-free Body has no related prop at all.
 export const leakedRead = (props: ViewProps<typeof withoutRead>) => props.related;
 // @ts-expect-error A Body cannot take credentials or require a requested scalar.

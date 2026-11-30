@@ -1,6 +1,6 @@
 import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent, DetailView } from './detailDefinition';
-import { nameOf, type RouteParams } from './detailIdentity';
+import { headingOf, nameOf, type RouteParams } from './detailIdentity';
 
 // The detail page as a function of its definition, its route and its source: the decisions, in plain data, with no framework. The page draws them (`DetailPage.tsx`); the tests read them.
 
@@ -99,7 +99,7 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
   const facts = view?.facts !== undefined && view.facts.length > 0 ? view.facts : view?.state === undefined ? [{ text: definition.kind }] : [];
   return {
     name,
-    heading: subject(name, definition.kind),
+    heading: headingOf(definition, params),
     state: view === undefined ? (source.state.kind === 'loading' || source.state.kind === 'ready' ? LOADING_STATE : undefined) : view.state,
     facts,
     commands: view?.commands,

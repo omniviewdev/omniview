@@ -11,7 +11,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { DetailPageV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
+import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -81,7 +81,7 @@ function view(key = 'first', context: Readonly<Record<string, string>> = scope, 
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = []) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
@@ -104,7 +104,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   // The page's hook runs in the window, so it can hand the test the window's own notices.
   const usePage = () => {
     notices = useNotices().store;
-    return { scope: [], source: useSyncExternalStore(subscribe, () => source) };
+    return { scope: lane, source: useSyncExternalStore(subscribe, () => source) };
   };
 
   const page: DetailPageV1 = { kind: 'detail', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
@@ -685,13 +685,13 @@ const commandCode = `System.register([],function(ex){return {execute:function(){
 }};});`;
 const command = vi.fn<(name: string, input: Readonly<Record<string, unknown>>, context: { readonly signal: AbortSignal }) => unknown>();
 
-async function mountCommander() {
+async function mountCommander(kind: 'detail' | 'overview' = 'detail') {
   vi.stubGlobal('__command', command);
   command.mockReset().mockReturnValue({ ok: true });
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
     return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
   });
-  const mounted = await mount();
+  const mounted = await mount(kind === 'overview' ? view('connection', scope, true) : view(), kind, peer, kind === 'overview' ? [{ label: 'Connection', icon: 'server', text: 'West cluster', role: 'connection' }] : []);
   readAsset.mockImplementation((id: string, _generation: string, role: string) => assetRead(role === 'features' ? (id === 'cmd' ? commandCode : features) : views));
   await act(async () => {
     await mounted.authority.replaceSources([peer, commander, owner]);
@@ -731,7 +731,7 @@ it('runs a command chosen in the owner\'s header menu: the item says that it run
   await act(async () => {
     gate.resolve({ ok: true, message: 'Ran with enabled' });
   });
-  expect(told(notices())).toEqual([['cmd', 'Run it · first', 'Ran with enabled', 'info']]);
+  expect(told(notices())).toEqual([['cmd', 'Run it · wheel', 'Ran with enabled', 'info']]);
   await user.click(trigger());
   expect(item('Run it')).not.toHaveAttribute('aria-disabled');
 });
@@ -742,7 +742,8 @@ it('asks first, in the host\'s own dialog, for a command that declares a questio
   await user.click(trigger());
   await user.click(item('Wipe it'));
   const dialog = await screen.findByRole('dialog', { name: 'Wipe the cache', description: 'Everything it holds is lost.' });
-  expect(within(dialog).getByText('From cmd · first')).toBeVisible();
+  expect(within(dialog).getByText('From cmd · wheel')).toBeVisible(); // The object's name, which is the page's own title: the key of its scope is never said.
+  expect(dialog.textContent).not.toContain('first');
   expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(within(dialog).getByRole('button', { name: 'Wipe' })).toHaveAttribute('data-ov-tone', 'danger');
   expect(command).not.toHaveBeenCalled();
@@ -755,7 +756,7 @@ it('asks first, in the host\'s own dialog, for a command that declares a questio
   await user.click(item('Wipe it'));
   await user.click(within(await screen.findByRole('dialog', { name: 'Wipe the cache' })).getByRole('button', { name: 'Wipe' }));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Wipe it · first', 'Wipe it finished.', 'info']]);
+    expect(told(notices())).toEqual([['cmd', 'Wipe it · wheel', 'Wipe it finished.', 'info']]);
   });
   expect(command.mock.calls.map(([name]) => name)).toEqual(['wipe']);
 });
@@ -768,9 +769,19 @@ it('tells a command that failed as an error, with its reason, and records it aga
   await user.click(trigger());
   await user.click(item('Fail it'));
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Fail it · first', 'The cache is locked.', 'error']]);
+    expect(told(notices())).toEqual([['cmd', 'Fail it · wheel', 'The cache is locked.', 'error']]);
   });
   expect([...authority.diagnostics.getSnapshot().records.values()].flatMap(record => record.failure ? [record.failure.sentence] : [])).toEqual(['cmd › Fail it failed in owner › Item actions: The cache is locked.']);
+});
+
+it('names what a command chosen in the header menu of an overview page is for by the page\'s own heading, the name of its connection, the key of its scope never being a name', async () => {
+  const { notices } = await mountCommander('overview');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More actions for West cluster' }));
+  await user.click(item('Run it'));
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Run it · West cluster', 'Run it finished.', 'info']]);
+  });
 });
 
 it('tells nothing of a started command whose contributor was withdrawn: its signal is aborted and what it answers is dropped', async () => {
@@ -817,7 +828,7 @@ it.each([
   await act(async () => {
     gate.resolve({ ok: true, message: 'Done anyway' });
   });
-  expect(told(mounted.notices())).toEqual([['cmd', 'Run it · first', 'Done anyway', 'info']]);
+  expect(told(mounted.notices())).toEqual([['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
 });
 
 it('does not run a command whose contributor was withdrawn after the menu listed it', async () => {

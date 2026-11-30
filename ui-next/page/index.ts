@@ -20,5 +20,5 @@ export type {
   DetailTagsSection,
   DetailView,
 } from './detailDefinition';
-export { facetsOf, nameOf, titleOf } from './detailIdentity';
+export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 export type { RouteParams } from './detailIdentity';

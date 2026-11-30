@@ -3,6 +3,7 @@ import {
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
+import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
@@ -1274,11 +1275,12 @@ export class ExtensionAuthority {
     return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
   }
 
-  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief): CatalogueEntry {
+  #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief, limited?: string): CatalogueEntry {
     const { version } = peer.source.row;
     const declared = peer.edge.offer;
     const action = actionOf(declared);
-    const when = whenOf(peer.edge.edge.when);
+    // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
+    const when = [whenOf(peer.edge.edge.when), limited ?? ''].filter(part => part !== '').join(' and ');
     return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
   }
 
@@ -1358,7 +1360,7 @@ export class ExtensionAuthority {
       const owner = nameOf(published.source);
       const where = `${owner} › ${said(declaration.label)}`;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
-      const sure = new Map<Source, number>();
+      const considered = new Map<Source, LimitOffered[]>();
       const entries: CatalogueEntry[] = [];
       for (const name of [...edges.keys()].sort()) {
         const peer = edges.get(name)!;
@@ -1369,6 +1371,7 @@ export class ExtensionAuthority {
         const mismatch = this.#mismatch(peer, published);
         let sentence = mismatch?.sentence ?? '';
         let brief = mismatch?.brief;
+        let limited: string | undefined;
         const off = this.#off(name);
         if (off !== undefined) {
           state = 'off';
@@ -1387,26 +1390,33 @@ export class ExtensionAuthority {
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else {
-          // An offer with no condition applies to everything, so those past the contributor's limit are never shown. A menu's destination screen can drop an offer at an opening, so a menu has no sure count.
-          const counted = row.rule.when === undefined && declaration.placement !== 'context-menu';
-          const before = sure.get(peer.source) ?? 0;
-          if (counted) {
-            sure.set(peer.source, before + 1);
+          // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
+          const limit = SOURCE_LIMIT[declaration.placement];
+          const { offer } = peer.edge;
+          const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: peer.edge.edge.when, sure: offer.kind !== 'menu' || offer.action.kind !== 'openView' };
+          let earlier = considered.get(peer.source);
+          if (!earlier) {
+            considered.set(peer.source, earlier = []);
           }
 
+          const crowd = crowdOf(limit, earlier, here);
+          earlier.push(here);
           const failure = failures.get(recordKey({ point, offer: name }))?.failure;
-          if (counted && before >= SOURCE_LIMIT[declaration.placement]) {
+          if (crowd?.always) {
+            const first = namesOf(crowd.among);
             state = 'over';
-            sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.`;
-            brief = { problem: `It is not shown: it can show at most ${String(SOURCE_LIMIT[declaration.placement])} of its offers there at a time.` };
+            sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(limit)} of its offers there at a time, and ${first} come before it and apply wherever it does.`;
+            brief = { problem: `It is not shown: it can show at most ${String(limit)} of its offers there at a time, and ${first} come before it and apply wherever it does.` };
           } else if (failure) {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
+          } else if (crowd) {
+            limited = `fewer than ${String(limit)} of the offers of its plugin before it apply`;
           }
         }
 
-        entries.push(this.#entry(point, name, peer, state, sentence, brief));
+        entries.push(this.#entry(point, name, peer, state, sentence, brief, limited));
       }
 
       points.push({ point, owner: published.source.row.id, ...(published.source.row.version ? { version: published.source.row.version } : {}),

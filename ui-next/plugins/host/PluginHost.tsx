@@ -1,6 +1,6 @@
 import { ErrorBody, LinkProvider } from '@omniviewdev/kit';
 import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { DetailPage, ListPage, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, type PageMemory } from '../../page';
 import {
   createLogStreams,
   createTerminals,
@@ -680,7 +680,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost }), [entry.id, pageId, connection, params, panelHost]);
   const { scope, source } = page.usePage(context);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
-  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries);
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
@@ -720,12 +720,13 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost }), [entry.id, pageId, connection, panelHost]);
   const { scope, source } = page.usePage(context);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
-  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries);
   const { definition } = page;
   const detail = useMemo(() => overviewAsDetail(definition), [definition]);
   const pluginName = entry.contribution.plugin.name;
   // The name the header's heading and the path say the connection by: the one this page's lane says, else the one the window has learned for the connection, else none.
   const name = connectionNameOf(scope, names, entry.id, connection);
+  const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(detail, params));
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
@@ -733,7 +734,6 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
   }, [frames, route, face, definition.tile.icon, path, scope]);
 
-  const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
   return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} />;
 }
 
@@ -831,7 +831,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, tabId, entry.id, contribution, pageId, drawnFor],
   );
-  const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin');
+  const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin', page.title);
   const context = useMemo<CustomPageContextV1>(
     () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, extensions }),
     [entry.id, pageId, connection, params, panelHost, connections, setParams, extensions],

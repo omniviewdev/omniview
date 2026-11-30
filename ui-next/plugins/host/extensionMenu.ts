@@ -20,7 +20,10 @@ export type MenuOpening = {
   readonly connection?: string | undefined;
   readonly scopeKey: string;
   readonly visit: Record<string, unknown>;
-  /** What the menu is about, in words a person reads, when the surface has better ones than the key (a terminal's title). A command is chosen for this, or else for `scopeKey`. */
+  /**
+   * What the menu is about, in the words a person reads: the owner's name for the row or card (`ListPageDefinition.rowLabel`, the fourth argument of `extensions.menu`), the title of the page for its own menus, a terminal's title. A command is chosen for this, and says so in its question and in its result.
+   * Absent: the owner gave no name, and the question and the result say no subject. The key of the scope is never one: it is an identity, not a name (a uid, the hash of a read), and no person reads it.
+   */
   readonly about?: string | undefined;
 };
 
@@ -176,7 +179,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     const { declaration } = binding;
     if (command && end) {
       holding = true;
-      command.run(binding, demand, { release: end, about: opening.about ?? scopeKey });
+      command.run(binding, demand, { release: end, about: opening.about });
     } else if (declaration.kind === 'menu' && declaration.action.kind === 'info') {
       acts.info(binding, demand);
     } else {

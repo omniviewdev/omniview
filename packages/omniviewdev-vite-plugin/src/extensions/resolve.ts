@@ -75,7 +75,23 @@ export function contractPackage(name: string, importer: string, consumingRoot: s
 
   const manifest = path.join(consumingRoot, 'package.json');
   watch(manifest);
-  const ui = JSON.parse(readFileSync(manifest, 'utf8'));
+  const pinned = `${name} in "dependencies" at the exact version that is installed ("1.2.3", not a range)`;
+  let ui: { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new TypeError('it is not a JSON object');
+    }
+
+    ui = parsed;
+  } catch (error) {
+    // A file that is not there is told what to hold. One that is there and cannot be used says why, in the file's own words, so that its author is not sent to write what exists.
+    const reason = error instanceof Error ? error.message : String(error);
+    return fail(error instanceof Error && 'code' in error && error.code === 'ENOENT'
+      ? `${name}: expected ${manifest}, the package.json of this UI project, to exist and to list ${pinned}`
+      : `${name}: could not read ${manifest}, the package.json of this UI project (${reason}), which must be valid JSON that lists ${pinned}`);
+  }
+
   const pin = ui.dependencies?.[name] ?? ui.devDependencies?.[name];
   const installed = publishedTypes(name, importer, options);
   const types = realpathSync(installed.resolvedFileName);

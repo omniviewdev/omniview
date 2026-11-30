@@ -75,6 +75,12 @@ export type ListPageDefinition<TRow> = {
    * text of 1 to 256 characters are the plugin's errors: the row has no tab item and the console says why, once for the definition.
    */
   readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
+  /**
+   * What a person calls a row, in the words the host says which row a contributed command was chosen for: the question it asks first ("From <plugin> · <label>") and the notice that tells what came of it ("<item> · <label>"). The host calls it when a row's menu opens, with the row that is already in memory, for a row
+   * that has a point (`rowOutlet`), and keeps what it answers for as long as that menu lives. Text of at most 256 characters, which the host says through its own text gate (one line, no escapes, at most 80 characters, then an ellipsis). `undefined`, a throw, an answer that is not text or is longer than that, and words that
+   * are nothing once cleaned are no name: the question and the notice then say no row, and never the row's key, which is an identity and not a name (a uid, the hash of a read). A throw and an answer that is not text or too long are the plugin's errors, said once in the console for the definition. Absent: no row is named, as before this member existed.
+   */
+  readonly rowLabel?: ((row: TRow) => string | undefined) | undefined;
 };
 
 /** Where the source is, as the page words it. */

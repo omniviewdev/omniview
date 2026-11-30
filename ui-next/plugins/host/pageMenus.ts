@@ -23,7 +23,7 @@ type Opening = { readonly menu: Contributed; readonly point: string; readonly ke
 
 /**
  * The openings of a page's menus. A menu is made and shown in one call stack (the kit takes its items and subscribes to it at once), so a call that makes one and is followed by no showing was not a menu's opening: its lease is dropped by the next call or when the page goes, and it
- * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one, but not a command that has not started (its question is showing, its code is loading), which holds its opening until it starts or its choice ends. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), and for a row the page its
+ * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one, but not a command that has not started (its question is showing, its code is loading), which holds its opening until it starts or its choice ends. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), the words a person calls it by (`about`: a command chosen in the menu says it was chosen for them, and the key is never put in their place), and for a row the page its
  * object has (`detail`: a tab of that page can then be opened), or `own` as it is when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is
  * asked what the subject's outlet is now, and the facts are placed again or the opening ends.
  */
@@ -40,7 +40,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
-  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, detail?: RowTarget): readonly MenuItem[] | MenuSource => {
+  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget): readonly MenuItem[] | MenuSource => {
     // A menu that was made and never shown, and one that has ended, are done. A menu that is on screen, or whose chosen item is being answered, is not touched by a call that may be no menu's.
     for (const old of openings) {
       if (!old.shown || !old.menu.live()) {
@@ -67,7 +67,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
       : sidebar;
     const menu = contributedMenu(authority, own, {
       owner, ownerGeneration: generation, point: outlet.point, context: outlet.context, subject: aboutConnection ? (place.connection ?? owner) : owner,
-      connection: place.connection, scopeKey: key, visit: place.visit,
+      connection: place.connection, scopeKey: key, visit: place.visit, about,
     }, acts);
     if (!menu) {
       return own;
@@ -178,15 +178,44 @@ function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pic
   }
 }
 
+const unnamed = new WeakSet<Record<string, unknown>>();
+
+/**
+ * What the list calls a row (`rowLabel`), as the words the host may say: the list's code is read as data and contained. Nothing to say of a row (`undefined`) is no name and no fault. A throw, an answer that is not text and one longer than a name may be (256 characters) are no name either, and the plugin's
+ * error, said once for the list's `rowLabel`. What is said of the words (one line, no escapes, at most 80 characters) is the question's and the notice's. It lives outside the hook, which has no `try`.
+ */
+function labelOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowLabel'>, row: TRow): string | undefined {
+  const { rowLabel } = definition;
+  if (rowLabel === undefined) {
+    return undefined;
+  }
+
+  try {
+    const label: unknown = rowLabel(row);
+    if (label !== undefined && (typeof label !== 'string' || label.length > 256)) {
+      throw new TypeError('its answer is not text of at most 256 characters');
+    }
+
+    return label;
+  } catch (error) {
+    if (!unnamed.has(definition)) {
+      unnamed.add(definition);
+      console.error(`[plugins] ${entry.id} page ${list}: its rowLabel failed, so a command chosen in a row names no row`, error);
+    }
+
+    return undefined;
+  }
+}
+
 /**
  * The extension of a list's row menu: what to add after the page's own items for a row, from the point the owner's `rowOutlet` gives the row and the facts it publishes for it, which it makes from the row in memory when the menu opens (nothing is read for it). The scope key is the row's
  * key. While a menu is open the owner's facts for its row are asked again when the rows change, so that facts that changed under it are placed again and a row that went ends it. Absent when the definition has no `rowOutlet`. A list that says where each row's own page is (`rowDetail`, asked
- * when the menu opens) is also offered the items that open a tab of that page.
+ * when the menu opens) is also offered the items that open a tab of that page, and one that says what it calls each row (`rowLabel`, asked then too) has a command chosen in the row say which row it was chosen for.
  */
 export function useRowMenu<TRow>(
   host: PlaceHost,
   entries: readonly PluginEntry[],
-  definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet' | 'rowDetail'>,
+  definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet' | 'rowDetail' | 'rowLabel'>,
   rows: readonly TRow[],
 ): ListPageProps<TRow>['extendRowMenu'] {
   const { getRowKey, rowOutlet } = definition;
@@ -214,16 +243,16 @@ export function useRowMenu<TRow>(
     }
 
     const key = getRowKey(row);
-    return open(outlet, key, own, false, targetOf(entry, route.contribution, definition, row, key));
+    return open(outlet, key, own, false, labelOf(entry, route.contribution, definition, row), targetOf(entry, route.contribution, definition, row, key));
   }, [open, outletOfRow, getRowKey, entry, route, definition]);
   return rowOutlet === undefined ? undefined : extend;
 }
 
-/** The header menu of a list page, from the outlet its data hook's answer names: a live scope while it names one, and the helper of the detail pages' header. */
-export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry[], view: unknown): PageHeaderProps['extendMenu'] {
+/** The header menu of a list page, from the outlet its data hook's answer names: a live scope while it names one, and the helper of the detail pages' header. A command chosen in it is chosen for the list: `about` is its title. */
+export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry[], view: unknown, about: string): PageHeaderProps['extendMenu'] {
   const adapter = ownData(view, 'headerMenuOutlet');
   const { scope } = useListScope(host, adapter !== undefined);
-  return useHeaderMenu(scope, adapter, entries);
+  return useHeaderMenu(scope, adapter, entries, about);
 }
 
 /** The element the shell keeps for the page of a tab. */
@@ -236,14 +265,39 @@ function markPage(tabId: string, points: ReadonlySet<string>): void {
   }
 }
 
+const unlabelled = new WeakMap<PlaceHost['entry'], Set<string>>();
+
+/**
+ * What a custom page says a menu is about (`about`, the fourth argument of `menu`): text of at most 256 characters, else the page's own title where it gives none. Anything else is no name and the plugin's error, said once for the page, as a bad `rowLabel` is: the menu is then about the page,
+ * and never about the key. It lives outside the hook, which has no `try`.
+ */
+function aboutOf(entry: PlaceHost['entry'], page: string, about: unknown, title: string): string {
+  if (about === undefined) {
+    return title;
+  }
+
+  if (typeof about === 'string' && about.length <= 256) {
+    return about;
+  }
+
+  const pages = unlabelled.get(entry) ?? new Set<string>();
+  unlabelled.set(entry, pages);
+  if (!pages.has(page)) {
+    pages.add(page);
+    console.error(`[plugins] ${entry.id} page ${page}: the about it gives its menu is not text of at most 256 characters, so a command chosen in it names the page`);
+  }
+
+  return title;
+}
+
 /**
  * What a custom page is given to add other plugins' items to the menus it registers itself (`CustomPageContextV1.extensions`): `menu` is the one entry, called INSIDE a menu's opening (the definition of the page's `useMenu`, or a `PageHeader`'s `extendMenu.items`). It takes the outlet
  * the SDK builds for one of the plugin's own menu points, and answers the page's own items as they were when it is none, is malformed or has nothing eligible. A page read in no connection (`bare`: the landing) needs none to be connected, and has no sidebar to open a view in. The subject
- * of its placements is the connection it is read in, else the owner.
+ * of its placements is the connection it is read in, else the owner. A command chosen in a menu says what it was chosen for: the fourth argument of `menu`, text of at most 256 characters that the page gives for a card or a row of its own, else the page's `title`.
  */
-export function useCustomMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean): NonNullable<CustomPageContextV1['extensions']> {
-  const { id } = host.entry;
-  const { tabId } = host;
+export function useCustomMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean, title: string): NonNullable<CustomPageContextV1['extensions']> {
+  const { entry, route, tabId } = host;
+  const { id } = entry;
   const { open } = usePageMenus(host, entries, bare);
   // The points the page has placed, for as long as it is mounted: its element says them again when the page is shown again (a hidden page's effects are released).
   const [placed] = useState(() => new Set<string>());
@@ -254,7 +308,7 @@ export function useCustomMenus(host: PlaceHost, entries: readonly PluginEntry[],
     };
   }, [tabId, placed]);
   return useMemo<NonNullable<CustomPageContextV1['extensions']>>(() => ({
-    menu: (outlet, scopeKey, own) => {
+    menu: (outlet, scopeKey, own, about) => {
       const named = outletOf(id, outlet);
       if (named === undefined) {
         return own;
@@ -265,7 +319,7 @@ export function useCustomMenus(host: PlaceHost, entries: readonly PluginEntry[],
         markPage(tabId, placed);
       }
 
-      return open(named, scopeKey, own, true);
+      return open(named, scopeKey, own, true, aboutOf(entry, route.contribution, about, title));
     },
-  }), [open, id, tabId, placed]);
+  }), [open, id, tabId, placed, title, entry, route.contribution]);
 }

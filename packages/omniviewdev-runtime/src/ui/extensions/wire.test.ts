@@ -329,6 +329,34 @@ describe('list facts and conditions on every kind of binding', () => {
   });
 });
 
+describe('optional facts of a section', () => {
+  const measured = { kind: 'section', protocol: 'owner/measured@1', fields: { name: 'string', node: 'string', restarts: 'number' }, optional: ['restarts', 'node'], schema: { label: 'string', value: 'string' } };
+  const measuredPoint = { ...measured, id: 'measured', label: 'Measured', placement: 'overview-section', contract: { ...locator, export: 'measured' } };
+  const card = { ...measured, id: 'card', label: 'Card', requests: ['name', 'node'] };
+  const bound = (changes: Record<string, unknown> = {}) => ({ points: [measuredPoint], offers: [card], bindings: [{ offer: 'card', target: 'owner/measured', when: [{ field: 'node', equals: 'n1' }] }], ...changes });
+
+  it('decodes the facts a private section may leave out, as a tab and a menu have them, and a test of one of them, unchanged', () => {
+    const text = JSON.stringify(document(bound()));
+    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+  });
+
+  it.each([
+    ['an empty tuple', []], ['null', null], ['a fact that is not declared', ['absent']], ['a fact twice', ['node', 'node']], ['a name that is not a segment', ['no de']],
+  ])('refuses %s as the facts a section may leave out', (_name, optional) => {
+    expect(() => decode(bound({ points: [{ ...measuredPoint, optional }] }))).toThrow(/points\[0\]\.optional/);
+  });
+
+  it('holds a point and every offer of its protocol to the one set of optional facts, so that one offer cannot take for always known what its owner may not know', () => {
+    expect(() => decode(bound({ offers: [{ ...card, optional: ['restarts'] }] }))).toThrow(/offers\[0\]\.protocol: expected one complete definition per versioned protocol ID/);
+    expect(() => decode(bound({ offers: [{ ...card, optional: undefined }] }))).toThrow(/offers\[0\]\.protocol: expected one complete definition per versioned protocol ID/);
+    expect(decode(bound({ offers: [{ ...card, optional: ['node', 'restarts'] }] })).offers).toHaveLength(1); // The order of the tuple is no part of the definition.
+  });
+
+  it('still refuses optional facts on the published utilization section, whose facts are always known', () => {
+    expect(() => decode({ points: [{ ...factPoint, optional: ['used'] }] })).toThrow(/points\[0\]\.optional: expected this member to be omitted/);
+  });
+});
+
 describe('a command and the confirmation it declares', () => {
   const confirm = { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true };
   const command = (action: unknown, id = 'wipe') => ({ ...menu, id, label: 'Wipe', requests: ['tag'], action });

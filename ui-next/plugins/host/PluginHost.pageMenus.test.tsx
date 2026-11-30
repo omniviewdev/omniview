@@ -89,8 +89,10 @@ const itemRoute = (name: string) => ({ plugin: 'owner', contribution: 'item', pa
 const boardRoute = { plugin: 'owner', contribution: 'board', params: { connection: 'west' } };
 const landingRoute = { plugin: 'owner', contribution: 'landing', params: {} };
 
+/** What the board's card says its menu is about unless a test gives another thing: the name of its row. `undefined` is a call that gives no `about` at all. */
+const ROW_NAME = Symbol('the name of the row');
 /** What the board last asked of the host: the helper it was given and what it answered, to tell the page's own items given back as they were from a new list. */
-const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined } = { extensions: undefined, last: undefined, notices: undefined };
+const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined; about: unknown } = { extensions: undefined, last: undefined, notices: undefined, about: ROW_NAME };
 /** How many times the list's data hook was called. */
 const counts = { usePage: 0 };
 
@@ -125,7 +127,8 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   probe.notices = useNotices().store;
   const card = useMenu((key) => {
     probe.extensions = extensions;
-    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN) ?? OWN;
+    const about = probe.about === ROW_NAME ? ROWS.find((row) => row.key === key)?.name : probe.about;
+    probe.last = extensions?.menu({ point: 'actions', context: { tag: key === 'a' ? 'on' : 'off' } }, key ?? '', OWN, about as string | undefined) ?? OWN;
     return probe.last;
   });
   const page = useMenu(() => extensions?.menu({ point: 'actions', context: { tag: 'on' } }, 'board', OWN) ?? OWN);
@@ -162,6 +165,8 @@ const landingPage: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Lan
 
 const rowOutlet = vi.fn<(row: Row) => MenuOutlet | undefined>((row) => ({ point: 'actions', context: { tag: row.tag } }));
 const rowDetail = vi.fn<(row: Row) => RowDetail | undefined>((row) => ({ page: 'item', params: { name: row.name } }));
+/** What the list says a row is called: its name, unless a test says otherwise. A host with a plugin that is wrong here must say no row, never the row's key. */
+const rowLabel = vi.fn<(row: Row) => unknown>((row) => row.name);
 
 type Options = {
   readonly header?: boolean; readonly commands?: boolean; readonly outlet?: boolean; readonly menu?: boolean; readonly connected?: boolean;
@@ -234,6 +239,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
       ...(menu ? { rowMenu: () => [{ kind: 'action' as const, id: 'copy', label: 'Copy name', onSelect: () => undefined }] } : {}),
       ...(outlet ? { rowOutlet } : {}),
       ...(detail ? { rowDetail: (row: Row) => rowDetail(row) } : {}),
+      rowLabel: (row: Row) => rowLabel(row) as string | undefined,
     },
     usePage,
   };
@@ -312,9 +318,11 @@ beforeEach(() => {
   network.mockClear();
   rowOutlet.mockClear();
   rowDetail.mockClear();
+  rowLabel.mockReset().mockImplementation((row) => row.name);
   counts.usePage = 0;
   probe.extensions = undefined;
   probe.last = undefined;
+  probe.about = ROW_NAME;
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
   readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
 });
@@ -336,6 +344,7 @@ it('adds what contributors offer to the menu of a row after the page\'s own item
   const { authority } = await mount('list');
   const place = vi.spyOn(authority, 'setPlacement');
   expect(rowOutlet).not.toHaveBeenCalled();
+  expect(rowLabel).not.toHaveBeenCalled();
   expect(place).not.toHaveBeenCalled();
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
@@ -343,6 +352,7 @@ it('adds what contributors offer to the menu of a row after the page\'s own item
   expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Always item']);
   expect(screen.getByRole('menuitem', { name: 'Gated item' })).toHaveAttribute('aria-description', 'peer');
   expect(rowOutlet.mock.calls.map(([row]) => row.key)).toEqual(['a']);
+  expect(rowLabel.mock.calls.map(([row]) => row.key)).toEqual(['a']);
   expect(place).toHaveBeenCalledOnce();
   await userEvent.setup().keyboard('{Escape}');
   openRow('beta');
@@ -1070,11 +1080,15 @@ async function commanding(show: (shown: Awaited<ReturnType<typeof mount>>) => Pr
 
 const runIt = () => screen.getByRole('menuitem', { name: 'Run it' });
 const COMMAND_SURFACES: Array<[string, 'list' | 'board' | 'landing', Options, string, (shown: Awaited<ReturnType<typeof mount>>) => Promise<void> | void]> = [
-  ['a row of a list', 'list', {}, 'Run it · a', () => {
+  ['a row of a list', 'list', {}, 'Run it · alpha', () => {
     openRow('alpha');
   }],
-  ['the header of a list', 'list', { header: true }, 'Run it · items', async () => userEvent.setup().click(more('Items'))],
-  ['the header of a landing, a page read in no connection', 'landing', {}, 'Run it · board', async () => userEvent.setup().click(more('Board'))],
+  ['the header of a list', 'list', { header: true }, 'Run it · Items', async () => userEvent.setup().click(more('Items'))],
+  ['the header of a landing, a page read in no connection', 'landing', {}, 'Run it · Landing', async () => userEvent.setup().click(more('Board'))],
+  ['a card of a custom page that states its name', 'board', {}, 'Run it · alpha', () => {
+    openCard('Card a');
+  }],
+  ['a menu of a custom page that states no name, which is about the page', 'board', {}, 'Run it · Board', async () => userEvent.setup().click(screen.getByRole('button', { name: 'Page actions' }))],
 ];
 
 it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surface publishes, and tells its message as the contributor\'s notice, titled with what it was chosen for', async (_name, kind, options, title, show) => {
@@ -1087,6 +1101,91 @@ it.each(COMMAND_SURFACES)('runs a command chosen in %s with the facts that surfa
   });
   expect(command.mock.calls.map(([input]) => input)).toEqual([{ tag: 'on' }]);
   expect(readAsset.mock.calls.filter(([id, , role]) => id === 'cmd' && role === 'features')).toHaveLength(1);
+});
+
+const NO_ROW = '[plugins] owner page items: its rowLabel failed, so a command chosen in a row names no row';
+it.each<[string, () => unknown, string | undefined]>([
+  ['says nothing of it', () => undefined, undefined],
+  ['throws', () => {
+    throw new Error('it broke');
+  }, 'it broke'],
+  ['gives what is not text', () => 42, 'its answer is not text of at most 256 characters'],
+  ['gives text longer than a name may be', () => 'x'.repeat(257), 'its answer is not text of at most 256 characters'],
+  ['gives words that are nothing once the host has cleaned them', () => '\u200b\u202e ', undefined],
+])('says no row, and never the row\'s key, when the list %s, and says its error only for an answer that is no text of a name\'s length', async (_what, label, fault) => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  rowLabel.mockImplementation(label);
+  const { notices } = await commanding(() => {
+    openRow('alpha');
+  });
+  await userEvent.setup().click(runIt());
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Run it', 'Run it finished.', 'info']]);
+  });
+  expect(error.mock.calls.map(([message, cause]) => [message, cause instanceof Error ? cause.message : cause])).toEqual(fault === undefined ? [] : [[NO_ROW, fault]]);
+});
+
+it('says once for the list, naming what is wrong, that its rowLabel failed, and not for a row it has no name for', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  rowLabel.mockImplementation(() => {
+    throw new Error('it broke');
+  });
+  await commanding(() => {
+    openRow('alpha');
+  });
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('beta');
+  expect(error.mock.calls.filter(([message]) => String(message).includes('rowLabel'))).toHaveLength(1);
+  expect(error.mock.calls.find(([message]) => String(message).includes('rowLabel'))?.[0]).toBe('[plugins] owner page items: its rowLabel failed, so a command chosen in a row names no row');
+  rowLabel.mockImplementation(() => undefined); // Nothing to say of a row is not a failure.
+  error.mockClear();
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('gamma');
+  expect(error).not.toHaveBeenCalled();
+});
+
+const NO_ABOUT = '[plugins] owner page board: the about it gives its menu is not text of at most 256 characters, so a command chosen in it names the page';
+it.each<[string, unknown, string, boolean]>([
+  ['gives none, so the menu is about the page', undefined, 'Run it · Board', false],
+  ['gives words that are nothing once the host has cleaned them, a name that says nothing and not an omission, so the menu is about nothing', '\u200b\u202e ', 'Run it', false],
+  ['gives what is not text, which is its error, so the menu is about the page', 42, 'Run it · Board', true],
+  ['gives text longer than a name may be, which is its error, so the menu is about the page', 'x'.repeat(257), 'Run it · Board', true],
+])('a card of a custom page that %s tells a command chosen in it as the notice titled with the item and what it is about, and says its error once', async (_what, about, title, fault) => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  probe.about = about;
+  const { notices } = await commanding(() => {
+    openCard('Card a');
+  }, 'board');
+  await userEvent.setup().click(runIt());
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', title, 'Run it finished.', 'info']]);
+  });
+  openCard('Card b'); // The same page again: what it said is not said twice.
+  expect(error.mock.calls).toEqual(fault ? [[NO_ABOUT]] : []);
+});
+
+const askOffer = { ...mp, id: 'ask', label: 'Ask it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Ask the cluster', body: 'It changes nothing.', verb: 'Ask' } } } as const;
+const asker: ExtensionSource = { id: 'cmd', generation: 'cmd-life', ordinaryReady: false, manifest: manifest('cmd', { offers: [askOffer], bindings: [{ target: 'owner/actions', offer: 'ask' }] }) };
+
+it('asks which row a command is for by the name the list gives it, and says it so in the result, whatever opaque key the list gives its rows', async () => {
+  vi.stubGlobal('__command', command);
+  command.mockReset().mockReturnValue({ ok: true });
+  const { authority, set, notices } = await mount('list');
+  readAsset.mockImplementation(() => assetRead('System.register([],function(ex){return {execute:function(){ex(\'ask\',function(p,c){return __command(p,c);});}};});'));
+  await act(async () => {
+    await authority.replaceSources([peer, asker, owner]);
+  });
+  set(ROWS.map((row) => ({ ...row, key: `row:${row.name}-9f3c0b` }))); // A key no person reads: a per-read hash.
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Ask it' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask the cluster' });
+  expect(within(dialog).getByText('From cmd · alpha')).toBeVisible();
+  expect(dialog.textContent).not.toContain('row:');
+  await user.click(within(dialog).getByRole('button', { name: 'Ask' }));
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['cmd', 'Ask it · alpha', 'Ask it finished.', 'info']]);
+  });
 });
 
 it('keeps the item of a started row command busy, whatever its row becomes: the facts it was chosen for change, its menu opened again says that it runs, and choosing it again starts nothing', async () => {
@@ -1110,7 +1209,7 @@ it('keeps the item of a started row command busy, whatever its row becomes: the 
   await act(async () => {
     gate.resolve({ ok: true, message: 'Row done' });
   });
-  expect(told(notices())).toEqual([['cmd', 'Run it · a', 'Row done', 'info']]);
+  expect(told(notices())).toEqual([['cmd', 'Run it · alpha', 'Row done', 'info']]);
   openRow('alpha');
   expect(runIt()).not.toHaveAttribute('aria-disabled');
 });
@@ -1161,7 +1260,7 @@ it('opens a page of its own plugin in a new tab that does not take the focus, so
   expect(await screen.findByRole('tab', { name: /Gadgets/ })).toHaveAttribute('aria-selected', 'false');
   expect(screen.getByRole('tab', { name: /Items/ })).toHaveAttribute('aria-selected', 'true');
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Run it · a', 'Opened its own page', 'info']]);
+    expect(told(notices())).toEqual([['cmd', 'Run it · alpha', 'Opened its own page', 'info']]);
   });
   const tabs = screen.getAllByRole('tab').length;
   openRow('alpha');
@@ -1171,7 +1270,7 @@ it('opens a page of its own plugin in a new tab that does not take the focus, so
   });
   await user.click(runIt());
   await waitFor(() => {
-    expect(told(notices())[0]).toEqual(['cmd', 'Run it · a', 'Acme has no page items.', 'error']); // By the name the plugin gives itself; the newest is first.
+    expect(told(notices())[0]).toEqual(['cmd', 'Run it · alpha', 'Acme has no page items.', 'error']); // By the name the plugin gives itself; the newest is first.
   });
   expect(screen.getAllByRole('tab')).toHaveLength(tabs);
 });
@@ -1186,6 +1285,6 @@ it('says that a contributor with no page of its own has none, whatever it asks t
   });
   await userEvent.setup().click(runIt());
   await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Run it · a', 'cmd has no page widgets.', 'error']]);
+    expect(told(notices())).toEqual([['cmd', 'Run it · alpha', 'cmd has no page widgets.', 'error']]);
   });
 });

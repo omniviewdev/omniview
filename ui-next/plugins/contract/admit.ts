@@ -277,7 +277,7 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
   }
 
-  for (const member of ['rowMenu', 'rowOutlet', 'rowDetail'] as const) {
+  for (const member of ['rowMenu', 'rowOutlet', 'rowDetail', 'rowLabel'] as const) {
     if (definition[member] !== undefined && !isFunction(definition[member])) {
       problems.push(`${at}.definition.${member} is not a function`);
     }
