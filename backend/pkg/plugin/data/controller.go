@@ -1,6 +1,7 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,28 @@ const dataFilePerm os.FileMode = 0o600
 type Snapshot struct {
 	Value    any    `json:"value"`
 	Revision string `json:"revision"`
+}
+
+// maxValueBytes is the most that CompareAndSwap stores under a key: 512 KiB of the value's compact JSON text, the limit that the runtime's pluginData refuses a value at before it asks. The
+// previous UI's usePluginData writes its functional updates through CompareAndSwap too, so they are held to it. Set is not bounded: what the plugins that write through it already store is not known.
+const maxValueBytes = 512 * 1024
+
+// ErrValueTooLarge is what CompareAndSwap answers for a value over maxValueBytes. Nothing is written.
+var ErrValueTooLarge = errors.New("the value is over the 512 KiB that a plugin's saved data holds under one key")
+
+// checkSize refuses a value whose compact JSON text is over maxValueBytes. HTML is not escaped, so the count is the one a page's JSON.stringify makes.
+func checkSize(value any) error {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return err
+	}
+	// Encode ends the text with a newline.
+	if text.Len()-1 > maxValueBytes {
+		return ErrValueTooLarge
+	}
+	return nil
 }
 
 // ChangedEvent is what the host tells every window after a write changed a key of a plugin's data. A window that shows the key reads it again.
@@ -169,8 +192,11 @@ func (c *controller) set(pluginID, key string, value any) error {
 	return c.write(pluginID, key, value)
 }
 
-// CompareAndSwap writes only when expectedRevision matches the current raw JSON.
+// CompareAndSwap writes only when expectedRevision matches the current raw JSON, and only a value of at most maxValueBytes.
 func (c *controller) CompareAndSwap(pluginID, key, expectedRevision string, value any) (bool, error) {
+	if err := checkSize(value); err != nil {
+		return false, err
+	}
 	swapped, err := c.compareAndSwap(pluginID, key, expectedRevision, value)
 	if swapped {
 		c.tell(pluginID, key)

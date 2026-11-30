@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Told = { readonly data: unknown };
 const host = vi.hoisted(() => ({
@@ -28,8 +28,12 @@ const tell = (data: unknown): void => told.forEach((listener) => listener({ data
 /** A store for a key nobody else of the file uses: the accessor keeps one for each plugin and key for the life of the page. */
 const store = () => pluginData({ pluginID: 'acme', key: `pins-${String(++keys)}` });
 const settled = async (target: PluginData, phase: string) => vi.waitFor(() => expect(target.getSnapshot().phase).toBe(phase));
+type Answer = { value: unknown; revision: string };
+/** Lets every promise that can settle without time passing settle: the clock is the test's own (fake), so there is nothing to wait for. */
+const tick = async () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
+  vi.useFakeTimers();
   revisions = 0;
   stored = { value: null, revision: '' };
   told = [];
@@ -50,6 +54,9 @@ beforeEach(() => {
   });
   offEvent.mockReset();
   offReconnect.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('pluginData', () => {
@@ -201,5 +208,151 @@ describe('pluginData', () => {
     expect(host.snapshot).toHaveBeenCalledTimes(2);
     expect(target.getSnapshot()).toEqual({ phase: 'ready', value: 'newer', revision: 'r1' });
     stop();
+  });
+
+  it('sends the revision the caller read and no other: a caller that is behind gets a conflict, and the key is not replaced', async () => {
+    const target = store();
+    const stop = target.subscribe(vi.fn());
+    await settled(target, 'ready');
+    write('first');
+    await target.refresh();
+    const behind = target.getSnapshot().revision;
+    // The store has read what another window wrote, and the caller has not.
+    write('another window');
+    await target.refresh();
+    expect(target.getSnapshot().revision).not.toBe(behind);
+    expect(await target.swap(behind, 'mine')).toEqual({ kind: 'conflict' });
+    expect(host.swap).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`, behind, 'mine');
+    expect(stored.value).toBe('another window');
+    stop();
+  });
+
+  it('answers a swap only after a read that started once the host had answered, even when a read was already out', async () => {
+    const target = store();
+    const out = Promise.withResolvers<Answer>();
+    host.snapshot.mockImplementationOnce(async () => out.promise);
+    const stop = target.subscribe(vi.fn());
+    await tick();
+    expect(host.snapshot).toHaveBeenCalledOnce();
+    // The host answers the swap at once, and the swap asks for its read behind the one that is out.
+    const swapping = target.swap('', 'mine');
+    await tick();
+    out.resolve({ value: null, revision: '' });
+    expect(await swapping).toEqual({ kind: 'swapped' });
+    expect(target.getSnapshot()).toEqual({ phase: 'ready', value: 'mine', revision: 'r1' });
+    stop();
+  });
+
+  it('keeps listening while a subscriber remains: the first of two to leave does not stop the events', async () => {
+    const target = store();
+    const stopFirst = target.subscribe(vi.fn());
+    const stopSecond = target.subscribe(vi.fn());
+    await settled(target, 'ready');
+    stopFirst();
+    expect([offEvent.mock.calls.length, offReconnect.mock.calls.length]).toEqual([0, 0]);
+    write('from another window');
+    tell({ pluginID: 'acme', key: `pins-${String(keys)}` });
+    await vi.waitFor(() => {
+      expect(target.getSnapshot().value).toBe('from another window');
+    });
+    stopSecond();
+    expect([offEvent.mock.calls.length, offReconnect.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('contains a subscriber that throws: the others are still told, swap and refresh still resolve, and the error is reported where an event handler’s is', async () => {
+    const target = store();
+    let throwing = false;
+    const other = vi.fn();
+    const stop = target.subscribe(() => {
+      if (throwing) {
+        throw new Error('listener failed');
+      }
+    });
+    const stopOther = target.subscribe(other);
+    await settled(target, 'ready');
+    const reported: Array<() => void> = [];
+    vi.stubGlobal('queueMicrotask', (callback: () => void) => {
+      reported.push(callback);
+    });
+    try {
+      throwing = true;
+      other.mockClear();
+      expect(await target.swap('', 'mine')).toEqual({ kind: 'swapped' });
+      expect(other).toHaveBeenCalledOnce();
+      write('from another window');
+      await expect(target.refresh()).resolves.toBeUndefined();
+      expect(other).toHaveBeenCalledTimes(2);
+      expect(reported).toHaveLength(2);
+      expect(() => {
+        reported[0]!();
+      }).toThrow('listener failed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    stop();
+    stopOther();
+  });
+
+  it('answers a refresh with the first read that starts after the call, and never holds it behind the events that go on arriving', async () => {
+    const target = store();
+    const reads: Array<PromiseWithResolvers<Answer>> = [];
+    host.snapshot.mockImplementation(async () => {
+      const read = Promise.withResolvers<Answer>();
+      reads.push(read);
+      return read.promise;
+    });
+    const stop = target.subscribe(vi.fn());
+    await tick();
+    expect(reads).toHaveLength(1);
+    // Asked while the first read is out: the second read answers it.
+    const answered = vi.fn();
+    void target.refresh().then(answered);
+    reads[0]!.resolve({ value: 'a', revision: 'r1' });
+    await tick();
+    expect(reads).toHaveLength(2);
+    // Told while the second read is out: a third is owed to that, and the refresh is not made to wait for it.
+    tell({ pluginID: 'acme', key: `pins-${String(keys)}` });
+    reads[1]!.resolve({ value: 'b', revision: 'r2' });
+    await tick();
+    expect(answered).toHaveBeenCalledOnce();
+    expect(reads).toHaveLength(3);
+    reads[2]!.resolve({ value: 'c', revision: 'r3' });
+    await tick();
+    expect(target.getSnapshot()).toEqual({ phase: 'ready', value: 'c', revision: 'r3' });
+    stop();
+  });
+
+  it('gives up on a call the host does not answer within 10 s: a read is the error phase and a swap is failed, nothing waits behind it, and its late answer is dropped', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = store();
+      const hung = Promise.withResolvers<Answer>();
+      host.snapshot.mockImplementationOnce(async () => hung.promise);
+      const phases: string[] = [];
+      const stop = target.subscribe(() => {
+        phases.push(target.getSnapshot().phase);
+      });
+      const asked = vi.fn();
+      void target.refresh().then(asked);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect([target.getSnapshot().phase, asked.mock.calls.length]).toEqual(['loading', 0]);
+      // The read that was out is given up, and the read that the refresh was waiting for goes out and answers.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(phases).toEqual(['error', 'ready']);
+      expect(asked).toHaveBeenCalledOnce();
+      hung.resolve({ value: 'late', revision: 'r9' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(target.getSnapshot()).toEqual({ phase: 'ready', value: undefined, revision: '' });
+
+      const never = Promise.withResolvers<boolean>();
+      host.swap.mockImplementationOnce(async () => never.promise);
+      const swapping = target.swap('', 'mine');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await swapping).toEqual({ kind: 'failed', error: new Error('The host did not answer in time.') });
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

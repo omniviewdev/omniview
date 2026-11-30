@@ -9,18 +9,26 @@ import { onEventsReconnect } from '../eventsReconnect';
 // A store with no subscriber holds what it last read and listens to nothing, so its next first subscriber reads again.
 //
 // WHAT KEEPS IT TRUE. The host tells every window `plugin/data/changed` (`{ pluginID, key }`) after a write changed a key, and the store reads the key again when the event names it; nothing is replayed to a window that was away (a page served to a browser
-// loses events while its socket is down), so the store reads again when the events connection comes back as well. Reads are made one at a time, and what is told while one is out costs one more read, so an answer is never applied after a newer one.
+// loses events while its socket is down), so the store reads again when the events connection comes back as well. Reads are made one at a time, and a caller of `refresh` or `swap` is answered by the first read that STARTS after its call (an answer that was already on its way may
+// be older than what the caller was told), so what is asked while a read is out shares the one read that follows it, and a stream of events never holds an answer, and an answer is never applied after a newer one. A call that the host does not answer within 10 s is given up and its late
+// answer is dropped: a read is then the `error` phase and a swap is `failed`.
 //
-// R10 (docs/ui-next/decisions.md): the plugin is a parameter, and the host does not check who asks, so any plugin's code can read and write another plugin's keys by naming its ID. That is accepted, and this accessor is not a boundary: the contributor's copy of this
-// entry has no `pluginData` (`ui-next/plugins/host/extensionRuntime.ts`), which keeps the owner's data out of the code the owner did not write and is minimisation, not isolation.
+// A SUBSCRIBER THAT THROWS costs the others, and the caller of `swap` or `refresh`, nothing: each listener is called inside its own `try`, and its error is rethrown from a microtask, where the error of an event handler is reported.
+//
+// WHO SEES WHAT, and R10 (docs/ui-next/decisions.md). The plugin is a parameter and the host does not check who asks, so any plugin's code can read and write another plugin's keys by naming its ID. That is accepted, and this accessor is not a boundary: the contributor's copy of
+// this entry has no `pluginData` (`ui-next/plugins/host/extensionRuntime.ts`), which keeps the owner's data out of the code the owner did not write and is minimisation, not isolation. The event is told to every window and session of the host, so any code there can see THAT a plugin
+// wrote a key, and when; it holds no value.
 
-/** The text of a value that `swap` sends is at most this many bytes of UTF-8: 512 KiB. */
+/** The text of a value that `swap` sends is at most this many bytes of UTF-8: 512 KiB. The host's `CompareAndSwap` refuses the same (`ErrValueTooLarge`). */
 const LIMIT = 512 * 1024;
+
+/** How long the host has to answer a call before the store stops waiting for it. */
+const ANSWER_MS = 10_000;
 
 /** What the host tells every window after a write changed a key (`backend/pkg/plugin/data`, `ChangedEvent`). */
 const CHANGED = 'plugin/data/changed';
 
-/** Where a store stands: `loading` until the first read has answered, `ready` while the latest read answered, `error` while the latest read failed. */
+/** Where a store stands: `loading` until the first read has answered, `ready` while the latest read answered, `error` while the latest read failed or was not answered in time. */
 export type PluginDataPhase = 'loading' | 'ready' | 'error';
 
 /** What a store holds at a moment: where it stands, and the value and revision of the last answer. */
@@ -38,7 +46,7 @@ export interface PluginDataSnapshot {
  * - `swapped`: the value was written, and the snapshot holds it with the revision it was given.
  * - `conflict`: the key had changed since the revision was read, so nothing was written; the snapshot holds the key as it is now, for the caller to try again on.
  * - `refused`: nothing was written and the host was not asked: the value has no JSON text (`undefined`, a function, a cycle, a BigInt), or its text is over 512 KiB of UTF-8.
- * - `failed`: the host could not do it (the call failed). Whether it wrote anything is what the snapshot says.
+ * - `failed`: the host could not do it (the call failed, or was not answered within 10 s). Whether it wrote anything is what the snapshot says.
  */
 export type PluginDataSwap =
   | { readonly kind: 'swapped' }
@@ -54,7 +62,7 @@ export interface PluginData {
   readonly getSnapshot: () => PluginDataSnapshot;
   /** Writes `value` where the key still has `expectedRevision` (the empty string for a key that is not stored yet). */
   readonly swap: (expectedRevision: string, value: unknown) => Promise<PluginDataSwap>;
-  /** Reads the key again. It resolves once a read that was made after the call has answered, and never rejects: a failed read is the `error` phase. */
+  /** Reads the key again. It resolves once the first read that started after the call has answered, and never rejects: a failed read is the `error` phase. */
   readonly refresh: () => Promise<void>;
 }
 
@@ -83,12 +91,27 @@ function refusalOf(value: unknown): 'not-json' | 'too-large' | undefined {
   return text.length > LIMIT || new TextEncoder().encode(text).length > LIMIT ? 'too-large' : undefined;
 }
 
+/** The call's answer, or a rejection once the host has had `ANSWER_MS`. The call itself is not stopped: whatever it answers later is nobody's. */
+async function within<T>(call: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The executor form because this package's lib predates `Promise.withResolvers`.
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(reject, ANSWER_MS, new Error('The host did not answer in time.'));
+  });
+  try {
+    return await Promise.race([call, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function createStore(pluginID: string, key: string): PluginData {
   const listeners = new Set<() => void>();
   let snapshot: PluginDataSnapshot = { phase: 'loading', value: undefined, revision: '' };
   let stopListening: (() => void) | undefined;
-  let reading: Promise<void> | undefined;
-  let askedAgain = false;
+  let reading = false;
+  // The callers that a read which has not started yet will answer.
+  let waiting: Array<() => void> = [];
 
   // Equal revisions are equal bytes, so a read that finds what the store holds changes nothing and tells nobody.
   const hold = (next: PluginDataSnapshot): void => {
@@ -98,39 +121,51 @@ function createStore(pluginID: string, key: string): PluginData {
 
     snapshot = next;
     for (const listener of [...listeners]) {
-      listener();
+      try {
+        listener();
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
     }
   };
 
   const ask = async (): Promise<PluginDataSnapshot> => {
     try {
-      const { value, revision } = await GetSnapshot(pluginID, key);
+      const { value, revision } = await within(GetSnapshot(pluginID, key));
       return { phase: 'ready', value: revision === '' ? undefined : value, revision };
     } catch {
       return { ...snapshot, phase: 'error' };
     }
   };
 
-  // One read at a time, and one more when something asked for a read while it was out: that read starts after the ask, so what it answers is at least as new as what was told. `ask` yields before `reading` is cleared, so the clearing never runs ahead of the assignment below.
+  // One read at a time. A read answers the callers that were waiting when it started, so a call made while one is out is answered by the read that follows it and by no later one.
   const read = async (): Promise<void> => {
     try {
-      do {
-        askedAgain = false;
+      while (waiting.length > 0) {
+        const answered = waiting;
+        waiting = [];
         hold(await ask());
-      } while (askedAgain);
+        for (const resolve of answered) {
+          resolve();
+        }
+      }
     } finally {
-      reading = undefined;
+      reading = false;
     }
   };
 
   const refresh = async (): Promise<void> => {
-    if (reading === undefined) {
-      reading = read();
-    } else {
-      askedAgain = true;
+    const answered = new Promise<void>((resolve) => {
+      waiting.push(resolve);
+    });
+    if (!reading) {
+      reading = true;
+      void read();
     }
 
-    return reading;
+    return answered;
   };
 
   const subscribe = (listener: () => void): (() => void) => {
@@ -167,7 +202,7 @@ function createStore(pluginID: string, key: string): PluginData {
 
     let answer: PluginDataSwap;
     try {
-      answer = (await CompareAndSwap(pluginID, key, expectedRevision, value)) ? { kind: 'swapped' } : { kind: 'conflict' };
+      answer = (await within(CompareAndSwap(pluginID, key, expectedRevision, value))) ? { kind: 'swapped' } : { kind: 'conflict' };
     } catch (error) {
       answer = { kind: 'failed', error };
     }

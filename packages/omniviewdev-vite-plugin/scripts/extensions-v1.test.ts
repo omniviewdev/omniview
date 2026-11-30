@@ -226,16 +226,18 @@ test('a view and a feature may import the curated runtime entry, and no other pa
     write(body, views);
   }
 
-  // The owner's native root is not something a contribution is given (the host's copy of the entry has no `extensionRootOf`), so its name is refused where the build says so, however it is imported.
+  // What the host's copy of the entry leaves out (the owner's native root, and the owner's own saved data) is not something a contribution is given, so its name is refused where the build says so, however it is imported.
   for (const [file, text] of [[body, views], [featureFile, features]] as const) {
-    for (const statement of [`import { extensionRootOf } from '${RUNTIME}'; void extensionRootOf;`, `import { extensionRootOf as root } from '${RUNTIME}'; void root;`, `export { extensionRootOf } from '${RUNTIME}';`]) {
-      write(file, `${text}\n${statement}`);
-      await assert.rejects(compile(root), /gives a contribution no extensionRootOf/, `${path.basename(file)}: ${statement}`);
-    }
+    for (const [name, type] of [['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData']] as const) {
+      for (const statement of [`import { ${name} } from '${RUNTIME}'; void ${name};`, `import { ${name} as root } from '${RUNTIME}'; void root;`, `export { ${name} } from '${RUNTIME}';`]) {
+        write(file, `${text}\n${statement}`);
+        await assert.rejects(compile(root), new RegExp(`gives a contribution no ${name}:`), `${path.basename(file)}: ${statement}`);
+      }
 
-    write(file, `${text}\nimport type { ExtensionRootV1 } from '${RUNTIME}'; export type Root = ExtensionRootV1;`);
-    await compile(root); // The type of the handle is not the handle: a type-only import goes through.
-    write(file, text);
+      write(file, `${text}\nimport type { ${type} } from '${RUNTIME}'; export type Held = ${type};`);
+      await compile(root); // The type of the value is not the value: a type-only import goes through.
+      write(file, text);
+    }
   }
 });
 
