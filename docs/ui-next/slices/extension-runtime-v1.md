@@ -424,7 +424,9 @@ See the [Service example](extension-view-scenarios.md) for what constitutes an a
    authority rechecks the root on every read. Never pass this witness to the peer or save it in a route.
 3. The owner backend authorizes the current root **and related evidence** under the current
    subject's rights. The trusted broker verifies the operation, binding, root and private
-   canonical citations for the evidence and any resource neighbor before disclosure. Only
+   canonical citations for the evidence and any resource neighbor before disclosure. Each cited
+   object the window does not already observe is verified by one exact Get (see the bounds
+   table), never by a scan of its family. Only
    authorized evidence may support an address-only endpoint. No citation enters view props.
    Hide unauthorized neighbors, counts and reasons. No JS hook stands in for backend authorization.
    If this authority path cannot be established, the read is unavailable; do not grant a
@@ -524,6 +526,7 @@ declarations, execute over-budget work or displace an owner action.
 | Scalar data | ASCII ID segments ≤128, positive major ≤9 digits; ≤64 fields per schema/request. Labels and condition strings ≤256 UTF-16 units; scalar strings ≤4,096; returned section label ≤256. A list fact ≤64 strings of ≤256 units. Effective projection and validated scalar result each ≤16 KiB compact UTF-8. Related rows have their own limits above. |
 | Visible fan-out | Each contributor's first 32 bindings per point in ASCII order of the qualified offer ID are considered, **before** predicates; of those whose conditions hold (and that a menu's destination screen allows) a placement shows at most 3 of one contributor (a sidebar group 8), so one plugin cannot hide another's offers. Per Overview ≤4 section outlets and ≤4 contributed cards total; ≤4 contributed detail tabs, ≤12 items per menu, ≤16 leaves per sidebar group. An offer that no placement can show (beyond its contributor's first 32, or with no condition past its contributor's limit) is `over` in the catalogue. |
 | Scheduling | Two automatic section calls and one foreground selection lane per window. Reserve before I/O. Queue only current visible cards; a slow section cannot occupy the foreground lane. Mark slow at 1 s; cancel asynchronous demands at 5 s. Suppress new calls to a timed-out generation until it settles or is explicitly reloaded. |
+| Related read verification | Every object a row cites is verified before the row is disclosed. One the window already observes (an open list of its family) costs nothing; every other costs **one exact Get** through the owner's provider under the same native rights as opening it, never a scan of its family and never a Get for an object the host's policy refused. At most **129 Gets** a read (the row cap, 128, plus the one candidate that proves a cut), **8 in flight**, each reply ≤256 KiB and all replies of one read ≤8 MiB (a Get reserves its ceiling before it is sent). The budget is spent in row order, not in the order the Gets finish, and the Gets stop **500 ms before the read's own 5 s deadline**, so a slow plugin leaves `coverage: 'partial'` and never a failed read. The owner's refusal of one object (permission denied, not found, another incarnation) hides that row and changes nothing else; a spent budget, a failed or late Get, or a reply that is not the cited object makes coverage `partial`. Before EX12 the bound was 8 Gets, one after another, so a Service with 10 Pods came back partial. |
 
 Index bindings per point and edges per source. Materialize stable ordered snapshots on demand;
 subscribe each visible surface to its own point, not the whole graph. No full graph subscription
