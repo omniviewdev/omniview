@@ -2,6 +2,8 @@
 
 PR #862, merge `e7edb56ca`. The contract: [author guide, "A tab on a row"](../slices/extension-api-v1.md#a-tab-on-a-row). Added after EX7b's review; not in the original plan.
 
+Worktree `~/Repos/omniviewdev/worktrees/ex7c-row-tab`, branch `ext/ex7c-row-tab`, cut from `origin/main` `2d17b9ab7` and rebased onto `80190051d` (EX10, with EX5a before it). PR: <https://github.com/omniviewdev/omniview/pull/862>.
+
 From a list row, a contributed menu item whose destination is a detail tab opens that row's own page with the contributed tab selected. The owner's list states each row's page in an optional, additive member of its definition (`ListPageDefinition.rowDetail`), built with the same function as the link of the row's name cell, so the two cannot disagree; the choice goes through the existing `openDetail` path with every menu's destination-identity, withdrawal and limit rules.
 
 ## Decisions
@@ -29,3 +31,11 @@ Build the name link and `rowDetail` with one function; `RowDetail.key` is the ob
 ## Not verified
 
 The native window (WKWebView), Windows and Linux; the Kubernetes plugin; a contributor installed from the registry; Go (untouched); the first nightly's `seconds`.
+
+## Log
+
+- 2026-11-29 done (page, contract): `ListPageDefinition.rowDetail` and `RowDetail` (the shape of a `Link`'s `to` with an optional `key`); `useRowMenu` asks it when a row's menu opens; `rowActs` makes a tab destination open the row's page with the tab selected.
+- 2026-11-29 defect found by the test of a pending choice and fixed in the shared intent: it compared the tab and the visit but not the location, so Back before the page was ready and Forward left it armed (`staleOrigin`).
+- 2026-11-29 fixture and seam: `pageOf` is both the row's link and `rowDetail`; the contributor's `show-edges` item opens the second thing's page with the Edges tab selected.
+- 2026-11-29 review (Main, seven items): `RowDetail.key`, a refreshing page, destination subscriptions, `tabPoints` and a notice, `rowDetail` parameters (see Decisions).
+- 2026-11-29 finished: PR #862 merged `e7edb56ca`. Exit test: `pnpm test` 525 files, 12,261 tests (one wall-clock test failed once at load 34 and passed on rerun); the seam passes in WebKit (15.8 s) and Chromium (13.9 s). Next: EX8.

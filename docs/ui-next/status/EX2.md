@@ -2,6 +2,8 @@
 
 PR #848, merge `a16ea0c85`. What it does: [host reference, "Sources and generations"](../slices/extension-runtime-v1.md#sources-and-generations). Rule 36 stage (locking, file handles, uninstall and update).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex2-generation`, branch `ext/ex2-generation`, cut from `origin/main` `5558b962b` (EX1) and rebased onto `9594a0119`. PR: <https://github.com/omniviewdev/omniview/pull/848>.
+
 A generation is `rand.Text()` issued in `setExtensionLocked` on every load (and when an archive rollback resumes the original runtime). `replaceExtensionLocked` cancels the previous load's `life` under `recordsMu`; unload, stop, crash, disable and the next load all go through it. A load is *current* only while it is the slot's install, its state machine is Running, no archive publication is pending and its process is up (`extensionCurrentLocked`). Net change about −1,500 lines: the receipt, the archive observer, the Go JS parser, the second and third manifest decoders, the read fingerprints and the pinned page route are gone; `ownerPin` and `contributorPin` no longer exist anywhere.
 
 ## What prevents a stale answer, stale code, a foreign asset and a half-rebuilt view
@@ -34,3 +36,10 @@ Each guard has a test that fails without it (`extension_guards_test.go` and the 
 ## Not verified
 
 A real host with an owner and a contributor (EX3's seam phase is that proof); Windows and Linux (only `GOOS=windows go vet`; FIFO and symlink subtests skip where the platform cannot create them; reserved names and junctions were not run).
+
+## Log
+
+- 2026-11-29 done (Go): `extension_inventory.go` rewritten (one `extensionInstall` per load: generation, life context, declared reads decoded once); new `extension_reads.go`; the receipt, archive observer, Go JS parser, extra manifest decoders, read fingerprints and pinned page route deleted.
+- 2026-11-29 done (TS, docs): pins and artifacts replaced by generations in the window's inventory, page store, loader, authority and role loader; the reference's admission section rewritten.
+- 2026-11-29 review (rule 36, an independent reviewer): a dev link no longer publishes the stale assets of an earlier archive install; guards that no test failed without got tests (`extension_guards_test.go`); three renderer tests were rewritten to fail for their own guard.
+- 2026-11-29 finished: PR #848 merged `a16ea0c85`. Exit test: Go build, vet and `GOOS=windows go vet`; full `-race` tests and `-race -count=5` stress of the touched packages; `pnpm test` 514 files, 11,928 tests; kit `verify`: all ok. No real host was started (EX3 is that proof). Next: EX3; EX2b before any claim that dev mode has no friction.

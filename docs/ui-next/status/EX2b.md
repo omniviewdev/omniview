@@ -2,6 +2,8 @@
 
 PR #859, merge `2d17b9ab7`. What a plugin author does and sees: [author guide, "Build, install and develop"](../slices/extension-api-v1.md#build-install-and-develop) and [`development-workspaces.md`](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext). Rule 36 stage (a goroutine and a ticker per running link, a dev server's watcher).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex2b-dev-served`, branch `ext/ex2b-dev-served`, rebased onto `origin/main` after EX2 (#848), EX3 (#850), EX7a (#852), EX4 (#853), EX6 (#854) and the terminal fixes (#851, #855). PR: <https://github.com/omniviewdev/omniview/pull/859>.
+
 A plugin linked to its source tree (`plugin.dev.link`, the workspace's default runtime) has no `plugins/<id>/assets`, so the preset in its `vite.config.ts` (`omniviewExtensionsV1()`, `packages/omniviewdev-vite-plugin/src/extensions/dev.ts`) serves the page and the extension files, and the host keeps the answer as an immutable snapshot (`devExtension`) that stands in for the assets.
 
 ## Decisions
@@ -33,3 +35,12 @@ An edit is visible in 316 to 882 ms (median 602; the page build is 187 to 556 ms
 ## Not verified
 
 The native window, WKWebView, WebKit and Windows (Chromium only; the native origin is covered by a request with that `Origin` and a unit test); Linux (the Go side is `GOOS=windows go vet` only).
+
+## Log
+
+- 2026-11-29 done (Go): `extension_dev.go` (fetch, watcher, refresh), `extensionInstall.snapshot`, `readInstallAsset`; the loader fetches before `recordsMu`; `GetDevServerState` on the dev-server manager.
+- 2026-11-29 done (preset, host TS): `omniviewExtensionsV1()` applies in serve; `dev.ts` answers `GET /__omniview/extensions/v1` and the page files; `importDevBundle`, `PluginDescriptor.dev` and the `development` load failure in the window.
+- 2026-11-29 real run (EX2bVerify): the real host in server mode with three dev-linked throwaway plugins and a window in Chromium; it found a page with no first build answering as a version, a link that had not answered saying it has no page, and a dev server that is not the preset's: all fixed.
+- 2026-11-29 round 2: every save is picked up (`awaitWriteFinish`, a stat of every file the last build read, a "written while it ran" rule); the supervisor run found that the build graph had no kit node and that `workspace down` then `up` failed (both closed in EX2c).
+- 2026-11-29 round 3: a file dated ahead of the clock no longer loops the stat check; the preset sets Vite's `cacheDir` from `OMNIVIEW_VITE_CACHE_DIRECTORY`.
+- 2026-11-29 finished: PR #859 merged `2d17b9ab7`. Exit test: real host in server mode, then the supervisor: an edit visible in 316 to 882 ms (median 602), build and extension-compile errors shown and recovered; Go tests under `-race`; the preset's tests 25 of 25 runs under load. Next: EX2c (kit node, `down` then `up`); the Kubernetes plugin adopts the preset (K1).

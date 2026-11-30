@@ -2,6 +2,8 @@
 
 PR #853, merge `90e6c5190`. What a person and a developer see: [host reference, "Attribution and diagnostics"](../slices/extension-runtime-v1.md#attribution-and-diagnostics); the states and sentences: [author guide, "Debugging"](../slices/extension-api-v1.md#debugging).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex4-attribution`, branch `ext/ex4-attribution`, cut from `origin/main` `a16ea0c85` and rebased onto `cf7471bb8`. PR: <https://github.com/omniviewdev/omniview/pull/853>.
+
 Every refusal, failure and slow step is attributed to `<plugin>/<offer>` at `<owner>/<point>` in one catalogue (`ExtensionAuthority.catalogue()`, `refusals()`, `diagnostics`; `extensionDiagnostics.ts`) and listed in Problems (`conditions.ts` `extensionConditions`, the producer `extensions` in `panelTools.ts`). The stage also added the per-contributor limit at a point (the starvation case: 32 never-matching offers under `aaa` hid `zzz`'s tab). Host only; no Go change, SDK tag or contract change.
 
 ## Decisions
@@ -24,3 +26,11 @@ Every refusal, failure and slow step is attributed to `<plugin>/<offer>` at `<ow
 ## Not verified
 
 The other seam phases, the kit probes and the cluster check; a native window; a contributor that blocks the main thread; the slow thresholds on a real slow load (asserted with a fake clock).
+
+## Log
+
+- 2026-11-29 done: `extensionDiagnostics.ts` (records per binding, bounded at 128; `messageOf` reads only an Error's own `message`); the authority owns the diagnostics, `catalogue()` and `subscribeCatalogue()`; refusal sentences for a manifest that does not decode, one that changed under a generation and a native `extension.error`.
+- 2026-11-29 done: attribution in `ExtensionView`, the role loader, `extensionFeature` and `extensionRelated`; Problems (`extensionConditions`, producer `extensions`); seam control `problems-listed`.
+- 2026-11-29 review (Main, eleven items): the catalogue became a cheap store, Problems no longer builds it, the limits became a table per placement, a plugin's own words pass the host's text gate.
+- 2026-11-29 rebased onto EX7a (#852): one conflict in `seam.check.mjs` (both stages' lines kept); the packages rebuilt.
+- 2026-11-29 finished: PR #853 merged `90e6c5190`. Exit test: tsc, eslint, kit `verify` clean; `pnpm test` 518 files, 12,030 tests; the seam passes in WebKit (8.7 s) and Chromium (7.0 s). Next: EX5a and EX5b read the catalogue.

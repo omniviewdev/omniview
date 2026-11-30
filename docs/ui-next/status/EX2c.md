@@ -2,6 +2,8 @@
 
 PR #864, merge `c5a465f90`. The command and what it does: [`development-workspaces.md`](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext). Rule 36 stage (processes, locks and file handles of the probe and the supervisor).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex2c-supervisor`, branch `ext/ex2c-supervisor`, rebased onto `origin/main` `e7edb56ca`. PR: <https://github.com/omniviewdev/omniview/pull/864>.
+
 `OMNIVIEW_UI=next task dev SERVER=true`, run in the workspace's host checkout, is `workspace up --mode browser` for that workspace (`dev:cli:run` builds the CLI from the checkout). It works from a fresh workspace with nothing built, twice in a row across `task workspace:down`, with no flag and no step before it.
 
 ## Decisions
@@ -26,3 +28,11 @@ macOS arm64, load average 12 to 16, a fresh collection: ready in 1 min 27 s (the
 ## Not verified
 
 The native window (`task dev` without `SERVER=true`), WKWebView, Windows and Linux (Chromium in browser mode only); the supervisor with the Kubernetes plugin (EX2d); `--mcp`; the probe's cancellation on Windows (the process-tree tests are POSIX only); SIGINT (same handler as SIGTERM; only SIGTERM was sent); a registry that answers the `HEAD` and then stalls, or one behind a credentialed proxy or TLS interception; the seam (no file of `ui-next/` changed).
+
+## Log
+
+- 2026-11-29 done (Go, kit): `kit` is a node of the build graph under `OMNIVIEW_UI=next` (a dependency of `plugin-ui:*` and `host-frontend`); the kit's build, declarations and `check-dist.ts` follow `OMNIVIEW_BUILD_OUTPUT_DIRECTORY`; `generate.ts` writes only when a file changes; `ownership_conflict` is a refusal before a child, so a refused start releases the dev server's lease.
+- 2026-11-29 real run on the real supervisor: the first run needed `-- --link-evidence FILE`; the EX2b `down` then `up` failure was reproduced as Vite keeping its cache in `node_modules`.
+- 2026-11-29 review round 1 (five items): a kit edit restarts the Vite consumers (verified in the live window); `workspace up` derives the link evidence (`ProbeLinkProtocol`), removing the manual step.
+- 2026-11-29 review round 2: the probe ends on cancel, `--timeout` and SIGTERM with its processes and directory gone; it asks the registry first; `create --start` derives too.
+- 2026-11-29 finished: PR #864 merged `c5a465f90`. Exit test: `OMNIVIEW_UI=next task dev SERVER=true` ready in 1 min 27 s twice across `task workspace:down`; Go and JS gates ok; the kit's build byte-identical to `origin/main`'s. Next: EX2d (vendored tarballs).

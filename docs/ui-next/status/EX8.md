@@ -2,6 +2,8 @@
 
 PR #863, merge `19fc3c621`. What an author writes and gets: [author guide, "Commands"](../slices/extension-api-v1.md#commands); the run's host side: [host reference, "Menus"](../slices/extension-runtime-v1.md#menus).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex8-commands`, branch `ext/ex8-commands`, one commit on `origin/main` `e7edb56ca` (EX7c), after rebases onto EX5a, EX10 and EX7c. PR: <https://github.com/omniviewdev/omniview/pull/863>.
+
 A menu offer may declare `{ kind: 'command', confirm? }` on every surface that serves `extensionMenu.ts` (page headers, list headers and rows, custom pages, a landing included, terminal sessions). The host asks first, in its own `ConfirmDialog`, when the offer declares a question; offers the item disabled while it runs; refuses a second concurrent run of the same item; gives up after 60 s; tells the result as a text-gated notice in the contributor's name; and records a failure against `<plugin>/<offer>`. Host (TypeScript) and two packages (`runtime`, `vite-plugin`); no Go, no SDK tag; additive, and a plugin must re-vendor the host packages to use it. Two review rounds found and fixed the defects the table of tests below guards.
 
 ## The fence set (the lead's ruling, 2026-11-29)
@@ -36,3 +38,10 @@ A first version fenced a started run by the page, the tab, the facts and the men
 ## Not verified
 
 The native window (WKWebView), Windows and Linux; the Kubernetes plugin; a contributor installed from the registry; a command that copies after a long wait in WebKit (the platform rule is documented, not exercised: the seam does not copy and the unit tests mock the clipboard); the terminal surface on the real host (unit harness only); the connection-lost fence (c) on the real host (unit-tested through a mocked `onEventsReconnect`).
+
+## Log
+
+- 2026-11-29 done: `extensionCommand.ts` (`runExtensionCommand`, `carryOutCommand`, `commandsOf`), `beginRun` and `ExtensionRun` in the authority, `ExtensionCommandQuestion.tsx`, the command act of every menu surface, `listConnections` in the runtime copy, `command` and `confirm` in the wire, SDK and packager.
+- 2026-11-29 fixture and seam: the owner's tasks list and the contributor's `probe`, `refuse` and `purge`; seam step 7b with 14 controls.
+- 2026-11-29 review rounds (two): a started run was fenced by the page, tab, facts and menu, so a command that flipped its own gating fact lost its result; the lead ruled the fence set (until it starts / from the start); the dialog named the contributor and not the item or the subject; two results with the same words folded into "2 times".
+- 2026-11-29 finished: PR #863 merged `19fc3c621`. Exit test: `pnpm lint` 0 errors; `pnpm test` 527 files, 12,397 tests (the runtime package's one failing file needs CI's `C02_ERROR_CORPUS`); packager 78 passed; the seam exits 0 in both engines; 28 of 28 control removals as they must be. Next: EX5b draws what a command does.

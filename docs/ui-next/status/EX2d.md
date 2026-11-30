@@ -2,6 +2,8 @@
 
 PR #867, merge `41e4e2424`. The rules that a tarball must meet, what is done with an accepted one and the refusals: [`development-workspaces.md`](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext), "A plugin that vendors its packages as tarballs". Rule 36 stage (file reads and the install's trust boundary).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex2d-vendored-tarballs`, branch `ext/ex2d-vendored-tarballs`, on `origin/main` `01c4922d6` (EX5b; EX2c is `c5a465f90`). PR: <https://github.com/omniviewdev/omniview/pull/867>.
+
 The Kubernetes plugin vendors the kit, the runtime, the Vite plugin and its own contract package as `ui/vendor/*.tgz`; the composition refused such a lock, so the real plugin could not run in the one-command flow. It runs now, and an edit of the host's source reaches it. The plugin was not changed (its `pluginId === 'kubernetes'` gate, `omniviewExtensionsV1()` and `cacheDir: process.env.OMNIVIEW_VITE_CACHE_DIRECTORY` worked as they are).
 
 ## Why two layers
@@ -35,3 +37,10 @@ pnpm and Go read the same tarball differently, and a difference is a way to show
 ## Not verified
 
 The native window, WKWebView, Windows and Linux (Chromium in browser mode only); a kind cluster behind the landing; the plugin's own `vitest`, `eslint` and `check-bundle` run by the workspace (its UI build, which includes `check-bundle`, passed); `--plugin-runtime archive`, `reset-modules` over a tarball install, a selected UI repository, `workspace refresh` with an edited tarball; the recovery of a lock refused after a real install (the chain `recover`, `unlink` is run by a test on a real journal with a fake pnpm that rewrites the lock); the seam and the probes (no file of `ui-next/` or `packages/kit` changed).
+
+## Log
+
+- 2026-11-29 done (Go): `internal/devcompose/vendored.go`, the pass that finds, checks and records vendored tarballs, with an archive reader and the override and settings rules; first real run over a scratch clone of the Kubernetes plugin.
+- 2026-11-29 reviews: the first found two high findings (a tarball's own manifest was not vetted); the second ("fix first") showed the scan still emulated pnpm's tar reading, which the third round replaced with a strict reader plus a post-install lock oracle.
+- 2026-11-30 fourth round (third review: merge; no leak in 3,132 accepted header mutants under the real pnpm; the oracle refuses the real locks of all 25 leaking archives) and fifth round (PR #867: eight CodeRabbit comments, each checked against the code and the real pnpm 12.14.0).
+- 2026-11-30 finished: PR #867 merged `41e4e2424`. Exit test: real cold run with the Kubernetes plugin ready and `CheckInstalled` passed on the real lock; the reader accepts 214 of 216 local tarballs and refuses the two 120-byte-name packs and all five leaking archives; Go gates ok. Next: the plugin adopts the points (K1).

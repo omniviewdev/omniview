@@ -2,6 +2,8 @@
 
 PR #860, merge `fba66b251`. What an author may call and what the copy withholds: [author guide, "Reading your own plugin's data"](../slices/extension-api-v1.md#reading-your-own-plugins-data); the host side: [host reference, "A contributor's own backend"](../slices/extension-runtime-v1.md#a-contributors-own-backend). Rule 36 stage; an independent review followed the first commit and found the binding sound and six smaller things, fixed before the merge.
 
+Worktree `~/Repos/omniviewdev/worktrees/ex9-own-backend`, branch `ext/ex9-own-backend`, cut from `origin/main` `90e6c5190` and rebased onto EX7b (`e5f9b26a6`). PR: <https://github.com/omniviewdev/omniview/pull/860>.
+
 A view (and a feature, and a command) that imports `@omniviewdev/runtime/ui/v1` gets `contributorRuntime(contributor, runtime, scope)` (`ui-next/plugins/host/extensionRuntime.ts`): a frozen null-prototype copy in which every plugin-ID parameter is the contributor's, whatever the caller passes or omits (A29). Every export of the entry is classified, and a name added to the entry does not build until it is.
 
 ## Escape routes, and what closes each
@@ -40,3 +42,12 @@ Exactly this, per load (`RuntimeCalls`, `ExtensionAuthority.backendCalls(id)`; a
 ## Not verified
 
 The native window (WKWebView), Windows and Linux; a registry-installed contributor; the Kubernetes plugin.
+
+## Log
+
+- 2026-11-29 done (host): `extensionRuntime.ts` (`contributorRuntime`); the role loader links the entry to it (views: React, the JSX and compiler runtimes, the kit and the entry; features: the entry only); `ExtensionAuthority.contributorOf` and a per-load `life` signal.
+- 2026-11-29 done (packager): `module.ts` allows `@omniviewdev/runtime/ui/v1` in `views.tsx` and `features.ts` and no other path of the runtime.
+- 2026-11-29 fixture and seam: `fixture-y-peer` has a backend (the connections fixture's program serving one connection, `tarn`); its Edges tab lists it; the phase has 34 controls.
+- 2026-11-29 review (Main's reviewer): the binding held in every probe; six smaller findings fixed (functions a hook handed back were unfenced, the attribution was overstated, the packager now refuses `extensionRootOf` by name, and others).
+- 2026-11-29 rebased onto EX7b (#858), the stage's two commits squashed first so each conflict was resolved once.
+- 2026-11-29 finished: PR #860 merged `fba66b251`. Exit test: `pnpm test` 523 files, 12,148 tests; packager 52 passed; the seam passes in WebKit (17.4 s) and Chromium (13.6 s), 68 of 68 controls; 18 mutants killed. Next: EX8 gives a command the same copy.

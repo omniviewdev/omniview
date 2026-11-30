@@ -2,6 +2,8 @@
 
 PR #852, merge `cf7471bb8`. What an owner places and what a contributor's item does: [author guide, "Owners: placing points"](../slices/extension-api-v1.md#owners-placing-points); how menus compose: [host reference, "Menus"](../slices/extension-runtime-v1.md#menus).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex7a-header-menus`, branch `ext/ex7a-header-menus`, cut from `origin/main` `a16ea0c85` and rebased onto `cf711dd02` (EX3), then `de889511b`. PR: <https://github.com/omniviewdev/omniview/pull/852>.
+
 An owner may place a menu point in the header of a detail page and of an overview (connection) page: contributed items join the kit's overflow menu after the owner's own, behind a separator, from one registration per page and resolved when the menu opens. Overview pages get the owner's section outlets. **One composition (`extensionMenu.ts`, `contributedMenu`) serves every menu**; the terminal menu and the Overview's separate "⋯ <point>" button no longer carry their own merging (`OverviewOutlets.tsx` 138 to 34 lines, `terminalExtensionMenu.ts` 439 to about 320). Host and one optional kit prop; no SDK tag. A plugin that still sets `DetailTabContent.menuOutlet` loads and the host ignores the member (`admit.ts` does not read view members).
 
 ## Decisions
@@ -21,3 +23,11 @@ A plugin must re-vendor the host packages and contract types and move its menu o
 ## Not verified
 
 The native window (WKWebView), Windows and Linux; the Kubernetes plugin on a real cluster; a contributor installed from the registry; full `pnpm lint` (only the new trees' ESLint, the UI policy and the CSS lint), the other seam phases.
+
+## Log
+
+- 2026-11-29 done (kit): `PageHeaderProps.extendMenu?: { present, items(own) }`, append-only; `present` draws the ⋯ for contributed items alone.
+- 2026-11-29 done (host): `extensionMenu.ts` (`contributedMenu`, `menuScreen`, `withContributions`, `infoNotice`); `DetailView.headerMenuOutlet` replaces `DetailTabContent.menuOutlet`; the terminal menu and the Overview's "⋯ <point>" button rebuilt on the helper; overview pages get the owner's section outlets.
+- 2026-11-29 fixture and seam: the owner's detail uses `headerMenuOutlet` with two own items; the connection overview has none; the phase gains controls (18 in all).
+- 2026-11-29 review: Main's round (seven findings) and CodeRabbit's on #852 (four comments), fixed.
+- 2026-11-29 finished: PR #852 merged `cf7471bb8`. Exit test: tsc, eslint, kit `verify` (126 files, 3,143 tests) clean; the seam passes in both engines with all 18 controls detected. Next: EX7b (rows and custom pages); a plugin re-vendors and moves `menuOutlet` to `view.headerMenuOutlet`.

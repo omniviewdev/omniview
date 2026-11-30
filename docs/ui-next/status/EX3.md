@@ -2,6 +2,8 @@
 
 PR #850, merge `cf711dd02`. The pair is the author guide's worked example; what it holds is summarised in [the host reference, "Verification"](../slices/extension-runtime-v1.md#verification).
 
+Worktree `~/Repos/omniviewdev/worktrees/ex3-fixture-pair`, branch `ext/ex3-fixture-pair`, cut from `ext/ex2-generation` and rebased onto `origin/main` `a16ea0c85`. PR: <https://github.com/omniviewdev/omniview/pull/850>.
+
 One owner, `fixture-x-owner`, and one route-less contributor, `fixture-y-peer`, are built by the real packager from the sources the packager's own test builds (`packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts`, `ui-next/plugins/fixture/build.mjs` `writeExtensionPair`, `ui-next/plugins/fixture/src/entry-extension-owner.tsx`) and installed into the real Go host. Scenario x of the seam (phase `extensions`, `SEAM_PHASES=extensions`, nightly unit `extensions` with `controls-extensions`) holds that, with no grant, pin or signature, the contributor's contributions are drawn at the owner's points, fenced by generation across an update, a reload and an uninstall, and gone with either side. The phase fails against the host of `e83183caf`, before EX2 (the host published no source for a local archive).
 
 ## What the phase proves on the real host
@@ -32,3 +34,11 @@ Later stages add their kind, read or switch to the pair and one assertion each; 
 ## Not verified
 
 The CI image (Linux, GNU `tar`, its Node and Playwright browsers): the phase was run on macOS only; Windows (`go vet` of the one Go file); the registry origin of an install (EX2's Go tests cover it).
+
+## Log
+
+- 2026-11-29 done (packager, fixture): the pair's sources moved out of the packager's test to `scripts/fixtures/extension-pair.ts`; `entry-extension-owner.tsx` (the owner's pages) and `build.mjs` `writeExtensionPair`.
+- 2026-11-29 done (seam): scenario x, phase `extensions`, 15 controls, units `extensions` and `controls-extensions`; `seam-shards.mjs` and its test know them.
+- 2026-11-29 real host: the phase passes in Chromium and WebKit (12 of 12 runs, 8.1 to 8.8 s); each control is detected for its own words and passes undetected when its assertion is removed; the phase fails against the host before EX2.
+- 2026-11-29 review (Main): the reload step asserts the mounted tab's withdrawal before the redraw (`reload-fence`, the 15th control); `owner-off` asserts that the window says the owner is turned off.
+- 2026-11-29 finished: PR #850 merged `cf711dd02`. Exit test: 12 of 12 phase runs, 15 of 15 controls, the phase fails on the host before EX2, the packager's test 10 of 10. Next: EX4 and lanes B and C; K1 after EX3.

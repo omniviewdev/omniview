@@ -8,7 +8,7 @@ Host #805 (`ed2f5b68c`) put UI extension points on `main`, unreleased, with a pe
 
 > "This should not have friction for users. Do not require them to approve extension point contributions. The permission should happen at install/update time, and using bad extensions is on them for now. There shouldn't be signing or per-point approval. In dev mode especially there should be no friction."
 
-The track removed consent and pins, made every installed, enabled, running, non-builtin plugin with a UI a source whatever its origin, fenced by generation, then added debugging, menus, commands, a contribution's access to its own backend (A29) and owner adoption. Plugin install integrity (the registry signature check, the extracted-archive digest check) is unchanged. AGENTS rule 9 has the A28 exception. Nothing is released; Gate 5 (native performance and release) is not run.
+The track removed consent and pins, made every installed, enabled, running, non-builtin plugin with a UI a source whatever its origin, fenced by generation, then added debugging, menus, commands, a contribution's access to its own backend (A29) and owner adoption. Plugin install integrity is unchanged: the registry signature check and the extracted-archive digest check (`backend/pkg/plugin/utils.go:101-126`) apply to a plugin downloaded from the registry, and a plugin installed from a local file or by the development workspace's archive runtime has neither (`backend/pkg/plugin/installer.go:421`). AGENTS rule 9 has the A28 exception. Nothing is released; Gate 5 (native performance and release) is not run.
 
 ## Stages
 
@@ -17,14 +17,14 @@ SHAs are merge commits on `main`; "limits" are open-item numbers below. A stage'
 | Stage | What | PR · merge | Limits |
 |---|---|---|---|
 | EX0 | A28 and A29 recorded in `decisions.md`; the A28 exception in AGENTS rule 9; the extension docs say what is on `main`. Docs only. | #844 · `a7c30bf12` | |
-| EX1 | Consent removed: `backend/extensionpolicy`, its Wails service, event, bindings and audit entries deleted; the authority joins every compatible installed edge. | #845 · `5558b962b` | 33 |
+| EX1 | Consent removed: `backend/extensionpolicy`, its Wails service, event, bindings and audit entries deleted; the authority joins every compatible installed edge. Its note is deleted: the exit test is below, the rest is in git history (`5558b962b`). | #845 · `5558b962b` | 33 |
 | [EX2](EX2.md) | Every installed plugin is a source; the fence is a per-load generation, not pins. The install receipt, archive observer, Go JS parser, extra manifest decoders, read fingerprints and pinned page route deleted. | #848 · `a16ea0c85` | 3, 25 |
 | [EX2b](EX2b.md) | A plugin served by its Vite dev server loads in the new UI and is a source; an edit mints a new generation. | #859 · `2d17b9ab7` | 21, 23 |
 | [EX2c](EX2c.md) | One command, `OMNIVIEW_UI=next task dev SERVER=true`, with the kit in the build graph and the link evidence derived by `up`. | #864 · `c5a465f90` | 5, 8, 24 |
 | [EX2d](EX2d.md) | The workspace composes a plugin that vendors its packages as tarballs (two layers: a strict archive reader and a post-install lock oracle). | #867 · `41e4e2424` | 24 |
 | [EX3](EX3.md) | Conformance pair `fixture-x-owner` and `fixture-y-peer` and the `extensions` seam phase (scenario x). | #850 · `cf711dd02` | 28 |
 | [EX4](EX4.md) | Failures and refusals attributed to `<plugin>/<offer>`, one catalogue, timings, Problems; per-contributor limits at a point. | #853 · `90e6c5190` | 11, 14 |
-| [EX5a](EX5a.md) | Recovery switches in host settings (`extensions`: `enabled`, `disabled`), applied with no reload. | #857 · `858b666fa` | 16, 21 |
+| [EX5a](EX5a.md) | Recovery switches in host settings (`extensions`: `enabled`, `disabled`), applied with no reload. | #857 · `858b666fa` | 16, 21, 36 |
 | [EX5b](EX5b.md) | Extensions page, slot overlay (`Mod+Shift+E`), Plugins-page card. | #865 · `01c4922d6` | 9, 10, 15 |
 | [EX6](EX6.md) | Facts may be lists; every binding may test a fact (`equals`, `includes`); the sidebar's three-state facts. | #854 · `c83304b54` | 17 |
 | [EX7a](EX7a.md) | Header menus on detail and overview pages; overview outlets; one menu helper. | #852 · `cf7471bb8` | 29 |
@@ -33,11 +33,41 @@ SHAs are merge commits on `main`; "limits" are open-item numbers below. A stage'
 | [EX8](EX8.md) | The `command` menu action, asked first in the host's dialog, started once and then independent of its page. | #863 · `19fc3c621` | 2, 12, 13 |
 | [EX9](EX9.md) | A contribution reads its own plugin's backend through a runtime copy bound to its plugin ID. | #860 · `fba66b251` | 22 |
 | [EX10](EX10.md) | The kit can be published to npm beside the runtime and the Vite plugin, gated until licensing is settled. | #861 · `80190051d` | 26 |
-| [EX11](EX11.md) | Docs consolidation: the author guide, the host reference, this index, the open items. | this PR | 6, 7, 34 |
+| [EX11](EX11.md) | Docs consolidation: the author guide, the host reference, this index, the open items. | #871 | 6, 7, 34 |
 | [EX12](EX12.md) | A related read verifies every neighbour it cites: 129 Gets, 8 in flight per connection, a 5 s memo. | #866 · `e919d65e7` | 27 |
 | [EX13](EX13.md) | Confirmations name the object; over-limit offers say so; overview sections may leave facts out; the packager's sentence. | #868 · `e15d03418` | 11, 29, 32 |
 | [EX14](EX14.md) | A header menu that closed by itself, a notice that "vanished", an information notice with no subject, CI teardown noise. | #869 · `a2c4f4297` | 1, 4, 20 |
 | K-pin | The host's Pods cluster check pins the Kubernetes plugin's `feature/ui-next` head: `KUBERNETES_PLUGIN_REF` moves from `2ae3524f` to `d4fbb9b8`, the head after K2b-2 (it also holds the plugin's SDK v0.24.0 upgrade, #294, and compact lists, #295). The check now also lets a cancelled `ResolveTarget` through (`CANCELLABLE_READS` in `scripts/ui-next-pods/unavailable.mjs`: `Enumerate` and `ResolveTarget`, still status 422 and code CANCELLED): the page's own abort of a query, which EX12 had not covered when it narrowed the allowance to `Enumerate`. | #870 · `f91573a8a` | |
+
+## Exit tests
+
+What ran when each stage finished and what it showed; the dated steps are in each stage's note. All runs are on macOS arm64. "The seam" is phase `extensions` of `ui-next/plugins/e2e/seam.check.mjs` against a host built with `OMNIVIEW_UI=next task build:server`, started from a clean environment (`env -i`), in Chromium and WebKit.
+
+| Stage | Date | What ran | Result |
+|---|---|---|---|
+| EX0 | 2026-11-29 | Nothing: docs only. | No code changed. |
+| EX1 | 2026-11-29 | Go build, vet and `GOOS=windows go vet` of the touched packages; their tests with `-race`, with and without `-short`; `-race -count=20` stress; changed-lines lint (golangci-lint v2.15.0); both tsc projects; `pnpm test`; seam phases `healthy` and `process` in Chromium. | All ok: `pnpm test` 514 files, 11,923 tests; `healthy` 6.3 s and `process` 52.3 s PASS. Not run: WebKit, the other phases, the kit probes, the cluster check. |
+| EX2 | 2026-11-29 | Go build, vet and `GOOS=windows go vet`; full `-race` tests and `-race -count=5` stress of the touched packages; the review's reinstall stress; both tsc projects, kit `verify`, `pnpm test`. | All ok: `pnpm test` 514 files, 11,928 tests; stress 485 s and 385 s. No real host (EX3 is that proof). |
+| EX2b | 2026-11-29 | The real host in server mode with three dev-linked throwaway plugins, Chromium; then the supervisor (`workspace create`, `up`); Go tests under `-race`; the preset's tests. | Page, edit, build error and its recovery, extension compile error and the native origin all as specified; an edit visible in 316 to 882 ms (median 602); the preset's edit tests 25 of 25 whole-file runs under six CPU burners. |
+| EX2c | 2026-11-29 | The real supervisor on a fresh collection: `OMNIVIEW_UI=next task dev SERVER=true` twice across `task workspace:down`; Go gates (gofmt, build, vet, `GOOS=windows go vet`, the new tests `-race` ×3); kit `verify`, both tsc projects, `pnpm lint`. | Ready in 1 min 27 s both times; gates ok; the kit's build is byte-identical to `origin/main`'s (253 files). |
+| EX2d | 2026-11-29 to 30 | A real cold run with the Kubernetes plugin; Go gates on the final code (`3ed62d3b2`); the strict reader over the 216 vendored tarballs found on the machine. | Ready; `CheckInstalled` passed on the real lock; the reader accepts 214 and refuses the two packed with a 120-byte name and all five leaking archives of the second review. Not run: TypeScript gates (none changed), the seam. |
+| EX3 | 2026-11-29 | The seam, 6 runs in each engine, and its 15 controls (each also with its assertion removed); the same phase on a host built before EX2 (`e83183caf`); the packager's test. | 12 of 12 runs pass (8.1 to 8.8 s); 15 of 15 controls detected and each passes undetected when removed; the phase fails before EX2 in both engines; packager test 10 of 10. |
+| EX4 | 2026-11-29 | tsc, eslint, `lint:ui-policy`, `lint:css`, kit `verify`; `pnpm test`; the seam. | Clean; 518 files, 12,030 tests; the seam passes in WebKit (8.7 s) and Chromium (7.0 s). |
+| EX5a | 2026-11-29 | Go build and vet in both flavours (untagged and `-tags ui_next`); tsc, kit `verify`, `pnpm lint`; 76 guard mutants; seam phases `extensions` and `settings`. | Ok; 76 of 76 mutants killed; Chromium 12.7 s and 58.2 s, WebKit 14.7 s and 76.0 s. |
+| EX5b | 2026-11-29 | The page and overlay drawn in Chromium and WebKit at 1440×900 and 1280×800 against the real host; the seam; 28 mutants; tsc, `pnpm lint`, kit `verify`; `go test -short ./backend/pkg/plugin/`; changed-lines lint. | The seam passes in WebKit (21.2 s) and Chromium (19.8 s); 28 of 28 killed; lint 0 errors; 0 issues. |
+| EX6 | 2026-11-29 | tsc, eslint, runtime `vitest` and `api:check`, the packager's tests, `pnpm test`, `seam-shards.mjs check`, the CI scripts' tests, the seam and its controls. | Runtime 1,086 passed (one file needs CI's `C02_ERROR_CORPUS`); `pnpm test` 518 files, 12,065 tests; CI scripts 83 of 83; the seam passes in WebKit (9.2 s) and Chromium (8.1 s) with 23 of 23 controls in each. |
+| EX7a | 2026-11-29 | tsc, eslint, kit `refresh` and `verify`, mutants, the seam. | Kit 126 files, 3,143 tests; the seam passes in both engines with all 18 controls detected (after review round 2). |
+| EX7b | 2026-11-29 | tsc, eslint, kit `verify`, `pnpm test`, `seam-shards.mjs check`, the CI scripts' tests, the seam; a cost probe of a 5,000-row list against `origin/main`. | 520 files, 12,114 tests; 83 of 83; the seam passes in WebKit (8.9 s) and Chromium (8.3 s) with 30 controls detected; a list with no contribution draws one commit, as before. |
+| EX7c | 2026-11-29 | tsc, `pnpm lint`, kit `verify`, `pnpm test`, the seam and its controls. | 525 files, 12,261 tests (one wall-clock test, `palette/perf.test.ts`, failed once at load 34 and passed on rerun); the seam passes in WebKit (15.8 s) and Chromium (13.9 s). |
+| EX8 | 2026-11-29 | `pnpm lint`, tsc (app, test, kit), `lint:ui-policy`, `lint:css`, kit `verify`, `pnpm test`, the packager's tests, the seam, and each of the 14 command controls with its assertion removed (28 runs). | Lint 0 errors; 527 files, 12,397 tests (the runtime package's one failing file needs CI's `C02_ERROR_CORPUS`); packager 78 passed; the seam exits 0 in both engines; 28 of 28 removals reported as they must be (`command-danger` in WebKit failed once at a high load and passed on rerun). |
+| EX9 | 2026-11-29 | tsc, eslint, kit `verify`, `pnpm test`, the packager's tests, `seam-shards.mjs check`, Go build and vet of the fixture, changed-lines lint, the seam and its controls; 18 mutants of the binding. | 523 files, 12,148 tests (a first run failed one wall-clock test of `xtermEngine.test.ts` under load; the file passes alone); packager 52 passed; the seam passes in WebKit (17.4 s) and Chromium (13.6 s), 68 of 68 controls; lint 0 issues; 18 of 18 mutants killed. |
+| EX10 | 2026-11-29 | `pnpm pack`; `npm publish --dry-run`; a scratch consumer (`npm install`, `import`, tsc 7.0.2); `actionlint` and `yamllint`; the workflow's shell steps with the network stubbed. | 198 files, 452 kB; the dry run stops at the login; 81 exports, `/examples` refused, the import type-checks. No real publish. |
+| EX11 | 2026-11-30 | A link and anchor check of every touched file; `scripts/check-tracked-outputs.mjs`; `scripts/ci/changes.test.mjs`. | All passed; no code changed. |
+| EX12 | 2026-11-29 | The real host (kind v1.35, server mode, Chromium) before and after; Go gates (gofmt, build, vet, `GOOS=windows go vet`); `go test -race` of the new tests (×3) and of `resource` and `extensionread` without `-short`; two mutation runs (12 faults). | A Service of 10 Pods: complete, 22 rows (was partial, 14); 60 Pods: complete, 122 rows; gates ok; every fault caught. |
+| EX13 | 2026-11-30 | The seam; the runtime's `vitest` and `api:check`; tsc, `pnpm lint`, kit `verify`; the shipped Kubernetes plugin UI at `a862f0486` type-checked, built and tested against this tree. | The seam passes in WebKit (20.2 s) and Chromium (19.6 s); runtime 62 files, 1,118 tests; lint 0 errors; the plugin type-checks, builds and tests. |
+| EX14 | 2026-11-30 | The plugin's harness on a private kind cluster (5 runs before, 4 after); the seam, and the seam with the kit's scroll rule taken out; kit tests with mutants; `vitest run ui-next/plugins`; the whole suite on a cold transform cache. | The menu closed in 5 of 5 runs before and 0 of 4 after; the seam passes in WebKit (21.0 s) and Chromium (19.8 s) and fails at `menu-scroll` with the rule removed; 115 files, 3,134 tests; cold suite 537 files, 12,570 tests, exit 0. |
+| K-pin | 2026-11-30 | The Pods workflow run locally (kind v0.30.0, kubectl v1.35.0, Chromium); the shipped plugin UI at the pin type-checked (six projects), built with `check-bundle` and tested; the dispatched Linux workflow. | Contract tests 171, `pin.mjs` "pin ok", parity 14 of 14; plugin 136 files, 5,045 tests; the Linux run failed in the unavailable-group check on a cancelled `ResolveTarget` 422, fixed in the same PR (five local runs passed afterwards). |
+| K1, K2a, K2b-1, K2b-2 | — | Recorded in the plugin repository's PRs (#296 to #299), not in this repository. | |
 
 ## The Kubernetes plugin
 
@@ -52,7 +82,7 @@ The first real owner adopted the points in the plugin repository `omniview-plugi
 
 ## Open items
 
-Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for now), **decision** (chosen, or waiting for the owner). Items 6, 7 and 34 were found by EX11 and are code edits that this docs-only stage did not make; the lead routes them.
+Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for now), **decision** (chosen, or waiting for the owner). Items 6, 7 and 34 were found by EX11 and are code edits that this docs-only stage did not make; the lead routes them. Item 36 was added in the review of the PR.
 
 | # | Item | Where | Kind | Stage |
 |---|---|---|---|---|
@@ -91,6 +121,7 @@ Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for 
 | 33 | An existing profile's `ui-extensions/policy.v1.json` from before EX1 is inert and is not removed or migrated. | none (nothing reads it) | limit | EX1 |
 | 34 | Five code comments cite the old documents by name or section ("RT"): `extensionAuthority.ts:205` ("Visible fan-out"), `extensionDiagnostics.ts:30-34` ("Mark slow at 1 s", "at most 128 recent"), `slotSwitch.ts:56` and `useSlotsChord.ts:12` (`Mod+Shift+E`), `extensionRuntime.ts:120` (`extension-api-v1.md`, "Command"). They point at real files; name the host reference's "Bounds" and "Extensions page, slot overlay and Plugins card" and the author guide's "Commands" instead. | `ui-next/plugins/host/` (the five files) | defect (comment) | EX11 |
 | 35 | The contract package `@omniviewdev/kubernetes-extension-points` 1.1.0, which carries the Kubernetes plugin's eleven points, is not published (the owner runs the publish). Until then the plugin carries it as a vendored tarball and no other plugin can depend on it by version. | `omniview-plugin-kubernetes`, `ui/vendor/` on `feature/ui-next` | decision (owner action) | K1 to K2b-2 |
+| 36 | A host that takes more than 1.5 s to answer the window's read of the extension settings leaves every offer placed, a turned-off one included, until the answer arrives; it is then withdrawn. A contributor that hangs at load is not held back by its switch in that window until then. | `ui-next/plugins/host/extensionSettings.ts:15`, `ui-next/plugins/host/PluginHostScreen.tsx:157-165` | limit | EX5a |
 
 ## Not run
 
