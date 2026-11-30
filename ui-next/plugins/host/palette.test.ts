@@ -7,6 +7,7 @@ import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, 
 import { acme, answering, widgetPage } from '../testing';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
+import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -163,6 +164,8 @@ type Setup = {
   readonly newTerminal?: () => void;
   /** Present, the palette offers the Terminal's pane commands (focus the next and the previous pane, resize a pane, equalise the panes). */
   readonly terminalPanes?: boolean;
+  /** Present, the palette offers the command that shows and hides the extension slots. */
+  readonly slots?: HostPaletteDeps['slots'];
 };
 
 /** What a test holds of the palette it built: the palette and its store, the tab store, what the plugins and the published values are, and the handles that change them. */
@@ -206,7 +209,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
   return {
     palette,
     store: palette.store,
@@ -1588,6 +1591,22 @@ describe('running a command', () => {
     vi.advanceTimersByTime(0);
     expect(say).toHaveBeenCalledTimes(1);
     expect(say).toHaveBeenCalledWith('Terminal screen reader mode off.');
+  });
+
+  it('offers the extension slots command only where the window has them, says what it will do now, and toggles the overlay once and says what it came to a task later', () => {
+    expect(build({ platform: 'mac' }).palette.run({ id: 'host.extensions.slots' })).toMatchObject({ ok: false });
+    const overlay = createSlotSwitch();
+    const say = vi.fn();
+    const w = build({ platform: 'mac', slots: { overlay, say } });
+    w.store.open({ kind: 'commands' });
+    expect(w.store.activate(rowTitled(w, 'Show extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(overlay.on).toBe(true);
+    expect(say).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(say).toHaveBeenCalledExactlyOnceWith('Extension slots shown. The list of them is at the end of the window.');
+    w.store.open({ kind: 'commands' });
+    expect(w.store.activate(rowTitled(w, 'Hide extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(overlay.on).toBe(false);
   });
 });
 

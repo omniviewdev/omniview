@@ -70,6 +70,11 @@ describe('DataView, the composition (design 12 section 5)', () => {
     expect(root(container).getAttribute('data-ov-state')).toBe('ready');
   });
 
+  it('passes the data attributes of its table on to the table\'s region', () => {
+    render(view({ table: { rows: ITEMS, getRowKey: (row) => row.key, columns, lines: 1, 'data-mark': 'rows' } }));
+    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-mark')).toBe('rows');
+  });
+
   it('is three rows: what is fixed above, the one body that takes what is left, and the footer', () => {
     const { container } = render(view());
     const parts = [...root(container).children].map((child) => child.getAttribute('data-ov-part'));

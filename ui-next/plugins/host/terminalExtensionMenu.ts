@@ -22,6 +22,8 @@ export type TerminalMenuOpening = {
 type Snapshot = { readonly opening: TerminalMenuOpening; readonly status?: string } | null;
 export type TerminalExtensionMenu = {
   readonly open: (id: string, surface: TerminalMenuOriginV1['surface'], builtins: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+  /** The plugin whose menu points this session's menu may add to, for the overlay of the places plugins extend to mark the session's screen with: the owner of a resource shell that places a menu point and has extensions bound to one. */
+  readonly slot: (id: string) => string | undefined;
   readonly getSnapshot: () => Snapshot;
   readonly subscribe: (listener: () => void) => () => void;
   readonly dismiss: () => void;
@@ -55,6 +57,12 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
     },
     dismiss() {
       retire?.();
+    },
+    slot(id) {
+      const feed = sessions.feedOf(id);
+      const bound = feed && shells.originOf(feed);
+      const generation = bound?.entry.generation;
+      return bound?.entry.contribution.panel?.sessions?.terminal?.useMenuOutlet !== undefined && generation !== undefined && authority.hasMenuBindings(bound.entry.id, generation) ? bound.entry.id : undefined;
     },
     open(id, surface, builtins) {
       retire?.();

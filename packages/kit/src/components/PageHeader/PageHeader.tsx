@@ -88,11 +88,12 @@ export type PageHeaderProps = {
   /**
    * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
    * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
+   * Its `data-*` go to the trigger (a probe, an overlay of the places a menu can be extended) and never replace the trigger's own.
    */
-  readonly extendMenu?: {
+  readonly extendMenu?: ({
     readonly present: boolean;
     readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
-  } | undefined;
+  } & DataAttributes) | undefined;
   /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
@@ -144,7 +145,7 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
     },
     revision,
   );
-  return <IconButton icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
+  return <IconButton {...dataAttributes(extend ?? {})} icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
 }
 
 function Labelled({ command, variant, tone }: { readonly command: PageHeaderCommand; readonly variant: 'primary' | 'secondary'; readonly tone?: 'danger' }) {

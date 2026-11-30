@@ -43,6 +43,7 @@ import type { HostConnections } from './connections';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
 import { allHostPages, HOST_PLUGIN } from './hostPages';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, slotsChordText, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
@@ -108,6 +109,8 @@ export type HostPaletteDeps = {
   readonly report?: ((problem: PaletteProblem) => void) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (HM1). Absent: the window has none, and no row offers one. */
   readonly connections?: HostConnections | undefined;
+  /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
+  readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -419,7 +422,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes }: HostPaletteDeps): HostCommand[] {
+function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -543,6 +546,25 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
       // is gone and the focus is where the person was, so the sheet remembers that.
       run: () => {
         setTimeout(openSettings, 0);
+        return true;
+      },
+    });
+  }
+
+  if (slots !== undefined) {
+    commands.push({
+      id: 'host.extensions.slots',
+      // Made when the palette opens: it says what it will do now.
+      title: slots.overlay.on ? HIDE_SLOTS : SHOW_SLOTS,
+      context: 'Window',
+      icon: 'layers',
+      shortcut: slotsChordText(platform),
+      // The palette is a modal dialog while this runs: the window's live region is outside the accessibility tree until the palette is gone, so what the choice came to is said one task later (as the Terminal's screen reader command does).
+      run: () => {
+        const on = slots.overlay.toggle();
+        setTimeout(() => {
+          slots.say(slotsAnnouncement(on));
+        }, 0);
         return true;
       },
     });

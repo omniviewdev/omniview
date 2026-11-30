@@ -42,6 +42,8 @@ export type TerminalMenuOptions = {
 /** What the screen's element is given: the attributes of the menu's trigger, and the one rule that keeps a click for the program. Spread it on the element the emulator draws in. */
 export type TerminalMenuHost = MenuTriggerAttributes & {
   readonly 'data-ov-menu-label': string;
+  /** What the host says the screen is a place of (`PanelBindings.terminalSlot`), for the overlay of the places plugins extend. */
+  readonly 'data-extension-slot': string | undefined;
   readonly onContextMenuCapture: (event: MouseEvent<HTMLElement>) => void;
 };
 
@@ -105,7 +107,9 @@ function openedFiles(links: TerminalMenuLinks | undefined): readonly ResolvedFil
 }
 
 export function useTerminalMenu({ sessionId, screen, status, openFind, copy, here, links }: TerminalMenuOptions): TerminalMenu {
-  const extendMenu = useMaybePanel()?.terminalMenu;
+  const panel = useMaybePanel();
+  const extendMenu = panel?.terminalMenu;
+  const slot = sessionId === undefined ? undefined : panel?.terminalSlot?.(sessionId);
   // The terminal takes what is typed or pasted while it is starting or running (the screen's own rule).
   const input = status.state === 'starting' || status.state === 'running';
   // An action runs after the host gave the focus back, in whatever render the menu was chosen in: it reads what it calls from here and not from the render the menu opened in.
@@ -207,6 +211,7 @@ export function useTerminalMenu({ sessionId, screen, status, openFind, copy, her
   return {
     host: {
       ...trigger,
+      'data-extension-slot': slot,
       onContextMenuCapture: (event) => {
         // The capture phase comes before the host's listener (on the document, in the bubble phase), so the event is cancelled before the host reads it.
         if (screen?.mouseReporting() === true && !event.shiftKey) {

@@ -22,6 +22,9 @@ type PluginInfo struct {
 	Extension *ExtensionSource `json:"extension,omitempty"`
 	// Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
+	// ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
+	// extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
+	ExtensionsOff bool `json:"extensionsOff,omitempty"`
 }
 
 // ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host

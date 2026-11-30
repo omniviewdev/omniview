@@ -18,5 +18,7 @@ type Props<TRow> = Pick<ListPageProps<TRow>, 'definition' | 'source' | 'memory'>
 export function ListWithMenus<TRow>({ definition, source, memory, host, entries, view }: Props<TRow>) {
   const extendRowMenu = useRowMenu(host, entries, definition, source.rows);
   const extendMenu = useListHeaderMenu(host, entries, view);
-  return <ListPage definition={definition} source={source} memory={memory} extendRowMenu={extendRowMenu} extendMenu={extendMenu} />;
+  // A row's menu takes its point from the row when it opens, so the table is marked with the owner: the places are the menu points it declares.
+  const tableData = definition.rowOutlet === undefined ? undefined : { 'data-extension-slot': host.entry.id };
+  return <ListPage definition={definition} source={source} memory={memory} extendRowMenu={extendRowMenu} extendMenu={extendMenu} tableData={tableData} />;
 }

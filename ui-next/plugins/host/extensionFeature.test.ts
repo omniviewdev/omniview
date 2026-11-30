@@ -229,6 +229,8 @@ describe('foreground scalar execution', () => {
     const withheld = h.demand('first');
     await expect(evaluateExtensionFeature(h.a, withheld)).rejects.toThrow('Feature unavailable');
     expect(invoke).toHaveBeenCalledOnce();
+    // The sibling that is held back is not silent: the page and Problems say why it is not answering.
+    expect(h.a.diagnostics.getSnapshot().records.get('owner/facts|peer/first')?.failure?.sentence).toMatch(/: Another extension of the same plugin did not answer in time, so this one is held back until it does\.$/);
     pending.resolve({ text: 'stale' });
     await vi.advanceTimersByTimeAsync(0);
     await expect(evaluateExtensionFeature(h.a, withheld)).rejects.toThrow('Feature unavailable'); // No replay when quarantine lifts.

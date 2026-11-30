@@ -1,15 +1,14 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { DetailFocus } from './DetailFocus';
 import { DetailFact } from './DetailScalar';
-import { bindingLabel, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
+import { bindingLabel, useDetailPoints, type DetailPoint, type OverviewPoints } from './detailPlacements';
 import type { DetailScope } from './detailScope';
 import type { ExtensionBinding } from './extensionAuthority';
 
-export function OverviewOutlets({ scope, content, strip }: {
-  readonly scope: DetailScope; readonly content: NonNullable<OwnerDetailStrip['overview']>; readonly strip: OwnerDetailStrip;
+export function OverviewOutlets({ scope, overview: { requests, duplicate }, strip }: {
+  readonly scope: DetailScope; readonly overview: OverviewPoints; readonly strip: OwnerDetailStrip;
 }) {
-  const { requests, duplicate } = useMemo(() => overviewPoints(scope, content), [scope, content]);
   const { displayed: points } = useDetailPoints(scope, requests);
   useEffect(() => {
     if (duplicate) {

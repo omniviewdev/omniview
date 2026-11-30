@@ -1,9 +1,25 @@
-import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensionAuthority';
 import type { InstalledPlugin } from './inventory';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
 export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
+
+/** What an installed plugin that could publish extensions says of why it is not running: the sentence the Extensions page and the Plugins page give in the place of what it would add. Nothing for a plugin of the product's, one with no interface and one that runs (it is a source, or it has no manifest). */
+function notRunningOf(row: InstalledPlugin): NotRunning | undefined {
+  if (row.origin === 'builtin' || !Array.isArray(row.capabilities) || !row.capabilities.includes('ui')) {
+    return undefined;
+  }
+
+  const sentence = !row.enabled
+    ? 'Turned off, so nothing of its extensions is read. Turn it on to read them.'
+    : row.incompatible != null
+      ? 'Incompatible with this version of Omniview, so it does not run.'
+      : row.phase === 'Failed' || row.phase === 'BuildFailed'
+        ? 'Failed to start, so nothing of its extensions is read.'
+        : row.phase === 'Running' ? undefined : 'Not running, so nothing of its extensions is read.';
+  return sentence === undefined ? undefined : { id: row.id, name: row.metadata.name === '' ? row.id : row.metadata.name, ...(row.metadata.version ? { version: row.metadata.version } : {}), sentence };
+}
 
 /** One instance per mounted window. Never accept query-cache data as proof of a live generation. */
 export class ExtensionWindow {
@@ -57,9 +73,11 @@ export class ExtensionWindow {
       const { name, version } = row.metadata;
       sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
         name: name === '' ? row.id : name, ...(version ? { version } : {}), ...(extension.error === undefined ? {} : { error: extension.error }),
-        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.some(capability => capability !== 'ui') } : {}) });
+        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.some(capability => capability !== 'ui') } : {}), ...(row.devMode === true ? { dev: true } : {}) });
     }
 
+    this.authority.setStartupOverride(rows.some(row => row.extensionsOff === true));
+    this.authority.setNotRunning(rows.flatMap((row) => notRunningOf(row) ?? []));
     this.admitted = owners;
     // Ordinary page discovery never waits for extension metadata to be decoded.
     void this.authority.replaceSources(sources).catch(() => {

@@ -113,6 +113,12 @@ export class PluginInfo {
      */
     "incompatible"?: Incompatibility | null;
 
+    /**
+     * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
+     * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
+     */
+    "extensionsOff"?: boolean;
+
     /** Creates a new PluginInfo instance. */
     constructor($$source: Partial<PluginInfo> = {}) {
         if (!("id" in $$source)) {

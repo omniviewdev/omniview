@@ -85,6 +85,40 @@ describe('window admission', () => {
     }
   });
 
+  it('tells the authority which installed plugins that could publish extensions are not running and why, in the host\u2019s words, and nothing of one that runs, the product\u2019s own or one with no interface', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner] = pair();
+      const idle = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id.toUpperCase(), version: '1.0.0' }, ...more });
+      await bridge.inventory(async () => [
+        { ...owner, capabilities: ['ui'] },
+        idle('off', { enabled: false }),
+        idle('old', { incompatible: { sdk: 2 } }),
+        idle('failed', { phase: 'Failed' }),
+        idle('stopped', { phase: 'Stopped' }),
+        idle('nameless', { phase: 'Stopped', metadata: { name: '' } }),
+        idle('product', { phase: 'Stopped', origin: 'builtin' }),
+        idle('backend', { phase: 'Stopped', capabilities: ['resource'] }),
+      ]);
+      expect(Object.fromEntries(authority.catalogue().notRunning.map(({ id, name, sentence }) => [id, [name, sentence]]))).toEqual({
+        off: ['OFF', 'Turned off, so nothing of its extensions is read. Turn it on to read them.'],
+        old: ['OLD', 'Incompatible with this version of Omniview, so it does not run.'],
+        failed: ['FAILED', 'Failed to start, so nothing of its extensions is read.'],
+        stopped: ['STOPPED', 'Not running, so nothing of its extensions is read.'],
+        nameless: ['nameless', 'Not running, so nothing of its extensions is read.'],
+      });
+      await bridge.inventory(async () => [{ ...owner, capabilities: ['ui'] }]);
+      expect(authority.catalogue().notRunning).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
   it('makes a route-less peer eligible only after its owner page is ready, and never imports the peer', async () => {
     const authority = new ExtensionAuthority();
     const imports: string[] = [];

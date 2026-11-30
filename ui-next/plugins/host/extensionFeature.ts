@@ -4,6 +4,8 @@ import { weigh } from './portSize';
 
 export type ExtensionFeatureResult = { readonly label: string; readonly value: string } | { readonly text: string };
 const unavailable = () => new Error('Feature unavailable');
+/** Why an extension of a plugin whose other extension did not answer in time is not called: it is held back until that one returns, and the Extensions page and Problems say so, where it was once silent. */
+const HELD_BACK = 'Another extension of the same plugin did not answer in time, so this one is held back until it does.';
 
 /** The call was withdrawn. Only the host's own checks throw it: whatever else comes out of the contributor's function is what it threw. */
 class Withdrawn extends Error {
@@ -122,6 +124,7 @@ export async function evaluateExtensionFeature(
 
   claimed.add(demand);
   if (timedOut.has(binding.featureExports)) {
+    authority.diagnostics.failed(binding, 'evaluate', undefined, HELD_BACK);
     throw unavailable();
   }
 
@@ -164,6 +167,7 @@ export async function evaluateExtensionFeature(
     check();
     // A sibling may have timed out while this caller was queued or sharing the role load.
     if (timedOut.has(binding.featureExports)) {
+      fault = { message: HELD_BACK };
       throw unavailable();
     }
 
@@ -175,6 +179,7 @@ export async function evaluateExtensionFeature(
 
       check();
       if (timedOut.has(binding.featureExports)) {
+        fault = { message: HELD_BACK };
         throw unavailable();
       }
     }
