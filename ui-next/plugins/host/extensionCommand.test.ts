@@ -753,6 +753,16 @@ describe('a run that has started', () => {
     await done;
   });
 
+  it('says no subject, in the question and in the notice, when the surface has no words for what the command was chosen for, and when they are nothing once cleaned: a key is never put in their place', async () => {
+    const h = await host();
+    const done = carryOutCommand(h.choice({ about: undefined, host: { name: () => 'Peer', openPage: h.openPage } }), h.demand('ask'));
+    expect(h.question()?.subject).toEqual({ name: 'Ask first', kind: 'From Peer' });
+    commandsOf(h.a).question.confirm();
+    await done;
+    await carryOutCommand(h.choice({ about: '\u200b \u202e' }), h.demand('run'));
+    expect(h.told().map(([, title]) => title)).toEqual(['Run it', 'Ask first']);
+  });
+
   it('says in its own words, first, that the clipboard changed, in the result of a command that succeeded and of one that failed', async () => {
     const h = await host();
     invoke.mockImplementationOnce(async (_name, _input, context) => {

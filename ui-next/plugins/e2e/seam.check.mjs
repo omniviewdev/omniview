@@ -560,8 +560,10 @@ const EXTENSIONS_CONTROLS = {
   'command-failure': /a command that refuses is told as an error with its reason and is an error of Problems/,
   'command-dialog': /a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything/,
   'command-danger': /the dialog of a destructive command has the focus on Cancel and its verb in the danger tone/,
+  'command-names-ask': /the question of a command chosen in the menu of a row says which row it is for by its name, and the key of the row is nowhere in it/,
   'command-cancel': /Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog/,
   'command-confirm': /its verb runs the command and its answer is told, after it asked the contributor's backend once/,
+  'command-names-told': /the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it/,
   'command-withdrawn': /a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire/,
   'command-gone': /after the uninstall the menu of a task's row and the header menu hold the owner's items alone/,
 };
@@ -15756,7 +15758,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'command-header',
       headerNotice.perturb,
       headerNotice.undo,
-      async () => assert.deepEqual([await labelsOf(probed.filter({ hasText: 'fleet' })), await messages(probed.filter({ hasText: 'fleet' }))], [['Info: Probe backend · tasks'], ['Probed fleet (one) #2: its own backend serves tarn']], `${engine}: a command chosen in the header menu is told the facts of the header, not those of a row`),
+      async () => assert.deepEqual([await labelsOf(probed.filter({ hasText: 'fleet' })), await messages(probed.filter({ hasText: 'fleet' }))], [['Info: Probe backend · Tasks'], ['Probed fleet (one) #2: its own backend serves tarn']], `${engine}: a command chosen in the header menu is told the facts of the header, not those of a row`),
     );
 
     // A command that has STARTED depends on nothing it was chosen in. The held probe has been given the facts (it says so: `window.__commandSeen`); then the fact that gates its own offer changes under it (the row is a Thing now, which none of the commands is for, and the row's menu no longer offers
@@ -15845,6 +15847,14 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => page.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Cancel')?.focus()),
       async () => assert.deepEqual(await page.evaluate(() => [document.activeElement?.textContent?.trim(), [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Purge')?.getAttribute('data-ov-tone')]), ['Cancel', 'danger'], `${engine}: the dialog of a destructive command has the focus on Cancel and its verb in the danger tone`),
     );
+    // The row is named by what its list calls it (`rowLabel`: `deploy`), and never by its key: the tasks' rows are keyed by a hash that no person reads (`row:` and 64 hex), as the rows of a list keyed by a read are.
+    const DEPLOY_KEY = 'row:99af82bc5dc6cb92d21a77fb3acba267c959f829eb2831deb7e2e0735e438774';
+    await asserting(
+      'command-names-ask',
+      async () => plant('dialog[open]', `<p data-decoy>From Seam Extension Peer · ${DEPLOY_KEY}</p>`),
+      unplant,
+      async () => assert.deepEqual([await dialog.getByText('From Seam Extension Peer · deploy', { exact: true }).count(), ((await dialog.textContent()) ?? '').includes('row:')], [1, false], `${engine}: the question of a command chosen in the menu of a row says which row it is for by its name, and the key of the row is nowhere in it`),
+    );
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await dialog.waitFor({ state: 'detached', timeout: 30_000 });
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -15864,6 +15874,12 @@ async function checkExtensions(browser, engine, binary, work) {
       purgedNotice.perturb,
       purgedNotice.undo,
       async () => assert.deepEqual([await messages(purged), askedOfPeer.length - askedBeforePurge], [['Purged cluster: 1 connection stays with its own backend'], 1], `${engine}: its verb runs the command and its answer is told, after it asked the contributor's backend once`),
+    );
+    await asserting(
+      'command-names-told',
+      async () => page.evaluate((key) => document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', `Info: Purge cache · ${key}`), DEPLOY_KEY),
+      async () => page.evaluate(() => document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', 'Info: Purge cache · deploy')),
+      async () => assert.deepEqual((await labelsOf(purged)).map((label) => [label, label.includes('row:')]), [['Info: Purge cache · deploy', false]], `${engine}: the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it`),
     );
 
     // The contributor uninstalled while a command runs: nothing is told, and the code, let go, is refused its call of the backend by its own copy of the runtime.

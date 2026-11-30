@@ -41,9 +41,9 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
  * A page's header menu, extended with what contributors offer for the point the owner placed there (`adapter` is the owner's outlet member: a detail view's, an overview's or a list's `headerMenuOutlet`). The kit's overflow takes `present` while it renders, so that a header with no
  * item of its own still draws its trigger for these alone, and `items` each time the menu opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or
  * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again ends the one before, unless a command it chose is running, which holds it until it ends; a scope that ends and a page that goes end every one, and the owner's facts, when they change, are placed again in the ones that live.
- * A window with no notices has nowhere to tell information and extends nothing.
+ * A window with no notices has nowhere to tell information and extends nothing. `about` is the page's own title (a detail or overview page's heading, a list's title): what a command chosen in this menu says it was chosen for.
  */
-export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[]): PageHeaderProps['extendMenu'] {
+export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
@@ -93,14 +93,14 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 
     const menu = contributedMenu(scope.authority, own, {
       owner: scope.owner, ownerGeneration: scope.generation, point: outlet.point, context: outlet.context, subject: scope.subject,
-      connection: scope.connection, scopeKey: scope.extensionScopeKey, visit: scope.visit,
+      connection: scope.connection, scopeKey: scope.extensionScopeKey, visit: scope.visit, about,
     }, acts);
     if (menu) {
       openings.add({ menu, point: outlet.point });
     }
 
     return menu ?? [];
-  }, [openings, scope, outlet, acts]);
+  }, [openings, scope, outlet, acts, about]);
   useLayoutEffect(() => () => {
     for (const open of openings) {
       open.menu.retire();
@@ -122,10 +122,10 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   return scope && outlet && acts ? { present: displayed.length > 0, items, 'data-extension-slot': outlet.point } : undefined;
 }
 
-/** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. */
-export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[]) {
+/** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
+export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string) {
   const owner = useOwnerScope(host);
-  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries);
+  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,

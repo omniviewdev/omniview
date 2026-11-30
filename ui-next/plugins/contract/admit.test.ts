@@ -87,6 +87,7 @@ describe('admit', () => {
     ['a page whose row menu is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowMenu: [] }) }) } }), 'pages.widgets.definition.rowMenu is not a function'],
     ['a page whose row outlet is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowOutlet: { point: 'actions' } }) }) } }), 'pages.widgets.definition.rowOutlet is not a function'],
     ['a page whose row detail is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowDetail: { page: 'widget' } }) }) } }), 'pages.widgets.definition.rowDetail is not a function'],
+    ['a page whose row label is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowLabel: 'name' }) }) } }), 'pages.widgets.definition.rowLabel is not a function'],
   ])('refuses %s', (_name, value, expected) => {
     expect(problemsOf(value)).toContain(expected);
   });

@@ -285,7 +285,7 @@ export type CommandQuestion = {
   readonly verb: string;
   /** The confirm command is drawn in the danger tone and the focus starts on Cancel. */
   readonly destructive: boolean;
-  /** What it is about: the item, who it is from ("From <Contributor>") and, when the surface has words for it, what it was chosen for (a row, an object, a terminal). */
+  /** What it is about: the item, who it is from ("From <Contributor>") and, when the surface has words for what it was chosen for (a row, an object, a page, a terminal), those words, and nothing otherwise. */
   readonly subject: { readonly name: string; readonly kind: string; readonly meta?: string | undefined };
 };
 /** The question on screen, new for each one, so that a dialog shown again starts clean. */
@@ -394,8 +394,8 @@ export function commandsOf(authority: ExtensionAuthority): ExtensionCommands {
   return commands;
 }
 
-/** What the menu helper tells a surface of a command that was chosen: how to end the item's busy state, and what it was chosen for (the key of the row, card or object that the owner gave, or a terminal's title: the words the surface has). */
-export type CommandChosen = { readonly release: () => void; readonly about: string };
+/** What the menu helper tells a surface of a command that was chosen: how to end the item's busy state, and what it was chosen for, in the words a person reads (the owner's name for the row, the title of the page, a terminal's title), or nothing when nobody has such words. Never a key. */
+export type CommandChosen = { readonly release: () => void; readonly about: string | undefined };
 
 /** What a surface hands over with the choice of a command. */
 export type CommandChoice = CommandChosen & {

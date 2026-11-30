@@ -489,14 +489,14 @@ describe('a command item', () => {
     expect(screen.getByRole('menuitem', { name: 'Run it' })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('hands the surface what the command was chosen for: the key of its scope, or the words the surface gave', async () => {
+  it('hands the surface what the command was chosen for: the words the surface gave, and nothing when it gave none, for the key of a scope is never a name', async () => {
     const { run, acts: surfaceActs } = running();
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, contributor('alpha', [task('run', 'Run it')])]);
     const acts = surfaceActs(authority);
     choose(opening(authority, acts, 'first-row'), 'Run it');
     choose(contributedMenu(authority, own, { ...openingOf(), scopeKey: 'uid-1', about: 'Terminal one' }, acts)!, 'Run it');
-    expect(run.mock.calls.map(([, , chosen]) => chosen.about)).toEqual(['first-row', 'Terminal one']);
+    expect(run.mock.calls.map(([, , chosen]) => chosen.about)).toEqual([undefined, 'Terminal one']);
   });
 
   it('keys a run by its contributor\'s load: the same item of a load that replaced it is another item, and runs', async () => {

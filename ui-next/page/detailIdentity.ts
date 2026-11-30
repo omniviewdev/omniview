@@ -20,6 +20,9 @@ export function titleOf(definition: Pick<DetailPageDefinition, 'identity' | 'kin
   return name === '' ? definition.kind : `${name} · ${definition.kind}`;
 }
 
+/** The page's one heading, and the words the host says what its menus are about: the object's name, or the kind when the route names none. */
+export const headingOf = (definition: Pick<DetailPageDefinition, 'identity' | 'kind'>, params: RouteParams): string => nameOf(definition, params) || definition.kind;
+
 /** The plugin's qualifiers for the tab, most to least preferred: the parameters the definition lists that the route has, each once. */
 export function facetsOf(definition: Pick<DetailPageDefinition, 'identity'>, params: RouteParams): readonly string[] {
   const facets = new Set<string>();
