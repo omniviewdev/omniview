@@ -94,6 +94,17 @@ export const entries = {
       'Use pad for text, chips, or key-value rows that need a 12 px block inset. Leave it off for tables that should sit flush below the rule. A long title clips before the trailing actions.',
     ],
   },
+  InspectorPanel: {
+    category: 'Layout',
+    summary: 'InspectorPanel is the quick view of one thing for a window’s right-hand region: a header, a key-value body, a notice, and a footer with one primary action and a menu.',
+    guidance: [
+      'It is data only: pass a title and onClose, and optionally an icon, a meta line, a status, rows, a notice, a primary action and a menu. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark; the region that presents it owns those, and Escape and the focus.',
+      'A row value is text, or a list of short texts drawn as chips that wrap. An absent or empty value shows the dash named for the label. Use mono for an identifier; it applies to text, not to a list.',
+      'status takes the platform’s own word and a role, as the state of PageHeader does. The notice sits under the facts, in a tone, for what needs a sentence.',
+      'primary is the one filled command; give it a disabledReason when it cannot run, and it stays a Tab stop. menu names a menu the owner registered with useMenu: pass its id and the key of this thing. The panel registers nothing, and the window’s MenuHost opens it.',
+      'Close asks through onClose; the panel never closes itself and takes no Escape. The body is a Tab stop when it holds anything, so facts longer than the box can be scrolled from the keyboard, and the header and the footer stay in place.',
+    ],
+  },
   ConfirmDialog: {
     category: 'Overlays',
     summary: 'ConfirmDialog asks a person to confirm one action, in a narrow Sheet with Cancel and a verb.',
