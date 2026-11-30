@@ -41,9 +41,10 @@ function renderShell(first: Scene = {}, options: { readonly strict?: boolean } =
   const view = render(shellOf(first));
   return {
     ...view,
-    show: async (next: Scene) => {
-      // The region gives the focus back in a microtask, after the commit that removes it.
+    show: async (next: Scene, during?: () => void) => {
+      // The region gives the focus back in a microtask, after the commit that removes it; `during` runs in the same turn as the commit.
       await act(async () => {
+        during?.();
         view.rerender(shellOf(next));
       });
     },
@@ -230,6 +231,44 @@ describe('the right region', () => {
     resizeTo(1000);
     await act(async () => undefined);
     expect(screen.queryByRole('complementary')).toBeNull();
+    expect(document.body).toHaveFocus();
+  });
+
+  // A record replaced in place may have no control where the old one had the focus (its primary command): the browser would drop the focus to the document while the region stays.
+  it('keeps the keyboard in the region when a replacement removes the control that had the focus inside it: the focus goes to the region, not to the body', async () => {
+    const view = renderShell({ inspector: detailsOf() });
+    act(() => {
+      screen.getByRole('button', { name: 'Details control' }).focus();
+    });
+    await view.show({ inspector: detailsOf(<p>A record with no control</p>) });
+
+    expect(screen.queryByRole('button', { name: 'Details control' })).toBeNull();
+    expect(region()).toHaveFocus();
+  });
+
+  it('leaves a focus that is outside the region when the replacement removes the control that had it, also when the focus moved in the same turn as the replacement', async () => {
+    const view = renderShell({ inspector: detailsOf() });
+    act(() => {
+      screen.getByRole('button', { name: 'Details control' }).focus();
+    });
+    await view.show({ inspector: detailsOf(<p>A record with no control</p>) }, () => {
+      inspect().focus();
+    });
+
+    expect(inspect()).toHaveFocus();
+  });
+
+  it('leaves a focus that the person had already left, on the document: the control that had it is removed later and the region takes nothing', async () => {
+    const view = renderShell({ inspector: detailsOf() });
+    act(() => {
+      screen.getByRole('button', { name: 'Details control' }).focus();
+    });
+    act(() => {
+      screen.getByRole('button', { name: 'Details control' }).blur();
+    });
+    expect(document.body).toHaveFocus();
+    await view.show({ inspector: detailsOf(<p>A record with no control</p>) });
+
     expect(document.body).toHaveFocus();
   });
 });

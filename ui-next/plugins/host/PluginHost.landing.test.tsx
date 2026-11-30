@@ -228,6 +228,17 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Inspect throwing
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          // A record whose primary command replaces it with one that has none: the control that was pressed goes with the record it was in.
+          context.inspector?.show({ ...quick('alpha'), primary: { label: 'Open widget', onSelect: () => {
+            context.inspector?.show({ title: 'Replacement' });
+          } } });
+        }}
+      >
+        Inspect then replace
+      </button>
       <Link to={{ page: 'landing', params: { filter: 'connected' } }}>Link to connected</Link>
       <Link to={{ page: 'all' }}>Link to all</Link>
       <p role="status">{view.loaded ? `${String(view.connections.length)} connections` : 'Reading the connections…'}</p>
@@ -1126,6 +1137,15 @@ describe('a custom page that shows a quick view', () => {
 
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(calls.closed).toEqual([]);
+  });
+
+  it('keeps the keyboard in the region when a replacement has no primary command: the control that was pressed goes with the old record, and the focus goes to the region', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Inspect then replace' }));
+    await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Open widget' }));
+
+    expect(await region('Replacement')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Open widget' })).toBeNull();
   });
 });
 
