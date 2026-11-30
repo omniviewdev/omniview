@@ -416,7 +416,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, names, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -1435,6 +1435,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
 
+  // The names the window says its connections by follow the host's own list for as long as the window is on screen (LH3b): a rename, or the first read of the list, describes every tab again, open, in the background or restored, with no reload (`ConnectionNames.follow`).
+  useEffect(() => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)), [host]);
+
   // The toasts follow the window: a modal (the palette) holds them back, and a plugin that leaves or a tab that moves makes every notice ask again what its actions can do. Nothing runs while nothing changes.
   // The toasts' timers are held while a modal dialog is open: the palette, and the question a close of a running terminal asks.
   useEffect(
@@ -1544,6 +1547,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
     : undefined;
 
+  // The name the host's list gives the connection the page on screen is read in: the lane says it, whatever the page published (LH3b). The window is drawn again for every change of the list (`knownConnections`), so this is the name the list gives now.
+  const connectionKey = route === undefined ? undefined : connectionOf(route);
+  const listedName = route === undefined || connectionKey === undefined ? undefined : host.names.listed(route.plugin, connectionKey);
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
@@ -1569,6 +1575,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             void hostConnections.actions.switchTab(activeId, key);
           },
         }),
+    listedName,
   );
 
   const choose = (id: string, event: ModifierEvent | undefined): void => {

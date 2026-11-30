@@ -68,8 +68,10 @@ export function laneNameOf(lane: unknown): string | null | undefined {
  * The lane a page published, as the shell draws it (HM1): each face the contract has, copied member by member (a plugin's own object is never handed on, so a plugin cannot give a face a picker or any other member the shell reads), and the one
  * face that says the connection (the one `laneNameOf` reads: the marked face, else a face labelled Connection) made a control by the picker `pick` makes of it, from the glyph and the text the face says (`undefined`: no picker, the face stays text).
  * A face that is not valid is left out, as `laneNameOf` leaves it out. Every face's text is clipped to `NAME_MAX` (N2), so the lane draws no longer a name than the heading does, and the picker is made from the text the lane says. `undefined` when the page published no lane.
+ * `named` (LH3b) is the name the host's own list gives the connection the page is read in (`ConnectionNames.listed`): the face that says the connection says it, whatever the page published, so a lane drawn before a rename, or by a page that was not drawn
+ * again, never says the old name beside a tab, a path and a picker that say the new one.
  */
-export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined): readonly ShellLaneFace[] | undefined {
+export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined, named?: string): readonly ShellLaneFace[] | undefined {
   if (!Array.isArray(lane)) {
     return undefined;
   }
@@ -78,23 +80,106 @@ export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((fac
   const marked = faces.find((face) => face.role === 'connection');
   const legacy = marked ?? faces.find((face) => face.label.trim().toLowerCase() === FACE_LABEL && nameText(face.text) !== undefined);
   return faces.map((face): ShellLaneFace => {
-    const copy: ShellScopeFace = { label: face.label, icon: face.icon as ShellScopeFace['icon'], text: clip(face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
+    const copy: ShellScopeFace = { label: face.label, icon: face.icon as ShellScopeFace['icon'], text: clip(face === legacy && named !== undefined ? named : face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
     const picker = face === legacy ? pick?.(copy) : undefined;
     return picker === undefined ? copy : { ...copy, picker };
   });
 }
 
+/** One connection of the host's list, as far as its name goes: the plugin it belongs to, the plugin's key for it, and the name the host says it by. */
+export type ListedConnection = { readonly plugin: string; readonly key: string; readonly name: string };
+
+/** What the host's own list of connections gives a name by (the window's `ConnectionsStore` is one): the connections it holds now, and a call when that changes. */
+export type ListedConnections = {
+  readonly getSnapshot: () => { readonly connections: readonly ListedConnection[] };
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+/** The name of each connection a list holds, by its plugin and key. */
+const namesOf = (connections: readonly ListedConnection[]): ReadonlyMap<string, string> => new Map(connections.map(({ plugin, key, name }) => [JSON.stringify([plugin, key]), name]));
+
+const sameNames = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean => a === b || (a.size === b.size && [...a].every(([id, name]) => b.get(id) === name));
+
+/** The names of a followed list as they were last read, and the array they were read from: made again only when the list holds another array (the window's store keeps one until something in it changes). */
+type HeldNames = { readonly of: unknown; readonly names: ReadonlyMap<string, string> };
+
+const readNames = (list: ListedConnections, last: HeldNames | undefined): HeldNames => {
+  const { connections } = list.getSnapshot();
+  return last?.of === connections ? last : { of: connections, names: namesOf(connections) };
+};
+
 /**
- * The names this window has learned for the connections of its plugins, by plugin and key: from the lane a page published, and from the face a tab was saved with. A tab whose page was never drawn in this window
- * (a restored one, one opened in the background) is told the name of its connection from here, so it does not read as a tab of no connection. Nothing is saved: a window learns them again as its pages are drawn.
+ * The names this window knows for the connections of its plugins, by plugin and key, from two places.
+ *
+ * THE HOST'S LIST (`follow`, `listed`, LH3b) is the one the host says a connection's name from, the name a person gave it when one did: Home, the palette and the picker read it, and a tab's face does through here. A rename, or the first read of the list, tells
+ * whoever `onListed` that a name changed, so that a tab that is open, one in the background and one a session brought back are described again with no reload.
+ *
+ * WHAT THE WINDOW LEARNED (`learn`, `get`): the lane a page published, and the face a tab was saved with. A tab whose page was never drawn in this window (a restored one, one opened in the background) is told the name of its connection from here, so it does not read
+ * as a tab of no connection; it is also what a tab says before the list has said anything, and for a connection the list does not hold. A name that a window learns is the name it had; the list's, once it has the connection, is the name it has. Nothing is saved:
+ * a window learns them again as its pages are drawn, and a session saves the faces of its tabs, which are what a window learns from first.
  */
 export class ConnectionNames {
   private readonly names = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
+  private readonly renamed = new Set<() => void>();
+  private list: ListedConnections | undefined;
+  private held: HeldNames | undefined;
 
-  /** The name learned for the connection `key` of `plugin`. `undefined`: none. */
+  /** The name learned for the connection `key` of `plugin`: what a page said or a saved tab held, not what the host's list says now (`listed`). `undefined`: none. */
   get(plugin: string, key: string): string | undefined {
     return this.names.get(JSON.stringify([plugin, key]));
+  }
+
+  /** The name the host's list gives the connection `key` of `plugin` now, once `follow` has the list: `undefined` while the list does not hold it (it has not been read, or the connection is not listed). */
+  listed(plugin: string, key: string): string | undefined {
+    if (this.list === undefined) {
+      return undefined;
+    }
+
+    this.held = readNames(this.list, this.held);
+    return this.held.names.get(JSON.stringify([plugin, key]));
+  }
+
+  /**
+   * Follows the host's list of connections: `listed` says what it holds from now on, and `onListed` is told when a name in it changed, was added or went (a change of a connection's state is none). Answers the function that lets it go. One list at a time: following another takes the first's place.
+   */
+  follow(list: ListedConnections): () => void {
+    this.list = list;
+    this.held = readNames(list, undefined);
+    let before = this.held.names;
+    const stop = list.subscribe(() => {
+      this.held = readNames(list, this.held);
+      const after = this.held.names;
+      if (sameNames(before, after)) {
+        return;
+      }
+
+      before = after;
+      for (const listener of [...this.renamed]) {
+        if (this.renamed.has(listener)) {
+          listener();
+        }
+      }
+    });
+    return () => {
+      stop();
+      if (this.list === list) {
+        this.list = undefined;
+        this.held = undefined;
+      }
+    };
+  }
+
+  /** Tells `listener` when the host's list gives a connection another name, names one or drops one, with the list's names there to be read. Each call is a subscription of its own. Answers the function that takes it off. */
+  onListed(listener: () => void): () => void {
+    const subscription = (): void => {
+      listener();
+    };
+
+    this.renamed.add(subscription);
+    return () => {
+      this.renamed.delete(subscription);
+    };
   }
 
   /**

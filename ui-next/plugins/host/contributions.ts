@@ -288,7 +288,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         return undefined;
       }
 
-      // The connection a route names is a KEY, and a tab says it by the NAME its page said: this is the one place a face is made from a route, so no surface of the shell can draw the key. Where no name is known the
+      // The connection a route names is a KEY, and a tab says it by the NAME: this is the one place a face is made from a route, so no surface of the shell can draw the key. Where no name is known the
       // face says no connection: the scope keeps the key as its id (it tells places apart, and is never drawn) with an empty label. A name a page's lane says is learned, so another page of the connection has it.
       const frame = frames.get(routeKey(route));
       const connection = connectionOf(route);
@@ -297,8 +297,15 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         names.learn(route.plugin, connection, lane);
       }
 
+      // THE HOST'S LIST SAYS THE NAME of a connection it holds (LH3b), the one a person gave it when one did, over what a page said and what the window learned: those are the name the connection had (a page that was not drawn again, a face a session
+      // saved before a rename), and are what the tab says until the list holds the connection and again if it stops holding it. What it says is learned, so that fallback is the last name the tab said.
+      const listed = connection === undefined ? undefined : names.listed(route.plugin, connection);
+      if (connection !== undefined && listed !== undefined) {
+        names.learn(route.plugin, connection, listed);
+      }
+
       // `null`: the page's lane says it has no name for the connection (a face marked as it, with no text), and a name learned before is not put in its place.
-      const name = connection === undefined || lane === null ? undefined : (lane ?? names.get(route.plugin, connection));
+      const name = connection === undefined ? undefined : (listed ?? (lane === null ? undefined : (lane ?? names.get(route.plugin, connection))));
       const scope = connection === undefined ? undefined : { id: connection, label: name ?? '' };
       const facets = name === undefined ? [] : [name];
       if (entry.phase !== 'ready') {
@@ -410,7 +417,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       return entry === undefined ? undefined : homeOf(entry);
     },
     subscribe: (listener) => {
-      const stops = [plugins.subscribe(listener), frames.subscribe(learnFrames), frames.subscribe(listener)];
+      const stops = [plugins.subscribe(listener), frames.subscribe(learnFrames), frames.subscribe(listener), names.onListed(listener)];
       return () => {
         for (const stop of stops) {
           stop();

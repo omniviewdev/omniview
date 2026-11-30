@@ -1,8 +1,8 @@
 import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '../contract/v1';
 import { faceOf, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
 
-// What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop and
-// remove a connection and read the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made
+// What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read
+// the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made
 // the same way (`panelHost.ts`): one handle for each plugin, made once and given again as it was, so a context that holds it stays the same object.
 
 /** Where an open that a plugin's page asked for says it came from, in the tab model's record of where an open came from (`Home` says `home`, the palette `palette`). */
@@ -89,6 +89,7 @@ function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, p
     check: async (key: string) => verbs.check(plugin, key),
     disconnect: async (key: string) => verbs.disconnect(plugin, key),
     remove: async (key: string) => verbs.remove(plugin, key),
+    rename: async (key: string, name: string) => verbs.rename(plugin, key, name),
     refresh: async () => verbs.refresh(plugin),
   });
 }
@@ -104,6 +105,7 @@ const NONE: ConnectionsHostV1 = Object.freeze({
   check: async () => Promise.resolve({ ok: false, reason: NO_CONNECTIONS }),
   disconnect: async () => Promise.resolve({ ok: false, reason: NO_CONNECTIONS }),
   remove: async () => Promise.resolve({ ok: false, reason: NO_CONNECTIONS }),
+  rename: async () => Promise.resolve({ ok: false, reason: NO_CONNECTIONS }),
   refresh: async () => Promise.resolve(),
 });
 

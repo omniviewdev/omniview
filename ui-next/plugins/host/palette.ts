@@ -38,7 +38,7 @@ import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
 import { readTarget } from '../contract/sidebarTargets';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
-import { laneNameOf } from './connectionName';
+import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
@@ -103,6 +103,11 @@ export type HostPaletteDeps = {
    * reading; the palette says the text of the lane's face marked as the connection, or labelled Connection in a plugin built before the marker (`connectionName.ts`), and no connection when none is known. Absent: no name is known, so no row says a connection.
    */
   readonly frames?: Published<FrameV1> | undefined;
+  /**
+   * The names this window knows for its connections (LH3b): the host's own list says a connection's name, the one a person gave it when one did, and a row says that over what a page published, which is the name a page that was not drawn again had before a rename. Absent: the rows say what
+   * the lanes of the pages say.
+   */
+  readonly names?: Pick<ConnectionNames, 'listed'> | undefined;
   /** What each plugin may ask of the bottom panel: handed to the plugin's commands as `context.panel`. Absent: the commands are given none. */
   readonly panelHosts?: ((plugin: string) => PanelHostV1) | undefined;
   /** Hears the rows a plugin's provider answered that were left out, and why: a problem for its author, said once for each. Default: the console. */
@@ -247,7 +252,7 @@ function tellApart(rows: PaletteCandidate[], owners: ReadonlyMap<number, string>
  * of a page is a row of the tabs source besides, and not this one's business. The keywords of an entry are the other names its page is known by (`contract/sidebarKeywords.ts`): the row's aliases, which the model
  * ranks as names and never draws.
  */
-function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: HostPaletteDeps, scope: PaletteScope, tell: Tell): PaletteCandidate[] {
+function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembered }: HostPaletteDeps, scope: PaletteScope, tell: Tell): PaletteCandidate[] {
   const only = scope.plugin;
   const entries = plugins.getSnapshot();
   const rail = railOf(entries);
@@ -266,7 +271,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
     // so a chip of another connection does not say it); a page that sits in no group says it whatever the chip says, as there is nothing else for it to say.
     const from = onScreen === entry.id ? active : last;
     const opensIn = from === undefined ? undefined : connectionOf(from);
-    const opensAs = connectionNameOf(frames, from);
+    const opensAs = connectionNameOf(frames, names, from);
     const said = scope.scope !== null && scope.scope.id === opensIn ? undefined : opensAs;
     const name = entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
     const input = contributions.home?.(entry.id);
@@ -336,12 +341,17 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
 }
 
 /**
- * The name the scope lane the page at `route` published says for its connection (`connectionName.ts`: the face marked as the connection, else the one labelled Connection). A route that names a connection has its face made by
- * `contributions.describe`, which says the name and never the key; this reads the lane for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that was not drawn.
- * `undefined` when none is known: a row then says no connection.
+ * The name the connection a route names has now: the one the host's list gives it (`ConnectionNames.listed`, which a rename changes at once), else the one the scope lane the page at `route` published says (`connectionName.ts`: the face marked as the connection, else the one labelled
+ * Connection). A route that names a connection has its face made by `contributions.describe`, which says the name and never the key; this reads the list and the lane for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that
+ * was not drawn. `undefined` when none is known: a row then says no connection.
  */
-function connectionNameOf(frames: Published<FrameV1> | undefined, route: Route | undefined): string | undefined {
-  return route === undefined ? undefined : (laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined);
+function connectionNameOf(frames: Published<FrameV1> | undefined, names: HostPaletteDeps['names'], route: Route | undefined): string | undefined {
+  if (route === undefined) {
+    return undefined;
+  }
+
+  const key = connectionOf(route);
+  return (key === undefined ? undefined : names?.listed(route.plugin, key)) ?? laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined;
 }
 
 /**
@@ -349,7 +359,7 @@ function connectionNameOf(frames: Published<FrameV1> | undefined, route: Route |
  * reads as the design lab's does: the crumbs of its path between the plugin's name and the page's own title, then its scope, and the tab on screen is marked. The mark is drawn and never
  * matched, so a search for those words does not find the one tab that holds them.
  */
-function tabsOf({ tabs, plugins, frames }: HostPaletteDeps, only: string | null): PaletteCandidate[] {
+function tabsOf({ tabs, plugins, frames, names }: HostPaletteDeps, only: string | null): PaletteCandidate[] {
   const state = tabs.getSnapshot();
   const rows: PaletteCandidate[] = [];
   const installed = new Set(plugins.getSnapshot().map((entry) => entry.id));
@@ -370,7 +380,7 @@ function tabsOf({ tabs, plugins, frames }: HostPaletteDeps, only: string | null)
     }
 
     const page = route.kind === 'extension-view' ? undefined : route;
-    const where = placesOf([above.join(' › '), connectionNameOf(frames, page) ?? tab.face.scope?.label ?? '']);
+    const where = placesOf([above.join(' › '), connectionNameOf(frames, names, page) ?? tab.face.scope?.label ?? '']);
     rows.push({
       id,
       kind: 'tab',
@@ -651,14 +661,14 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, platform } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
    */
   const described = (route: Route): Description | undefined => {
     const description = contributions.describe(route);
-    const named = description === undefined || connectionOf(route) !== undefined ? undefined : connectionNameOf(frames, route);
+    const named = description === undefined || connectionOf(route) !== undefined ? undefined : connectionNameOf(frames, names, route);
     return description === undefined || named === undefined ? description : { ...description, scope: { id: '', label: named } };
   };
 
@@ -861,7 +871,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     const pluginIcon = railOf(entries).find((candidate) => candidate.id === entry.id)?.icon;
     const { scope } = tab.face;
     // The chips say the connection by its name; its key stays the chip's id, which is what a plugin's provider is asked with. With no name known the palette is narrowed to the plugin alone: a chip would have to say the key.
-    const named = connectionNameOf(frames, current) ?? (scope === undefined || scope.label === '' ? undefined : scope.label);
+    const named = connectionNameOf(frames, names, current) ?? (scope === undefined || scope.label === '' ? undefined : scope.label);
     const chips = seedChips({ plugin: entry.id, pluginName: entry.contribution.plugin.name, pluginIcon, scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label } });
     return { current, scope: named === undefined ? chips.slice(0, 1) : chips };
   };

@@ -1,4 +1,4 @@
-import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, QuickFilters, ResourceCard, SearchField, SegmentedControl, Stack, Status, Text, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
+import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, QuickFilters, ResourceCard, SearchField, SegmentedControl, Stack, Status, Text, TextInput, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
 import { useState, useSyncExternalStore } from 'react';
 import type { ConnectionBusyV1, ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, CustomPageContextV1, CustomPageV1 } from '../../contract/v1';
 import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type Sort } from './landing-navigator';
@@ -9,6 +9,8 @@ import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type
 // `landing-navigator.ts`): the filter the navigator's entries open it with, and the order its cards are listed in. It changes them itself with `context.setParams` (KL7: the strip of filters pushes an entry in the tab's history, so Back returns to the filter it left; the order
 // takes the tab's entry), and the host keeps the page where it is: what is typed into its search is the page's own state, and it stays through every one of those changes, by a press on the page, an entry of the sidebar, a link and Back and Forward. The menu of a card offers the host's
 // verbs on the connection (KL4: connect, check, disconnect and remove, which the host confirms itself), and the page says what each answered, in a notice: it holds no state of the connection of its own, and it leaves the choice of what is refused to the host.
+// A card's `Rename…` (LH3b) opens a plain text field, which the page draws itself (the host has no rename dialog): `Rename` sends what was typed to `context.connections.rename` and the page says the host's answer in the same notice, its sentence when it refuses; an empty text
+// is the host's way to give the source's own name back. A host that has no `rename` shows no control.
 
 export const PLUGIN_NAME = 'Seam Connections';
 
@@ -97,6 +99,22 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
   const shown = sort === 'state' ? [...matching].sort((a, b) => a.word.localeCompare(b.word) || a.name.localeCompare(b.name)) : matching;
   const counted = (chosen: Filter): number | undefined => (view.loaded ? view.connections.filter((connection) => inFilter(connection, chosen)).length : undefined);
   const menu = useMenu(itemsOf(connections, setAnswer));
+  // The name being typed for a connection once a card's `Rename…` opened the field (LH3b): the host has no rename dialog, so the page draws its own plain text field and sends the text to the host's verb, which says why it refuses a name.
+  const { rename } = connections;
+  const [renaming, setRenaming] = useState<{ readonly key: string; readonly draft: string } | undefined>(undefined);
+  const submitRename = () => {
+    if (renaming === undefined || rename === undefined) {
+      return;
+    }
+
+    void rename(renaming.key, renaming.draft).then((result) => {
+      setAnswer(answerOf('rename', result));
+      if (result.ok) {
+        setRenaming(undefined);
+      }
+    });
+  };
+
   const refresh = () => {
     void connections.refresh();
   };
@@ -132,6 +150,28 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         <SearchField label="Search connections" value={query} onValueChange={setQuery} />
       </WorkspaceToolbar>
+      {renaming === undefined ? null : (
+        <Stack direction="row" gap={8} align="center">
+          <TextInput
+            label="New name"
+            width="normal"
+            value={renaming.draft}
+            onValueChange={(draft) => {
+              setRenaming({ key: renaming.key, draft });
+            }}
+            onCommit={submitRename}
+          />
+          <Button onClick={submitRename}>Rename</Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setRenaming(undefined);
+            }}
+          >
+            Cancel
+          </Button>
+        </Stack>
+      )}
       {view.loaded ? null : (
         <Text as="p" tone="muted">
           {READING_WORDS}
@@ -189,6 +229,17 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
                 >
                   Open in new tab
                 </Button>
+                {rename === undefined ? null : (
+                  <Button
+                    size="row"
+                    variant="ghost"
+                    onClick={() => {
+                      setRenaming({ key: connection.key, draft: connection.name });
+                    }}
+                  >
+                    Rename…
+                  </Button>
+                )}
               </>
             }
           />

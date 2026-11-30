@@ -7,7 +7,7 @@ import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
 import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './words';
 
-// What a page of a plugin may do to its connections besides opening one (KL4; `ConnectionsHostV1`): start one without opening a page, check one, stop one, remove one, and load them again. Each answers `{ ok: true }` or why not in a
+// What a page of a plugin may do to its connections besides opening one (KL4; `ConnectionsHostV1`): start one without opening a page, check one, stop one, remove one, rename one (LH3b), and load them again. Each answers `{ ok: true }` or why not in a
 // sentence, and never rejects; each is the host's call, attributed to the plugin whose handle made it (`connectionsHost.ts` gives the plugin).
 //
 // ONE VERB AT A TIME on a connection: the list marks the connection with what is being done (`busy`, `store.ts`, `hold`) and a verb that finds it marked is refused in a sentence. A connection that is connecting is not held, stopped,
@@ -15,6 +15,9 @@ import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './w
 //
 // A STOP AND A REMOVAL ASK FIRST, and the host asks (`questions.ts`): the dialog names the connection and, for a stop, how many tabs and sessions of it are open. A verb that would be refused is refused before it asks, and when the person says
 // yes the operation runs, holding the connection, inside the dialog.
+//
+// A RENAME HOLDS NOTHING and asks nothing: the name is the person's text, which the host admits (`RenameConnection` says why it does not in a sentence of its own, which the page is told as it is), keeps for the connection and tells every window of by the plugin's
+// sync event. It changes nothing a start, a check or a stop depends on, so it runs beside them; the verb reads the list again before it answers, so the page that asked finds its own view saying the name.
 
 export type ConnectionVerbs = {
   /** Starts the connection and opens nothing; answers when it is connected (a connection that is connected is already). */
@@ -25,6 +28,8 @@ export type ConnectionVerbs = {
   readonly disconnect: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, and then removes the connection from the plugin's list. */
   readonly remove: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
+  /** Gives the connection the name a person typed, or the source's own name back when `name` is empty, and answers once this window's list says it; the host's sentence when it refuses. */
+  readonly rename: (plugin: string, key: string, name: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the plugin's backend to load its connections again, and reads the list. Never rejects. */
   readonly refresh: (plugin: string) => Promise<void>;
   /** The window's one question, which the dialog draws (`ConnectionQuestion.tsx`). */
@@ -35,7 +40,7 @@ export type ConnectionVerbsDeps = {
   /** The window's list, which holds a connection for a verb while it runs (`store.hold`). */
   readonly store: ConnectionsStore;
   /** The host's own calls. */
-  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove'>;
+  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename'>;
   /** What a stop would reach, asked when the question is made. */
   readonly reach: (plugin: string, key: string) => Reach;
 };
@@ -46,6 +51,7 @@ const OK: ConnectionVerbResultV1 = Object.freeze({ ok: true });
 const CHECK_FAILED = 'The connection could not be checked.';
 const STOP_FAILED = 'The connection did not stop.';
 const REMOVE_FAILED = 'The connection was not removed.';
+const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
 function subjectOf(entry: HostConnection): ConfirmSubject {
@@ -141,6 +147,16 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
       }
 
       return questions.ask(removeQuestion(entry), async () => confirmed(plugin, key, 'removing', async () => api.remove(plugin, key), REMOVE_FAILED));
+    },
+    rename: async (plugin, key, name) => {
+      try {
+        await api.rename(plugin, key, name);
+      } catch (error) {
+        return { ok: false, reason: verbFailure(error, RENAME_FAILED) };
+      }
+
+      await store.changed();
+      return OK;
     },
     refresh: async (plugin) => store.reload(plugin),
     questions,

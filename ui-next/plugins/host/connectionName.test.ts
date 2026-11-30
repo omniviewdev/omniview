@@ -7,6 +7,7 @@ import type { FrameV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -133,6 +134,61 @@ describe('hearing that a learned name changed', () => {
     second();
     names.learn('acme', KEY, 'again');
     expect(told).toBe(3);
+  });
+});
+
+describe('the names the host\'s list gives', () => {
+  const listed = (...rows: ReadonlyArray<readonly [string, string, string]>) => connectionStore(rows.map(([plugin, key, name]) => connection(plugin, key, name)));
+
+  it('are what the list says for each plugin\'s connection now, and none for one it does not list: what the window learned is another thing, and stays', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, 'North prod']);
+    names.learn('acme', KEY, NAME);
+    expect(names.listed('acme', KEY)).toBeUndefined();
+
+    names.follow(store);
+
+    expect(names.listed('acme', KEY)).toBe('North prod');
+    expect(names.listed('beta', KEY)).toBeUndefined();
+    expect(names.listed('acme', OTHER_KEY)).toBeUndefined();
+    expect(names.get('acme', KEY)).toBe(NAME);
+    store.set({ connections: [connection('acme', KEY, 'North')] });
+    expect(names.listed('acme', KEY)).toBe('North');
+  });
+
+  it('tell a listener when the list gives a connection another name, names one, or drops one, and not when only its state changes', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    names.follow(store);
+    const heard: Array<string | undefined> = [];
+    names.onListed(() => {
+      heard.push(names.listed('acme', KEY));
+    });
+
+    store.set({ connections: [connection('acme', KEY, NAME, 'connecting')] });
+    expect(heard).toEqual([]);
+
+    store.set({ connections: [connection('acme', KEY, NAME, 'connecting'), connection('acme', OTHER_KEY, 'other')] });
+    store.set({ connections: [connection('acme', KEY, 'North prod'), connection('acme', OTHER_KEY, 'other')] });
+    store.set({ connections: [connection('acme', OTHER_KEY, 'other')] });
+
+    expect(heard).toEqual([NAME, 'North prod', undefined]);
+  });
+
+  it('are no longer followed once the list is let go', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    const stop = names.follow(store);
+    let told = 0;
+    names.onListed(() => {
+      told += 1;
+    });
+
+    stop();
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+
+    expect(told).toBe(0);
+    expect(names.listed('acme', KEY)).toBeUndefined();
   });
 });
 
@@ -588,6 +644,20 @@ describe('the lane the shell draws', () => {
     expect(laneFor([{ label: 'x' } as unknown as ShellScopeFace, { label: 'Connection', icon: 'server', text: 'a', role: 'connection' }], undefined)?.length).toBe(1);
     expect(laneFor([{ label: 'Connection', icon: 'server', text: 'a', role: 'connection' }], undefined)?.[0]?.picker).toBeUndefined();
     expect(laneFor(undefined, () => picker)).toBeUndefined();
+  });
+
+  it('says the name the host\'s list gives in the face that says the connection, and in no other face, and makes the picker from it: a lane that was published before a rename says the new name at once', () => {
+    const seen: string[] = [];
+    const lane = laneFor([face('Zone', 'All zones'), face('Cluster', NAME, 'connection')], (made) => {
+      seen.push(made.text);
+      return picker;
+    }, 'North prod');
+
+    expect(lane?.map((each) => each.text)).toEqual(['All zones', 'North prod']);
+    expect(seen).toEqual(['North prod']);
+    expect(laneFor([face('Connection', NAME)], undefined, 'North prod')?.map((each) => each.text)).toEqual(['North prod']);
+    expect(laneFor([face('Zone', 'All zones')], undefined, 'North prod')?.map((each) => each.text)).toEqual(['All zones']);
+    expect(laneFor([face('Cluster', NAME, 'connection')], undefined, undefined)?.map((each) => each.text)).toEqual([NAME]);
   });
 });
 

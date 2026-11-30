@@ -76,6 +76,7 @@ function fakeHost() {
       return Promise.resolve(undefined);
     }),
     remove: vi.fn(async () => Promise.resolve()),
+    rename: vi.fn(async () => Promise.resolve()),
     load: vi.fn(async () => Promise.resolve([])),
     states: vi.fn(async () => {
       await gate?.promise;

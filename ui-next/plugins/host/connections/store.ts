@@ -60,6 +60,10 @@ export type ConnectionsStore = {
    */
   readonly reload: (plugin: string) => Promise<void>;
   /**
+   * Reads the host's list again after a change this window made to it that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before the change is not shared, so the list the call waits for is one that saw it. Never rejects.
+   */
+  readonly changed: () => Promise<void>;
+  /**
    * Keeps the window in step with the host for as long as it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists (read again after every read), and reads again 100 ms after the first
    * event of a burst. Answers the function that undoes it: no event is followed afterwards, no read is scheduled, and a read that was in flight changes nothing. Attached twice, one set of events stays until both are undone.
    */
@@ -459,6 +463,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
+  const changed = async (): Promise<void> => {
+    // The host is not what a read in flight has seen: the change is this window's own.
+    version += 1;
+    await refresh();
+  };
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
@@ -468,6 +478,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       };
     },
     refresh,
+    changed,
     connect,
     hold,
     reload,

@@ -115,6 +115,44 @@ describe('the connections fixture with a landing', () => {
     }
   });
 
+  it('renames a connection with the host\'s verb: a card\'s Rename… opens a field that holds the name it has, Rename sends what was typed with the connection\'s key (an empty text too, for the source\'s own name) and the page says the host\'s sentence when it refuses; a host without the verb shows no control', async () => {
+    const rename = vi.fn<NonNullable<ConnectionsHostV1['rename']>>(async () => Promise.resolve({ ok: true }));
+    const { user } = mount('landing', { rename });
+    const cardOf = (index: number) => within(screen.getByRole('list', { name: 'Connections' })).getAllByRole('listitem')[index];
+
+    await user.click(within(cardOf(0)).getByRole('button', { name: 'Rename…' }));
+    const field = screen.getByRole('textbox', { name: 'New name' });
+    expect(field).toHaveValue('north');
+    await user.clear(field);
+    await user.type(field, 'North prod');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => {
+      expect(screen.getByText('rename: done.')).toBeInTheDocument();
+    });
+    expect(rename).toHaveBeenLastCalledWith(north.key, 'North prod');
+    expect(screen.queryByRole('textbox', { name: 'New name' })).toBeNull();
+
+    rename.mockResolvedValueOnce({ ok: false, reason: 'A connection name is 120 characters at most.' });
+    await user.click(within(cardOf(1)).getByRole('button', { name: 'Rename…' }));
+    await user.clear(screen.getByRole('textbox', { name: 'New name' }));
+    await user.type(screen.getByRole('textbox', { name: 'New name' }), 'x{Enter}');
+    await waitFor(() => {
+      expect(screen.getByText('rename: A connection name is 120 characters at most.')).toBeInTheDocument();
+    });
+    expect(rename).toHaveBeenLastCalledWith(south.key, 'x');
+    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveValue('x');
+
+    await user.clear(screen.getByRole('textbox', { name: 'New name' }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => {
+      expect(rename).toHaveBeenLastCalledWith(south.key, '');
+    });
+
+    cleanup();
+    mount('landing');
+    expect(screen.queryByRole('button', { name: 'Rename…' })).toBeNull();
+  });
+
   it('draws the page of all of them as the rows of a table in a data view, and links back to the landing', async () => {
     const { user, open } = mount('all');
     const table = screen.getByRole('region', { name: 'Connections' });
