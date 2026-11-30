@@ -2,6 +2,7 @@
  * Run after the build: what the package ships must be what the package says it ships.
  *
  *   - `exports` holds exactly `.`, `./examples` and `./styles.css`, and every target exists
+ *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
  *   - the JavaScript that renders JSX was compiled by the React Compiler (it imports the compiler runtime) and imports only React; the examples
  *     entry may also import the kit itself, and the root entry holds no example
  *   - no source maps ship
@@ -19,12 +20,22 @@ import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from '.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems: string[] = [];
 
-const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { exports: Record<string, unknown> };
+const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {
+  exports: Record<string, unknown>;
+  files: string[];
+  publishConfig: { exports: Record<string, unknown> };
+};
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
   ['.', './examples', './styles.css'],
   'exports must hold exactly ".", "./examples" and "./styles.css"',
 );
+const { './examples': _examples, ...publishedExports } = manifest.exports;
+assert.deepEqual(manifest.publishConfig.exports, publishedExports, 'publishConfig.exports must be exports without "./examples"');
+for (const excluded of ['!dist/examples.js', '!dist/examples.d.ts', '!dist/generated/examples.d.ts', '!dist/components/**/*.examples.d.ts']) {
+  assert.ok(manifest.files.includes(excluded), `files must exclude ${excluded.slice(1)}: examples are development-only`);
+}
+
 const targets = [
   manifest.exports['./styles.css'],
   ...Object.values(manifest.exports['.'] as Record<string, string>),

@@ -36,7 +36,7 @@ generic component; keep those decisions in the view that owns them.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/providers`, `@omniviewdev/vite-plugin`, and `@omniviewdev/runtime` with the tag version before publishing them to npm.
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/providers`, `@omniviewdev/vite-plugin`, and `@omniviewdev/runtime` with the tag version before publishing them to npm. `@omniviewdev/kit` is stamped and published with them only when the repository variable `NPM_PUBLISH_KIT` is `true` (licensing, `LICENSING.md`); it lives at `packages/kit`, not `packages/omniviewdev-*`.
 
 Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
 

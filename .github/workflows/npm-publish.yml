@@ -96,15 +96,32 @@ jobs:
           version="${INPUT_VERSION#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+      # @omniviewdev/kit publishes beside the others, under the same dist-tag and version, but only once the repository variable
+      # NPM_PUBLISH_KIT is "true". Licensing (decision A9, tracker row N16) must be settled before the kit's first public publish:
+      # root LICENSING.md, and the runtime and vite-plugin licences as A9 states them. Delete this gate when that is done.
+      - name: Select packages
+        id: packages
+        shell: bash
+        env:
+          PUBLISH_KIT: ${{ vars.NPM_PUBLISH_KIT }}
+        run: |
+          dirs="packages/omniviewdev-providers packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
+          kit=false
+          if [[ "$PUBLISH_KIT" == true ]]; then
+            dirs="$dirs packages/kit"
+            kit=true
+          fi
+          echo "dirs=${dirs}" >> "$GITHUB_OUTPUT"
+          echo "kit=${kit}" >> "$GITHUB_OUTPUT"
+
       - name: Stamp package versions
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          DIRS: ${{ steps.packages.outputs.dirs }}
         run: |
-          for pkg in \
-            packages/omniviewdev-providers/package.json \
-            packages/omniviewdev-runtime/package.json \
-            packages/omniviewdev-vite-plugin/package.json; do
+          for dir in $DIRS; do
+            pkg="$dir/package.json"
             jq --arg v "$VERSION" '.version = $v' "$pkg" > tmp.$$.json && mv tmp.$$.json "$pkg"
             echo "Stamped $pkg → $VERSION"
           done
@@ -120,14 +137,21 @@ jobs:
       - name: Build vite-plugin
         run: pnpm --filter @omniviewdev/vite-plugin run build
 
+      - name: Build kit
+        if: steps.packages.outputs.kit == 'true'
+        run: pnpm --filter @omniviewdev/kit run build
+
       - name: Publish packages
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ inputs.dist-tag }}
+          DIRS: ${{ steps.packages.outputs.dirs }}
         run: |
-          for pkg in providers runtime vite-plugin; do
-            PKG_NAME="@omniviewdev/${pkg}"
+          for dir in $DIRS; do
+            PKG_NAME="$(jq -r .name "$dir/package.json")"
+            BASENAME="${PKG_NAME#@}"
+            TARBALL="$RUNNER_TEMP/${BASENAME/\//-}-${VERSION}.tgz"
 
             # Check if this exact version already exists on the registry
             if npm view "${PKG_NAME}@${VERSION}" version 2>/dev/null; then
@@ -137,8 +161,8 @@ jobs:
 
             echo "📦 Publishing ${PKG_NAME}@${VERSION} (tag: ${TAG})"
             # pnpm resolves workspace protocol dependencies to their stamped versions.
-            pnpm --dir "./packages/omniviewdev-${pkg}" pack --pack-destination "$RUNNER_TEMP"
-            npm publish "$RUNNER_TEMP/omniviewdev-${pkg}-${VERSION}.tgz" \
+            pnpm --dir "./${dir}" pack --pack-destination "$RUNNER_TEMP"
+            npm publish "$TARBALL" \
               --access public \
               --tag "${TAG}"
           done
