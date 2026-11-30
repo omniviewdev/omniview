@@ -1010,6 +1010,7 @@ describe('delegated MenuHost', () => {
     const trigger = screen.getByRole('button');
     const region = screen.getByRole('region');
     fireEvent.click(trigger);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 60, 24));
     let frame: FrameRequestCallback | undefined;
     const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       frame = callback;
@@ -1024,6 +1025,31 @@ describe('delegated MenuHost', () => {
       frame?.(0);
     });
     expect(document.activeElement).toBe(region);
+  });
+
+  it.each([['dropdown'], ['context']] as const)('keeps a %s menu open for a scroll that leaves its trigger where the menu was laid out, and dismisses it for one that moves the trigger', (mode) => {
+    render(
+      <MenuHost menus={{ row: [action('inspect', 'Inspect')] }}>
+        <div role="region" tabIndex={0} aria-label="Jobs">
+          <button {...menuTrigger('row', 'a', mode)}>Actions</button>
+        </div>
+      </MenuHost>,
+    );
+    const trigger = screen.getByRole('button');
+    const region = screen.getByRole('region');
+    if (mode === 'dropdown') {
+      fireEvent.click(trigger);
+    } else {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 100, clientY: 500 });
+    }
+
+    // The scroll that brought the trigger into view was over before the press, and its event is delivered a frame after it: the trigger is where the menu was laid out.
+    fireEvent.scroll(region);
+    fireEvent.scroll(document);
+    expect(panel().isConnected).toBe(true);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 0, 0));
+    fireEvent.scroll(region);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('dismisses on a key mutation or disconnection without restoring a replaced trigger', async () => {

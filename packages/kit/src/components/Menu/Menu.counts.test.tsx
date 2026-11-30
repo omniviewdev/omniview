@@ -281,6 +281,13 @@ describe('delegated row menu work', () => {
           fireEvent.pointerDown(document.body);
         },
         () => {
+          // A scroll that leaves the trigger where the menu was laid out dismisses nothing; one that moves it does.
+          const open = triggers().find((trigger) => trigger.hasAttribute('aria-controls'));
+          if (open === undefined) {
+            throw new Error('No open trigger');
+          }
+
+          vi.spyOn(open, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 0, 0));
           fireEvent.scroll(window);
         },
         () => {

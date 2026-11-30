@@ -15,6 +15,9 @@ const NATIVE_BUTTON_INPUTS: Readonly<Record<string, true>> = { button: true, sub
 const TYPE_TIMEOUT = 700;
 const SCOPE_TOKENS = ['data-ov-theme', 'data-ov-density'] as const;
 
+/** Where a box is: its four edges. */
+type Edges = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
+
 type Trigger = {
   readonly element: HTMLElement;
   readonly id: string;
@@ -55,6 +58,8 @@ export type MenuController = {
   readonly register: (id: string, definition: MenuDefinition) => () => void;
   readonly invalidate: (id: string) => void;
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
+  /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
+  readonly anchor: (level: MenuLevel, edges: Edges | undefined) => void;
   readonly panelReady: (level: MenuLevel) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
@@ -72,6 +77,7 @@ type Session = {
   contextKeyTime: number | undefined;
   disconnect: () => void;
   pendingSource: MenuSource | undefined;
+  anchored: Edges | undefined;
   focusBeforeUpdate?: HTMLElement;
   dismiss?: (selected?: MenuRow) => void;
 };
@@ -360,6 +366,13 @@ export function createMenuController(rootId: string): MenuController {
         }
       }
 
+      // A scroll event is delivered a frame after the scroll it reports, so it can arrive after a menu that was opened once the scroll was over: a script or a person brings the trigger into view and presses it within that frame. The menu was laid out where the trigger is now.
+      const { anchored } = open;
+      const now = element.getBoundingClientRect();
+      if (anchored?.left === now.left && anchored.top === now.top && anchored.right === now.right && anchored.bottom === now.bottom) {
+        return;
+      }
+
       dismissForLayout();
     };
 
@@ -470,6 +483,7 @@ export function createMenuController(rootId: string): MenuController {
       view: { mount: portal, ownerId: trigger.id, rtl: dir === 'rtl', mode: trigger.mode, levels: [level] },
       contextKeyTime: undefined,
       disconnect: () => undefined,
+      anchored: undefined,
       pendingSource: source,
     };
     session = open;
@@ -1013,6 +1027,12 @@ export function createMenuController(rootId: string): MenuController {
       return () => {
         panels.delete(level);
       };
+    },
+    anchor(level, edges) {
+      const open = session;
+      if (open?.view.levels[level.depth] === level) {
+        open.anchored = edges ?? open.trigger.element.getBoundingClientRect();
+      }
     },
     panelReady,
     panelBlur(level: MenuLevel) {

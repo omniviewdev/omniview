@@ -177,6 +177,10 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     measured.current = level;
     const viewport = popup.ownerDocument.documentElement;
     const position = positionOf(level, mode, popup);
+    if (level.depth === 0) {
+      controller.anchor(level, position.kind === 'trigger' ? position.rect : undefined);
+    }
+
     const size = popup.getBoundingClientRect();
     // Keep an already-capped body scrolled. Its clipped content still counts toward the natural height used to place it.
     const body = popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
@@ -184,7 +188,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     setLayout({ level, placement: placeMenu(position, natural, {
       width: viewport.clientWidth, height: viewport.clientHeight,
     }, rtl) });
-  }, [level, mode, parentPlaced, rtl]);
+  }, [controller, level, mode, parentPlaced, rtl]);
 
   useLayoutEffect(() => {
     const popup = ref.current;
