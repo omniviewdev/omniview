@@ -104,7 +104,10 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         switch (frame.state) {
           case 'ended': finish({ state: 'ended' }, false); return;
           case 'detached': finish({ state: 'ended', detached: { by: 'taken-over' } }, false); return;
-          case 'failed': fail('session', 'The resource shell failed. Its output may be incomplete.'); return;
+          case 'failed':
+            // The host forgot the shell when it sent this final frame: a close now is only answered "Session not found".
+            finish({ state: 'failed', cause: { stage: 'session', message: 'The resource shell failed. Its output may be incomplete.' } }, false);
+            return;
           case 'running':
             if (!bytes.length) {
               throw new Error('Empty live shell frame');
