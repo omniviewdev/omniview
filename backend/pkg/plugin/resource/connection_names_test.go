@@ -1,0 +1,754 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// A person can give a connection a name of their own. The host keeps it by itself, in the plugin's store, and says it in every list
+// a window reads, in place of the name its source gave: nothing else of the connection is the host's to change, so what the source
+// says of the connection goes on being the source's, the connection stays as connected as it was, and what the host last knew of it
+// stays. The name is the person's text: it goes to windows and to nothing else.
+
+const (
+	namesPlugin = "p"
+	namesFact   = "kubernetes.server_version"
+)
+
+// namesSource is what the backend of a plugin lists as its connections: a test changes it between two loads.
+type namesSource struct {
+	mu          sync.Mutex
+	connections []types.Connection
+}
+
+func (s *namesSource) set(connections ...types.Connection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.connections = connections
+}
+
+func (s *namesSource) load(context.Context) ([]types.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	listed := make([]types.Connection, len(s.connections))
+	for i, connection := range s.connections {
+		listed[i] = resourcev2.CloneConnection(connection)
+	}
+	return listed, nil
+}
+
+func sourceConnection(id, name, description, server string, labels map[string]any) types.Connection {
+	return types.Connection{ID: id, Name: name, Description: description, Data: map[string]any{"server": server}, Labels: labels}
+}
+
+// namesHost is a host controller on a real SDK controller that lists what the source says, answers one fact for each connection, and
+// counts the clients it makes and destroys.
+type namesHost struct {
+	ctrl      *controller
+	emitter   *recordingEmitter
+	created   atomic.Int32
+	destroyed atomic.Int32
+}
+
+func startNamesHost(t *testing.T, svc *appstate.Service, source *namesSource) *namesHost {
+	t.Helper()
+	h := &namesHost{}
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	provider, err := resourcev2.NewController(resourcev2.Config[struct{}]{
+		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return resourcev2.Catalog{Provider: "sdk-fixture", Revision: "1", Types: []resourcev2.ResourceType{}, Coverage: resourcev2.Coverage{Kind: "complete"}}, nil
+		},
+		Lifecycle: &resourcev2.Lifecycle[struct{}]{
+			LoadConnections: source.load,
+			CreateClient:    func(context.Context, types.Connection) (*struct{}, error) { h.created.Add(1); return &struct{}{}, nil },
+			DestroyClient:   func(context.Context, *struct{}) error { h.destroyed.Add(1); return nil },
+		},
+		ConnectionMetadata: func(context.Context, types.Connection, *struct{}) (resourcev2.ConnectionMetadataUpdate, error) {
+			return resourcev2.ConnectionMetadataUpdate{Set: map[string]resourcev2.ConnectionMetadataObservation{
+				namesFact: {State: "success", Value: "v1.30.1", ObservedAt: at},
+			}, Remove: nil}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, provider.Close()) })
+	backend, err := plugintypes.ComposeNativeBackend(plugintypes.NativeProviders{Resource: provider})
+	require.NoError(t, err)
+	ctrl, _ := newLastKnownController(t, svc)
+	emitter, ok := ctrl.emitter.(*recordingEmitter)
+	require.True(t, ok)
+	h.ctrl, h.emitter = ctrl, emitter
+	ctrl.OnPluginInit(namesPlugin, defaultMeta())
+	require.NoError(t, ctrl.OnPluginStartWithoutAutoConnect(namesPlugin, defaultMeta(), backend))
+	t.Cleanup(func() { _ = ctrl.OnPluginStop(namesPlugin, defaultMeta()) })
+	return h
+}
+
+func (h *namesHost) listed(t *testing.T, id string) types.Connection {
+	t.Helper()
+	return listedByID(t, h.ctrl, namesPlugin, id)
+}
+
+func (h *namesHost) readiness(t *testing.T, id string) types.ConnectionStatusCode {
+	t.Helper()
+	all, err := h.ctrl.GetAllConnectionStates(testInvocationContext())
+	require.NoError(t, err)
+	for _, state := range all[namesPlugin] {
+		if state.Connection.ID == id {
+			return state.Readiness
+		}
+	}
+	require.FailNow(t, "the connection is not in the plugin's list", id)
+	return ""
+}
+
+// fact is the answer of the plugin's backend about "c1" that the host serves.
+func (h *namesHost) fact(t *testing.T) resourcev2.ConnectionMetadataEntry {
+	t.Helper()
+	got, err := h.ctrl.GetConnectionMetadata(testInvocationContext(), namesPlugin, "c1")
+	require.NoError(t, err)
+	require.NotNil(t, got.Snapshot)
+	return got.Snapshot.Entries[namesFact]
+}
+
+func (h *namesHost) awaitFact(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		got, err := h.ctrl.GetConnectionMetadata(testInvocationContext(), namesPlugin, "c1")
+		return err == nil && got.Snapshot != nil && got.Snapshot.Entries[namesFact].State == metadataStateCurrent
+	}, 10*time.Second, 5*time.Millisecond)
+}
+
+func listedByID(t *testing.T, ctrl *controller, plugin, id string) types.Connection {
+	t.Helper()
+	listed, err := ctrl.ListConnections(testInvocationContext(), plugin)
+	require.NoError(t, err)
+	for _, connection := range listed {
+		if connection.ID == id {
+			return connection
+		}
+	}
+	require.FailNow(t, "the connection is not in the plugin's list", id)
+	return types.Connection{}
+}
+
+// namesOf is what a list of connections calls each of them.
+func namesOf(connections []types.Connection) map[string]string {
+	names := make(map[string]string, len(connections))
+	for _, connection := range connections {
+		names[connection.ID] = connection.Name
+	}
+	return names
+}
+
+// syncedNames is what the latest <plugin>/connection/sync event calls each connection.
+func syncedNames(t *testing.T, emitter *recordingEmitter, plugin string) map[string]string {
+	t.Helper()
+	events := emitter.EventsWithKey(plugin + "/connection/sync")
+	require.NotEmpty(t, events, "no connection/sync event of %s was emitted", plugin)
+	payload, ok := events[len(events)-1].Data[0].([]types.Connection)
+	require.True(t, ok, "the payload of a connection/sync event is a list of connections, not %T", events[len(events)-1].Data[0])
+	return namesOf(payload)
+}
+
+func namesFilePath(t *testing.T, ctrl *controller, plugin string) string {
+	t.Helper()
+	root, err := ctrl.pluginStoreFn(plugin)
+	require.NoError(t, err)
+	return root.ResolvePath(connectionNamesStoreName)
+}
+
+// storedNames is what the file of a plugin holds; nothing when there is no file.
+func storedNames(t *testing.T, path string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]string{}
+	}
+	require.NoError(t, err)
+	var doc struct {
+		Version int               `json:"version"`
+		Names   map[string]string `json:"names"`
+	}
+	require.NoError(t, json.Unmarshal(data, &doc))
+	require.Equal(t, 1, doc.Version)
+	return doc.Names
+}
+
+func writeNamesFile(t *testing.T, ctrl *controller, plugin, content string) string {
+	t.Helper()
+	path := namesFilePath(t, ctrl, plugin)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+// newLoggedController is a controller whose log a test reads, with the plugin "p1" registered over a source of the connections given.
+// Nothing is loaded.
+func newLoggedController(t *testing.T, listed ...types.Connection) (*controller, *logtest.RecordingSink) {
+	t.Helper()
+	sink, logger := recordingLogger()
+	svc := appstate.NewTestService(t)
+	ctrl, ok := NewController(logger, nil, svc.PluginStore, nil).(*controller)
+	require.True(t, ok)
+	ctrl.emitter = newRecordingEmitter()
+	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.lastKnown.close)
+	registerMockPlugin(ctrl, failurePlugin, connectionOverlayTestProvider(listed...))
+	return ctrl, sink
+}
+
+// namesLogged is the lines of the log that are about the names the host keeps.
+func namesLogged(sink *logtest.RecordingSink) []string {
+	var lines []string
+	for _, line := range loggedLines(sink) {
+		if strings.Contains(line, "connection names") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestARenamedConnectionKeepsItsNameWhileItsSourceChanges(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	source := &namesSource{}
+	first := sourceConnection("c1", "kind-dev", "the dev cluster", "https://old.example.com", map[string]any{"env": "dev"})
+	second := sourceConnection("c2", "kind-two", "", "https://two.example.com", nil)
+	source.set(first, second)
+	h := startNamesHost(t, svc, source)
+	ctx := testInvocationContext()
+	_, err := h.ctrl.StartConnection(ctx, namesPlugin, "c1")
+	require.NoError(t, err)
+	h.awaitFact(t)
+	factsKept := keptEntries(h.ctrl, namesPlugin, "c1")
+	require.Contains(t, factsKept, namesFact)
+
+	require.NoError(t, h.ctrl.RenameConnection(ctx, namesPlugin, "c1", "  North prod "))
+
+	// The name is the person's. What else the list says of the connection is the source's.
+	shown := h.listed(t, "c1")
+	require.Equal(t, "North prod", shown.Name)
+	require.Equal(t, "the dev cluster", shown.Description)
+	require.Equal(t, "https://old.example.com", shown.Data["server"])
+	require.Equal(t, "kind-two", h.listed(t, "c2").Name)
+
+	// Nothing was done to the connection: no client was made or destroyed, it reads connected, and what was known of it is kept.
+	require.EqualValues(t, 1, h.created.Load())
+	require.Zero(t, h.destroyed.Load())
+	require.Equal(t, types.ConnectionStatusConnected, h.readiness(t, "c1"))
+	require.Equal(t, metadataStateCurrent, h.fact(t).State)
+	require.Equal(t, factsKept, keptEntries(h.ctrl, namesPlugin, "c1"))
+
+	// The source says other things of the connection: what it labels and describes it with first, and then where it is.
+	relabelled := sourceConnection("c1", "kind-dev-renamed", "the dev cluster, moved", "https://old.example.com", map[string]any{"env": "prod"})
+	source.set(relabelled, second)
+	_, err = h.ctrl.LoadConnections(ctx, namesPlugin)
+	require.NoError(t, err)
+	shown = h.listed(t, "c1")
+	require.Equal(t, "North prod", shown.Name)
+	require.Equal(t, "the dev cluster, moved", shown.Description)
+	require.Equal(t, map[string]any{"env": "prod"}, shown.Labels)
+	require.Equal(t, types.ConnectionStatusConnected, h.readiness(t, "c1"))
+	require.EqualValues(t, 1, h.created.Load())
+
+	source.set(sourceConnection("c1", "kind-dev-renamed", "the dev cluster, moved", "https://new.example.com", map[string]any{"env": "prod"}), second)
+	_, err = h.ctrl.LoadConnections(ctx, namesPlugin)
+	require.NoError(t, err)
+	shown = h.listed(t, "c1")
+	require.Equal(t, "North prod", shown.Name)
+	require.Equal(t, "https://new.example.com", shown.Data["server"])
+	require.Equal(t, "North prod", syncedNames(t, h.emitter, namesPlugin)["c1"])
+
+	// An empty name gives the source's own back, the one it says now, and the host keeps nothing.
+	require.NoError(t, h.ctrl.RenameConnection(ctx, namesPlugin, "c1", ""))
+	require.Equal(t, "kind-dev-renamed", h.listed(t, "c1").Name)
+	require.Equal(t, "kind-dev-renamed", syncedNames(t, h.emitter, namesPlugin)["c1"])
+	require.Empty(t, storedNames(t, namesFilePath(t, h.ctrl, namesPlugin)))
+}
+
+// Every place the host answers a window with a connection says the name, from one place: a list read, a start, a stop, a check, and
+// each event that carries a list or a name. The person's name is in none of the others.
+func TestEveryAnswerToAWindowSaysTheName(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	h.base.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) { return h.connected(id), nil }
+	ctx := testInvocationContext()
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "zzz north"))
+	say := map[string]string{"c1": "zzz north", "c2": "kind-two"}
+
+	lists := []struct {
+		exit string
+		read func() map[string]string
+	}{
+		{"ListConnections", func() map[string]string {
+			listed, err := h.ctrl.ListConnections(ctx, failurePlugin)
+			require.NoError(t, err)
+			return namesOf(listed)
+		}},
+		{"ListAllConnections", func() map[string]string {
+			all, err := h.ctrl.ListAllConnections(ctx)
+			require.NoError(t, err)
+			return namesOf(all[failurePlugin])
+		}},
+		{"GetAllConnectionStates", func() map[string]string {
+			names := map[string]string{}
+			for id, state := range h.states() {
+				names[id] = state.Connection.Name
+			}
+			return names
+		}},
+		{"LoadConnections", func() map[string]string {
+			loaded, err := h.ctrl.LoadConnections(ctx, failurePlugin)
+			require.NoError(t, err)
+			return namesOf(loaded)
+		}},
+		{"the event of the rename", func() map[string]string { return syncedNames(t, h.emitter, failurePlugin) }},
+		{"the event of a refresh of the source", func() map[string]string {
+			h.emitter.Reset()
+			h.watchRefresh()
+			return syncedNames(t, h.emitter, failurePlugin)
+		}},
+	}
+	for _, list := range lists {
+		t.Run(list.exit, func(t *testing.T) { require.Equal(t, say, list.read()) })
+	}
+
+	// The list a window reads is in the order its names sort in.
+	listed, err := h.ctrl.ListConnections(ctx, failurePlugin)
+	require.NoError(t, err)
+	require.Equal(t, []string{"c2", "c1"}, []string{listed[0].ID, listed[1].ID})
+
+	t.Run("StartConnection and its event", func(t *testing.T) {
+		started, err := h.ctrl.StartConnection(ctx, failurePlugin, "c1")
+		require.NoError(t, err)
+		require.Equal(t, "zzz north", started.Connection.Name)
+		events := h.statusEvents()
+		require.Equal(t, "zzz north", events[len(events)-1].Name)
+		other, err := h.ctrl.StartConnection(ctx, failurePlugin, "c2")
+		require.NoError(t, err)
+		require.Equal(t, "kind-two", other.Connection.Name)
+	})
+	t.Run("CheckConnection", func(t *testing.T) {
+		checked, err := h.ctrl.CheckConnection(ctx, failurePlugin, "c1")
+		require.NoError(t, err)
+		require.Equal(t, "zzz north", checked.Connection.Name)
+	})
+	t.Run("StopConnection and its event", func(t *testing.T) {
+		stopped, err := h.ctrl.StopConnection(ctx, failurePlugin, "c1")
+		require.NoError(t, err)
+		require.Equal(t, "zzz north", stopped.Name)
+		events := h.statusEvents()
+		require.Equal(t, "zzz north", events[len(events)-1].Name)
+	})
+	t.Run("the event of a start that failed", func(t *testing.T) {
+		h.failWith(errors.New("the server did not answer"))
+		require.Error(t, h.startErr("c1"))
+		events := h.statusEvents()
+		require.Equal(t, types.ConnectionStatusFailed, types.ConnectionStatusCode(events[len(events)-1].Status))
+		require.Equal(t, "zzz north", events[len(events)-1].Name)
+	})
+}
+
+func TestConnectionNamesSurviveARestartAndAreInTheFirstList(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	source := &namesSource{}
+	source.set(sourceConnection("c1", "kind-dev", "", "https://one", nil), sourceConnection("c2", "kind-two", "", "https://two", nil))
+	first := startNamesHost(t, svc, source)
+	require.NoError(t, first.ctrl.RenameConnection(testInvocationContext(), namesPlugin, "c1", "North prod"))
+	require.NoError(t, first.ctrl.ServiceShutdown())
+
+	restarted := startNamesHost(t, svc, source)
+	require.Equal(t, map[string]string{"c1": "North prod", "c2": "kind-two"}, namesOf(listAll(t, restarted.ctrl, namesPlugin)))
+	require.Equal(t, map[string]string{"c1": "North prod", "c2": "kind-two"}, syncedNames(t, restarted.emitter, namesPlugin),
+		"the event of the start says the names too")
+}
+
+func listAll(t *testing.T, ctrl *controller, plugin string) []types.Connection {
+	t.Helper()
+	listed, err := ctrl.ListConnections(testInvocationContext(), plugin)
+	require.NoError(t, err)
+	return listed
+}
+
+func TestConnectionNamesAreErasedByRemoveConnectionAndByUninstall(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctx := testInvocationContext()
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c2", "South"))
+	path := namesFilePath(t, h.ctrl, failurePlugin)
+	require.Equal(t, map[string]string{"c1": "North", "c2": "South"}, storedNames(t, path))
+
+	// The connection is removed from the plugin's list and its name goes with it: when it is restored it has the source's.
+	require.NoError(t, h.ctrl.RemoveConnection(ctx, failurePlugin, "c1"))
+	require.Equal(t, map[string]string{"c2": "South"}, storedNames(t, path))
+	_, err := h.ctrl.ResetConnectionProfile(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	require.Equal(t, "kind-dev", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	require.Equal(t, "South", listedByID(t, h.ctrl, failurePlugin, "c2").Name)
+
+	// An uninstall erases the plugin's names, in memory and on disk: a plugin of the same ID installed again starts with none.
+	require.NoError(t, h.ctrl.OnPluginUninstalled(failurePlugin))
+	require.NoFileExists(t, path)
+	h.register()
+	h.load()
+	require.Equal(t, map[string]string{"c1": "kind-dev", "c2": "kind-two"}, namesOf(listAll(t, h.ctrl, failurePlugin)))
+}
+
+func TestAConnectionNameIsChecked(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"))
+	ctx := testInvocationContext()
+	path := namesFilePath(t, h.ctrl, failurePlugin)
+	rename := func(id, name string) error { return h.ctrl.RenameConnection(ctx, failurePlugin, id, name) }
+	long := strings.Repeat("雪", 120)
+
+	for _, accepted := range []struct{ given, stored string }{
+		{"North prod", "North prod"},
+		{"  a  b \n", "a  b"},
+		{"\u00a0North\u00a0", "North"},
+		{long, long},
+		{"x", "x"},
+	} {
+		require.NoError(t, rename("c1", accepted.given), "%q", accepted.given)
+		require.Equal(t, accepted.stored, listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+		require.Equal(t, map[string]string{"c1": accepted.stored}, storedNames(t, path))
+	}
+
+	events := h.emitter.CountEvents(failurePlugin + "/connection/sync")
+	for _, refused := range []string{
+		strings.Repeat("雪", 121), "SECRET two\nlines", "SECRET tab\there", "SECRET nul\x00", "SECRET del\x7f", "SECRET bell\a",
+		"SECRET csi\u009b", "SECRET line\u2028separator", "SECRET paragraph\u2029separator", "SECRET invalid\xffutf8",
+	} {
+		err := rename("c1", refused)
+		var app *apperror.AppError
+		require.ErrorAs(t, err, &app, "%q", refused)
+		require.Equal(t, "INVALID_REQUEST", app.Code, "%q", refused)
+		require.NotContains(t, app.Error()+app.Detail+app.Title, "SECRET", "an error sentence is the host's and never the person's text")
+	}
+	for _, id := range []string{"", "invalid\xffutf8"} {
+		var app *apperror.AppError
+		require.ErrorAs(t, rename(id, "North"), &app, "%q", id)
+		require.Equal(t, "INVALID_REQUEST", app.Code, "%q", id)
+	}
+	var missing *apperror.AppError
+	require.ErrorAs(t, rename("c9", "North"), &missing)
+	require.Equal(t, 404, missing.Status, "a connection the plugin does not list has no name to give")
+	require.ErrorAs(t, h.ctrl.RenameConnection(ctx, "nobody", "c1", "North"), &missing)
+	require.Equal(t, 404, missing.Status, "nor does a plugin that is not running")
+
+	// A name that was refused changed nothing and told no window.
+	require.Equal(t, "x", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+	require.Equal(t, map[string]string{"c1": "x"}, storedNames(t, path))
+	require.Equal(t, events, h.emitter.CountEvents(failurePlugin+"/connection/sync"))
+}
+
+// A file that cannot be used never costs a window its list: the list says the source's names, one line of the log says why, and the
+// next name given is saved over what was left, which is moved aside and not lost.
+func TestAnUnusableNamesFileFailsClosedToTheSourceNames(t *testing.T) {
+	tooMany := make(map[string]string, 4097)
+	for i := range 4097 {
+		tooMany[fmt.Sprintf("x%d", i)] = "n"
+	}
+	tooManyJSON, err := json.Marshal(map[string]any{"version": 1, "names": tooMany})
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, content string }{
+		{"not JSON", "not json at all"},
+		{"another version", `{"version":2,"names":{"c1":"North"}}`},
+		{"a field it does not know", `{"version":1,"names":{"c1":"North"},"colour":"red"}`},
+		{"more than one document", `{"version":1,"names":{"c1":"North"}} {"version":1,"names":{}}`},
+		{"a name that is not a name", `{"version":1,"names":{"c1":"two\nlines"}}`},
+		{"an empty name", `{"version":1,"names":{"c1":""}}`},
+		{"a name with spaces at its ends", `{"version":1,"names":{"c1":" North"}}`},
+		{"more names than the host keeps", string(tooManyJSON)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, sink := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"))
+			path := writeNamesFile(t, ctrl, failurePlugin, tc.content)
+			_, err := ctrl.LoadConnections(testInvocationContext(), failurePlugin)
+			require.NoError(t, err)
+
+			for range 3 {
+				require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
+			}
+			said := namesLogged(sink)
+			require.Len(t, said, 1, "one line, however often it is listed")
+			require.NotContains(t, said[0], "North", "the file's text is never logged")
+
+			moved, err := filepath.Glob(path + ".invalid.*")
+			require.NoError(t, err)
+			require.Len(t, moved, 1)
+			require.NoFileExists(t, path)
+
+			require.NoError(t, ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", "North prod"))
+			require.Equal(t, "North prod", listedByID(t, ctrl, failurePlugin, "c1").Name)
+			require.Equal(t, map[string]string{"c1": "North prod"}, storedNames(t, path))
+		})
+	}
+}
+
+// A file that cannot be read at all (here the name is taken by a directory) is not moved aside and is not replaced: the list says the
+// source's names, one line says why however often it is read, and a name given is refused, so that what is there is never lost.
+func TestANamesFileThatCannotBeReadIsLeftAlone(t *testing.T) {
+	ctrl, sink := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"))
+	path := namesFilePath(t, ctrl, failurePlugin)
+	require.NoError(t, os.MkdirAll(path, 0o700))
+	_, err := ctrl.LoadConnections(testInvocationContext(), failurePlugin)
+	require.NoError(t, err)
+
+	for range 3 {
+		require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
+		require.Error(t, ctrl.RenameConnection(testInvocationContext(), failurePlugin, "c1", "North"))
+	}
+	require.Len(t, namesLogged(sink), 1)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.True(t, info.IsDir())
+}
+
+func TestTheNamesOfRenamesAtOnceAreAllKept(t *testing.T) {
+	const connections = 8
+	listed := make([]types.Connection, connections)
+	for i := range listed {
+		listed[i] = listedConnection(fmt.Sprintf("c%d", i), fmt.Sprintf("kind-%d", i), "https://one")
+	}
+	h := newFailureHarness(t, listed...)
+	ctx := testInvocationContext()
+	var start, done sync.WaitGroup
+	start.Add(1)
+	// Each connection is renamed twice at once, to two names.
+	for i := range connections {
+		for _, prefix := range []string{"a", "b"} {
+			done.Add(1)
+			go func() {
+				defer done.Done()
+				start.Wait()
+				assert.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, fmt.Sprintf("c%d", i), fmt.Sprintf("%s%d", prefix, i)))
+			}()
+		}
+	}
+	start.Done()
+	done.Wait()
+
+	// Whichever of the two came last, no rename took another's place in the file: what is listed is what is on disk and what the
+	// last event said.
+	listedNames := namesOf(listAll(t, h.ctrl, failurePlugin))
+	require.Len(t, listedNames, connections)
+	for i := range connections {
+		id := fmt.Sprintf("c%d", i)
+		require.Contains(t, []string{fmt.Sprintf("a%d", i), fmt.Sprintf("b%d", i)}, listedNames[id])
+	}
+	require.Equal(t, listedNames, storedNames(t, namesFilePath(t, h.ctrl, failurePlugin)))
+	require.Equal(t, listedNames, syncedNames(t, h.emitter, failurePlugin))
+}
+
+func TestARenameDuringARefreshOfTheSourceDoesNotWaitForItAndKeepsBoth(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://old"))
+	ctx := testInvocationContext()
+	entered, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
+	var once sync.Once
+	h.base.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		once.Do(func() { close(entered) })
+		<-release
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return append([]types.Connection(nil), h.listed...), nil
+	}
+	h.ctrl.pluginsMu.RLock()
+	state := h.ctrl.plugins[failurePlugin]
+	h.ctrl.pluginsMu.RUnlock()
+	browser, ok := state.provider.(resourcev2.ConnectionBrowser)
+	require.True(t, ok)
+	refreshed := make(chan error, 1)
+	go func() {
+		_, err := h.ctrl.refreshWatchedConnections(ctx, failurePlugin, browser, state)
+		refreshed <- err
+	}()
+	<-entered
+
+	// The refresh holds the profile lock and waits for the plugin; a rename does not need either.
+	renamed := make(chan error, 1)
+	go func() { renamed <- h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North prod") }()
+	select {
+	case err := <-renamed:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the rename waited for the refresh of the source")
+	}
+	require.Equal(t, "North prod", listedByID(t, h.ctrl, failurePlugin, "c1").Name)
+
+	h.setList(listedConnection("c1", "kind-dev", "https://new"))
+	letGo()
+	require.NoError(t, <-refreshed)
+	shown := listedByID(t, h.ctrl, failurePlugin, "c1")
+	require.Equal(t, "North prod", shown.Name)
+	require.Equal(t, "https://new", shown.Data["endpoint"])
+	events := h.emitter.EventsWithKey(failurePlugin + "/connection/sync")
+	last, ok := events[len(events)-1].Data[0].([]types.Connection)
+	require.True(t, ok)
+	require.Equal(t, "North prod", last[0].Name, "the last event says the name the person gave")
+	require.Equal(t, "https://new", last[0].Data["endpoint"], "and what the source says now")
+}
+
+// The name is the person's text, for windows. It is not given to the plugin's backend, which is given every connection it works for
+// by the lookup that builds its context (GetConnection, and the profile it applies), nor to what else reads a connection to act on
+// it (the connections another plugin borrows, the profile a person edits, the signature that decides to start one again).
+func TestTheNameIsNotGivenToThePluginsBackend(t *testing.T) {
+	const secret = "SECRET-DISPLAY-NAME"
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctx := testInvocationContext()
+	var mu sync.Mutex
+	var given []string
+	record := func(what string, value any) {
+		encoded, err := json.Marshal(value)
+		require.NoError(t, err)
+		mu.Lock()
+		defer mu.Unlock()
+		given = append(given, what+" "+string(encoded))
+	}
+	h.base.ApplyConnectionOverlayFunc = func(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+		record("overlay", overlay)
+		return h.base.applyConnectionOverlay(ctx, overlay)
+	}
+	h.base.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		record("start", id)
+		return h.connected(id), nil
+	}
+	h.base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		record("stop", id)
+		return h.connection(id), nil
+	}
+	h.base.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		record("check", id)
+		return h.connected(id), nil
+	}
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", secret))
+
+	_, err := h.ctrl.StartConnection(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	_, err = h.ctrl.CheckConnection(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	_, err = h.ctrl.StopConnection(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	h.watchRefresh()
+	// A profile of another connection is applied: the plugin is given the desired profiles, the connection that was named among the
+	// connections it lists and not as one of them.
+	_, err = h.ctrl.SaveConnectionProfile(ctx, failurePlugin, listedConnection("c2", "kind-two", "https://two-moved"), nil)
+	require.NoError(t, err)
+	mu.Lock()
+	require.NotEmpty(t, given)
+	for _, line := range given {
+		require.NotContains(t, line, secret)
+	}
+	mu.Unlock()
+
+	// The lookup the host builds the plugin's context from, and the ones that act on a connection, say the source's name.
+	connection, err := h.ctrl.GetConnection(ctx, failurePlugin, "c1")
+	require.NoError(t, err)
+	require.Equal(t, "kind-dev", connection.Name)
+	for _, connection := range h.ctrl.BorrowableConnections(failurePlugin) {
+		if connection.ID == "c1" {
+			require.Equal(t, "kind-dev", connection.Name)
+		}
+	}
+	profiles, err := h.ctrl.ListConnectionProfiles(ctx, failurePlugin)
+	require.NoError(t, err)
+	for _, profile := range profiles {
+		encoded, err := json.Marshal(profile)
+		require.NoError(t, err)
+		require.NotContains(t, string(encoded), secret, "a person who edits a profile edits the source's configuration")
+	}
+}
+
+// A connection whose plugin asks to start it again when it changes is not started again when the person names it: the list it is
+// judged by is the source's.
+func TestNamingAConnectionDoesNotStartItAgain(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	var starts atomic.Int32
+	frame := make(chan struct{})
+	connection := types.Connection{ID: "c1", Name: "kind-dev", Lifecycle: types.ConnectionLifecycle{AutoConnect: &types.ConnectionAutoConnect{
+		Enabled:  true,
+		Triggers: []types.ConnectionAutoConnectTrigger{types.ConnectionAutoConnectTriggerPluginStart, types.ConnectionAutoConnectTriggerConnectionDiscovered},
+		Retry:    types.ConnectionAutoConnectRetryOnChange,
+	}}}
+	provider := integrationProvider("pods")
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return []types.Connection{connection}, nil }
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		starts.Add(1)
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: "kind-dev"}}, nil
+	}
+	provider.WatchConnectionsFunc = func(ctx context.Context, stream chan<- []types.Connection) error {
+		for {
+			select {
+			case <-frame:
+				stream <- []types.Connection{connection}
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
+	// The person named it in an earlier run: the host starts with the name.
+	writeNamesFile(t, ctrl, "p1", `{"version":1,"names":{"c1":"North prod"}}`)
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
+	require.NoError(t, ctrl.OnPluginStart("p1", defaultMeta(), backend))
+	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta())) })
+	require.Eventually(t, func() bool { return starts.Load() == 1 }, 10*time.Second, 5*time.Millisecond)
+	require.Equal(t, "North prod", syncedNames(t, emitter, "p1")["c1"])
+
+	// The source says the connection again: it is the connection it was.
+	emitter.Reset()
+	frame <- struct{}{}
+	emitter.WaitForEvent(t, "p1/connection/sync", 10*time.Second)
+	require.Equal(t, "North prod", syncedNames(t, emitter, "p1")["c1"])
+	require.EqualValues(t, 1, starts.Load(), "a name is not a change of the connection")
+}
+
+func TestTheHostKeepsAtMostAsManyNamesAsItsLimit(t *testing.T) {
+	ctrl, _ := newLoggedController(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctx := testInvocationContext()
+	names := make(map[string]string, 4096)
+	for i := range 4095 {
+		names[fmt.Sprintf("gone-%d", i)] = "kept"
+	}
+	names["c2"] = "South"
+	writeNamesFile(t, ctrl, failurePlugin, mustJSON(t, map[string]any{"version": 1, "names": names}))
+	_, err := ctrl.LoadConnections(ctx, failurePlugin)
+	require.NoError(t, err)
+	require.Equal(t, "South", listedByID(t, ctrl, failurePlugin, "c2").Name, "a file at the limit is read")
+
+	var app *apperror.AppError
+	require.ErrorAs(t, ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"), &app, "one name more is one too many")
+	require.Equal(t, "RESOURCE_LIMIT", app.Code)
+	require.Equal(t, "kind-dev", listedByID(t, ctrl, failurePlugin, "c1").Name)
+	require.Len(t, storedNames(t, namesFilePath(t, ctrl, failurePlugin)), 4096)
+
+	// A name that is kept is changed, and one that is cleared makes room.
+	require.NoError(t, ctrl.RenameConnection(ctx, failurePlugin, "c2", "Far south"))
+	require.NoError(t, ctrl.RenameConnection(ctx, failurePlugin, "c2", ""))
+	require.NoError(t, ctrl.RenameConnection(ctx, failurePlugin, "c1", "North"))
+	require.Equal(t, "North", listedByID(t, ctrl, failurePlugin, "c1").Name)
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(encoded)
+}
