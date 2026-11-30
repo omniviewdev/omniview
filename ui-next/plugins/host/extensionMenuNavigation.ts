@@ -1,18 +1,25 @@
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
-import type { Route, TabId, TabsStore } from '../../shell';
-import { navigationOrigin, sameRoute } from '../../shell/core/tabs';
+import { nameOf } from '../../page';
+import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
+import { navigationOrigin, sameRoute, staleOrigin, type NavigationOrigin } from '../../shell/core/tabs';
 import { detailMenuTarget } from './detailMenuTarget';
 import { detailResourceParams, type DetailOrigin } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import type { ShellOrigin } from './resourceShells';
 import type { OpenView } from './useViewNavigation';
 
+/**
+ * What a surface says of the object whose detail page an item opens: the plugin and the connection it is read in, the key the object is known by (`extensionScopeKey`), the route of its page, and whether the surface still stands (`current`, and `onRetire` to hear that it may not). `current` must hold across the
+ * navigation the item makes: it is asked once more when the page is ready. A terminal session's origin is one (`ShellOrigin`), and so is a list's row.
+ */
+export type DetailLaunch = Pick<ShellOrigin, 'entry' | 'connection' | 'extensionScopeKey' | 'route' | 'current' | 'onRetire'>;
+
 /** Host-only. A menu names a sibling offer; it cannot supply a route, parameters or navigation callbacks. */
 export type ExtensionMenuNavigation = {
   readonly canOpenSidebar: (menu: ExtensionBinding, connection: string | undefined) => boolean;
   readonly openSidebar: (menu: ExtensionBinding, connection: string | undefined, current: () => boolean) => boolean;
-  readonly canOpenDetail: (menu: ExtensionBinding, origin: ShellOrigin) => boolean;
-  readonly openDetail: (menu: ExtensionBinding, origin: ShellOrigin, current: () => boolean) => boolean;
+  readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
+  readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined) => void;
 };
 
@@ -36,8 +43,17 @@ export function menuDestination(menu: ExtensionBinding, candidates: readonly Ext
     candidate.placement === placement && candidate.ownerGeneration === menu.ownerGeneration && candidate.contributorGeneration === menu.contributorGeneration);
 }
 
+type Locator = {
+  readonly route: Route;
+  readonly detail: DetailOrigin;
+  /** What the person calls the object, for what is said to them of it. */
+  readonly object: string;
+  /** Whether the page, which may state the tab points it places, can be the place of a tab of this point. */
+  readonly places: (point: string) => boolean;
+};
+
 /** Only declared resource identity enters ordinary tab history. Terminal/container attributes stay with the terminal owner. */
-function detailLocator(origin: ShellOrigin): { route: Route; detail: DetailOrigin } | undefined {
+function detailLocator(origin: DetailLaunch): Locator | undefined {
   const { entry, connection, extensionScopeKey } = origin;
   const { page, params } = origin.route;
   const definition = Object.hasOwn(entry.contribution.pages, page) ? entry.contribution.pages[page] : undefined;
@@ -51,23 +67,29 @@ function detailLocator(origin: ShellOrigin): { route: Route; detail: DetailOrigi
   }
 
   return { detail: { owner: entry.id, connection, extensionScopeKey, route: { page, params: keys } },
-    route: { plugin: entry.id, contribution: page, params: { ...keys, connection } } };
+    route: { plugin: entry.id, contribution: page, params: { ...keys, connection } },
+    object: nameOf(definition.definition, keys),
+    places: point => definition.definition.tabPoints?.some(local => `${entry.id}/${local}` === point) ?? true };
 }
 
 type Intent = {
-  readonly tab: TabId;
-  readonly visit: number;
+  /** What the person calls the object the page is of. */
+  readonly object: string;
+  /** Where the push put the tab. The intent is for this very showing of the page: Back and then Forward return to an equal route at another location, and the tab model calls that origin stale. */
+  readonly arrival: NavigationOrigin;
   readonly detail: DetailOrigin;
   readonly binding: ExtensionBinding;
   readonly menu: ExtensionBinding;
   readonly current: () => boolean;
-  readonly onRetire: ShellOrigin['onRetire'];
+  readonly onRetire: DetailLaunch['onRetire'];
   readonly consume: () => boolean;
 };
 
 /** One window-local intent. It follows a successful guarded push, never a tab's saved data or Back/Forward history. */
-export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAuthority | null, open: OpenView) {
+export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAuthority | null, open: OpenView, notices: NoticesStore) {
   const [intent, setIntent] = useState<Intent>();
+  // The pages of the owner whose key a surface named wrongly, which the console has been told of: once for each page, whoever opened it and for whatever object.
+  const [told] = useState(() => new Set<string>());
   useLayoutEffect(() => {
     if (!intent || !authority) {
       return;
@@ -75,7 +97,7 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
 
     const retire = () => {
       const state = tabs.getSnapshot();
-      if (state.active !== intent.tab || state.activeVisit !== intent.visit || !intent.current()) {
+      if (staleOrigin(state, intent.arrival) || !intent.current()) {
         intent.consume();
         setIntent(previous => previous === intent ? undefined : previous);
       }
@@ -91,7 +113,7 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
   }, [authority, tabs, intent]);
 
   return useMemo<Pick<ExtensionMenuNavigation, 'canOpenDetail' | 'openDetail' | 'onDetailReady'>>(() => {
-    function resolve(menu: ExtensionBinding, origin: ShellOrigin) {
+    function resolve(menu: ExtensionBinding, origin: DetailLaunch) {
       const declaration = menu.declaration;
       if (!authority || declaration.kind !== 'menu' || declaration.action.kind !== 'openView' ||
           !menu.point.startsWith(`${origin.entry.id}/`) || !authority.point(menu.point).includes(menu)) {
@@ -101,7 +123,7 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
       const binding = menuDestination(menu, authority.point(declaration.action.point), 'detail-tab');
       const locator = binding && detailLocator(origin);
       const from = navigationOrigin(tabs.getSnapshot());
-      if (!binding || !locator || !from.id || !from.location) {
+      if (!binding || !locator || !from.id || !from.location || !locator.places(binding.point)) {
         return undefined;
       }
 
@@ -140,7 +162,7 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
           if (arrived.id && arrived.id === from.id && arrived.location && sameRoute(arrived.location.route, locator.route) && valid()) {
             let consumed = false;
             setIntent({
-              tab: arrived.id, visit: arrived.visit, detail: locator.detail, menu, binding, current: valid, onRetire: origin.onRetire,
+              arrival: arrived, object: locator.object, detail: locator.detail, menu, binding, current: valid, onRetire: origin.onRetire,
               consume: () => {
                 if (consumed) {
                   return false;
@@ -155,18 +177,32 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
         return true;
       },
       onDetailReady(tabId, detail) {
-        if (intent?.tab !== tabId || !intent.consume()) {
+        if (intent?.arrival.id !== tabId || !intent.consume()) {
           return;
         }
 
         setIntent(previous => previous === intent ? undefined : previous);
-        const { binding } = intent;
-        const state = tabs.getSnapshot();
-        if (authority && state.active === tabId && state.activeVisit === intent.visit &&
-            detail?.extensionScopeKey === intent.detail.extensionScopeKey && intent.current()) {
-          detailMenuTarget(authority, intent.detail, binding.point, binding.offer)?.(intent.current);
+        const { binding, menu, object, current } = intent;
+        // A choice that no longer stands, which the person has left or the window has withdrawn, is nothing to tell them.
+        if (!authority || staleOrigin(tabs.getSnapshot(), intent.arrival) || !current()) {
+          return;
         }
+
+        // The page that reported itself ready is the one whose strip answers (`detailMenuTarget` holds the object to the same key and the same incarnation as the surface that opened it).
+        const wanted = intent.detail.extensionScopeKey;
+        if (detail !== undefined && detailMenuTarget(authority, intent.detail, binding.point, binding.offer)?.(current) === true) {
+          return;
+        }
+
+        // The page is ready and settled and does not show the view that was chosen: the page names another object than the surface did (the developer's mistake, said once for the page), or does not place that tab for this object.
+        const page = `${intent.detail.owner}/${intent.detail.route.page}`;
+        if (detail !== undefined && detail.extensionScopeKey !== wanted && !told.has(page)) {
+          told.add(page);
+          console.warn(`[plugins] ${page}: a view was chosen for the object "${wanted}", which is not the key this page gives its object ("${detail.extensionScopeKey}"), so no tab was selected. A list states the page's key in rowDetail's key.`);
+        }
+
+        notices.forSource(binding.offer.slice(0, binding.offer.indexOf('/'))).notify({ title: menu.declaration.label, detail: `That view is not available for ${object}.`, severity: 'info', initiator: 'user' });
       },
     };
-  }, [authority, intent, open, tabs]);
+  }, [authority, intent, open, tabs, notices, told]);
 }

@@ -24,6 +24,7 @@ export type {
   ListQuickFilters,
   ListSource,
   ListSourceState,
+  RowDetail,
 } from '../../page';
 export type { ShellAccent, ShellScopeFace } from '../../shell';
 
@@ -183,6 +184,11 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // given another meaning: a list with none of them draws every row as it did, a custom page that never reads `extensions` is as it was, and a list's header menu is the page's own. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter
 // for new members, as for `keywords`: admission never refused a member it does not know, so a host that predates them admits a bundle that has them and draws a list with no row menu and no contributed item in any header, which is the page's own menu or none, never a wrong one, and `extensions` is absent from a custom
 // page's context, which a plugin that calls it tests for, as it tests for `setParams`. The host that ships them refuses a `rowMenu` or a `rowOutlet` that is not a function by name.
+//
+// A tab of a row's own detail page (EX7c) is minor, on the terms of `rowOutlet`: `ListPageDefinition` gains ONE NEW optional member, `rowDetail` (the detail page of a row's object, in the words of the link the row gives to it, with the key the page gives its object), and `DetailPageDefinition` ONE, `tabPoints` (the
+// detail-tab points the page's view places, stated ahead of its data). (1) Nothing that exists is removed, renamed or given another meaning: a list without `rowDetail` offers a row no item that opens a tab, as it did, and a page without `tabPoints` is offered an item for any tab point of its owner. (2) Every bundle
+// written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter for new members, as for `rowOutlet`: a host that predates them admits a bundle that has them and offers a row no item that opens a tab, never a wrong one. The host that ships them refuses a `rowDetail` that is not a function
+// and `tabPoints` that is not a list of point IDs by name.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.

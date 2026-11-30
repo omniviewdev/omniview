@@ -24,6 +24,13 @@ export type ListQuickFilters<TRow> = {
 /** One menu point an owner gives contributors, and the facts it gives for it: the point's local ID and its declared fields (strings, numbers and lists of strings). The SDK's `menuOutlet(point, facts)` builds it and checks the point's exact fields before its type is erased here. */
 export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
+/**
+ * Where the page of a row's object is, in the words of a link to it (`Link`'s `to`: `page` and `params`, which a link may leave out), so that a list builds the link of a row and `rowDetail` with ONE function and the two cannot disagree. `params` name the object as the detail page's `identity` does (its name and
+ * the facets it lists) and nothing else: the page opens in the connection the list is read in, so a parameter that names a connection, and one the page does not address an object by, would be overridden or dropped, and a row whose `rowDetail` names one has no tab item (the console says which parameter).
+ * `key` is the key the detail page gives its object (its view's `extensionScopeKey`), which is not a list's row key where the page names its objects by an identity of its own (a uid); absent, it is `getRowKey(row)`.
+ */
+export type RowDetail = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; readonly key?: string | undefined };
+
 export type ListPageDefinition<TRow> = {
   /** The plural name of what the page lists ("Items"): the page's one heading, the name of its table, and the word of its states and of its Refresh command. */
   readonly title: string;
@@ -60,6 +67,14 @@ export type ListPageDefinition<TRow> = {
    * placement is `getRowKey(row)`.
    */
   readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
+  /**
+   * The detail page of a row's object (`RowDetail`), which is the value the row's own link to that page is given. The host calls it when a row's menu opens, for a row that has a point (`rowOutlet`), and then offers, besides the items that open a sidebar view, those that open a TAB of that page: the choice opens
+   * the page in the tab the menu was opened in, in the connection the list is read in (a push, so Back returns to the list, even where another tab already shows that page), and selects the contributed tab once the page is ready and settled. The tab is selected only on a page whose view names the key `RowDetail.key`
+   * (else `getRowKey(row)`) as its `extensionScopeKey`, and a page that does not place that tab for the object is not offered it when it states its tab points (`DetailPageDefinition.tabPoints`); where it opens with no tab selected, the person is told that the view is not available, and the console, once for the
+   * page, names both keys when they differ. It answers the same for as long as the row has its key. Absent, `undefined` for a row: that row has no tab item, as before this member existed. A throw, a page that is not a detail page of this plugin, a parameter the page would drop or override, and a key that is not
+   * text of 1 to 256 characters are the plugin's errors: the row has no tab item and the console says why, once for the definition.
+   */
+  readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
 };
 
 /** Where the source is, as the page words it. */

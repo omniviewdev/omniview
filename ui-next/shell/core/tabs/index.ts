@@ -10,7 +10,7 @@ export { restoreTabs, serialise, migrate, MIGRATIONS } from './persist';
 export type { Migration, MigrateOptions, MigrateResult, RestoreOptions, RestoreResult } from './persist';
 export { createSaver } from './saver';
 export type { Saver, SaverOptions } from './saver';
-export { checkInvariants, navigationOrigin } from './state';
+export { checkInvariants, navigationOrigin, staleOrigin } from './state';
 export { DEFAULT_KEEP_ALIVE } from './keepAlive';
 export { normaliseExtensionView, normaliseRoute, normaliseTabRoute, sameRoute } from './route';
 export { fitsUtf8 } from './json';

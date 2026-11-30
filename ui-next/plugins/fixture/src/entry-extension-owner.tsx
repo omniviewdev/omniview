@@ -1,25 +1,28 @@
 import { CardGrid, Link, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, SidebarContextV1 } from '../../contract/v1';
+import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';
 
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
 // that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. The menu point of the detail page's header is placed in the rows of the list (the row's
-// facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). Its process is the connections fixture's
+// facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). The list says where each row's page is (`rowDetail`, EX7c), so that an item that opens a tab opens the row's own page with that tab selected: the list's rows are keyed by the thing's name and its page names a thing by its uid, as a plugin whose rows are keyed by a read does, so `rowDetail` states the uid in its `key`, and the page states the tab points it places (`tabPoints`). Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
-type Thing = { readonly name: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
+type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[] };
 
 // `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one.
 const THINGS: readonly Thing[] = [
-  { name: 'alpha', manager: 'tools', used: 3, tags: ['on'] },
-  { name: 'beta', manager: 'other', used: 5, tags: [] },
-  { name: 'gamma', manager: 'tools', used: 7, tags: ['off'] },
+  { name: 'alpha', uid: 'uid-alpha', manager: 'tools', used: 3, tags: ['on'] },
+  { name: 'beta', uid: 'uid-beta', manager: 'other', used: 5, tags: [] },
+  { name: 'gamma', uid: 'uid-gamma', manager: 'tools', used: 7, tags: ['off'] },
 ];
 
 const PLUGIN_NAME = 'Seam Extension Owner';
 const refreshNothing = async (): Promise<void> => undefined;
+
+/** Where a thing's page is: the target of the row's link and the list's `rowDetail`, one function, so that the two cannot disagree. The page names the thing by its uid, which is not the key of its row. */
+const pageOf = ({ name, uid }: Thing): RowDetail => ({ page: 'thing', params: { name }, key: uid });
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Thing>> = [
   {
@@ -28,7 +31,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Thing>> = [
     fit: 'flex',
     width: 160,
     text: (row) => row.name,
-    cell: (row) => <Link to={{ page: 'thing', params: { name: row.name } }}>{row.name}</Link>,
+    cell: (row) => <Link to={pageOf(row)}>{row.name}</Link>,
     sortKey: (row) => row.name,
   },
   { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
@@ -57,15 +60,16 @@ const thingsPage = {
     commands: { menu: [{ id: 'export', label: 'Export things', onSelect: () => undefined }] },
     rowMenu: () => [{ kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined }],
     rowOutlet: (row) => ({ point: 'actions', context: factsOf(row) }),
+    rowDetail: pageOf,
   },
   usePage: useThings,
 } satisfies ListPageV1<Thing>;
 
 /** The thing's facts as its points declare them: `kind` and `manager` for the tab and the menu, `used` and `unit` for the section of the point whose definition moved, and `used` over a capacity for the utilization section. */
-function viewOf({ name, manager, used, tags }: Thing): DetailView {
+function viewOf({ uid, manager, used, tags }: Thing): DetailView {
   const facts = { kind: 'Thing', manager, tags };
   return {
-    extensionScopeKey: name,
+    extensionScopeKey: uid,
     tabOutlet: { point: 'tabs', context: facts },
     commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }, { id: 'labels', label: 'Edit labels', onSelect: () => undefined }] },
     headerMenuOutlet: { point: 'actions', context: facts },
@@ -99,6 +103,7 @@ const thingPage = {
     tile: { icon: 'box' },
     identity: { name: 'name' },
     list: { page: 'things', label: 'Things' },
+    tabPoints: ['tabs'],
     tabs: [
       { id: 'overview', label: 'Overview' },
       { id: 'activity', label: 'Activity' },

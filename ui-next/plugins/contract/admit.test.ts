@@ -86,6 +86,7 @@ describe('admit', () => {
     ['a page without a row key', contribution({ pages: { widgets: page({ definition: definition({ getRowKey: undefined }) }) } }), 'pages.widgets.definition needs getRowKey and searchText functions'],
     ['a page whose row menu is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowMenu: [] }) }) } }), 'pages.widgets.definition.rowMenu is not a function'],
     ['a page whose row outlet is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowOutlet: { point: 'actions' } }) }) } }), 'pages.widgets.definition.rowOutlet is not a function'],
+    ['a page whose row detail is not a function', contribution({ pages: { widgets: page({ definition: definition({ rowDetail: { page: 'widget' } }) }) } }), 'pages.widgets.definition.rowDetail is not a function'],
   ])('refuses %s', (_name, value, expected) => {
     expect(problemsOf(value)).toContain(expected);
   });
@@ -402,6 +403,12 @@ describe('admit: the overview page (a minor addition to version 1)', () => {
 
     expect(overview.map((problem) => problem.replace('pages.overview.', 'pages.page.'))).toEqual(detail.map((problem) => problem.replace('pages.widget.', 'pages.page.')));
     expect(overview).toHaveLength(2);
+  });
+
+  it.each<[string, unknown]>([['a text', 'tabs'], ['a list with a member that is not a point ID', ['tabs', 'not a point']], ['a list with a number', [3]]])('refuses tab points that are %s, and admits a page that states none or states points', (_name, tabPoints) => {
+    expect(problemsOf(contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ tabPoints }) }) } }))).toContain('pages.widget.definition.tabPoints is not a list of point IDs');
+    expect(problemsOf(contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ tabPoints: ['tabs', 'panels'] }) }) } }))).toEqual([]);
+    expect(problemsOf(contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ tabPoints: [] }) }) } }))).toEqual([]);
   });
 
   it('is the same in types: an overview page is a page of the contribution, with the definition and the hook the contract names', () => {

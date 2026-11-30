@@ -201,7 +201,7 @@
 //      moved with the owner's next minor is refused and draws nothing, and draws its card when built against the owner's own contract. The host wrote no grant, policy or receipt file. Each contribution is fenced by the generation of its load: an update with a tool of the old generation mounted withdraws that mount and the card says the new build in place (the host refuses the
 //      old generation's module and reads the new one's), a reload withdraws a mounted tab, an uninstall takes every contribution away, and the same archive installed again is drawn under another generation. The owner turned off takes them away while the contributor runs; turned on again they are drawn again with nothing asked of the contributor.
 //      The owner also places the menu point in the rows of its list, in the list's header and in a custom page of its own, the board (EX7b): a right click and Shift+F10 on a row open the owner's item and the contributor's two for that row's facts (a row whose facts the items are not for has the owner's alone), the keyboard chooses the last one and it opens the
-//      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone.
+//      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone. The list says where each row's page is (`rowDetail`, EX7c): the second thing's row also offers the contributor's `Show edges`, which opens the thing's own page in the same tab with the contributor's Edges tab selected. The list's rows are keyed by the thing's name and its page names a thing by its uid (as a plugin's detail page names an object by an identity of its own), so `rowDetail` states the uid in its `key`, and the page states the tab points it places.
 //      The person's two recovery switches (EX5a) are settings of the host, and the call that writes them is the one Settings and the Extensions page make: every extension turned off takes every contribution away within a moment and turned on brings them back in the same document, one offer turned off takes that one away and the others stay, and a window opened afterwards never draws it.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
@@ -520,6 +520,7 @@ const EXTENSIONS_CONTROLS = {
   'row-menu': /a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row/,
   'list-header': /the owner's list adds the contributor's two items to its header menu after its own/,
   'row-open': /the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
+  'row-tab': /a contributed tab item chosen in the menu of a row opens that row's own page in the same tab with the contributor's tab selected/,
   'board-menus': /the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card/,
   'row-closes': /the menu of a row that was open when the contributor was uninstalled is closed/,
   'row-own': /after the uninstall the menu of a row and the list's header menu hold the owner's items alone/,
@@ -15271,11 +15272,12 @@ async function checkExtensions(browser, engine, binary, work) {
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
 
     // 7. THE LIST AND THE BOARD (EX7b): the owner places its menu point in the rows of its list, in the list's header and in a custom page of its own, the board, whose menus the page registers itself and fills through `context.extensions.menu`. In south, where the contributor is drawn (installed
-    // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has only its own; Shift+F10 on the third thing's link opens the first's menu.
+    // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has its own and the contributor's `Show edges`, which is for its manager; Shift+F10 on the third thing's link opens the first's menu.
     // The list's header menu adds the two after the owner's `Export things`, and the keyboard chooses the last item of a row's menu, which opens the contributor's tool in the window's one tab. The board's header menu and the menu of its first card say the same, and its second card's has the owner's item alone.
     // The contributor uninstalled while a row's menu is open closes that menu by itself, and the menus of the rows and of the list's header are the owner's alone.
     const ROW_OWN = ['Copy name'];
     const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
+    const ROW_BETA = [...ROW_OWN, '—', 'Show edges'];
     const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
     const rowMenu = async (name, how) => readMenu(async () => {
       if (how === 'keyboard') {
@@ -15291,7 +15293,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'row-menu',
       decoyItem.perturb,
       decoyItem.undo,
-      async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await rowMenu('beta', 'pointer'), await rowMenu('gamma', 'keyboard')], [ROW_SHOWN, ROW_OWN, ROW_SHOWN], `${engine}: a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row (a right click on the first thing, Shift+F10 on the third), and the second thing, whose manager the items are not for, the owner's item alone`),
+      async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await rowMenu('beta', 'pointer'), await rowMenu('gamma', 'keyboard')], [ROW_SHOWN, ROW_BETA, ROW_SHOWN], `${engine}: a row of the owner's list opens the owner's item and, after a separator, the contributor's two items for the facts of that row (a right click on the first thing, Shift+F10 on the third), and the second thing, whose manager the two items are not for, its own item and the contributor's other one, which is`),
     );
     await asserting(
       'list-header',
@@ -15314,6 +15316,28 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => {
         const now = await windowTabs();
         assert.deepEqual([now.length, now.filter((label) => label === 'Tools, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+      },
+    );
+    await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
+    await thing('gamma').waitFor({ timeout: 30_000 });
+    // A TAB OF THE CONTRIBUTOR ON A ROW (EX7c): the list says where each row's page is (`rowDetail`, the function its links use), so the second thing's row also offers `Show edges`, which opens a tab of that page. The row's key is the thing's name and the page's is its uid: `rowDetail`'s `key` bridges them. Choosing it opens the thing's own page in the same tab with the contributor's Edges tab selected, and Back returns to the list.
+    await thing('beta').click({ button: 'right' });
+    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-row-tab-menu-${engine}.png`) });
+    await page.getByRole('menuitem', { name: 'Show edges' }).click();
+    await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `extensions-row-tab-page-${engine}.png`) });
+    await asserting(
+      'row-tab',
+      async () => plant('main', '<div role="tablist" aria-label="Thing sections" data-decoy><div role="tab" aria-selected="true">Decoy</div></div>'),
+      unplant,
+      async () => {
+        const now = await windowTabs();
+        assert.deepEqual(
+          [await strip.getByRole('tab', { selected: true }).allTextContents(), await edgesBody().getByRole('paragraph').allTextContents(), now.length, now.filter((label) => label.startsWith('beta')).length],
+          [['Edges'], ['Thing unavailable (one)'], tabsBefore.length, 1],
+          `${engine}: a contributed tab item chosen in the menu of a row opens that row's own page in the same tab with the contributor's tab selected`,
+        );
       },
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();

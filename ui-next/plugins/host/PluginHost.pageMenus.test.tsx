@@ -5,14 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import type { MenuOutlet } from '../../page';
-import { useNotices, type NoticesStore } from '../../shell';
+import type { MenuOutlet, RowDetail } from '../../page';
+import { useNotices, type NoticesStore, type TabsStore } from '../../shell';
 import { STATE_VERSION } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
-import { openSession, SESSION_VERSION } from '../../shell/session';
+import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { CustomPageContextV1, CustomPageV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -41,6 +41,10 @@ const features = `System.register([],function(ex){return {execute:function(){
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
   ex('inspect',function Inspect(){return jsx('p',{children:'Inspected'});});
   ex('tool',function Tool(){return jsx('p',{children:'Tool body'});});
+}};});`;
+/** What a contributor whose one view is `inspect` ships: a views module exports the views its manifest offers, no more. */
+const inspectViews = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('inspect',function Inspect(){return jsx('p',{children:'Inspected'});});
 }};});`;
 const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', export: name });
 const mp = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
@@ -81,6 +85,7 @@ const SIDEBAR_NODES: readonly SidebarNodeV1[] = [{ id: 'browse', label: 'Browse'
 
 const noShells: readonly never[] = [];
 const listRoute = { plugin: 'owner', contribution: 'items', params: { connection: 'west' } };
+const itemRoute = (name: string) => ({ plugin: 'owner', contribution: 'item', params: { name, connection: 'west' } });
 const boardRoute = { plugin: 'owner', contribution: 'board', params: { connection: 'west' } };
 const landingRoute = { plugin: 'owner', contribution: 'landing', params: {} };
 
@@ -88,6 +93,31 @@ const landingRoute = { plugin: 'owner', contribution: 'landing', params: {} };
 const probe: { extensions: CustomPageContextV1['extensions']; last: readonly MenuItem[] | MenuSource | undefined; notices: NoticesStore | undefined } = { extensions: undefined, last: undefined, notices: undefined };
 /** How many times the list's data hook was called. */
 const counts = { usePage: 0 };
+
+/** The owner's detail page of a row (`item`), as the test that mounts the list sets it up: whether its data is here and whether it is being refreshed (`ready` brings the data and ends the refresh), the key it gives each object, and whether its view places the tab at all. */
+const arrival = { state: { loaded: true, refreshing: false }, places: true, key: (row: Row): string => row.key, listeners: new Set<() => void>() };
+const subscribeArrival = (fn: () => void) => {
+  arrival.listeners.add(fn);
+  return () => {
+    arrival.listeners.delete(fn);
+  };
+};
+
+function useItem({ route }: ContextV1): DetailPageViewV1 {
+  const { loaded, refreshing } = useSyncExternalStore(subscribeArrival, () => arrival.state);
+  const row = ROWS.find((candidate) => candidate.name === route.params.name);
+  const source = useMemo<DetailSource>(() => (loaded && row !== undefined
+    ? { state: { kind: 'ready' }, refreshing, refresh: async () => undefined,
+      view: { extensionScopeKey: arrival.key(row), ...(arrival.places ? { tabOutlet: { point: 'panels', context: {} } } : {}), tabs: { overview: { kind: 'overview', sections: [] } } } }
+    : { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined }), [loaded, refreshing, row]);
+  return { source };
+}
+
+const itemPage = (tabPoints?: readonly string[]): DetailPageV1 => ({
+  kind: 'detail',
+  definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'items', label: 'Items' }, tabs: [{ id: 'overview', label: 'Overview' }], ...(tabPoints ? { tabPoints } : {}) },
+  usePage: useItem,
+});
 
 /** The board: a card menu, a trigger for a menu of the page and the header the kit draws, each asking the host for the contributors' items for facts of its own INSIDE its menu's opening, from the one `useMenu` of its own. */
 function Board({ context }: { readonly context: CustomPageContextV1 }) {
@@ -131,6 +161,7 @@ const boardPage: CustomPageV1 = { kind: 'custom', scope: 'connection', title: 'B
 const landingPage: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Landing', icon: 'layers', Body: Board };
 
 const rowOutlet = vi.fn<(row: Row) => MenuOutlet | undefined>((row) => ({ point: 'actions', context: { tag: row.tag } }));
+const rowDetail = vi.fn<(row: Row) => RowDetail | undefined>((row) => ({ page: 'item', params: { name: row.name } }));
 
 type Options = {
   readonly header?: boolean; readonly commands?: boolean; readonly outlet?: boolean; readonly menu?: boolean; readonly connected?: boolean;
@@ -140,9 +171,13 @@ type Options = {
   readonly eager?: boolean;
   /** A second tab, the board's, to switch to. */
   readonly two?: boolean;
+  /** The list says where each row's page is (`item`, the owner's detail page, which has the contributor's tab). `uid`: the page names its objects by a key of its own and the list states it. `replaced`: the page names another key than the list's. `loading`: its data is on its way until `ready`. `refreshing`: its data is here and being refreshed until `ready`. `nothing`: its view places no tab. */
+  readonly detail?: 'page' | 'uid' | 'replaced' | 'loading' | 'refreshing' | 'nothing';
+  /** The tab points the owner's detail page states that it places (`DetailPageDefinition.tabPoints`). */
+  readonly tabPoints?: readonly string[];
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, tool = false, eager = false, two = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, tool = false, eager = false, two = false, detail, tabPoints }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
   let rows = ROWS;
@@ -170,6 +205,20 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, ...(header ? { headerMenuOutlet: HEADER_OUTLET } : {}) };
   };
 
+  arrival.state = { loaded: detail !== 'loading', refreshing: detail === 'refreshing' };
+  arrival.places = detail !== 'nothing';
+  arrival.key = detail === 'replaced' ? (row) => `${row.key}-again` : detail === 'uid' ? (row) => `uid-${row.name}` : (row) => row.key;
+  rowDetail.mockImplementation((row) => ({ page: 'item', params: { name: row.name }, ...(detail === 'uid' ? { key: `uid-${row.name}` } : {}) }));
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : tool ? views : inspectViews));
+  const ready = () => {
+    act(() => {
+      arrival.state = { loaded: true, refreshing: false };
+      for (const fn of arrival.listeners) {
+        fn();
+      }
+    });
+  };
+
   const list: ListPageV1<Row> = {
     kind: 'list',
     definition: {
@@ -182,12 +231,13 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
       ...(commands ? { commands: { menu: [{ id: 'export', label: 'Export items', onSelect: () => undefined }] } } : {}),
       ...(menu ? { rowMenu: () => [{ kind: 'action' as const, id: 'copy', label: 'Copy name', onSelect: () => undefined }] } : {}),
       ...(outlet ? { rowOutlet } : {}),
+      ...(detail ? { rowDetail: (row: Row) => rowDetail(row) } : {}),
     },
     usePage,
   };
   const board: CustomPageV1 = eager ? { ...boardPage, Body: EagerBoard } : boardPage;
   const contribution = acme({
-    pages: { ...acme().pages, items: list, board, landing: landingPage },
+    pages: { ...acme().pages, items: list, board, landing: landingPage, item: itemPage(tabPoints) },
     home: 'items',
     landing: kind === 'landing' ? 'landing' : undefined,
     ...(tool ? { sidebar: { label: 'Owner navigation', title: 'Owner', outlet: 'tools', nodes: SIDEBAR_NODES, useNodes: () => SIDEBAR_NODES } } : {}),
@@ -200,7 +250,13 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
   ];
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs } });
   const session = openSession(memoryStorage(text).storage, text);
+  let store: TabsStore | undefined;
+  const captured: LoadedSession = { ...session, attach: (parts) => {
+    store = parts.tabs as TabsStore;
+    return session.attach(parts);
+  } };
   let listed = 'west';
+  let reads = 0;
   const statuses = new Set<() => void>();
   const relist = (key: string) => {
     act(() => {
@@ -211,9 +267,24 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     });
   };
 
+  // The window's store asks for the connections 100 ms after an event: `relisted` is `relist` that waits for the list it brings to be read and published.
+  const relisted = async (key: string) => {
+    const before = reads;
+    relist(key);
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(before);
+    });
+    await act(async () => undefined);
+  };
+
+  const states = async () => {
+    reads += 1;
+    return { owner: [{ connection: { id: listed, name: listed }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' }] };
+  };
+
   render(<MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
-    terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={session}
-    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: listed, name: listed }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' }] }),
+    terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured}
+    connections={{ ...unusedVerbs, states,
       start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
         statuses.add(notify);
         return () => {
@@ -221,7 +292,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: 'Card a' }));
-  return { authority, set, relist, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, ready, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 beforeAll(() => {
@@ -237,6 +308,7 @@ const assetRead = (text: string | Promise<string>): PromiseLike<string> & { canc
 beforeEach(() => {
   network.mockClear();
   rowOutlet.mockClear();
+  rowDetail.mockClear();
   counts.usePage = 0;
   probe.extensions = undefined;
   probe.last = undefined;
@@ -279,6 +351,326 @@ it('leaves out an item that opens a tab where the page has no strip to open it i
   await mount('list');
   openRow('alpha');
   expect(screen.queryByRole('menuitem', { name: 'Show inspection' })).toBeNull();
+});
+
+// A row whose list says where its page is (`rowDetail`, the value its link to that page is given) is also offered the items that open a TAB of that page: the choice opens the page in the tab the menu was opened in, and selects the tab once the page is ready and settled.
+const choose = async (label: string) => userEvent.setup().click(screen.getByRole('menuitem', { name: label }));
+const step = (name: 'Back' | 'Forward') => within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
+/** Where the window's one tab has been and where it stands in that. */
+const history = (store: TabsStore) => {
+  const { entries, index } = store.getSnapshot().tabs.T.history;
+  return { entries, index };
+};
+
+/**
+ * Opens a menu again until it draws what is expected. RTL's `waitFor` also runs its callback on every change of the document, and opening a menu is one: where the expectation does not hold it never gives the clock a turn and the run hangs instead of failing, so these polls use `vi.waitFor`, which polls on a timer alone.
+ */
+const reopened = async (show: () => void, expectation: () => void) => vi.waitFor(() => {
+  show();
+  expectation();
+});
+/** The wording of the notice that tells the person a chosen view is not there. */
+const UNAVAILABLE = (object: string) => [['peer', 'Show inspection', `That view is not available for ${object}.`, 'info']];
+
+it('offers a row whose list says where its page is the items that open a tab of that page, and asks the list for the page only when a menu opens', async () => {
+  await mount('list', { detail: 'page' });
+  expect(rowDetail).not.toHaveBeenCalled();
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item', 'Show inspection']);
+  expect(rowDetail.mock.calls.map(([row]) => row.key)).toEqual(['a']);
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('beta');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Show inspection']);
+});
+
+it('opens the page of the row in the tab the menu was opened in, with the contributor\'s tab selected, and Back returns to the list', async () => {
+  const { tabs, notices } = await mount('list', { detail: 'page' });
+  openRow('alpha');
+  await choose('Show inspection');
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
+  expect(await screen.findByText('Inspected')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+  expect(tabs().getSnapshot()).toMatchObject({ active: 'T', order: ['T'] });
+  expect(history(tabs())).toEqual({ entries: [listRoute, itemRoute('alpha')], index: 1 });
+  expect(told(notices())).toEqual([]);
+  fireEvent.click(step('Back'));
+  expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
+  expect(history(tabs()).index).toBe(0);
+});
+
+it('selects the tab on a page that names its objects by a key of its own when the list states that key, and tells nobody of it', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { notices } = await mount('list', { detail: 'uid' });
+  openRow('alpha');
+  await choose('Show inspection');
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it('opens the page with no tab selected when its key is not the one the list stated: the person is told that the view is not available, and the console names both keys once for the page', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { notices } = await mount('list', { detail: 'replaced' });
+  openRow('alpha');
+  await choose('Show inspection');
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(readAsset).not.toHaveBeenCalled();
+  expect(told(notices())).toEqual(UNAVAILABLE('alpha'));
+  expect(warn).toHaveBeenCalledOnce();
+  expect(String(warn.mock.calls[0]?.[0])).toEqual(expect.stringContaining('owner/item'));
+  expect(String(warn.mock.calls[0]?.[0])).toEqual(expect.stringContaining('"a"'));
+  expect(String(warn.mock.calls[0]?.[0])).toEqual(expect.stringContaining('"a-again"'));
+  // Another object of the same page: the person is told again, and the console is not.
+  fireEvent.click(step('Back'));
+  openRow('beta');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(told(notices())).toHaveLength(2);
+  });
+  expect(warn).toHaveBeenCalledOnce();
+});
+
+it('waits for a page that is ready and being refreshed to settle before it selects the tab, and says nothing meanwhile', async () => {
+  const { ready, notices } = await mount('list', { detail: 'refreshing' });
+  openRow('alpha');
+  await choose('Show inspection');
+  expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(screen.queryByRole('tab', { name: 'Inspection' })).toBeNull();
+  expect(told(notices())).toEqual([]);
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+});
+
+it('opens a page that does not place the tab with no tab selected and tells the person, once, that the view is not available', async () => {
+  const { notices } = await mount('list', { detail: 'nothing' });
+  openRow('alpha');
+  await choose('Show inspection');
+  expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  await waitFor(() => {
+    expect(told(notices())).toEqual(UNAVAILABLE('alpha'));
+  });
+  expect(screen.queryByRole('tab', { name: 'Inspection' })).toBeNull();
+});
+
+it.each<[string, readonly string[], boolean]>([['the point of the tab', ['panels'], true], ['another point', ['other'], false], ['no point', [], false]])(
+  'offers a row the item that opens a tab only when the page, which states the tab points it places, lists the point of that tab: %s',
+  async (_name, tabPoints, offered) => {
+    await mount('list', { detail: 'page', tabPoints });
+    openRow('alpha');
+    expect(drawn().includes('Show inspection')).toBe(offered);
+  },
+);
+
+it.each<[string, () => unknown, string]>([
+  ['a page that is not a detail page', () => ({ page: 'items', params: { name: 'alpha' } }), '"items"'],
+  ['a page the plugin does not have', () => ({ page: 'missing', params: { name: 'alpha' } }), '"missing"'],
+  ['a page that is an accessor', () => Object.defineProperty({ params: { name: 'alpha' } }, 'page', { enumerable: true, get: () => 'item' }), 'no page'],
+  ['no parameters', () => ({ page: 'item' }), '"name"'],
+  ['parameters that are not an object', () => ({ page: 'item', params: 'alpha' }), 'not an object'],
+  ['a name that is not text', () => ({ page: 'item', params: { name: 3 } }), '"name"'],
+  ['a connection', () => ({ page: 'item', params: { name: 'alpha', connection: 'east' } }), '"connection"'],
+  ['a parameter the page does not address an object by', () => ({ page: 'item', params: { name: 'alpha', section: 'ports' } }), '"section"'],
+  ['a key that is not text', () => ({ page: 'item', params: { name: 'alpha' }, key: 3 }), 'key'],
+  ['an empty key', () => ({ page: 'item', params: { name: 'alpha' }, key: '' }), 'key'],
+  ['a key of 257 characters', () => ({ page: 'item', params: { name: 'alpha' }, key: 'k'.repeat(257) }), 'key'],
+  ['a failure', () => {
+    throw new Error('Private failure');
+  }, 'Private failure'],
+])('offers a row no item that opens a tab and says why in the console, once for the list, when its list answers %s', async (_name, answer, said) => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await mount('list', { detail: 'page' });
+  rowDetail.mockImplementation(answer as () => RowDetail | undefined);
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('gamma');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  const calls = error.mock.calls.filter(([message]) => String(message).includes('rowDetail'));
+  expect(calls).toHaveLength(1);
+  expect(String(calls[0]?.[1])).toEqual(expect.stringContaining(said));
+});
+
+it('offers a row no item that opens a tab, and says nothing of it, when its list states no page for that row', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await mount('list', { detail: 'page' });
+  rowDetail.mockImplementation(() => undefined);
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  expect(error).not.toHaveBeenCalled();
+});
+
+it('counts the item that opens a tab among the three a contributor has in the menu of a row, and still opens a sidebar tool from a row that has a page', async () => {
+  await mount('list', { tool: true, detail: 'page' });
+  await reopened(() => {
+    openRow('alpha');
+  }, () => {
+    expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item', 'Open tool']);
+  });
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('beta');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Open tool', 'Show inspection']);
+  await choose('Open tool');
+  expect(await screen.findByText('Tool body')).toBeVisible();
+});
+
+it('ends an open menu of a row that offers a tab when the contributor is loaded again, and offers the new load\'s tab to the next', async () => {
+  const { authority } = await mount('list', { detail: 'page' });
+  openRow('alpha');
+  expect(drawn()).toContain('Show inspection');
+  await act(async () => {
+    await authority.replaceSources([{ ...peer, generation: 'peer-life-2' }, owner]);
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+  await reopened(() => {
+    openRow('alpha');
+  }, () => {
+    expect(drawn()).toContain('Show inspection');
+  });
+});
+
+it.each<[string, string, string, Options]>([
+  ['a tab', 'Show inspection', 'peer/inspect', { detail: 'page' }],
+  ['a sidebar tool', 'Open tool', 'peer/tool', { tool: true }],
+])('ends an open menu of a row when the view its item opens, %s, is switched off, which is an offer at another point than the menu\'s, and leaves the item out until it is on again', async (_name, label, off, options) => {
+  const { authority } = await mount('list', options);
+  const switchTo = (...disabled: string[]) => {
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(disabled) });
+    });
+  };
+
+  await reopened(() => {
+    openRow('alpha');
+  }, () => {
+    expect(drawn()).toContain(label);
+  });
+  switchTo(off);
+  expect(screen.queryByRole('menu')).toBeNull();
+  openRow('alpha');
+  expect(drawn()).not.toContain(label);
+  await userEvent.setup().keyboard('{Escape}');
+  switchTo();
+  await reopened(() => {
+    openRow('alpha');
+  }, () => {
+    expect(drawn()).toContain(label);
+  });
+});
+
+it.each<[string, string]>([['the tab it opens', 'peer/inspect'], ['the item itself', 'peer/show']])('selects no tab when %s is switched off and on again after the choice and before the page is ready: what the page then lists is not what was chosen', async (_name, off) => {
+  const { authority, ready, tabs } = await mount('list', { detail: 'loading' });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  for (const disabled of [new Set([off]), new Set<string>()]) {
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled });
+    });
+  }
+
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(readAsset).not.toHaveBeenCalled();
+});
+
+it('selects no tab when the connection is lost after the choice and back again before the page is ready', async () => {
+  const { relisted, ready, tabs } = await mount('list', { detail: 'loading' });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  await relisted('east');
+  await relisted('west');
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+});
+
+// A choice is for the showing of the page it opened. The tab model calls another showing of an equal route stale by the location it is at (the object it keeps for each entry) and by the tab and the visit.
+it('applies a choice to the showing of the page it opened: Back before the page is ready and Forward after it shows the page with no tab selected, and tells nobody', async () => {
+  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  fireEvent.click(step('Back'));
+  expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
+  ready();
+  fireEvent.click(step('Forward'));
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+});
+
+it('applies a choice to the showing of the page it opened: Back before the page is ready and a plain open of the same page after it select no tab', async () => {
+  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  fireEvent.click(step('Back'));
+  expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
+  act(() => {
+    tabs().open({ route: itemRoute('alpha') }, { how: 'here' });
+  });
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+});
+
+it('applies a choice to the showing of the page it opened: a reload of the tab before the page is ready selects no tab', async () => {
+  const { ready, tabs, notices } = await mount('list', { detail: 'loading' });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  act(() => {
+    tabs().reload();
+  });
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+});
+
+it('applies a choice to the tab it was made in: another tab shown and this one again before the page is ready selects no tab', async () => {
+  const { ready, tabs, notices } = await mount('list', { detail: 'loading', two: true });
+  openRow('alpha');
+  await choose('Show inspection');
+  await waitFor(() => {
+    expect(history(tabs()).index).toBe(1);
+  });
+  fireEvent.click(screen.getByRole('tab', { name: /Board/ }));
+  fireEvent.click(screen.getByRole('tab', { name: 'alpha · Item, west' }));
+  ready();
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: false })).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+  expect(told(notices())).toEqual([]);
+});
+
+it('asks before it leaves a tab that has unsaved changes: nothing opens when the person cancels, and the tab is selected when they discard', async () => {
+  const { tabs } = await mount('list', { detail: 'page' });
+  act(() => {
+    tabs().setUnsaved('T', true);
+  });
+  openRow('alpha');
+  await choose('Show inspection');
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  expect(history(tabs())).toEqual({ entries: [listRoute], index: 0 });
+  openRow('alpha');
+  await choose('Show inspection');
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
 });
 
 it('shows at most three items of one contributor in the menu of a row, so that another contributor\'s are never hidden behind them', async () => {

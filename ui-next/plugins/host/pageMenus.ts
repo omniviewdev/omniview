@@ -5,9 +5,9 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import type { CustomPageContextV1 } from '../contract/v1';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
-import { ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
+import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { contributedMenu, sidebarActs, withContributions, type Contributed } from './extensionMenu';
+import { contributedMenu, rowActs, sidebarActs, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { nameOf } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -23,8 +23,9 @@ type Opening = { readonly menu: Contributed; readonly point: string; readonly ke
 
 /**
  * The openings of a page's menus. A menu is made and shown in one call stack (the kit takes its items and subscribes to it at once), so a call that makes one and is followed by no showing was not a menu's opening: its lease is dropped by the next call or when the page goes, and it
- * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), or `own` as it is
- * when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is asked what the subject's outlet is now, and the facts are placed again or the opening ends.
+ * ends nothing. ONE menu at a time is on screen: a menu that is shown ends every other, the one that is open and an answer still being read for an item chosen in an earlier one. `open` answers the items to show for an outlet and the key of what the menu is about (a row's, a card's), and for a row the page its
+ * object has (`detail`: a tab of that page can then be opened), or `own` as it is when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is
+ * asked what the subject's outlet is now, and the facts are placed again or the opening ends.
  */
 function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean) {
   const authority = useContext(ExtensionAuthorityContext);
@@ -39,7 +40,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
-  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean): readonly MenuItem[] | MenuSource => {
+  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, detail?: RowTarget): readonly MenuItem[] | MenuSource => {
     // A menu that was made and never shown, and one that has ended, are done. A menu that is on screen, or whose chosen item is being answered, is not touched by a call that may be no menu's.
     for (const old of openings) {
       if (!old.shown || !old.menu.live()) {
@@ -58,10 +59,16 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     }
 
     const { navigation: reach, entries: names } = latest.current;
+    const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => nameOf(names, plugin) ?? plugin);
+    // A row whose page is known can open a tab of it. That choice moves this very tab, which ends what the page holds to (`place.current`), so the origin holds to the connection alone, and it names the object by the key the page gives it, which is the row's own only where the list says so.
+    const { connection } = place;
+    const acts = detail && connection !== undefined
+      ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: detail.key, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
+      : sidebar;
     const menu = contributedMenu(authority, own, {
       owner, ownerGeneration: generation, point: outlet.point, context: outlet.context, subject: aboutConnection ? (place.connection ?? owner) : owner,
       connection: place.connection, scopeKey: key, visit: place.visit,
-    }, sidebarActs(authority, place, reach, notices.store, plugin => nameOf(names, plugin) ?? plugin));
+    }, acts);
     if (!menu) {
       return own;
     }
@@ -111,18 +118,85 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   return { open, refresh };
 }
 
+/** What the host holds of the page of a row's object: the detail page of the plugin, the parameters that name the object in it, and the key the page gives its object. */
+type RowTarget = { readonly page: string; readonly params: Readonly<Record<string, string>>; readonly key: string };
+
+const said = new WeakSet<Record<string, unknown>>();
+
+/**
+ * Where the page of a row's object is, as the list says it (`rowDetail`) and the host can open it: a detail page of the plugin, the parameters that name the object in it and nothing that opening it would drop or override, and the key the page gives its object (the row's own when the list states none). The
+ * list's code is read as data and contained: it states no page for the row (`undefined`), or it is wrong, which costs that row the items that open a tab and is said once for the list's `rowDetail`, naming what is wrong. It lives outside the hook, which has no `try`.
+ */
+function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowDetail'>, row: TRow, rowKey: string): RowTarget | undefined {
+  const { rowDetail } = definition;
+  if (rowDetail === undefined) {
+    return undefined;
+  }
+
+  try {
+    const given = rowDetail(row);
+    if (given === undefined) {
+      return undefined;
+    }
+
+    const { pages } = entry.contribution;
+    const page = ownData(given, 'page');
+    const target = typeof page === 'string' && Object.hasOwn(pages, page) ? pages[page] : undefined;
+    if (typeof page !== 'string' || target?.kind !== 'detail') {
+      throw new TypeError(`it names ${typeof page === 'string' ? `"${page}"` : 'no page'}, which is not a detail page of this plugin`);
+    }
+
+    const { identity } = target.definition;
+    const supplied = ownData(given, 'params') ?? {};
+    if (typeof supplied !== 'object' || supplied === null || Array.isArray(supplied)) {
+      throw new TypeError('its parameters are not an object');
+    }
+
+    const params = detailResourceParams(identity, supplied as Record<string, unknown>);
+    if (!params) {
+      throw new TypeError(`its parameters do not name the object: the page "${page}" addresses one by its "${identity.name}" parameter, which must be text`);
+    }
+
+    for (const name of Object.keys(supplied)) {
+      if (name === 'connection') {
+        throw new TypeError('it names the parameter "connection": the page opens in the connection the list is read in');
+      }
+
+      if (ownData(supplied, name) !== undefined && !Object.hasOwn(params, name)) {
+        throw new TypeError(`it names the parameter "${name}", which the page "${page}" does not address an object by (${[identity.name, ...(identity.facets ?? [])].join(', ')}), so the page would open without it`);
+      }
+    }
+
+    const stated = ownData(given, 'key');
+    if (stated !== undefined && !(typeof stated === 'string' && stated.length > 0 && stated.length <= 256)) {
+      throw new TypeError('its key is not text of 1 to 256 characters');
+    }
+
+    return { page, params, key: stated ?? rowKey };
+  } catch (error) {
+    if (!said.has(definition)) {
+      said.add(definition);
+      console.error(`[plugins] ${entry.id} page ${list}: its rowDetail failed, so its rows have no tab items`, error);
+    }
+
+    return undefined;
+  }
+}
+
 /**
  * The extension of a list's row menu: what to add after the page's own items for a row, from the point the owner's `rowOutlet` gives the row and the facts it publishes for it, which it makes from the row in memory when the menu opens (nothing is read for it). The scope key is the row's
- * key. While a menu is open the owner's facts for its row are asked again when the rows change, so that facts that changed under it are placed again and a row that went ends it. Absent when the definition has no `rowOutlet`.
+ * key. While a menu is open the owner's facts for its row are asked again when the rows change, so that facts that changed under it are placed again and a row that went ends it. Absent when the definition has no `rowOutlet`. A list that says where each row's own page is (`rowDetail`, asked
+ * when the menu opens) is also offered the items that open a tab of that page.
  */
 export function useRowMenu<TRow>(
   host: PlaceHost,
   entries: readonly PluginEntry[],
-  definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet'>,
+  definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet' | 'rowDetail'>,
   rows: readonly TRow[],
 ): ListPageProps<TRow>['extendRowMenu'] {
   const { getRowKey, rowOutlet } = definition;
-  const { id } = host.entry;
+  const { entry, route } = host;
+  const { id } = entry;
   const { open, refresh } = usePageMenus(host, entries, false);
   // A row's outlet is the owner's code: a throw costs that row its contributions and nothing else.
   const outletOfRow = useCallback((row: TRow): Outlet | undefined => {
@@ -140,8 +214,13 @@ export function useRowMenu<TRow>(
   }, [refresh, rows, getRowKey, outletOfRow]);
   const extend = useCallback((row: TRow, own: readonly MenuItem[]) => {
     const outlet = outletOfRow(row);
-    return outlet === undefined ? own : open(outlet, getRowKey(row), own, false);
-  }, [open, outletOfRow, getRowKey]);
+    if (outlet === undefined) {
+      return own;
+    }
+
+    const key = getRowKey(row);
+    return open(outlet, key, own, false, targetOf(entry, route.contribution, definition, row, key));
+  }, [open, outletOfRow, getRowKey, entry, route, definition]);
   return rowOutlet === undefined ? undefined : extend;
 }
 

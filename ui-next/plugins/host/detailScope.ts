@@ -151,6 +151,13 @@ export function placeNow(host: PlaceHost, bare: boolean): (PlaceTerms & { readon
   return typeof connected === 'string' ? { ...placeOf(host, visit, connected), connection: connected } : undefined;
 }
 
+/**
+ * What an item that moves the tab its menu was opened in holds to once it has: the connection it was chosen in, still the one the window has verified. The visit is not held, which the move itself ends. `onRetire` calls `notify` when the window's connections change and answers the stop.
+ */
+export function heldOf({ entry, route, connections }: Pick<PlaceHost, 'entry' | 'route' | 'connections'>, connected: string): { readonly current: () => boolean; readonly onRetire: (notify: () => void) => () => void } {
+  return { current: () => verifiedOf(entry, route, connections) === connected, onRetire: (notify) => connections?.subscribe(notify) ?? noop };
+}
+
 /** What a page asks of its scope: the key and the route parameters of what its placements are about, and the identity of the object when it has one. */
 type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined };
 

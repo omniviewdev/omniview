@@ -4,7 +4,7 @@ import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';
-import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import { menuDestination, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its
 // own order and within its caps; this turns them into items after the owner's own and carries a choice back to the surface. Nothing a contributor wrote runs until an item is chosen, and then only what the surface's act runs.
@@ -170,8 +170,13 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
       update = notify;
       stops.push(authority.subscribePoint(point, check), acts.watch(check));
-      if (offered.some(({ declaration }) => declaration.kind === 'menu' && declaration.action.kind === 'openView')) {
+      // The view an item opens is an offer at another point, which can be withdrawn or switched off while the menu is open without a word of the menu's own point: it is followed too.
+      const opens = new Set(offered.flatMap(({ declaration }) => declaration.kind === 'menu' && declaration.action.kind === 'openView' ? [declaration.action.point] : []));
+      if (opens.size > 0) {
         stops.push(subscribeDetailTarget(authority, check));
+        for (const destination of opens) {
+          stops.push(authority.subscribePoint(destination, check));
+        }
       }
 
       check();
@@ -243,5 +248,31 @@ export function sidebarActs(
       }
     },
     name,
+  };
+}
+
+/**
+ * What the menu of a list's row does with a choice: what the row's `sidebar` acts do, and an item that opens a tab opens the row's own detail page (`detail`: the page the list says the row's object has) in the tab the menu was opened in, with the tab selected when the page is ready. The page's `current`
+ * ends with that move, so what the choice holds to afterwards is the origin's (`detail.current`).
+ */
+export function rowActs(authority: ExtensionAuthority, navigation: ExtensionMenuNavigation | null, sidebar: MenuActs, detail: DetailLaunch): MenuActs {
+  return {
+    ...sidebar,
+    destination(binding) {
+      const { declaration } = binding;
+      const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
+      if (!tab) {
+        return sidebar.destination(binding);
+      }
+
+      return navigation?.canOpenDetail(binding, detail) ? tab : undefined;
+    },
+    openView(binding, demand, destination) {
+      if (destination.placement !== 'detail-tab') {
+        sidebar.openView(binding, demand, destination);
+      } else if (!navigation?.openDetail(binding, detail, detail.current)) {
+        authority.endDemand(demand);
+      }
+    },
   };
 }

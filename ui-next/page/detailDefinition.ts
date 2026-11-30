@@ -46,6 +46,11 @@ export type DetailPageDefinition = {
   readonly list?: { readonly page: string; readonly label: string } | undefined;
   /** The page's tabs, in order, at least one. The page draws the strip from this before any data is read, so nothing moves when the data arrives. */
   readonly tabs: readonly DetailTab[];
+  /**
+   * The local IDs of the owner's detail-tab points that the page's view places (`DetailView.tabOutlet`), stated ahead of its data. Present: a row of a list, or a terminal session, is offered an item that opens a tab of this page only for a tab of one of these points. Absent: the points the page places are not known,
+   * an item for any tab point of the owner is offered, and a page that does not place it opens with no tab selected (the person is told that the view is not available).
+   */
+  readonly tabPoints?: readonly string[] | undefined;
 };
 
 /**
