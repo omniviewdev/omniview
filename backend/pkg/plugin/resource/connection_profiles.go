@@ -196,6 +196,16 @@ func writeDesiredConnections(root *appstate.ScopedRoot, data []byte) error {
 // to. The first result says whether the rename took effect: true with an error says only that the directory entry's durability
 // is unknown.
 func writeStoreFile(root *appstate.ScopedRoot, name string, data []byte) (bool, error) {
+	return writeStoreFileUnless(root, name, data, nil)
+}
+
+// errStoreWriteCancelled is what writeStoreFileUnless answers when its caller called the write off.
+var errStoreWriteCancelled = errors.New("the write was called off before it replaced the file")
+
+// writeStoreFileUnless is writeStoreFile that asks cancelled, once the temporary file is written and before it is renamed over the
+// file, whether the write is still wanted. One that is not removes its temporary file, replaces nothing and answers
+// errStoreWriteCancelled: the plugin it was for stopped while the disk was slow, and its store may be moving.
+func writeStoreFileUnless(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
 	if err := utils.InitializePluginStore(root); err != nil {
 		return false, err
 	}
@@ -238,6 +248,11 @@ func writeStoreFile(root *appstate.ScopedRoot, name string, data []byte) (bool, 
 	}
 	if err := file.Close(); err != nil {
 		return false, err
+	}
+	// The last thing before the rename: a stop says so first and then waits for the change that holds the plugin's lock, so a rename that
+	// starts after the stop is called off here, and one that started before it is waited for. Only a rename already running is not.
+	if cancelled != nil && cancelled() {
+		return false, errStoreWriteCancelled
 	}
 	if err = root.Rename(temp, name); err != nil {
 		return false, err
@@ -537,6 +552,14 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	// about a connection that was configured otherwise, or is gone. The plugin's file is read before any lock is taken.
 	lastKnown := c.lastKnownOf(pluginID)
 	defer c.notifyInventory()
+	// The name of a connection that is removed goes once the profile lock is let go (deferred calls run in reverse order), so that a disk
+	// that is slow does not hold up the profile changes of every plugin. The removal is recorded before, under the lock, in no time.
+	flushNames := false
+	defer func() {
+		if flushNames {
+			c.names.flush(pluginID)
+		}
+	}()
 	if id == "" || !utf8.ValidString(id) {
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
@@ -701,6 +724,13 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	committed = true
 	lastKnown.forget(id)
+	if operation == "remove" {
+		// The removal is recorded for the connection's name now, whatever becomes of the publication and of the credential cleanup below.
+		// A rename of the connection once it is back does the removal first and keeps its own name; one that looked at the list before
+		// the change began does not outrank the removal.
+		c.names.forget(pluginID, id)
+		flushNames = true
+	}
 	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
 	}

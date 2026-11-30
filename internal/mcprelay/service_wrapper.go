@@ -550,7 +550,17 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 			if err != nil {
 				continue
 			}
-			all[tool.PluginID] = append(all[tool.PluginID], connections...)
+			// The rows of another plugin's connections say the names a person gave them, as the owner's own rows do.
+			names := make(map[string]string, len(all[tool.ConnectionOwner]))
+			for _, owned := range all[tool.ConnectionOwner] {
+				names[owned.ID] = owned.Name
+			}
+			for _, connection := range connections {
+				if name, named := names[connection.ID]; named {
+					connection.Name = name
+				}
+				all[tool.PluginID] = append(all[tool.PluginID], connection)
+			}
 		}
 	}
 	pluginNames := map[string]string{}

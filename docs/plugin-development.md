@@ -1017,7 +1017,8 @@ Code that runs inside a provider's start or stop of a connection, such as a
 callback into the host made while the start is in flight, may use reads and
 plain-lock paths only. These return while the call is in flight: the connection
 and state reads (`GetConnection`, `ListConnections`, `ListAllConnections`,
-`GetAllConnectionStates`, `BorrowableConnections`), `ListConnectionProfiles`,
+`GetAllConnectionStates`, `BorrowableConnections`), `ListConnectionProfiles`, `RenameConnection`
+(it takes neither the profile lock nor the plugin lock),
 the catalog and resource reads, and the start or stop of a connection of another
 plugin. The start or stop of another connection of the same plugin returns too,
 with one exception: while a profile or discovery transaction of the plugin

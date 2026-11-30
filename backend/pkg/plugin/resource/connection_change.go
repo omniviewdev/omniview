@@ -310,7 +310,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err
 	}
-	c.emitter.Emit(pluginID+"/connection/sync", connections)
+	c.emitConnectionSync(pluginID)
 	c.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
 }

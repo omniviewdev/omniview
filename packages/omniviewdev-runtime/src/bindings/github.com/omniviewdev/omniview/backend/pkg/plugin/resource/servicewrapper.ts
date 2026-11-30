@@ -225,6 +225,10 @@ export function RemoveConnection(pluginID: string, connectionID: string): $Cance
     return $Call.ByID(421198049, pluginID, connectionID);
 }
 
+export function RenameConnection(pluginID: string, connectionID: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(254696115, pluginID, connectionID, name);
+}
+
 export function ResetConnectionProfile(pluginID: string, connectionID: string): $CancellablePromise<$models.ConnectionProfileResult> {
     return $Call.ByID(3464792653, pluginID, connectionID).then(($result: any) => {
         return $$createType25($result);

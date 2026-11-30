@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -81,6 +82,9 @@ type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
 	Service
+	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
+	// plugin contexts are built from, says the source's name.
+	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
 	// RetireSourceOwner releases a native window's sources without exposing a browser binding.
 	RetireSourceOwner(owner string)
@@ -180,6 +184,12 @@ type controller struct {
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
 	// leaf lock: take it after pluginsMu and profilesMu, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
+	// names is the names a person gave connections, which windows are told in place of the source's (connection_names.go). Its locks are
+	// its own, and none of them is held across a call into the controller.
+	names *connectionNames
+	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
+	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
+	syncMu sync.Mutex
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
@@ -219,6 +229,10 @@ func NewController(
 		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
 	}
+	// The names keep their file in the same store as the profiles: the function is read when it is called.
+	c.names = newConnectionNames(logger.Named("ResourceController"), func(pluginID string) (*appstate.ScopedRoot, error) {
+		return c.pluginStoreFn(pluginID)
+	})
 	c.sources = newSourceCoordinator(c)
 	c.actions.emit = func(id string, snapshot ActionSnapshot) { c.emitter.Emit("action/stream/"+id, snapshot) }
 	return c
@@ -302,6 +316,8 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	if err != nil {
 		return err
 	}
+	// A plugin that starts has its names read before its connections are listed.
+	c.names.start(pluginID)
 	c.lifecycleMu.Lock()
 	c.actions.stopPlugin(pluginID)
 	c.actions.startPlugin(pluginID)
@@ -407,9 +423,11 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		if conns, loadErr := c.LoadConnections(invocation.HostContext(watchCtx), pluginID); loadErr != nil {
 			logger.Errorw(watchCtx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
 		} else if len(conns) > 0 {
-			c.emitter.Emit(pluginID+"/connection/sync", c.getConnections(pluginID))
+			c.emitConnectionSync(pluginID)
 			if autoConnect {
-				c.scheduleAutoConnect(pluginID, conns, types.ConnectionAutoConnectTriggerPluginStart)
+				// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
+				// what decides to start one again is its signature.
+				c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
 			}
 		}
 	}
@@ -428,6 +446,9 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// What is pending for the plugin is written before the stop returns, and after the lifecycle lock is released: a write that
 	// fired later could hold a file under the plugin's store while the manager moves or removes it.
 	defer c.lastKnown.settle(pluginID)
+	// So are the names a person gave the plugin's connections: a change that is running ends before the stop returns, or is called off
+	// before it touches the file if the disk makes the stop give up waiting, and none begins until the plugin starts again.
+	defer c.names.settle(pluginID)
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStop")
@@ -610,7 +631,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 		if refusal := c.publishAnsweredFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, conn, code); refusal != nil {
 			return types.ConnectionStatus{}, refusal
 		}
-		return conn, nil
+		return c.displayedStatus(pluginID, conn), nil
 	}
 	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 		return types.ConnectionStatus{}, err
@@ -648,7 +669,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	// registered), which are not failures, record nothing and are published as they always were. The
 	// connection then reads as its provider reports it, as it does after every start that answers.
 	c.forgetStartFailure(pluginID, connectionID)
-	c.emitter.Emit(EventConnectionStatus, ConnectionStatusPayload{
+	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       string(conn.Status),
@@ -659,7 +680,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 	}
 
-	return conn, nil
+	return c.displayedStatus(pluginID, conn), nil
 
 }
 
@@ -711,7 +732,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	c.connsMu.Unlock()
 
 	c.forgetStartFailure(pluginID, connectionID)
-	c.emitter.Emit(EventConnectionStatus, ConnectionStatusPayload{
+	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       "DISCONNECTED",
@@ -719,6 +740,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 		Error:        nil,
 	})
 
+	conn.Name = c.displayedName(pluginID, connectionID, conn.Name)
 	return conn, nil
 
 }
@@ -756,7 +778,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		c.checkConnectionError(pluginID, err)
 		return types.ConnectionStatus{}, err
 	}
-	return status, nil
+	return c.displayedStatus(pluginID, status), nil
 
 }
 
@@ -776,7 +798,7 @@ func (c *controller) LoadConnections(ctx context.Context, pluginID string) (_res
 		return nil, err
 	}
 	c.retainLastKnownMetadata(pluginID, conns)
-	return conns, nil
+	return c.displayed(pluginID, conns), nil
 }
 
 func (c *controller) ListConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
@@ -787,15 +809,11 @@ func (c *controller) ListConnections(ctx context.Context, pluginID string) (_res
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	c.connsMu.RLock()
 	// The cache may not exist yet during plugin startup. An empty collection
 	// is valid both before discovery and when no connections are configured.
-	src := c.connections[pluginID]
-	conns := make([]types.Connection, len(src))
-	copy(conns, src)
-	c.connsMu.RUnlock()
+	conns := c.displayed(pluginID, c.getConnections(pluginID))
 	slices.SortFunc(conns, func(a, b types.Connection) int {
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
 	return conns, nil
 
@@ -810,13 +828,12 @@ func (c *controller) ListAllConnections(ctx context.Context) (_result map[string
 	}
 	defer finishResource(ctx, &retErr)
 	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	// Return a deep copy (map + slices) to avoid races.
-	result := make(map[string][]types.Connection, len(c.connections))
-	for k, v := range c.connections {
-		cp := make([]types.Connection, len(v))
-		copy(cp, v)
-		result[k] = cp
+	listed := maps.Clone(c.connections)
+	c.connsMu.RUnlock()
+	// Each list is a copy that says the names a person gave: a reader cannot race the cache.
+	result := make(map[string][]types.Connection, len(listed))
+	for pluginID, connections := range listed {
+		result[pluginID] = c.displayed(pluginID, connections)
 	}
 	return result, nil
 
@@ -831,13 +848,12 @@ func (c *controller) GetAllConnectionStates(ctx context.Context) (_result map[st
 	}
 	defer finishResource(ctx, &retErr)
 	c.connsMu.RLock()
-	connsCopy := make(map[string][]types.Connection, len(c.connections))
-	for k, v := range c.connections {
-		cp := make([]types.Connection, len(v))
-		copy(cp, v)
-		connsCopy[k] = cp
-	}
+	listed := maps.Clone(c.connections)
 	c.connsMu.RUnlock()
+	connsCopy := make(map[string][]types.Connection, len(listed))
+	for pluginID, connections := range listed {
+		connsCopy[pluginID] = c.displayed(pluginID, connections)
+	}
 
 	result := make(map[string][]ConnectionState, len(connsCopy))
 
