@@ -45,7 +45,7 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
             publishedTypes(source, sf.fileName, options);
             // The copy that the host links to this import has no accessor of the owner's native root (A29): refuse the name here, where a build says so, and not at run time with a TypeError.
             const clause = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
-            const named: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[] = clause && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) ? clause.elements : [];
+            const named: ReadonlyArray<ts.ImportSpecifier | ts.ExportSpecifier> = clause && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) ? clause.elements : [];
             if (source === runtime && named.some(element => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'extensionRootOf')) {
               fail(`${role.source}: '${source}' gives a contribution no extensionRootOf: the handle of the owner's native root stays with the owner's own page`);
             }
