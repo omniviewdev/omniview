@@ -121,11 +121,11 @@ func TestARenamedConnectionOfTheFixtureProcessKeepsItsNameWhileItsSourceChanges(
 	source := func(description string, data map[string]any) {
 		north := types.Connection{ID: fixtureNorth, Name: "north", Description: description, Data: data}
 		south := types.Connection{ID: fixtureSouth, Name: "south", Description: "Fixture · region two"}
-		encoded, err := json.Marshal([]types.Connection{north, south})
-		require.NoError(t, err)
+		encoded, marshalErr := json.Marshal([]types.Connection{north, south})
+		require.NoError(t, marshalErr)
 		require.NoError(t, os.WriteFile(filepath.Join(directory, "connections"), encoded, 0o600))
-		_, err = wrapper.LoadConnections(ctx, fixtureID)
-		require.NoError(t, err)
+		_, loadErr := wrapper.LoadConnections(ctx, fixtureID)
+		require.NoError(t, loadErr)
 	}
 	source("Fixture · moved", nil)
 	shown = listed(wrapper)

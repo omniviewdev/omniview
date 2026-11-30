@@ -1036,10 +1036,10 @@ func TestAListMakesNothingForAPluginItHasNotHeardOf(t *testing.T) {
 
 // The stop of a plugin, which its update follows by moving its store, settles its names.
 func TestTheStopOfAPluginSettlesItsNames(t *testing.T) {
-	gated := func(t *testing.T, h *failureHarness) (entered <-chan struct{}, letGo func()) {
+	gated := func(t *testing.T, h *failureHarness) (<-chan struct{}, func()) {
 		t.Helper()
 		in, release := make(chan struct{}), make(chan struct{})
-		letGo = sync.OnceFunc(func() { close(release) })
+		letGo := sync.OnceFunc(func() { close(release) })
 		t.Cleanup(letGo)
 		var once sync.Once
 		h.ctrl.names.write = func(root *appstate.ScopedRoot, name string, data []byte) (bool, error) {
@@ -1063,8 +1063,8 @@ func TestTheStopOfAPluginSettlesItsNames(t *testing.T) {
 		go func() { stopped <- h.ctrl.OnPluginStop(failurePlugin, defaultMeta()) }()
 		require.Eventually(t, func() bool { return h.ctrl.names.existing(failurePlugin).stopped.Load() }, 10*time.Second, time.Millisecond)
 		select {
-		case <-stopped:
-			require.FailNow(t, "the stop returned while a name was being written under the plugin's store")
+		case early := <-stopped:
+			require.FailNow(t, "the stop returned while a name was being written under the plugin's store", "it returned %v", early)
 		case <-time.After(100 * time.Millisecond):
 		}
 		letGo()
