@@ -71,6 +71,16 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
 
+test('a contributor project with no package.json that pins its contract says which file to write and what it must hold, and is not a bare ENOENT', async () => {
+  const root = peerProject(base);
+  rmSync(path.join(root, 'package.json'));
+  await assert.rejects(compile(root), (error: Error) => {
+    assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: expected .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project, to exist and to list ${POINTS} in "dependencies" at the exact version that is installed`));
+    assert.doesNotMatch(error.message, /ENOENT/);
+    return true;
+  });
+});
+
 test('failed role build leaves old assets intact; successful role and page removal retire stale files', async () => {
   const root = peerProject(base);
   const entry = path.join(root, 'src/entry.ts');

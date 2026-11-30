@@ -75,7 +75,13 @@ export function contractPackage(name: string, importer: string, consumingRoot: s
 
   const manifest = path.join(consumingRoot, 'package.json');
   watch(manifest);
-  const ui = JSON.parse(readFileSync(manifest, 'utf8'));
+  let ui: { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+  try {
+    ui = JSON.parse(readFileSync(manifest, 'utf8'));
+  } catch {
+    return fail(`${name}: expected ${manifest}, the package.json of this UI project, to exist and to list ${name} in "dependencies" at the exact version that is installed ("1.2.3", not a range)`);
+  }
+
   const pin = ui.dependencies?.[name] ?? ui.devDependencies?.[name];
   const installed = publishedTypes(name, importer, options);
   const types = realpathSync(installed.resolvedFileName);
