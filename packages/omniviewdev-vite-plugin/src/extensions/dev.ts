@@ -41,7 +41,7 @@ const WATCHER_GRACE_MS = 1500;
 
 type PageState =
   | { readonly status: 'building' }
-  | { readonly status: 'ready'; readonly version: string; readonly files: ReadonlyMap<string, Buffer> }
+  | { readonly status: 'ready'; readonly version: string; readonly files: ReadonlyMap<string, Uint8Array> }
   | { readonly status: 'error'; readonly version: string; readonly message: string };
 
 const sha = (...parts: Array<string | Uint8Array>): string => {
@@ -76,12 +76,13 @@ class PageBuild {
   private watcher: RollupWatcher | undefined;
   private started: Promise<void> | undefined;
   private state: PageState = { status: 'building' };
-  private captured: Map<string, Buffer> | undefined;
+  private captured: Map<string, Uint8Array> | undefined;
   private settle: (() => void) | undefined;
   // `new Promise`, not `Promise.withResolvers`: this package's lib is ES2023 and a plugin's own Node may be older than 22.
   private readonly settled = new Promise<void>(resolve => {
     this.settle = resolve;
   });
+
   private readonly outDir = path.join(tmpdir(), `omniview-dev-page-${randomUUID()}`);
   private closed = false;
   /** The files the last build read, as they were when it ended, and whether one of them was written while it ran: what tells a save that the file watcher missed. */
@@ -141,6 +142,14 @@ class PageBuild {
     }
   }
 
+  async stop(): Promise<void> {
+    this.closed = true;
+    await this.started;
+    await this.watcher?.close();
+    this.watcher = undefined;
+    rmSync(this.outDir, { recursive: true, force: true });
+  }
+
   private async restart(): Promise<void> {
     this.restarting = true;
     try {
@@ -168,14 +177,6 @@ class PageBuild {
     this.suspectedSince = undefined;
   }
 
-  async stop(): Promise<void> {
-    this.closed = true;
-    await this.started;
-    await this.watcher?.close();
-    this.watcher = undefined;
-    rmSync(this.outDir, { recursive: true, force: true });
-  }
-
   private publish(next: PageState): void {
     if (this.closed) {
       return;
@@ -201,7 +202,7 @@ class PageBuild {
       generateBundle: {
         order: 'post',
         handler: (_options, bundle: OutputBundle) => {
-          const files = new Map<string, Buffer>();
+          const files = new Map<string, Uint8Array>();
           for (const [name, item] of Object.entries(bundle)) {
             files.set(name, Buffer.from(item.type === 'chunk' ? item.code : item.source));
             Reflect.deleteProperty(bundle, name);
@@ -262,7 +263,9 @@ class PageBuild {
           break;
         }
 
-        default:
+        case 'START':
+        case 'END':
+          // The run of the watcher as a whole: what this follows is the page's one bundle, which BUNDLE_START and BUNDLE_END bracket.
           break;
       }
     });
@@ -298,6 +301,7 @@ function projectSources(root: string): string[] {
       }
     }
   };
+
   try {
     visit(root);
   } catch {
@@ -332,13 +336,13 @@ class ExtensionCompile {
    * The compile of the files as they are now. One compile runs at a time, and whoever asks while it runs waits for it; the compile that ended last answers until a file it read is no longer as it was.
    * The watcher says most edits and not all of them (it reports one change of a file for each 50 ms), so the files are looked at too.
    */
-  assets(): Promise<Compiled> {
+  async assets(): Promise<Compiled> {
     if (this.running !== undefined) {
       return this.running;
     }
 
     if (this.last !== undefined && !this.stale && !this.changed()) {
-      return Promise.resolve(this.last);
+      return this.last;
     }
 
     this.stale = false;
@@ -517,6 +521,7 @@ export function attachExtensionDevServer(server: ViteDevServer): () => Promise<v
       page.start();
     }
   };
+
   if (server.httpServer && !server.httpServer.listening) {
     server.httpServer.once('listening', warm);
   } else {
