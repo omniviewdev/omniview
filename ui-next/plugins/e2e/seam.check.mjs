@@ -15318,11 +15318,11 @@ async function checkExtensions(browser, engine, binary, work) {
     );
 
     // A SCROLL THAT WAS OVER BEFORE THE MENU OPENED does not dismiss it (EX14). The browser delivers a scroll event a frame after the scroll it reports, so a trigger that is scrolled into view and pressed in the same task, as an automated click does, opens its menu and then gets the event. The trigger is where
-    // the menu was laid out: the menu stays. The page is made tall so that its scroll container scrolls. With `again` the container scrolls once more once the menu is open, which does move the trigger, and the menu is dismissed, as it is for a person who scrolls.
+    // the menu was laid out: the menu stays. The page is made tall so that its scroll container scrolls. The scenario runs HERE, outside the assertion that can be removed, and the assertion reads what it left: the control's fault is applied (the container scrolls once more once the menu is open, which does move the
+    // trigger, and the menu is dismissed, as it is for a person who scrolls) whether the assertion that must see it is there or not, and its undo runs the clean scenario again for the assertion that follows it.
     await plant('main', '<div style="height: 4000px" data-decoy></div>');
-    const scrolling = { again: false };
-    const pressAfterScroll = async () => {
-      const open = await page.evaluate(async (scrollAgain) => {
+    const pressAfterScroll = async (scrollAgain) => {
+      const open = await page.evaluate(async (again) => {
         const trigger = [...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for '));
         let scroller = document.scrollingElement;
         for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
@@ -15342,27 +15342,29 @@ async function checkExtensions(browser, engine, binary, work) {
         scroller.scrollTop = 0;
         trigger.click();
         await frames(3);
-        if (scrollAgain) {
+        if (again) {
           scroller.scrollTop = 120;
           await frames(3);
         }
 
         return document.querySelector('[role="menu"]') !== null;
-      }, scrolling.again);
+      }, scrollAgain);
       await page.keyboard.press('Escape');
       await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
       return open;
     };
 
+    const pressed = { open: await pressAfterScroll(false) };
     await asserting(
       'menu-scroll',
       async () => {
-        scrolling.again = true;
+        pressed.open = await pressAfterScroll(true);
+        assert.equal(pressed.open, false, `${engine}: the control's scroll once the header menu was open moved its trigger and dismissed it, so the fault is applied whether or not the assertion that sees it is there`);
       },
       async () => {
-        scrolling.again = false;
+        pressed.open = await pressAfterScroll(false);
       },
-      async () => assert.equal(await pressAfterScroll(), true, `${engine}: a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out`),
+      async () => assert.equal(pressed.open, true, `${engine}: a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out`),
     );
     await unplant();
     // By the keyboard, its other item opens the contributor's tool in the window's one tab, and Back returns to the owner's page.
