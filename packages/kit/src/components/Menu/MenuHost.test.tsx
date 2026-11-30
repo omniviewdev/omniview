@@ -1027,7 +1027,14 @@ describe('delegated MenuHost', () => {
     expect(document.activeElement).toBe(region);
   });
 
-  it.each([['dropdown'], ['context']] as const)('keeps a %s menu open for a scroll that leaves its trigger where the menu was laid out, and dismisses it for one that moves the trigger', (mode) => {
+  it.each([
+    ['dropdown', 'top', new DOMRect(0, 40, 0, 0)],
+    ['dropdown', 'left', new DOMRect(40, 0, 0, 0)],
+    ['dropdown', 'size', new DOMRect(0, 0, 20, 10)],
+    ['context', 'top', new DOMRect(0, 40, 0, 0)],
+    ['context', 'left', new DOMRect(40, 0, 0, 0)],
+    ['context', 'size', new DOMRect(0, 0, 20, 10)],
+  ] as const)('keeps a %s menu open for a scroll that leaves its trigger where the menu was laid out, and dismisses it once the trigger has moved (%s)', (mode, _edge, moved) => {
     render(
       <MenuHost menus={{ row: [action('inspect', 'Inspect')] }}>
         <div role="region" tabIndex={0} aria-label="Jobs">
@@ -1047,8 +1054,21 @@ describe('delegated MenuHost', () => {
     fireEvent.scroll(region);
     fireEvent.scroll(document);
     expect(panel().isConnected).toBe(true);
-    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 0, 0));
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(moved);
     fireEvent.scroll(region);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('dismisses a menu for a scroll of its own trigger, whose box does not move with what it scrolls', () => {
+    render(
+      <MenuHost menus={{ row: [action('inspect', 'Inspect')] }}>
+        <button {...menuTrigger('row')}>Actions</button>
+      </MenuHost>,
+    );
+    const trigger = screen.getByRole('button');
+    fireEvent.click(trigger);
+    expect(panel().isConnected).toBe(true);
+    fireEvent.scroll(trigger);
     expect(screen.queryByRole('menu')).toBeNull();
   });
 

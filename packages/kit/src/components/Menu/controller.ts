@@ -369,7 +369,8 @@ export function createMenuController(rootId: string): MenuController {
       // A scroll event is delivered a frame after the scroll it reports, so it can arrive after a menu that was opened once the scroll was over: a script or a person brings the trigger into view and presses it within that frame. The menu was laid out where the trigger is now.
       const { anchored } = open;
       const now = element.getBoundingClientRect();
-      if (anchored?.left === now.left && anchored.top === now.top && anchored.right === now.right && anchored.bottom === now.bottom) {
+      // A trigger that is itself what scrolls contains itself and keeps its box while its content moves: that scroll dismisses, as it did.
+      if (target !== element && anchored?.left === now.left && anchored.top === now.top && anchored.right === now.right && anchored.bottom === now.bottom) {
         return;
       }
 
