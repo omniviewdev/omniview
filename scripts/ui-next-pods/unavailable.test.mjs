@@ -13,6 +13,9 @@ const NAMED = { groups: [{ groupVersion: GROUP_VERSION, reason: REASON }], count
 const metadata = (entries, over = {}) => ({ pluginID: 'kubernetes', supported: true, transportAvailable: true, snapshot: { connectionID: 'kind-ui-next-pods-54c660ecd1', active: true, entries }, ...over });
 const named = (value = NAMED, state = 'current') => metadata({ 'kubernetes.server.version': { state: 'current', value: 'v1.35.0' }, [FACT]: { state, value } });
 const failure = (status, answered, asked = '') => ({ status, method: 'POST', path: '/wails/runtime', asked, answered });
+// What a call asks, as the host's Wails server receives it (`asked` is the first 400 characters of the body, which names the method): the page's own aborted list query, and a shell close.
+const ENUMERATE = '{"object":0,"method":0,"args":{"call-id":"a1","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.Enumerate","args":["kubernetes"]}}';
+const CLOSE_SHELL = '{"object":0,"method":0,"args":{"call-id":"a2","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper.CloseResourceShell","args":["id","lease"]}}';
 
 // What the host answers a call it refuses with, as the real host wrote them (backend/pkg/apperror: the error as JSON in the `message` of a 422): the admission it refused before plugin #281 (what the demo drew as "Couldn't load Pods"),
 // and a call the page itself cancelled.
@@ -33,7 +36,7 @@ test('negative control: a cluster that lacks the APIService, or has one that ans
 
 test('a page whose requests all answered, and one whose only failure is its own cancelled query, made no refused request', () => {
   assert.deepEqual(refusedRequests([]), []);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED, '{"args":{"methodID":1}}')]), []);
+  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE)]), []);
 });
 
 test('negative control: the admission the host refused (what the page drew as "Connection admission requires complete discovered support.") is a refused request, with what was asked and what came back', () => {
@@ -41,14 +44,20 @@ test('negative control: the admission the host refused (what the page drew as "C
   assert.deepEqual(refusedRequests([failure(422, ADMISSION, asked)]), [`POST /wails/runtime -> 422: asked ${asked} | answered ${ADMISSION}`]);
 });
 
-test('negative control: only a 422 that says CANCELLED is the page\'s own: another 422, a 400, a 404 and a 500 are refused whatever they say, and a cancelled one in a list does not hide the refusal beside it', () => {
-  assert.equal(refusedRequests([failure(422, 'omniview:resource/forbidden')]).length, 1);
-  assert.equal(refusedRequests([failure(422, '')]).length, 1);
-  assert.equal(refusedRequests([failure(400, CANCELLED)]).length, 1, 'the status is part of the allowance');
-  assert.equal(refusedRequests([failure(404, '')]).length, 1);
-  assert.equal(refusedRequests([failure(500, CANCELLED)]).length, 1);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED), failure(422, ADMISSION)]), [`POST /wails/runtime -> 422: asked  | answered ${ADMISSION}`], 'a cancelled query in a list does not hide the refusal beside it');
-  assert.equal(refusedRequests([failure(422, undefined)]).length, 1, 'a body that could not be read is not a cancellation');
+test('negative control: only a 422 that says CANCELLED to an Enumerate is the page\'s own: another 422, a 400, a 404 and a 500 are refused whatever they say, and a cancelled one in a list does not hide the refusal beside it', () => {
+  assert.equal(refusedRequests([failure(422, 'omniview:resource/forbidden', ENUMERATE)]).length, 1);
+  assert.equal(refusedRequests([failure(422, '', ENUMERATE)]).length, 1);
+  assert.equal(refusedRequests([failure(400, CANCELLED, ENUMERATE)]).length, 1, 'the status is part of the allowance');
+  assert.equal(refusedRequests([failure(404, '', ENUMERATE)]).length, 1);
+  assert.equal(refusedRequests([failure(500, CANCELLED, ENUMERATE)]).length, 1);
+  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE), failure(422, ADMISSION)]), [`POST /wails/runtime -> 422: asked  | answered ${ADMISSION}`], 'a cancelled query in a list does not hide the refusal beside it');
+  assert.equal(refusedRequests([failure(422, undefined, ENUMERATE)]).length, 1, 'a body that could not be read is not a cancellation');
+});
+
+test('negative control: a cancelled answer to any other call is a refusal, so a shell close the host no longer knows (a 422 that says CANCELLED or not) cannot hide behind the page\'s own aborted Enumerate', () => {
+  assert.equal(refusedRequests([failure(422, CANCELLED, CLOSE_SHELL)]).length, 1);
+  assert.equal(refusedRequests([failure(422, CANCELLED, '{"args":{"methodID":1}}')]).length, 1);
+  assert.equal(refusedRequests([failure(422, CANCELLED)]).length, 1, 'a request whose call is not known is not the page\'s own');
 });
 
 test('the facts that name the one unavailable group, as the host hands them over, agree (an object, or the text of one)', () => {
