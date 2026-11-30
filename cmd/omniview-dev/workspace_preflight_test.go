@@ -17,6 +17,9 @@ func TestWorkspacePreflightAggregatesMissingInputsAfterSourceOnlyCreation(t *tes
 	t.Setenv("HOME", sdktest.Home(t))
 	t.Setenv(devcontract.WorkspaceEnvironment, "")
 	t.Setenv("OMNIVIEW_STATE_DIR", "")
+	// `create --start` derives the link evidence it lacks by running the probe, which needs the registry: here it cannot be reached, so the launch is refused with
+	// nothing made and no report stored.
+	unreachableRegistry(t)
 	root := t.TempDir()
 	source := t.TempDir()
 	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.name", "Fixture"}, {"config", "user.email", "fixture@example.invalid"}} {

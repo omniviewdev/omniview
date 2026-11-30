@@ -14,21 +14,17 @@ import (
 )
 
 // A launch that named no report derives one: `up` and `create --start` both run the probe, and what it finds of the registry reaches the person as a sentence with
-// the exit of a missing report. The registry is made unreachable at once and offline (a dead proxy), so that no process starts and no network is used; a launch
-// that did not derive would end at the preflight instead, with another code.
+// the exit of a missing report. The registry is made unreachable at once and offline (a dead proxy), so that no network is used. A launch that did not derive must
+// end at once and start no supervisor: `create --start` ends at its preflight (`link_evidence_required`), and `up`, which hands a launch without evidence to a
+// supervisor and then waits for it, ends at the validation of its own options, because the archive runtime refuses the default watch.
 func TestWorkspaceUpAndCreateStartDeriveTheLinkEvidenceTheyLack(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: dev workspace, real git worktrees")
 	}
 	f := newCLIEdgeFixture(t)
-	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
-		t.Setenv(name, "http://127.0.0.1:1")
-	}
-	for _, name := range []string{"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"} {
-		t.Setenv(name, "")
-	}
+	unreachableRegistry(t)
 	for _, args := range [][]string{
-		{"workspace", "up", "feature", "--root", f.root, "--json"},
+		{"workspace", "up", "feature", "--root", f.root, "--plugin-runtime", "archive", "--json"},
 		{"workspace", "create", "second", "--root", f.root, "--start", "--json"},
 	} {
 		var out, diagnostics bytes.Buffer
@@ -53,16 +49,23 @@ func TestWorkspaceUpAndCreateStartDeriveTheLinkEvidenceTheyLack(t *testing.T) {
 // The probe ends at the command's --timeout: with no time left it is interrupted before it asks the registry anything, and the person hears so in the sentence that
 // carries the exit of a missing report. The registry is made unreachable as above, so that a timeout that was ignored would say that instead.
 func TestDeriveLinkEvidenceEndsAtTheCommandsTimeout(t *testing.T) {
-	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
-		t.Setenv(name, "http://127.0.0.1:1")
-	}
-	for _, name := range []string{"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"} {
-		t.Setenv(name, "")
-	}
+	unreachableRegistry(t)
 	options := devworkspace.LaunchOptions{Timeout: time.Nanosecond}
 
 	_, err := deriveLinkEvidence(context.Background(), t.TempDir(), options, io.Discard)
 
 	require.ErrorContains(t, err, "it was interrupted")
 	require.ErrorContains(t, err, "--link-evidence")
+}
+
+// unreachableRegistry makes the npm registry unreachable at once and offline: the proxy that the probe's registry check reads from the environment refuses the
+// connection. A test of a launch that derives its evidence needs it, or the probe would run for real, with the network.
+func unreachableRegistry(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(name, "http://127.0.0.1:1")
+	}
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(name, "")
+	}
 }

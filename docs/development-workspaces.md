@@ -19,7 +19,9 @@ not require launch evidence. Before launching, run:
 
 Preflight reports all missing launch inputs together and exits 3 when blocked.
 Supply `--link-evidence /path/to/probe.json` with a successful pinned protocol
-probe. Saved launch options and retained protocol evidence are reused.
+probe, or leave it to `workspace up` and `workspace create --start`, which derive
+it when none is supplied, saved or stored (the evidence paragraph below).
+Saved launch options and retained protocol evidence are reused.
 Selecting `--repo plugin-sdk` is optional. Without it the workspace is in
 published SDK mode: the host and each plugin build against the plugin SDK release
 their own `go.mod` declares (a released tag at or above the controller's pinned

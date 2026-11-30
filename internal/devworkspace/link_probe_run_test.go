@@ -182,3 +182,23 @@ func TestReachRegistry(t *testing.T) {
 	err = reachRegistry(ctx, probeRegistry)
 	require.ErrorContains(t, err, "the npm registry (registry.npmjs.org) could not be reached")
 }
+
+// The registry is asked before anything is made: a probe that cannot reach it ends at once with the registry's own sentence, having made no directory and run no
+// pnpm.
+func TestProbeAsksTheRegistryBeforeItMakesAnything(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	p := newProtocolProbe(context.Background())
+	p.tools.registry = func(context.Context) error { return errors.New("the registry is down") }
+	p.tools.pnpm = func(*probeFixture, ...string) error {
+		t.Error("pnpm ran although the registry could not be reached")
+		return nil
+	}
+
+	_, err := p.execute()
+
+	require.EqualError(t, err, "the registry is down")
+	entries, readErr := os.ReadDir(temp)
+	require.NoError(t, readErr)
+	require.Empty(t, entries, "no directory was made")
+}
