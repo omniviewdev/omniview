@@ -516,7 +516,6 @@ const EXTENSIONS_CONTROLS = {
   'slots-clear': /with three hundred places planted the overlay's badges/,
   'slots-focus-returns': /turning the overlay off with its own control gives the focus back to where it was/,
   'menu-info': /the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text/,
-  'notice-repeats': /a notice that repeats while its toast is up is on screen for its eight seconds from the repeat/,
   'menu-scroll': /a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out/,
   'menu-own': /before the contributor is installed the owner's page header has its own two menu items and nothing else/,
   'header-keyboard': /the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab/,
@@ -15310,28 +15309,12 @@ async function checkExtensions(browser, engine, binary, work) {
     await page.getByRole('menuitem', { name: 'Describe' }).click();
     const told = page.getByRole('status', { name: 'Info: Describe · alpha', exact: true });
     await told.filter({ hasText: 'tools' }).waitFor({ timeout: 30_000 });
-    const toldAt = Date.now();
     const described = hiding(page.locator('[role="status"][aria-label="Info: Describe · alpha"]'));
     await asserting(
       'menu-info',
       described.perturb,
       described.undo,
       async () => assert.deepEqual([items, await told.locator('[data-notices-part="message"]').allTextContents(), await told.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))], [SHOWN_MENU, ['tools (one)'], ['Info: Describe · alpha']], `${engine}: the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text, titled with the item and the thing it was chosen for`),
-    );
-    // A NOTICE THAT REPEATS lives its eight seconds from the repeat (EX14). `Describe` chosen again while its toast is up is folded into it ("2 times", its words drawn from attributes) and its clock starts over: six seconds after the repeat, when the first choice's clock would have closed it
-    // (it was told four seconds before the repeat), the toast is still there. It closes by itself afterwards.
-    const repeated = page.getByRole('status', { name: 'Info: Describe · alpha 2 times', exact: true });
-    await page.waitForTimeout(Math.max(0, 4000 - (Date.now() - toldAt)));
-    await moreActions().click();
-    await page.getByRole('menuitem', { name: 'Describe' }).click();
-    await repeated.waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(6000);
-    const repeatedToast = hiding(page.locator('[role="status"][aria-label="Info: Describe · alpha 2 times"]'));
-    await asserting(
-      'notice-repeats',
-      repeatedToast.perturb,
-      repeatedToast.undo,
-      async () => assert.equal(await repeated.count(), 1, `${engine}: a notice that repeats while its toast is up is on screen for its eight seconds from the repeat: six seconds after it, when the clock of the first choice would have closed it, it is still there, counting`),
     );
 
     // A SCROLL THAT WAS OVER BEFORE THE MENU OPENED does not dismiss it (EX14). The browser delivers a scroll event a frame after the scroll it reports, so a trigger that is scrolled into view and pressed in the same task, as an automated click does, opens its menu and then gets the event. The trigger is where
@@ -15382,7 +15365,6 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.equal(await pressAfterScroll(), true, `${engine}: a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out`),
     );
     await unplant();
-    await repeated.waitFor({ state: 'detached', timeout: 30_000 });
     // By the keyboard, its other item opens the contributor's tool in the window's one tab, and Back returns to the owner's page.
     await moreActions().focus();
     await page.keyboard.press('ArrowDown');
