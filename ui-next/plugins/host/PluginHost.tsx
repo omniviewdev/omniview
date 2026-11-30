@@ -246,7 +246,8 @@ function makeConnections(api: ConnectionsApi | undefined, tabs: TabsStore, plugi
     return undefined;
   }
 
-  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])) });
+  // A plugin that is not ready when the list is read is followed when it is (`onPlugins`): a window that nothing else happens in makes no other read, and would miss the sync that a rename made in another window tells.
+  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])), onPlugins: (listener) => plugins.subscribe(listener) });
   const recents = createRecents();
   recents.seed(usesOf(tabs.getSnapshot()));
   return { store, recents, actions: createConnectionActions({ tabs, plugins, connections: store, viewBinding }) };

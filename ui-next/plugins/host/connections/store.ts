@@ -71,8 +71,10 @@ export type ConnectionsStore = {
 };
 
 export type ConnectionsStoreOptions = {
-  /** The ids of the plugins whose connection sync is followed. Read when the store is attached and after every read. Default: none (the status event is followed all the same). */
+  /** The ids of the plugins whose connection sync is followed. Read when the store is attached, after every read and whenever `onPlugins` says they changed. Default: none (the status event is followed all the same). */
   readonly plugins?: (() => readonly string[]) | undefined;
+  /** Calls `listener` when the plugins to follow may have changed (one became ready), so that the sync of a plugin that was not ready at the last read is followed at once and not at the next read, which a window that nothing else is happening in may never make: it would miss the sync a rename in another window tells. Answers the function that stops it; the store calls it when it is undone. Default: never. */
+  readonly onPlugins?: ((listener: () => void) => () => void) | undefined;
   /** Runs `run` after `ms` milliseconds; answers the function that cancels it. Default: `setTimeout` and `clearTimeout`. */
   readonly schedule?: ((run: () => void, ms: number) => () => void) | undefined;
 };
@@ -304,11 +306,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     const stopStatus = api.onStatus(onEvent);
     sync();
+    const stopPlugins = options.onPlugins?.(sync);
     return {
       sync,
       stop: () => {
         isLive = false;
         stopStatus();
+        stopPlugins?.();
         for (const stop of followed.values()) {
           stop();
         }

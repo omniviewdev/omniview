@@ -858,6 +858,32 @@ describe('attach', () => {
     stop();
   });
 
+  it('follows a plugin that became ready after the last read as soon as it is told the plugins changed, and no longer once undone (a rename made in another window is told once: a window that missed it showed the old name until another event)', async () => {
+    let plugins: string[] = [];
+    let told: (() => void) | undefined;
+    const world = build({
+      plugins: () => plugins,
+      onPlugins: (listener) => {
+        told = listener;
+        return () => {
+          told = undefined;
+        };
+      },
+    });
+    const stop = world.store.attach();
+    world.reads[0].resolve({});
+    await flush();
+    expect(world.following().sync).toEqual([]);
+
+    plugins = ['acme'];
+    told?.();
+    expect(world.following().sync).toEqual(['acme']);
+
+    stop();
+    expect(told).toBeUndefined();
+    expect(world.following()).toEqual({ status: 0, sync: [] });
+  });
+
   it('leaves nothing followed and nothing scheduled once undone, and a read that was in flight changes nothing and follows nothing', async () => {
     const world = build({ plugins: () => ['acme'] });
     const stop = world.store.attach();
