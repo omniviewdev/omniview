@@ -453,7 +453,9 @@ returns structured `evidence_missing` with `state: absent`, without creating a
 link journal. Supplying the flag invokes the normal link operation; it is not a
 proof-only save.
 
-From the selected host source checkout, run the actual pinned composition probe:
+`workspace up` derives the report when it has none and no `--link-evidence` was given: it reads the collection's `.omniview-dev/link-protocol.json`, and otherwise runs the probe below itself, once for the pinned pnpm, and stores the report there (private file, replaced atomically). It prints what it is doing. A failed probe is `link_protocol_probe_failed` (exit 3) and names the gate that failed; nothing is stored then. `create --start`, `link` and `refresh` do not derive it: they take the flag, the saved launch evidence or that stored report.
+
+From the selected host source checkout, run the actual pinned composition probe by hand (for a host without the registry, or to name the report):
 
 ```sh
 GOWORK=off A11_PROTOCOL_PROBE=1 A11_PROTOCOL_REPORT=/absolute/path/link-protocol.json \

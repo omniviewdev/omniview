@@ -377,9 +377,11 @@ func workspaceLaunchOptions(c workspaceCommand, w devworkspace.Workspace) (devwo
 // workspaceLaunchInputs also validates create inputs without reading workspace state.
 func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOptions) (devworkspace.LaunchOptions, error) {
 	evidence := c.linkEvidence
-	if evidence == "" && options.LinkEvidence.Protocol == "" {
-		if c.root != "" {
-			evidence = filepath.Join(c.root, ".omniview-dev", "link-protocol.json")
+	if evidence == "" && options.LinkEvidence.Protocol == "" && c.root != "" {
+		// The collection's own report is there once an earlier up has stored one; until then there is none to read, and up derives it.
+		stored := devworkspace.LinkProtocolReportPath(c.root)
+		if _, statErr := os.Stat(stored); statErr == nil {
+			evidence = stored
 		}
 	}
 	if evidence != "" {
@@ -736,6 +738,12 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			options, optionErr := workspaceLaunchOptions(c, w)
 			if optionErr != nil {
 				return fail(optionErr)
+			}
+			if !c.supplied["link-evidence"] {
+				options.LinkEvidence, err = devworkspace.EnsureLinkProtocolEvidence(ctx, filepath.Dir(filepath.Dir(w.Root)), options.LinkEvidence, diagnostics)
+				if err != nil {
+					return fail(err)
+				}
 			}
 			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
 		case "down", "restart":

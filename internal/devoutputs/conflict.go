@@ -66,7 +66,7 @@ func (c *Conflict) changes() string {
 		if d.ActualKind == d.ExpectedKind {
 			found = d.ActualKind + " changed"
 		}
-		names = append(names, d.Path+" ("+found+")")
+		names = append(names, fmt.Sprintf("%q (%s)", d.Path, found))
 	}
 	if more := len(c.Differences) - len(shown); more > 0 || c.MoreChanges {
 		plus := ""

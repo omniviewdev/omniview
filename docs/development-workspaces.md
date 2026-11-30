@@ -125,7 +125,7 @@ Register every repository/plugin source needed by the collection up front. Regis
 
 Selecting the `plugin-sdk` repository is optional. With it the workspace is in source mode (required for native): select a source compatible with the host's declared SDK dependency; workspace builds observe the checkout's HEAD and source digest, including dirty edits, to bind artifact provenance to the actual source. This identification is not a sandbox. Without it the workspace is in published SDK mode (browser mode only) and builds against the released SDK each consumer's `go.mod` declares.
 
-Local package linking requires the actual successful pinned pnpm protocol probe report, not manually asserted booleans. Run the probe once on the integrated host source with its effective SDK-aware module selection, then pass the report explicitly (or place it at `$COLLECTION/.omniview-dev/link-protocol.json`):
+Local package linking requires the actual successful pinned pnpm protocol probe report, not manually asserted booleans: the *link evidence* (`protocol`, `versions`, `atomicDist`, `peers`, `runtime`), each field earned by a real native pnpm run. `workspace up` derives it. With no `--link-evidence` it uses, in this order, the evidence the workspace was launched with, the collection's `$COLLECTION/.omniview-dev/link-protocol.json`, and otherwise it runs the probe once for the pinned pnpm (about 20 s; it installs React from the npm registry into a private store in a throwaway collection), says so, and stores the report in that file, which every later workspace of the collection reuses. A new pnpm pin is a new probe. `--link-evidence FILE` still names a report explicitly, and is then the only one used (a host that cannot reach the registry runs the probe elsewhere, as below). To run the probe by hand on the integrated host source with its effective SDK-aware module selection, then pass the report explicitly (or place it at `$COLLECTION/.omniview-dev/link-protocol.json`):
 
 ```sh
 PROBE_DIR="$(mktemp -d)"
@@ -203,14 +203,13 @@ In-place source updates are refused in this runtime; stop the workspace first (`
 
 ### A linked plugin in the new UI (`OMNIVIEW_UI=next`)
 
-One command runs a workspace with the new UI, and runs it again after `workspace down`; nothing is built, linked or restarted by hand before it. Run it in the workspace's host checkout (`$COLLECTION/workspaces/FEATURE/omniview`):
+One command runs a workspace with the new UI, and runs it again after `workspace down`; nothing is built, linked, probed or restarted by hand before it. Run it in the workspace's host checkout (`$COLLECTION/workspaces/FEATURE/omniview`), the first time and every time after, `task workspace:down` included:
 
 ```sh
-# the first time: the protocol evidence that links the packages (the workspace keeps it)
-OMNIVIEW_UI=next task dev SERVER=true -- --link-evidence "$LINK_EVIDENCE"
-# every time after that, and after `task workspace:down`
 OMNIVIEW_UI=next task dev SERVER=true
 ```
+
+The first `up` of a collection also runs the pinned pnpm protocol probe once, as the evidence paragraph above says (about 20 s, with the registry), and prints that it does; a workspace's own launch settings keep the evidence from then on.
 
 `task dev` is `workspace up --mode browser` (`SERVER=true`; without it `--mode native`, and `WAILS_MCP=1` adds `--mcp`) for the workspace the checkout belongs to, and what follows `--` goes to the CLI. It builds in dependency order the providers, the runtime, the Vite plugin, the kit and the plugins' UIs, then the host, starts each plugin's dev server and the host, and prints the host's `Browser:` address. The kit (`packages/kit`) is a node of the build graph only under `OMNIVIEW_UI=next`: like every package it is built into a directory the supervisor stages and publishes as its `dist/` (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`, which the kit's declarations and dist check follow), and an edit of its sources builds it again and what imports it. The variable belongs to the command every time, because the supervisor reads it when it starts: a `workspace up` without it builds the old UI, and the host's frontend and binary of the two flavours are never reused for each other. The plugin needs no step beyond `workspace up`, in the new UI as in the old one. EX2c ran exactly this twice across a `task workspace:down`, from a workspace with nothing built, with a throwaway plugin that uses the preset (`status/EX2c.md`); EX2b ran the supervisor with a throwaway plugin that uses the preset, and what follows is what the window did in that run (`status/EX2b.md`, "Round 2"):
 

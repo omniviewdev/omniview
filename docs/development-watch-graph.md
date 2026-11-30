@@ -12,7 +12,7 @@ Published SDK mode (no selected `plugin-sdk` repository) uses the same graph. `V
 
 1. Host bindings, through the Taskfile entry point.
 2. Selected base-ui, then ai-ui/editors.
-3. Selected providers/runtime, then Vite-plugin shim generation, export checking and distribution.
+3. Selected providers/runtime, then Vite-plugin shim generation, export checking and distribution. Under `OMNIVIEW_UI=next` the host's `packages/kit` is built here too, into a staged directory like the others (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`); the plugin frontends and the host frontend wait for it. An edit under it builds it again and them, and restarts the Vite consumers, which otherwise keep serving the kit's first `dist/index.js` on the same URL.
 4. Selected plugin frontends/backends, host frontend and host backend.
 
 Nodes whose dependencies have finished run in parallel, at most four at a time (half the CPUs on smaller machines), started in plan order: for example bindings, providers, base-ui and plugin backends start together, then ai-ui alongside editors, then every plugin frontend. Watch closures use the same scheduler. After the first failure or cancellation no further node starts; running siblings finish normally so their owned processes and outputs settle, then the first failure is returned, prefixed with its node. `OnEvent` calls are serialized and producer output shares one locked writer.
