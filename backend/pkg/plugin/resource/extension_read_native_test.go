@@ -75,6 +75,9 @@ func newCitationBroker(requester string) *brokerOwner {
 			catalog.Types = append(catalog.Types, canonicalTestCatalog(brokerOwnerID, typ).Types[0])
 		}
 		for i := range catalog.Types {
+			if i > 0 {
+				catalog.Types[i].Capabilities = append(catalog.Types[i].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
+			}
 			catalog.Types[i].DefaultRepresentation = "native"
 		}
 		return catalog, nil
@@ -130,6 +133,9 @@ func newCitationBroker(requester string) *brokerOwner {
 type brokerFixture struct {
 	t          *testing.T
 	ctrl       *controller
+	realm      *invocation.WindowRealm
+	emitted    *recordingEmitter
+	route      resourcev2.AccessRoute
 	caller     func(id uint, client string) context.Context
 	window     context.Context
 	policy     *brokerScope
@@ -144,7 +150,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 	t.Helper()
 	ctrl, emitted := newTestControllerWithEmitter(t)
 	realm := invocation.NewWindowRealm(nil)
-	f := &brokerFixture{t: t, ctrl: ctrl, policy: &brokerScope{}}
+	f := &brokerFixture{t: t, ctrl: ctrl, realm: realm, emitted: emitted, route: resourcev2.AccessRoute{Connection: "west"}, policy: &brokerScope{}}
 	f.caller = func(id uint, client string) context.Context {
 		return context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: id, client: client})
 	}
@@ -163,27 +169,41 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 	ctrl.boundary = invocation.NewBoundary(f.policy)
 	f.provider = newCitationBroker(actor.Principal().Owner())
 	registerMockPlugin(ctrl, brokerOwnerID, f.provider)
-	route := resourcev2.AccessRoute{Connection: "west"}
-	resolved, err := ctrl.ResolveTarget(ctx, brokerOwnerID, ResolveTargetRequest{Route: route, Type: brokerRootType, Scope: resourcev2.QueryScope{}, Representation: "native"})
-	require.NoError(t, err)
-	view, err := ctrl.OpenSourceView(ctx, brokerOwnerID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ctrl.CloseSourceView(ctx, brokerOwnerID, view.ViewID) })
-	require.NoError(t, ctrl.SyncSourceView(ctx, brokerOwnerID, view.ViewID))
-	open := sourceNextOpen(t, f.provider.scriptedSourceProvider)
-	record := sourceTestRecord(resolved.Target, "selected", "native-uid")
-	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
-	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, emitted, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
-	waitSourceView(t, emitted, view.Topic, func(e HostSourceViewEvent) bool {
-		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
-	})
+	view, snapshot := f.follow(brokerRootType, "selected")
+	route := f.route
 	f.key = extensionread.Binding{Point: brokerOwnerID + "/tabs", Offer: "peer/body", Read: "read-pin"}
 	f.proof = ExtensionRootProof{Owner: brokerOwnerID, Connection: route.Connection, ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: snapshot.Records[0].Key, Reference: snapshot.Records[0].Record.Reference}
 	f.service = NewExtensionReadService(ctrl, realm, ctrl.boundary, func(binding extensionread.Binding) (extensionread.Contract, bool) {
 		return extensionread.Contract{Operation: brokerOwnerID + "/links@1", Row: map[string]string{"label": "string"}, OwnerLife: context.Background(), ContributorLife: context.Background()}, binding == f.key
 	})
 	return f
+}
+
+// follow opens a view of one family the way a list page does and feeds it the given members, so that the window observes
+// them: a read that cites one needs no Get.
+func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened, HostSourceViewEvent) {
+	f.t.Helper()
+	ctx := f.realm.Context(f.window)
+	resolved, err := f.ctrl.ResolveTarget(ctx, brokerOwnerID, ResolveTargetRequest{Route: f.route, Type: typ, Scope: resourcev2.QueryScope{}, Representation: "native"})
+	require.NoError(f.t, err)
+	view, err := f.ctrl.OpenSourceView(ctx, brokerOwnerID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
+	require.NoError(f.t, err)
+	f.t.Cleanup(func() { _ = f.ctrl.CloseSourceView(ctx, brokerOwnerID, view.ViewID) })
+	require.NoError(f.t, f.ctrl.SyncSourceView(ctx, brokerOwnerID, view.ViewID))
+	open := sourceNextOpen(f.t, f.provider.scriptedSourceProvider)
+	for from := 0; from < len(ids); from += defaultSourceMaxBatchItems {
+		batch := make([]resourcev2.SourceObservation, 0, defaultSourceMaxBatchItems)
+		for _, id := range ids[from:min(from+defaultSourceMaxBatchItems, len(ids))] {
+			batch = append(batch, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(resolved.Target, id, id+"-uid"))})
+		}
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: batch}})
+	}
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	snapshot := waitSourceView(f.t, f.emitted, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) > 0 })
+	waitSourceView(f.t, f.emitted, view.Topic, func(e HostSourceViewEvent) bool {
+		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
+	})
+	return view, snapshot
 }
 
 func (f *brokerFixture) run(ctx context.Context, binding extensionread.Binding, root ExtensionRootProof) ExtensionReadResult {
@@ -224,14 +244,14 @@ func TestExtensionReadNativeDispatchUsesRealWindowAndIndependentlyAuthorizedCita
 	require.NotNil(t, result.Page)
 	require.Equal(t, "partial", result.Page.Coverage)
 	require.False(t, result.Page.Truncated, "a missing right or acquisition limit cannot prove one extra authorized row")
-	require.Len(t, result.Page.Rows, 8)
+	require.Len(t, result.Page.Rows, 15)
 	require.Equal(t, []map[string]any{{"label": "in"}, {"label": "out"}, {"label": "address-only"}}, result.Page.Rows[:3])
 	for _, row := range result.Page.Rows[3:] {
 		require.Equal(t, map[string]any{"label": "lookup"}, row)
 	}
 	require.EqualValues(t, 1, provider.calls.Load())
 	require.Zero(t, provider.deniedLookups.Load())
-	require.EqualValues(t, maxEvidenceLookups, provider.lookups.Load(), "citation deduplication and total lookup budget must both hold")
+	require.EqualValues(t, 15, provider.lookups.Load(), "a citation made twice is asked for once; one that is refused or is not the object was asked for too")
 
 	// Collection listing is allowed, but an object filter remains. A denied
 	// neighbor must change neither coverage nor any other disclosed bit.

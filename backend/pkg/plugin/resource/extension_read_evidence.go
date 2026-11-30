@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -10,11 +11,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// No resource body leaves an evidence check. Prefer already admitted, live
-// observations belonging to this window. Missing observations get at most eight
-// exact Gets (256 KiB transport ceiling each), never one unbounded Get per edge.
-const maxEvidenceLookups = 8
-const maxEvidenceReplyBytes = 2 << 20 / maxEvidenceLookups
+// No resource body leaves an evidence check. A citation is admitted by the host's own policy, then by what the window
+// already observes, then by one exact Get (extension_read_lookup.go).
 const relatedSourceProbePageSize = 64
 
 type evidenceFamily struct {
@@ -37,6 +35,7 @@ type checkedEvidence struct {
 	ref     resourcev2.ResourceReference
 	target  resourcev2.ReadTarget
 	allowed bool
+	pending bool // a Get is owed: not yet refused, not yet allowed
 	seen    []evidenceObservation
 }
 
@@ -52,6 +51,7 @@ type relatedEvidence struct {
 	getter     resourcev2.Getter
 	families   map[string]*evidenceFamily
 	checked    map[evidenceKey]*checkedEvidence
+	replies    evidenceReplies
 	lookups    int
 	limited    bool
 }
@@ -62,7 +62,8 @@ func newRelatedEvidence(ctx context.Context, ctrl *controller, owner string, roo
 	return &relatedEvidence{
 		ctrl: ctrl, ctx: ctx, owner: owner, principal: req.Principal().Owner(), root: root, route: route,
 		generation: gen, catalog: catalog, getter: getter, families: make(map[string]*evidenceFamily),
-		checked: make(map[evidenceKey]*checkedEvidence), lookups: 0, limited: false,
+		checked: make(map[evidenceKey]*checkedEvidence), replies: evidenceReplies{mu: sync.Mutex{}, remaining: maxEvidenceTotalReplyBytes},
+		lookups: 0, limited: false,
 	}
 }
 
@@ -179,41 +180,118 @@ func inRelatedScope(ref resourcev2.ResourceReference, t resourcev2.ReadTarget) b
 	return true
 }
 
-func (e *relatedEvidence) admit(ref resourcev2.ResourceReference) bool {
+// citation resolves a reference to the family that vouches for its identity and to its canonical key, or refuses it
+// before any object is considered.
+func (e *relatedEvidence) citation(ref resourcev2.ResourceReference) (*evidenceFamily, string, bool) {
 	f := e.families[ref.Address.Type]
 	if f == nil || e.ctx.Err() != nil || ref.Incarnation == nil || *ref.Incarnation == "" || ref.Address.Provider != f.target.Provider ||
 		ref.Address.Authority != f.target.Authority || !inRelatedScope(ref, f.target) || resourcev2.ValidateAddress(ref.Address, f.descriptor.IdentityDimensions) != nil {
-		return false
+		return nil, "", false
 	}
 	key, err := registry.CanonicalAddressKey(ref.Address)
-	if err != nil {
-		return false
+	return f, key, err == nil
+}
+
+// screen decides a citation as far as it can without calling the plugin. A nil entry is a citation the host never
+// considers. A non-nil job is a Get the citation still owes: its entry is pending until lookup settles it. Every
+// refusal on the way, the host's policy, a conflicting observation or an exhausted budget, is final.
+func (e *relatedEvidence) screen(ref resourcev2.ResourceReference) (*checkedEvidence, *lookupJob) {
+	f, key, ok := e.citation(ref)
+	if !ok {
+		return nil, nil
 	}
 	k := evidenceKey{key, *ref.Incarnation}
 	if entry := e.checked[k]; entry != nil {
-		return entry.allowed
+		return entry, nil
 	}
-	entry := &checkedEvidence{ref: ref, target: f.target, allowed: false, seen: nil}
+	entry := &checkedEvidence{ref: ref, target: f.target, allowed: false, pending: false, seen: nil}
 	e.checked[k] = entry
 	get := resourcev2.GetRequest{Route: e.route, Reference: ref, Representation: f.target.Representation}
 	if !f.permitsGet(get) {
-		return false
+		return entry, nil
 	}
 	ctx := e.objectPermission(ref, entry.target)
 	if ctx == nil {
-		return false
+		return entry, nil
 	}
 	if ref.Address.Type == e.root.Address.Type {
 		entry.allowed = exactRootReference(ref, e.root)
-		return entry.allowed
+		return entry, nil
 	}
+	if !e.observations(f, key, entry) {
+		return entry, nil
+	}
+	if len(entry.seen) != 0 {
+		entry.allowed = true
+		return entry, nil
+	}
+	if e.getter == nil || e.lookups >= maxEvidenceLookups {
+		e.limited = true // Only reached after admitting the subject for this exact object.
+		return entry, nil
+	}
+	e.lookups++
+	entry.pending = true
+	return entry, &lookupJob{entry: entry, ctx: ctx, get: get, family: f, allowed: false, limited: false}
+}
+
+func (e *relatedEvidence) observations(f *evidenceFamily, key string, entry *checkedEvidence) bool {
 	for _, source := range f.observed {
 		if !e.collectObservation(source, key, entry) {
 			return false
 		}
 	}
-	entry.allowed = len(entry.seen) != 0 || e.lookupCitation(ctx, get, f)
-	return entry.allowed
+	return true
+}
+
+// admit answers one citation, settling the one Get it may owe. Citations of a page are settled together beforehand by
+// verifyCitations; admit then only reads the answer.
+func (e *relatedEvidence) admit(ref resourcev2.ResourceReference) bool {
+	entry, job := e.screen(ref)
+	if job != nil {
+		e.lookup([]*lookupJob{job})
+	}
+	return entry != nil && entry.allowed
+}
+
+// verifyCitations screens the citations of every candidate the page can disclose, in row order, then settles the Gets
+// they owe together. A candidate stops at its first refused citation, as admission does, so a refusal costs no Get for
+// the objects behind it. The budget is spent in this order, not in the order the Gets complete.
+func (e *relatedEvidence) verifyCitations(page extensionread.Page, permitted map[string]bool) {
+	sources, readable := relatedPageSources(page.Sources, permitted)
+	if sources == nil || readable == 0 || len(page.Rows) > maxRelatedRows+1 {
+		return // The page is refused before any citation is read.
+	}
+	var owed []*lookupJob
+	for i := range page.Rows {
+		candidate := &page.Rows[i]
+		if len(candidate.Evidence) == 0 || len(candidate.Evidence) > maxRelatedEvidence {
+			break // The page fails at this row and no later row is read.
+		}
+		owed = e.screenCandidate(candidate, sources, owed)
+	}
+	e.lookup(owed)
+}
+
+func (e *relatedEvidence) screenCandidate(candidate *extensionread.Candidate, sources map[string]bool, owed []*lookupJob) []*lookupJob {
+	live := func(ref resourcev2.ResourceReference) bool {
+		if !sources[ref.Address.Type] {
+			return false
+		}
+		entry, job := e.screen(ref)
+		if job != nil {
+			owed = append(owed, job)
+		}
+		return entry != nil && (entry.allowed || entry.pending)
+	}
+	for _, ref := range candidate.Evidence {
+		if !live(ref) {
+			return owed
+		}
+	}
+	if candidate.Neighbor != nil {
+		live(*candidate.Neighbor)
+	}
+	return owed
 }
 
 func (f *evidenceFamily) permitsGet(get resourcev2.GetRequest) bool {
@@ -247,36 +325,6 @@ func (e *relatedEvidence) collectObservation(source *sourceSession, key string, 
 	}
 	entry.seen = append(entry.seen, evidenceObservation{source, source.generation, member.ref})
 	return true
-}
-
-func (e *relatedEvidence) lookupCitation(ctx context.Context, get resourcev2.GetRequest, f *evidenceFamily) bool {
-	if e.getter == nil || e.lookups >= maxEvidenceLookups {
-		e.limited = true // Only reached after admitting the subject for this exact object.
-		return false
-	}
-	e.lookups++
-	session, _ := resourcev2.SessionFromContext(ctx)
-	session.RequesterID = e.principal
-	ctx = resourcev2.WithSession(ctx, session)
-	record, err := e.getter.Get(extensionread.WithReplyLimit(ctx, maxEvidenceReplyBytes), get)
-	if err != nil {
-		switch resourcev2.ErrorCode(err) {
-		case "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND":
-			// An inaccessible object cannot change the disclosed coverage.
-		default:
-			e.limited = true // Timeout, transport failure or bounded response ceiling.
-		}
-		return false
-	}
-	if !sameIncarnation(record.Reference.Incarnation, get.Reference.Incarnation) {
-		return false
-	}
-	size, err := resourcev2.RecordWireSize(record)
-	valid := err == nil && size <= maxEvidenceReplyBytes && resourcev2.ValidateOperationResult(get, record, f.descriptor) == nil
-	if !valid {
-		e.limited = true
-	}
-	return valid
 }
 
 // All-object coverage requires affirmative, independent scope authorization.

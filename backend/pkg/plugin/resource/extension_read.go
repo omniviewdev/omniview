@@ -405,6 +405,7 @@ func (a *relatedReadAdmission) readPage(ctx context.Context, read extensionread.
 			scopeCovered = false
 		}
 	}
+	proof.verifyCitations(page, permitted)
 	return projectRelatedPage(page, a.contract.Row, permitted, func() bool { return scopeCovered && !proof.limited }, proof.admit)
 }
 
