@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentType } from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import type { CardGridContent } from '../CardGrid';
 import type { CollectionFooterProps } from '../CollectionFooter';
 import type { DataTableColumn } from '../DataTable';
+import type { FormAction } from '../FormActions';
 import { ResourceCard } from '../ResourceCard';
 import { DataView, type DataViewProps, type DataViewState } from './DataView';
 import * as examples from './DataView.examples';
@@ -258,6 +259,44 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
     expect(screen.getByText('Items appear here when they are created.')).toBeTruthy();
   });
 
+  it('offers the one action that leads out of an empty collection, in the line under the hint, and calls it', () => {
+    const onSelect = vi.fn();
+    render(view({ state: { kind: 'empty', hint: 'Items appear here when they are created.', action: { label: 'Open settings', icon: 'settings', onSelect } } }));
+    const line = screen.getByText('No Items').closest<HTMLElement>('[role="status"]')!;
+    const action = within(line).getByRole('button', { name: 'Open settings' });
+    expect(line.textContent).toBe('No ItemsItems appear here when they are created.Open settings');
+    expect(action.querySelector('svg')).not.toBeNull();
+    fireEvent.click(action);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the action alone in the body for cards, where there is no table header', () => {
+    render(cardsView({ state: { kind: 'empty', action: { label: 'Open settings', onSelect: () => undefined } } }));
+    expect(within(screen.getByRole('region', { name: 'Items' })).getByRole('button', { name: 'Open settings' })).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('says what a form action says: a command that cannot run stays in the Tab order with its reason and is not called, and a busy one says so', () => {
+    const onSelect = vi.fn();
+    const action = (more: Partial<FormAction>): DataViewState => ({ kind: 'empty', action: { label: 'Open settings', onSelect, ...more } });
+    const { rerender } = render(view({ state: action({ disabledReason: 'This window has no settings.' }) }));
+    const blocked = screen.getByRole('button', { name: 'Open settings', description: 'This window has no settings.' });
+    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    expect(blocked).toHaveProperty('disabled', false);
+    fireEvent.click(blocked);
+    expect(onSelect).not.toHaveBeenCalled();
+    rerender(view({ state: action({ busy: true }) }));
+    expect(screen.getByRole('button', { name: 'Open settings' }).getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('draws no action without one, and none for a search that matched nothing', () => {
+    const { rerender } = render(view({ state: { kind: 'empty', hint: 'Nothing here.' } }));
+    const line = (title: string) => screen.getByText(title).closest<HTMLElement>('[role="status"]')!;
+    expect(within(line('No Items')).queryByRole('button')).toBeNull();
+    rerender(view({ state: { kind: 'no-match' } }));
+    expect(within(line('No Items match')).queryByRole('button')).toBeNull();
+  });
+
   it('announces the line, politely: it appears in answer to a search', () => {
     render(view({ state: { kind: 'no-match' } }));
     const line = screen.getByText('No Items match').closest('[role="status"]');
@@ -274,6 +313,216 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
     render(view({ state: { kind: 'no-match' } }));
     expect(screen.getAllByRole('region')).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Items' }).contains(screen.getByRole('table'))).toBe(true);
+  });
+});
+
+describe('DataView, a strip narrowed elsewhere', () => {
+  const pressed = () => within(screen.getByRole('group', { name: 'Item state' })).getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+
+  it('hands the strip its narrowing: no chip is pressed, a chosen filter still is, and All is again without it', () => {
+    const { rerender } = render(view({ quickFilters: { ...FILTERS, narrowed: true } }));
+    expect(pressed()).toEqual([]);
+    rerender(view({ quickFilters: { ...FILTERS, narrowed: true, selected: 'failed' } }));
+    expect(pressed()).toEqual(['Failed 1']);
+    rerender(view({ quickFilters: FILTERS }));
+    expect(pressed()).toEqual(['All 3']);
+  });
+});
+
+const APPLIED_LABELS = [['folder', 'Folder: Payments'], ['search', 'Search: api'], ['platform', 'Platform: Cloud A']] as const;
+const appliedItems = (onRemove: (id: string) => void = () => undefined) =>
+  APPLIED_LABELS.map(([id, label]) => ({
+    id,
+    label,
+    onRemove: () => {
+      onRemove(id);
+    },
+  }));
+
+/** A caller that keeps the filters in force and takes one off when its chip says so. `selected` is the strip's choice: a prop that changes, so that the view is rendered again without a filter changing. */
+function Narrowing({ toolbar, selected = null }: { readonly toolbar?: ReactNode; readonly selected?: string | null }) {
+  const [ids, setIds] = useState<readonly string[]>(APPLIED_LABELS.map(([id]) => id));
+  const items = appliedItems((id) => {
+    setIds((current) => current.filter((candidate) => candidate !== id));
+  }).filter((item) => ids.includes(item.id));
+  return view({
+    ...(toolbar === undefined ? {} : { toolbar }),
+    quickFilters: { ...FILTERS, selected },
+    applied: {
+      items,
+      onClear: () => {
+        setIds([]);
+      },
+    },
+  });
+}
+
+describe('DataView, the filters in force', () => {
+  const group = () => screen.getByRole('group', { name: 'Applied filters' });
+
+  it('draws a removable chip for each, in a named group on a line of its own after the toolbar', () => {
+    const { container } = render(view({ applied: { items: appliedItems() } }));
+    expect(within(group()).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Remove Folder: Payments', 'Remove Search: api', 'Remove Platform: Cloud A']);
+    expect(group().textContent).toBe('Folder: PaymentsSearch: apiPlatform: Cloud A');
+    expect([...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'))).toEqual(['top', 'filters', 'toolbar', 'applied']);
+    expect(screen.getByRole('group', { name: 'Tools' }).compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('draws no row for no filter, and no empty band when the row is all the header holds', () => {
+    const { container, rerender } = render(view({ applied: { items: [], onClear: () => undefined } }));
+    expect(container.querySelector('[data-ov-block="applied"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    rerender(view({ header: undefined, quickFilters: undefined, toolbar: undefined, applied: { items: [] } }));
+    expect(container.querySelector('[data-ov-part="header"]')).toBeNull();
+    rerender(view({ header: undefined, quickFilters: undefined, toolbar: undefined, applied: { items: appliedItems() } }));
+    expect(container.querySelector('[data-ov-part="header"] > [data-ov-block="applied"]')).not.toBeNull();
+  });
+
+  it('takes one filter off for a press on its Remove, and only that one', () => {
+    const onRemove = vi.fn();
+    render(view({ applied: { items: appliedItems(onRemove) } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Search: api' }));
+    expect(onRemove.mock.calls).toEqual([['search']]);
+  });
+
+  it('offers the clear command only when there is one to call, under its own name when it has one', () => {
+    const onClear = vi.fn();
+    const { rerender } = render(view({ applied: { items: appliedItems() } }));
+    expect(screen.queryByRole('button', { name: /clear/i })).toBeNull();
+    rerender(view({ applied: { items: appliedItems(), onClear } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    rerender(view({ applied: { items: appliedItems(), onClear, clearLabel: 'Reset' } }));
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('is one Tab stop for the chips, and the clear command is another', () => {
+    render(view({ applied: { items: appliedItems(), onClear: () => undefined } }));
+    expect(within(group()).getAllByRole('button').map((button) => button.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+    expect(screen.getByRole('button', { name: 'Clear filters' }).hasAttribute('tabindex')).toBe(false);
+  });
+
+  describe('the focus goes with the control that held it, and never to the document', () => {
+    const SEARCH_LANE = (
+      <div role="group" aria-label="Tools">
+        <button type="button">Sort</button>
+        <input type="search" aria-label="Search items" />
+      </div>
+    );
+    const search = () => screen.getByRole('searchbox', { name: 'Search items' });
+    const remove = (label: string) => screen.getByRole('button', { name: `Remove ${label}` });
+    // What a keyboard does: the control has the focus when it is pressed.
+    const press = (control: HTMLElement) => {
+      act(() => {
+        control.focus();
+      });
+      fireEvent.click(control);
+    };
+
+    // A caller that takes the first chip off later than the press: `finish` is the end of that wait.
+    let finish = () => undefined;
+    function Slow({ selected = null }: { readonly selected?: string | null }) {
+      const [gone, setGone] = useState(false);
+      const items = appliedItems((id) => {
+        if (id === 'folder') {
+          finish = () => {
+            setGone(true);
+          };
+        }
+      }).filter((item) => !(gone && item.id === 'folder'));
+      return view({ toolbar: SEARCH_LANE, quickFilters: { ...FILTERS, selected }, applied: { items } });
+    }
+
+    it('moves to the Remove of the chip that took the place of the one taken off', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(remove('Folder: Payments'));
+      expect(document.activeElement).toBe(remove('Search: api'));
+    });
+
+    it('moves to the chip before it when the last one is taken off', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(remove('Platform: Cloud A'));
+      expect(document.activeElement).toBe(remove('Search: api'));
+    });
+
+    it('moves to the chip that took the place of one taken off from the middle', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(remove('Search: api'));
+      expect(document.activeElement).toBe(remove('Platform: Cloud A'));
+    });
+
+    it('moves to the search of the toolbar when no chip is left: the search, and not the first control of the lane', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(remove('Folder: Payments'));
+      press(remove('Search: api'));
+      press(remove('Platform: Cloud A'));
+      expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('moves to the first control of a toolbar that has no search', () => {
+      render(<Narrowing toolbar={<div role="group" aria-label="Tools"><button type="button">Sort</button></div>} />);
+      press(remove('Folder: Payments'));
+      press(remove('Search: api'));
+      press(remove('Platform: Cloud A'));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sort' }));
+    });
+
+    it('moves from the clear command to the search it clears', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('moves nothing for a press that did not focus the control, as a pointer does in WebKit', () => {
+      render(<Narrowing toolbar={SEARCH_LANE} />);
+      act(() => {
+        search().focus();
+      });
+      fireEvent.click(remove('Search: api'));
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('leaves the focus where it is while the chip does not go', () => {
+      render(view({ toolbar: SEARCH_LANE, applied: { items: appliedItems() } }));
+      press(remove('Folder: Payments'));
+      expect(document.activeElement).toBe(remove('Folder: Payments'));
+    });
+
+    it('hands it on once: with the focus gone from the page, a later render does not pull it to a chip', () => {
+      const { rerender } = render(<Narrowing toolbar={SEARCH_LANE} />);
+      press(remove('Folder: Payments'));
+      act(() => {
+        remove('Search: api').blur();
+      });
+      rerender(<Narrowing toolbar={SEARCH_LANE} selected="running" />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('hands it on when the chip goes later, after other renders: the press waits for it', () => {
+      const { rerender } = render(<Slow />);
+      press(remove('Folder: Payments'));
+      rerender(<Slow selected="running" />);
+      expect(document.activeElement).toBe(remove('Folder: Payments'));
+      act(() => {
+        finish();
+      });
+      expect(document.activeElement).toBe(remove('Search: api'));
+    });
+
+    it('does not take the focus from where the person went while the chip was still there', () => {
+      render(<Slow />);
+      press(remove('Folder: Payments'));
+      act(() => {
+        search().focus();
+      });
+      act(() => {
+        finish();
+      });
+      expect(document.activeElement).toBe(search());
+    });
   });
 });
 
@@ -417,7 +666,7 @@ describe('the examples of DataView', () => {
 
   it('has an example for the rows and for every state', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews'].sort(),
+      ['AppliedFilters', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews', 'ToolbarLane'].sort(),
     );
   });
 
@@ -463,6 +712,19 @@ describe('the DataView stylesheet', () => {
     expect(rule('.top')['flex-basis']).toBe('100%');
     expect(rule('.filters')).toMatchObject({ 'margin-inline-end': 'auto', 'max-width': '100%' });
     expect(rule('.toolbar')).toMatchObject({ width: 'max-content', 'min-width': 'min(280px, 100%)', 'max-width': '100%' });
+  });
+
+  it('keeps a lane that holds a search alone as wide as the search: it shares the strip\'s line down to 12 em, and is 280 px at most', () => {
+    expect(rule('.toolbar:has(input[type=\'search\']):not(:has([data-ov-end]))')).toMatchObject({ flex: '1 1 12em', 'min-width': 'min(12em, 100%)', 'max-width': 'min(280px, 100%)' });
+  });
+
+  it('lets a lane with an end group take what the strip leaves of the line, its search 280 px at most', () => {
+    expect(rule('.toolbar:has([data-ov-end])')).toMatchObject({ flex: '1 1 auto' });
+    expect(rule('.toolbar :has(> input[type=\'search\'])')).toMatchObject({ 'max-width': '280px' });
+  });
+
+  it('lays the filters in force on a line of their own, 8 px apart', () => {
+    expect(rule('.applied')).toMatchObject({ display: 'flex', 'flex-basis': '100%', 'flex-wrap': 'wrap', 'align-items': 'center', gap: 'var(--ov-spacing-8)', 'min-width': '0' });
   });
 
   it('is a body that holds its table: it never scrolls itself, the table\'s region does', () => {
