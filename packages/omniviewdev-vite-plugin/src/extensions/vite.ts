@@ -86,13 +86,16 @@ export function omniviewExtensionsV1(): Plugin {
   return {
     name: 'omniview-extensions-v1', enforce: 'post',
     config(user, env) {
+      // The workspace owns the project's node_modules and names where Vite may keep its cache instead (OMNIVIEW_VITE_CACHE_DIRECTORY): a project that has set no directory of its own gets that one, so no project needs a line for it.
+      const named = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
+      const cache = named !== undefined && named !== '' && user.cacheDir === undefined ? { cacheDir: named } : undefined;
       if (env.command !== 'build') {
-        return;
+        return cache;
       }
 
       const root = path.resolve(user.root ?? process.cwd());
       if (!existsSync(path.join(root, 'src/extension.ts'))) {
-        return;
+        return cache;
       }
 
       configureWorkspaceOutput(user);
@@ -114,6 +117,8 @@ export function omniviewExtensionsV1(): Plugin {
 
         rollup.input = emptyEntry;
       }
+
+      return cache;
     },
     configResolved(resolved) {
       config = resolved;

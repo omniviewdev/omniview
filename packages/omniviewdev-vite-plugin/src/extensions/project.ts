@@ -204,9 +204,16 @@ export function checkAuthor(root: string, descriptor: string, config: ts.ParsedC
     }
   }
 
-  // The whole project is checked, and the result depends on the extension files and what they import, and on no other file of it: an edit of any other file cannot change it, and a dev server must not compile again for it.
+  // The whole project is checked, and the result depends on the extension files and what they import, and on the project's declaration files, and on no other file of it: an edit of any other file cannot change it, and a dev server must not compile again for it.
   for (const imported of importedFiles(root, program, [descriptor, ...roles.map(role => path.join(root, 'src', role.source))], options, host)) {
     watch(imported);
+  }
+
+  // A declaration file of the project (an ambient `.d.ts`) is imported by nothing, and what it declares is in the check of every file: an edit of one is a reason to check again.
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile && inside(root, sf.fileName) && !sf.fileName.split(path.sep).includes('node_modules')) {
+      watch(sf.fileName);
+    }
   }
 
   const checker = program.getTypeChecker();

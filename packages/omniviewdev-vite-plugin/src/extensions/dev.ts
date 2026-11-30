@@ -27,6 +27,15 @@ const WRITE_STABLE_MS = 50;
 const WRITE_POLL_MS = 10;
 /** A file system's clock is not the process's: a file written this soon before a compile began may have been written after it began. */
 const WRITE_SLACK_MS = 25;
+
+/**
+ * Whether a file was written since `since`: not before it, allowing for a file system whose clock is not the process's, and not later than now. A file dated ahead of the clock was not written while a build or a compile ran, and
+ * would otherwise be taken for one that was, at every build and every compile for as long as its date stands.
+ */
+function writtenSince(saw: { readonly mtimeMs: number } | undefined, since: number): boolean {
+  return saw !== undefined && saw.mtimeMs >= since - WRITE_SLACK_MS && saw.mtimeMs <= Date.now() + WRITE_SLACK_MS;
+}
+
 /** The watcher of the page build has this long to start a build for a file that changed, and then the page is built again from the files. A save makes it start within a tenth of that. */
 const WATCHER_GRACE_MS = 1500;
 
@@ -155,7 +164,7 @@ class PageBuild {
   private remember(files: readonly string[]): void {
     const seen = new Map(files.filter(file => !file.split(path.sep).includes('node_modules')).map(file => [file, stampOf(file)] as const));
     this.depends = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
-    this.touched = [...seen.values()].some(saw => saw !== undefined && saw.mtimeMs >= this.began - WRITE_SLACK_MS);
+    this.touched = [...seen.values()].some(saw => writtenSince(saw, this.began));
     this.suspectedSince = undefined;
   }
 
@@ -397,7 +406,7 @@ class ExtensionCompile {
     this.last = compiled;
     this.read = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
     // A file written while the compile ran may have been read before the write or after it: the next ask compiles again.
-    this.stale ||= [...seen.values()].some(saw => saw !== undefined && saw.mtimeMs >= started - WRITE_SLACK_MS);
+    this.stale ||= [...seen.values()].some(saw => writtenSince(saw, started));
     this.server.watcher.add([...read]);
     return compiled;
   }

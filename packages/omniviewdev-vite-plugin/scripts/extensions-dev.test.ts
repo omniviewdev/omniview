@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import ts from 'typescript';
 import { build, createServer, type Plugin, type ViteDevServer } from 'vite';
 import { omniviewExtensionsV1 } from '../src/index';
 import { startDevServer } from './fixtures/dev-server';
@@ -376,21 +377,26 @@ test('a save the page build\'s watcher never reported is built anyway, from the 
   assert.ok((await (await page(url)).text()).includes('second'));
 });
 
-test('a file whose last write is not before the page build began is built again by the next build', async () => {
+test('a file written while the page build ran is built again, whatever the watcher says', async () => {
   const root = project();
   const file = path.join(root, 'src/helper.ts');
-  // A file written while a build ran may have been read before the write or after it, and the clock of a file system is not the process's: such a file is built once more, whatever it looks like afterwards.
-  const when = new Date(Date.now() + 60_000);
-  utimesSync(file, when, when);
+  let written = false;
+  // The write comes from inside the first build, after the build read the file, as a save does when it lands in the middle of a build: the watcher says nothing, and the file keeps its size.
+  const during: Plugin = {
+    name: 'write-during-build',
+    apply: 'build',
+    transform(_code, id) {
+      if (!written && id.replaceAll('\\', '/').endsWith('/src/helper.ts')) {
+        written = true;
+        write(file, helper('third'));
+      }
+    },
+  };
   const silent: Plugin = { name: 'silent-watcher', apply: 'build', config: () => ({ build: { watch: { exclude: ['**'] } } }) };
-  const { server, url } = await startDevServer(root, [silent]);
+  const { server, url } = await startDevServer(root, [silent, during]);
   servers.push(server);
-  const first = await snapshot(url);
 
-  // The same size, the same time of the last write and a watcher that says nothing: only the build's own look at the file tells these two apart.
-  write(file, helper('third'));
-  utimesSync(file, when, when);
-  await eventually('the page of the save', async () => snapshot(url), value => value.pageVersion !== first.pageVersion);
+  await eventually('the page of the write', async () => (await page(url)).text(), text => text.includes('third'));
 });
 
 test('a compile that failed is compiled again when a file it never read is fixed and the watcher does not say it', async () => {
@@ -456,19 +462,121 @@ test('an edit of a file the extension files import is a reason to compile them a
   assert.match(await refusalOf(await page(url)), /^The extension files failed to build: .*extension\.ts/);
 });
 
-test('a file whose last write is not before the compile began is read again by the next compile', async () => {
-  const root = project();
-  const file = path.join(root, 'src/extension.ts');
-  // The clock of a file system is not the process's, and a file written while the compile ran may have been read before the write or after it: such a file is read once more, whatever it looks like afterwards.
-  const now = new Date(Date.now() + 60_000);
-  utimesSync(file, now, now);
-  const { server, url } = await startDevServer(root, [], { watch: null });
-  servers.push(server);
-  const first = await snapshot(url);
+/** The files of a project as they are when it was written a while ago: a file written a moment before a compile began is read again by the next one (the rule under test below), which a project that was only just written would say of every file. */
+function age(root: string): void {
+  const past = new Date(Date.now() - 60_000);
+  for (const name of ['../plugin.yaml', 'package.json', 'tsconfig.json', 'src/extension.ts', 'src/entry.ts', 'src/helper.ts']) {
+    const file = path.join(root, name);
+    if (existsSync(file)) {
+      utimesSync(file, past, past);
+    }
+  }
+}
 
-  // The same size, the same time of the last write and no watcher: only the compile's own look at the file tells these two apart.
-  write(file, descriptor('dvx'));
-  utimesSync(file, now, now);
-  const next = await eventually('the compile of the file as it is', async () => snapshot(url), value => value.pageVersion !== first.pageVersion);
-  assert.notEqual(next.pageVersion, first.pageVersion);
+/** A compile ends by handing the files it read to the server's watcher: the number of those hand-overs is the number of compiles. */
+function countCompiles(server: ViteDevServer): () => number {
+  let compiles = 0;
+  const add = server.watcher.add.bind(server.watcher);
+  server.watcher.add = paths => {
+    if ([paths].flat().some(file => file.replaceAll('\\', '/').endsWith('/src/extension.ts'))) {
+      compiles += 1;
+    }
+
+    return add(paths);
+  };
+  return () => compiles;
+}
+
+test('a file written while the extension files were compiled is read again by the next compile', async () => {
+  const root = project();
+  age(root);
+  const read = ts.sys.readFile;
+  let written = false;
+  // The write comes from inside the first compile, after it read the file, and there is no watcher: only the compile's own look at the files can tell.
+  ts.sys.readFile = (name, encoding) => {
+    const text = read(name, encoding);
+    if (!written && name.replaceAll('\\', '/').endsWith('/src/extension.ts')) {
+      written = true;
+      write(path.join(root, 'src/extension.ts'), descriptor('dvx'));
+    }
+
+    return text;
+  };
+  try {
+    const { server, url } = await startDevServer(root, [], { watch: null });
+    servers.push(server);
+    const compiles = countCompiles(server);
+    await snapshot(url);
+    await snapshot(url);
+    await snapshot(url);
+    // The compile that the write fell in, and the one that read the file after it: no third.
+    assert.equal(compiles(), 2);
+  } finally {
+    ts.sys.readFile = read;
+  }
+});
+
+test('a file dated ahead of the clock is built once and compiled once: it was not written while either ran', async () => {
+  const root = project();
+  age(root);
+  const ahead = new Date(Date.now() + 3_600_000);
+  for (const name of ['helper.ts', 'extension.ts']) {
+    utimesSync(path.join(root, 'src', name), ahead, ahead);
+  }
+
+  let builds = 0;
+  const count: Plugin = {
+    name: 'count-builds',
+    apply: 'build',
+    buildStart() {
+      builds += 1;
+    },
+  };
+  // No watcher on the server: the file system's watcher reports the dating of a file made just before it started as a change, which is not what is under test.
+  const { server, url } = await startDevServer(root, [count], { watch: null });
+  servers.push(server);
+  const compiles = countCompiles(server);
+  await snapshot(url);
+  // The page is asked for, as the host asks, for longer than the page build's watcher has to start a build. The grace is the real clock's, so no fake time reaches what is observed.
+  for (let asked = 0; asked < 30; asked += 1) {
+    await snapshot(url);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  assert.deepEqual({ builds, compiles: compiles() }, { builds: 1, compiles: 1 });
+});
+
+test('an edit of a declaration file of the project is a reason to compile again: what it declares is in the check of every file', async () => {
+  const root = project();
+  write(path.join(root, 'src/env.d.ts'), 'declare const BUILD: string;\n');
+  write(path.join(root, 'src/other.ts'), 'export const build: string = BUILD;\n');
+  const { server, url } = await startDevServer(root);
+  servers.push(server);
+  const good = await snapshot(url);
+
+  // `env.d.ts` is imported by nothing and `other.ts` by none of the extension files: only the declaration file's own edit can change the check.
+  write(path.join(root, 'src/env.d.ts'), 'declare const OTHER: string;\n');
+  await eventually('the failed compile', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
+  assert.match(await refusalOf(await page(url)), /^The extension files failed to build: .*BUILD/);
+});
+
+test('the cache directory the workspace names is the dev server\'s, unless the project names one', async () => {
+  const named = path.join(base, 'vite cache');
+  const own = path.join(base, 'own cache');
+  const previous = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
+  process.env.OMNIVIEW_VITE_CACHE_DIRECTORY = named;
+  try {
+    const plain = await startDevServer(project());
+    servers.push(plain.server);
+    const chosen = await startDevServer(project(), [{ name: 'own-cache', config: () => ({ cacheDir: own }) }]);
+    servers.push(chosen.server);
+    assert.equal(plain.server.config.cacheDir, named);
+    assert.equal(chosen.server.config.cacheDir, own);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
+    } else {
+      process.env.OMNIVIEW_VITE_CACHE_DIRECTORY = previous;
+    }
+  }
 });
