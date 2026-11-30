@@ -19,7 +19,7 @@ import { onEventsReconnect } from '../eventsReconnect';
 // this entry has no `pluginData` (`ui-next/plugins/host/extensionRuntime.ts`), which keeps the owner's data out of the code the owner did not write and is minimisation, not isolation. The event is told to every window and session of the host, so any code there can see THAT a plugin
 // wrote a key, and when; it holds no value.
 
-/** The text of a value that `swap` sends is at most this many bytes of UTF-8: 512 KiB. The host's `CompareAndSwap` refuses the same (`ErrValueTooLarge`). */
+/** The text of a value that `swap` sends is at most this many bytes of UTF-8: 512 KiB. The host's `CompareAndSwap` has a limit of its own, 8 MiB (`ErrValueTooLarge`), because the previous UI's functional updates write through it: this one is for new-UI callers. */
 const LIMIT = 512 * 1024;
 
 /** How long the host has to answer a call before the store stops waiting for it. */

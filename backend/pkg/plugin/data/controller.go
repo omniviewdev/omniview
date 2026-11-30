@@ -28,12 +28,13 @@ type Snapshot struct {
 	Revision string `json:"revision"`
 }
 
-// maxValueBytes is the most that CompareAndSwap stores under a key: 512 KiB of the value's compact JSON text, the limit that the runtime's pluginData refuses a value at before it asks. The
-// previous UI's usePluginData writes its functional updates through CompareAndSwap too, so they are held to it. Set is not bounded: what the plugins that write through it already store is not known.
-const maxValueBytes = 512 * 1024
+// maxValueBytes is the most that CompareAndSwap stores under a key: 8 MiB of the value's compact JSON text. It is a limit of the host's own, to keep one write from filling memory and disk, and it is
+// deliberately far above the 512 KiB that the runtime's pluginData refuses a value at before it asks: the previous UI's usePluginData writes its functional updates through CompareAndSwap, and what it
+// stores there (folder images as data URLs) can pass 512 KiB. Set is not bounded, for the same reason. Tighten both when the previous UI is removed.
+const maxValueBytes = 8 * 1024 * 1024
 
 // ErrValueTooLarge is what CompareAndSwap answers for a value over maxValueBytes. Nothing is written.
-var ErrValueTooLarge = errors.New("the value is over the 512 KiB that a plugin's saved data holds under one key")
+var ErrValueTooLarge = errors.New("the value is over the 8 MiB that the host's plugin data holds under one key")
 
 // checkSize refuses a value whose compact JSON text is over maxValueBytes. HTML is not escaped, so the count is the one a page's JSON.stringify makes.
 func checkSize(value any) error {
