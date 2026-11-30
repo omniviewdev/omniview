@@ -1,5 +1,5 @@
-import { CardGrid, Link, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
-import { useMemo, useSyncExternalStore } from 'react';
+import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';
 
@@ -7,7 +7,8 @@ import { laneOf } from './lane';
 // turns into `assets/extensions.v1.json` (packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts); this bundle places each by its local ID and holds the facts the contract declares for it. A list of three things; the detail page of one, with a tab outlet, an Overview
 // that has a section outlet for each of two points, a header menu outlet that follows two items of its own, and a sidebar outlet; and the overview of a connection, whose header menu has no item of its own. The menu point of the detail page's header is placed in the rows of the list (the row's
 // facts: `manager` and `tags` of the thing in the row) and in the header of the list, and by a custom page of the owner's, the board, in the header's overflow and in the menu of each of its cards, through `context.extensions.menu` (EX7b). The list says where each row's page is (`rowDetail`, EX7c), so that an item that opens a tab opens the row's own page with that tab selected: the list's rows are keyed by the thing's name and its page names a thing by its uid, as a plugin whose rows are keyed by a read does, so `rowDetail` states the uid in its `key`, and the page states the tab points it places (`tabPoints`). A second list, the tasks, is the place of the
-// contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. Its process is the connections fixture's
+// contributor's commands (EX8): its rows and its header publish the point's facts with `kind` Task, which none of the contributor's other items is for, so what its menus hold is the commands alone; it is reached by its address and is no leaf of the sidebar. The lobby adds the three verbs a custom page has to open things (LH1): "Settings" shows the
+// window's Settings on this plugin's own page (the process declares one setting, so the page exists), "Open page" opens the owner's `note` page, another page read in no connection, with a parameter, and "New window" opens a connected connection in a window of its own, which a browser has none of. Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected.
 
 type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[]; readonly zone?: string };
@@ -220,8 +221,68 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   );
 }
 
+/**
+ * The lobby: the board's body, read in no connection, with the three verbs a custom page has to open things (LH1), each a plain control that asks the host through the page's context and holds no state of its own but what it was told. "Settings" shows the window's Settings on this plugin's own page;
+ * "Open page" opens the owner's `note` page with a parameter, as a link would (the open model's smart open: this tab goes there); "New window" opens a connected connection in a window of its own, which a browser has none of, so the page says the host's sentence. A host without a member leaves the control with nothing to do.
+ */
+function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
+  const { connections, openPage, settings } = context;
+  const view = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
+  const [said, setSaid] = useState('');
+  const connected = view.connections.find((connection) => connection.state === 'connected');
+  return (
+    <Stack gap={12}>
+      <Board context={context} />
+      <Stack direction="row" gap={8} align="center">
+        <Button
+          onClick={() => {
+            settings?.open();
+          }}
+        >
+          Settings
+        </Button>
+        <Button
+          onClick={() => {
+            openPage?.({ page: 'note', params: { topic: 'alpha' } });
+          }}
+        >
+          Open page
+        </Button>
+        <Button
+          disabledReason={connected === undefined ? 'No connection is connected.' : undefined}
+          onClick={() => {
+            if (connected !== undefined) {
+              void connections.open(connected.key, { newWindow: true }).then((result) => {
+                setSaid(result.ok ? 'Opened.' : result.reason);
+              });
+            }
+          }}
+        >
+          New window
+        </Button>
+      </Stack>
+      {said === '' ? null : (
+        <Notice tone="info" live="status" data-lobby-part="answer">
+          {said}
+        </Notice>
+      )}
+    </Stack>
+  );
+}
+
+/** The page the lobby's "Open page" opens: another page of the owner read in no connection, which says the parameter it was opened with. */
+function Note({ context }: { readonly context: CustomPageContextV1 }) {
+  return (
+    <Stack gap={12}>
+      <PageHeader title="Note" tile={{ icon: 'layers' }} />
+      <Text as="p">{`Topic: ${context.route.params.topic ?? 'none'}`}</Text>
+    </Stack>
+  );
+}
+
 const boardPage = { kind: 'custom', scope: 'connection', title: 'Board', icon: 'layers', Body: Board } satisfies CustomPageV1;
-const lobbyPage = { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'layers', Body: Board } satisfies CustomPageV1;
+const lobbyPage = { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'layers', Body: Lobby } satisfies CustomPageV1;
+const notePage = { kind: 'custom', scope: 'plugin', title: 'Note', icon: 'layers', Body: Note } satisfies CustomPageV1;
 
 export const contributionV1 = {
   plugin: { name: PLUGIN_NAME, accent: 'teal' },
@@ -233,6 +294,6 @@ export const contributionV1 = {
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, tasks: tasksPage },
+  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, note: notePage, tasks: tasksPage },
   home: 'things',
 } satisfies ContributionV1;
