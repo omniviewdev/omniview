@@ -84,16 +84,15 @@ function factRows(rows: readonly InspectorPanelRow[]): readonly KeyValueRow[] {
 }
 
 /**
- * The quick view of one thing, a panel for the right-hand side of a window (the mock's inspector drawer, its `.sheet`): a header (an icon when there is one, the title, a meta line that holds the status and a few
- * words, and Close at the end), a body (a key-value list of facts, and a notice under it) that is the one thing that scrolls, and a footer for the primary action and a menu trigger. It is data only: the owner hands
- * it the record, text and lists of text, and the part lays it out, so nothing of it is drawn another way (no render props). A new record replaces the old by changing the props, and the elements stay where they are.
+ * The quick view of one thing, a panel for the right-hand side of a window (the mock's inspector drawer, its `.sheet`): a header (an icon, the title, a meta line that holds the status and a few words, and Close), a
+ * body (a key-value list of facts and a notice under it) that is the one thing that scrolls, and a footer for the primary action and a menu trigger. It is data only: the owner hands it text and lists of text, and the
+ * part lays them out (no render props). A new record replaces the old by changing the props, and the elements stay where they are.
  *
  * It fills the box it is given and draws nothing around it: the region that presents it owns the width, the edge, the landmark and its name, the focus and the keys. As `SheetFrame` does, it asks to close through
- * `onClose` and does nothing else: Escape is the region's, so the part never takes it, and a key it does not handle goes on to the region. Close is the first control; the body, when it holds anything, is a Tab stop
- * of its own, a region named by the title (the facts may be longer than the box, and a scroller that holds no control could not be scrolled from the keyboard otherwise); then come the primary action and the menu
- * trigger, and a primary action that cannot run says why and stays a Tab stop. The menu is the owner's (`useMenu`): the trigger only names it, and the window's `MenuHost` opens it.
+ * `onClose` and does nothing else: Escape is the region's, so the part never takes it. Close is the first control; the body, when it holds anything, is a Tab stop of its own, a region named by the title (a scroller
+ * that holds no control could not be scrolled from the keyboard otherwise); then come the primary action, which says why when it cannot run, and the menu trigger. The menu is the owner's (`useMenu`): the trigger only names it.
  *
- * The mock's `.sheet` is this drawer, and `Sheet` is the modal dialog: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
+ * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
 export function InspectorPanel({ title, onClose, icon, meta, status, rows, notice, primary, menu, ...rest }: InspectorPanelProps) {
   const titleId = useId();
@@ -115,7 +114,7 @@ export function InspectorPanel({ title, onClose, icon, meta, status, rows, notic
             ) : (
               <Status role={status.role}>{status.label}</Status>
             )}
-            {hasMeta ? <span className={styles.text}>{meta}</span> : null}
+            {hasMeta ? meta : null}
           </div>
         )}
         <IconButton

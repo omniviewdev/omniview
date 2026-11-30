@@ -11,19 +11,14 @@ function Region({ children }: { readonly children: ReactNode }) {
   return <div className={styles.region}>{children}</div>;
 }
 
-/** The owner's menu, registered once with `useMenu`; the panel only names it. The window's `MenuHost` opens it. */
-function useItemMenu() {
-  return useMenu([
+/** The quick view of a thing: its icon and title, the state and a few words under it, facts as text, as an identifier and as a list of chips, a value that is missing as the dash, the primary action, and the owner's menu (registered once with `useMenu`, which the window's `MenuHost` opens) behind More actions. */
+export const Default = () => {
+  const menu = useMenu([
     { kind: 'action', id: 'open-tab', label: 'Open in new tab', onSelect: noop },
     { kind: 'action', id: 'copy', label: 'Copy name', onSelect: noop },
     { kind: 'separator', id: 'rule' },
     { kind: 'action', id: 'remove', label: 'Remove\u2026', destructive: true, onSelect: noop },
   ]);
-}
-
-/** The quick view of a thing: its icon and title, the state and a few words under it, facts as text, as an identifier and as a list of chips, a value that is missing as the dash, the primary action, and the owner's menu behind More actions. */
-export const Default = () => {
-  const menu = useItemMenu();
   return (
     <Region>
       <InspectorPanel
@@ -75,52 +70,27 @@ export const WithNotice = () => (
   </Region>
 );
 
-/** A primary action that cannot run keeps its button and says why, and it stays a Tab stop. The notice says the same in words, where it is read. */
-export const PrimaryUnavailable = () => (
+/** More than the box holds: the header and the footer stay where they are and the body scrolls. A long title and a long meta line wrap, a long value breaks inside its line, and a long list of chips wraps in rows. The primary action cannot run yet: it keeps its button and says why. */
+export const LongContent = () => (
   <Region>
     <InspectorPanel
-      title="cache-primary"
-      icon="database"
-      meta="platform · north-1"
-      status={{ role: 'attention', label: 'Needs sign-in' }}
+      title="orders-api-with-a-name-that-is-much-longer-than-the-room-the-panel-gives-it"
+      icon="server"
+      meta="checkout-platform-team · north-1 · i-02048ad7d2f67a78c-and-a-long-identifier"
+      status={{ role: 'progress', label: 'Updating' }}
       rows={[
-        { label: 'Kind', value: 'Cache' },
-        { label: 'Region', value: 'north-1' },
+        { label: 'Kind', value: 'Deployment' },
+        { label: 'Image', value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest', mono: true },
+        { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.' },
+        { label: 'Owner', value: 'The platform team of the checkout group' },
+        { label: 'Labels', value: ['checkout', 'backend', 'stable', 'tier-1', 'team-platform', 'region-north', 'cost-4410', 'tracing-enabled', 'canary-off', 'owner-checkout-platform-team', 'release-train-27'] },
+        { label: 'Created', value: '2026-11-13 08:42' },
+        { label: 'Updated', value: '2026-11-29 22:10' },
+        { label: 'Revision', value: '41' },
       ]}
-      notice={{ tone: 'warning', message: 'The sign-in has expired. Sign in to open it.' }}
-      primary={{ label: 'Open', disabledReason: 'Sign in to open it.', onSelect: noop }}
+      notice={{ tone: 'info', title: 'Rolling out.', message: 'Two of three replicas run the new version. The rollout ends in about a minute.' }}
+      primary={{ label: 'Open', icon: 'arrow-right', disabledReason: 'The rollout is not finished.', onSelect: noop }}
       onClose={noop}
     />
   </Region>
 );
-
-/** More than the box holds: the header and the footer stay where they are and the body scrolls. A long title and a long meta line wrap, a long value breaks inside its line, and a long list of chips wraps in rows. */
-export const LongContent = () => {
-  const menu = useItemMenu();
-  return (
-    <Region>
-      <InspectorPanel
-        title="orders-api-with-a-name-that-is-much-longer-than-the-room-the-panel-gives-it"
-        icon="server"
-        meta="checkout-platform-team · north-1 · i-02048ad7d2f67a78c-and-a-long-identifier"
-        status={{ role: 'progress', label: 'Updating' }}
-        rows={[
-          { label: 'Kind', value: 'Deployment' },
-          { label: 'Version', value: '1.8.2' },
-          { label: 'Region', value: 'north-1' },
-          { label: 'Image', value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest', mono: true },
-          { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.' },
-          { label: 'Owner', value: 'The platform team of the checkout group' },
-          { label: 'Labels', value: ['checkout', 'backend', 'stable', 'tier-1', 'team-platform', 'region-north', 'cost-4410', 'tracing-enabled', 'canary-off', 'owner-checkout-platform-team', 'release-train-27', 'audited'] },
-          { label: 'Created', value: '2026-11-13 08:42' },
-          { label: 'Updated', value: '2026-11-29 22:10' },
-          { label: 'Revision', value: '41' },
-        ]}
-        notice={{ tone: 'info', title: 'Rolling out.', message: 'Two of three replicas run the new version. The rollout ends in about a minute.' }}
-        primary={{ label: 'Open', icon: 'arrow-right', onSelect: noop }}
-        menu={{ id: menu, key: 'orders-api' }}
-        onClose={noop}
-      />
-    </Region>
-  );
-};
