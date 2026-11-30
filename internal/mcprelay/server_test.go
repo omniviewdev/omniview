@@ -122,6 +122,9 @@ func (f *fakeTools) lastCall() recordedCall {
 
 type fakeConnections struct {
 	resource.Service
+	// shown is what a person called a connection, by plugin and connection ID. The lists say it, as the host's do; GetConnection, which a
+	// plugin's own context is built from, says the name the connection has.
+	shown       map[string]string
 	connections map[string][]sdktypes.Connection
 	states      map[string][]resource.ConnectionState
 	stateErr    error
@@ -130,7 +133,29 @@ type fakeConnections struct {
 }
 
 func (f *fakeConnections) ListAllConnections(context.Context) (map[string][]sdktypes.Connection, error) {
-	return f.connections, nil
+	if len(f.shown) == 0 {
+		return f.connections, nil
+	}
+	all := make(map[string][]sdktypes.Connection, len(f.connections))
+	for pluginID, connections := range f.connections {
+		all[pluginID] = f.say(pluginID, connections)
+	}
+	return all, nil
+}
+
+// say is a list as the host gives it to a window: a connection a person named says that name.
+func (f *fakeConnections) say(pluginID string, connections []sdktypes.Connection) []sdktypes.Connection {
+	if len(f.shown) == 0 {
+		return connections
+	}
+	said := make([]sdktypes.Connection, len(connections))
+	copy(said, connections)
+	for i := range said {
+		if name, named := f.shown[pluginID+"/"+said[i].ID]; named {
+			said[i].Name = name
+		}
+	}
+	return said
 }
 
 func (f *fakeConnections) GetAllConnectionStates(context.Context) (map[string][]resource.ConnectionState, error) {
@@ -158,7 +183,7 @@ func (f *fakeConnections) ListConnections(_ context.Context, pluginID string) ([
 	if f.listHook != nil {
 		f.listHook()
 	}
-	return f.connections[pluginID], nil
+	return f.say(pluginID, f.connections[pluginID]), nil
 }
 
 func (f *fakeConnections) GetConnection(_ context.Context, pluginID, connectionID string) (sdktypes.Connection, error) {
@@ -517,6 +542,10 @@ func TestRelayNotifiesToolListChanges(t *testing.T) {
 
 func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	h := newHarness(t)
+	fake, ok := h.relay.connections.(*fakeConnections)
+	require.True(t, ok)
+	// A person named both: the relay tells them, and their AI client, the names they gave; the plugin's own tool is given the source's.
+	fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": "Staging"}
 	session := h.connect(t, nil)
 
 	require.NoError(t, h.service.ApplyPreset(Scope{"kubernetes", "prod"}, PresetReadOnly))
@@ -525,7 +554,7 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 
 	text, isError := callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "prod", "name": "cm"})
 	require.True(t, isError)
-	require.Contains(t, text, "not permitted on connection Production (prod)")
+	require.Contains(t, text, "not permitted on connection Live (prod)")
 
 	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"name": "cm"})
 	require.True(t, isError)
@@ -552,7 +581,7 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	call := h.tools.lastCall()
 	require.Equal(t, "kubernetes", call.pluginID)
 	require.Equal(t, "test", call.connection.ID)
-	require.Equal(t, "Test cluster", call.connection.Name)
+	require.Equal(t, "Test cluster", call.connection.Name, "the plugin's tool is given the connection as its source names it")
 	require.JSONEq(t, `{"name":"cm"}`, string(call.arguments), "connection_id is stripped")
 
 	// Denied.
@@ -573,7 +602,7 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	require.Equal(t, "the user denied this call", text)
 	deniedRequest := <-denied
 	require.Equal(t, "kubernetes_delete_resource", deniedRequest.MCPName)
-	require.Equal(t, "Test cluster", deniedRequest.ConnectionName)
+	require.Equal(t, "Staging", deniedRequest.ConnectionName)
 
 	// A false custom hint/override cannot suppress required conservative consent.
 	require.NoError(t, h.service.SetToolOverride(Scope{"kubernetes", "test"}, "kubernetes_delete_resource", ToolOverride{Confirm: new(false)}))
@@ -1214,4 +1243,72 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, source.actionCalls)
+}
+
+// A person, and their own AI client, are told the name the person gave a connection wherever the relay says one: the connections it
+// lists and the policy a person edits, for a plugin's own connections and for the ones it borrows from another plugin. The connection ID
+// stays the key.
+func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
+	h := newHarness(t)
+	fake, ok := h.relay.connections.(*fakeConnections)
+	require.True(t, ok)
+	fake.shown = map[string]string{"kubernetes/prod": "Live"}
+	session := h.connect(t, nil)
+
+	text, isError := callText(t, session, "kubernetes_list_connections", nil)
+	require.False(t, isError, text)
+	var listing struct {
+		Connections []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"connections"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	listed := map[string]string{}
+	for _, connection := range listing.Connections {
+		listed[connection.ID] = connection.Name
+	}
+	require.Equal(t, map[string]string{"prod": "Live", "test": "Test cluster"}, listed)
+
+	policies, err := h.service.ListConnectionPolicies()
+	require.NoError(t, err)
+	policed := map[string]string{}
+	for _, policy := range policies {
+		policed[policy.PluginID+"/"+policy.ConnectionID] = policy.ConnectionName
+	}
+	require.Equal(t, map[string]string{"kubernetes/prod": "Live", "kubernetes/test": "Test cluster"}, policed)
+
+	// The connections another plugin borrows say the names too, though the owner gives the plugin's backend the source's.
+	cfg := DefaultConfig("test-token")
+	cfg.Global.Preset = PresetAll
+	tool := ToolInfo{MCPName: "flux_status", PluginID: "flux", PluginName: "Flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
+	relay := &Relay{cfg: cfg, catalog: []ToolInfo{tool}, connections: fake, registered: map[string]bool{"flux_status": true}}
+	relay.borrowedConnections = func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
+		return []sdktypes.Connection{{ID: "prod", Name: "Production"}}, nil
+	}
+	result, err := relay.listConnections(context.Background(), &cfg, ToolInfo{PluginID: "flux"})
+	require.NoError(t, err)
+	payload, ok := result.StructuredContent.(map[string]any)
+	require.True(t, ok)
+	borrowed, ok := payload["connections"].([]connectionListing)
+	require.True(t, ok)
+	require.Len(t, borrowed, 1)
+	require.Equal(t, "prod", borrowed[0].ID)
+	require.Equal(t, "Live", borrowed[0].Name)
+
+	borrowedPolicies, err := (&ServiceWrapper{Relay: relay}).ListConnectionPolicies()
+	require.NoError(t, err)
+	rows := map[string]string{}
+	for _, policy := range borrowedPolicies {
+		rows[policy.PluginID+"/"+policy.ConnectionID] = policy.ConnectionName
+	}
+	require.Equal(t, "Live", rows["flux/prod"])
+
+	// The name a confirmation or a denial says is read from the plugin whose connection it is: the owner's for a borrowed one.
+	ctx := context.Background()
+	connection := sdktypes.Connection{ID: "prod", Name: "Production"}
+	require.Equal(t, "Live", relay.shownName(ctx, ToolInfo{PluginID: "flux", ConnectionOwner: "kubernetes"}, connection))
+	require.Equal(t, "Live", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, connection))
+	require.Equal(t, "Production", relay.shownName(ctx, ToolInfo{PluginID: "flux"}, connection), "a plugin that has no such connection keeps the name it has")
+	require.Equal(t, "Dev", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, sdktypes.Connection{ID: "dev", Name: "Dev"}), "and so does a connection nobody named")
 }

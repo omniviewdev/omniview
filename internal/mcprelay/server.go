@@ -913,7 +913,7 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 			if !cfg.ConnectionEnabled(t.PluginID, id, t) {
 				return errorResult(fmt.Sprintf(
 					"tool %s is not permitted on connection %s (%s) by the Omniview AI Tools policy",
-					t.MCPName, resolved.Name, id,
+					t.MCPName, r.shownName(ctx, t, resolved), id,
 				)), nil
 			}
 			delete(args, connectionIDArg)
@@ -946,7 +946,7 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 				payload.PluginName += " via " + t.ConnectionOwner
 			}
 			if connection != nil {
-				payload.ConnectionName = connection.Name
+				payload.ConnectionName = r.shownName(ctx, t, *connection)
 			}
 			approved, reason := r.awaitConfirmation(ctx, payload)
 			if !approved {
@@ -1096,6 +1096,37 @@ type connectionListing struct {
 	EnabledTools []string       `json:"enabled_tools"`
 }
 
+// shownNames is what a person called the connections of a plugin, by connection ID: the names the host says in every list a window
+// reads. The source's name is the plugin's own, and goes only to its backend; a person, and their own AI client, are told what the person
+// called the connection. A plugin the host cannot list says nothing, and the caller keeps the name it has.
+func (r *Relay) shownNames(ctx context.Context, pluginID string) map[string]string {
+	if r.connections == nil {
+		return nil
+	}
+	listed, err := r.connections.ListConnections(invocation.HostContext(ctx), pluginID)
+	if err != nil {
+		return nil
+	}
+	names := make(map[string]string, len(listed))
+	for _, connection := range listed {
+		names[connection.ID] = connection.Name
+	}
+	return names
+}
+
+// shownName is the name a person gave connection, which t works on (a borrowed one is the owner's), or the name it has when they gave
+// none.
+func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.Connection) string {
+	owner := t.PluginID
+	if t.ConnectionOwner != "" {
+		owner = t.ConnectionOwner
+	}
+	if name, named := r.shownNames(ctx, owner)[connection.ID]; named {
+		return name
+	}
+	return connection.Name
+}
+
 func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*mcp.CallToolResult, error) {
 	connections, err := r.connections.ListConnections(ctx, t.PluginID)
 	if err != nil {
@@ -1121,7 +1152,13 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			if borrowErr != nil {
 				return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
 			}
-			connections = append(connections, borrowed...)
+			names := r.shownNames(ctx, owner)
+			for _, connection := range borrowed {
+				if name, named := names[connection.ID]; named {
+					connection.Name = name
+				}
+				connections = append(connections, connection)
+			}
 		}
 	}
 
