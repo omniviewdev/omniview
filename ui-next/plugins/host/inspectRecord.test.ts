@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { askedRecord, LIMITS } from './inspectRecord';
+import { askedRecord } from './inspectRecord';
 
 // What a quick view's record is admitted as (LH4c): every text through the host's text gate and bounded, every count bounded, and a record that fails anywhere refused whole with the reason.
 
@@ -50,18 +50,18 @@ describe('the admission of a quick view record', () => {
   });
 
   it.each([
-    ['title', (text: string) => ({ title: text }), LIMITS.title, 'the title'],
-    ['meta line', (text: string) => ({ title: 'T', meta: text }), LIMITS.title, 'the meta line'],
-    ['notice title', (text: string) => ({ title: 'T', notice: { title: text, message: 'M' } }), LIMITS.title, 'the title of the notice'],
-    ['status label', (text: string) => ({ title: 'T', status: { role: 'healthy', label: text } }), LIMITS.label, 'the label of the status'],
-    ['row label', (text: string) => ({ title: 'T', rows: [{ label: text, value: 'v' }] }), LIMITS.label, 'the label of row 1'],
-    ['primary label', (text: string) => ({ title: 'T', primary: { label: text, onSelect: () => undefined } }), LIMITS.label, 'the label of the primary command'],
-    ['row value', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: text }] }), LIMITS.value, 'the value of row 1'],
-    ['notice message', (text: string) => ({ title: 'T', notice: { message: text } }), LIMITS.value, 'the message of the notice'],
-    ['reason', (text: string) => ({ title: 'T', primary: { label: 'P', onSelect: () => undefined, disabled: text } }), LIMITS.value, 'the reason the primary command is disabled'],
-    ['list item', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: [text] }] }), LIMITS.item, 'an item of row 1'],
-    ['menu id', (text: string) => ({ title: 'T', menu: { id: text, key: 'k' } }), LIMITS.item, 'the id of the menu'],
-    ['menu key', (text: string) => ({ title: 'T', menu: { id: 'm', key: text } }), LIMITS.key, 'the key of the menu'],
+    ['title', (text: string) => ({ title: text }), 120, 'the title'],
+    ['meta line', (text: string) => ({ title: 'T', meta: text }), 120, 'the meta line'],
+    ['notice title', (text: string) => ({ title: 'T', notice: { title: text, message: 'M' } }), 120, 'the title of the notice'],
+    ['status label', (text: string) => ({ title: 'T', status: { role: 'healthy', label: text } }), 40, 'the label of the status'],
+    ['row label', (text: string) => ({ title: 'T', rows: [{ label: text, value: 'v' }] }), 40, 'the label of row 1'],
+    ['primary label', (text: string) => ({ title: 'T', primary: { label: text, onSelect: () => undefined } }), 40, 'the label of the primary command'],
+    ['row value', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: text }] }), 512, 'the value of row 1'],
+    ['notice message', (text: string) => ({ title: 'T', notice: { message: text } }), 512, 'the message of the notice'],
+    ['reason', (text: string) => ({ title: 'T', primary: { label: 'P', onSelect: () => undefined, disabled: text } }), 512, 'the reason the primary command is disabled'],
+    ['list item', (text: string) => ({ title: 'T', rows: [{ label: 'L', value: [text] }] }), 64, 'an item of row 1'],
+    ['menu id', (text: string) => ({ title: 'T', menu: { id: text, key: 'k' } }), 64, 'the id of the menu'],
+    ['menu key', (text: string) => ({ title: 'T', menu: { id: 'm', key: text } }), 256, 'the key of the menu'],
   ])('takes a %s of its bound and refuses one a character longer, by name', (_name, build, limit, what) => {
     expect(askedRecord(build(long(limit)))).toHaveProperty('record');
     expect(refusedFor(build(long(limit + 1)))).toContain(what);

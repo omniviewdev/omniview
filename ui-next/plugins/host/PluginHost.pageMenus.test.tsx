@@ -135,6 +135,9 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   return (
     <div>
       <button type="button" {...menuTrigger(page)}>Page actions</button>
+      <button type="button" onClick={() => {
+        context.inspector?.show({ title: 'Board', menu: { id: page, key: 'board' } });
+      }}>Show quick view</button>
       <button type="button" {...menuTrigger(card, 'a', 'context')}>Card a</button>
       <button type="button" {...menuTrigger(card, 'b', 'context')}>Card b</button>
       <PageHeader title="Board" commands={{ menu: [{ id: 'sort', label: 'Sort board', onSelect: () => undefined }] }}
@@ -854,6 +857,22 @@ it('serves a page read in no connection, the landing, with no connection to veri
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Always item' }));
   await waitFor(() => {
     expect(told(notices())).toEqual([['peer', 'Always item · alpha', 'Always told', 'info']]);
+  });
+});
+
+// The quick view of a custom page (LH4c) has no menu of its own to fill: its More actions is the page's own `useMenu` (`menu: { id, key }`), so the page asks for what contributors offer inside its menu's opening, as it does for a card.
+it('opens the page\'s own menu behind More actions of its quick view, with what contributors offer after its own items, and a chosen one runs as it does in the page', async () => {
+  const { notices } = await mount('landing');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Show quick view' }));
+  await user.click(within(await screen.findByRole('complementary', { name: 'Board' })).getByRole('button', { name: 'More actions' }));
+
+  expect(drawn()).toEqual(['Pin to board', 'Always item', 'Gated item']);
+  const rule = screen.getByRole('separator');
+  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Pin to board', 'Always item']);
+  await user.click(screen.getByRole('menuitem', { name: 'Always item' }));
+  await waitFor(() => {
+    expect(told(notices())).toEqual([['peer', 'Always item · Landing', 'Always told', 'info']]);
   });
 });
 
