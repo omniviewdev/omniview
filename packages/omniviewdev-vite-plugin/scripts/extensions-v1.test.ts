@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -80,6 +80,35 @@ test('a contributor project with no package.json that pins its contract says whi
     return true;
   });
 });
+
+// A file that is there and cannot be used is not "missing": the sentence says the file and what it must hold, as for a missing one, and gives the reason that the file gave (a syntax error with its place, a refusal of the system), so that its author is not told to write what exists.
+for (const [what, spoil] of [
+  ['a trailing comma', (file: string) => write(file, read(file).replace(/}$/, ',}'))],
+  ['a directory in its place', (file: string) => {
+    rmSync(file);
+    mkdirSync(file);
+  }],
+] as const) {
+  test(`a contributor project whose package.json cannot be used (${what}) says the file, what it must hold and the reason the file gave, and not that the file is missing`, async () => {
+    const root = peerProject(base);
+    const file = path.join(root, 'package.json');
+    spoil(file);
+    let reason = '';
+    try {
+      JSON.parse(read(file));
+    } catch (error) {
+      reason = (error as Error).message;
+    }
+
+    assert.notEqual(reason, '', 'the file must give a reason');
+    await assert.rejects(compile(root), (error: Error) => {
+      assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: could not read .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project \\(`));
+      assert.ok(error.message.includes(`(${reason}), which must be valid JSON that lists ${POINTS} in "dependencies" at the exact version that is installed`), `the sentence gives the file's own reason (${reason}): ${error.message}`);
+      assert.doesNotMatch(error.message, /to exist/);
+      return true;
+    });
+  });
+}
 
 test('failed role build leaves old assets intact; successful role and page removal retire stale files', async () => {
   const root = peerProject(base);
