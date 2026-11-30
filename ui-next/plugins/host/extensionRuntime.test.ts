@@ -10,6 +10,8 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogStream', 'listConnections'];
 const PASSED = ['isCancelledError', 'jsonToValue', 'parseAppError', 'valueToJSON'];
+/** The names a contributor's copy never has: the accessor of an owner's native root, and an owner's own saved data (LH2). */
+const WITHHELD = ['extensionRootOf', 'pluginData'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
@@ -45,9 +47,9 @@ describe('the curated entry as a contributor sees it', () => {
     expect(Object.getOwnPropertyDescriptor(tricky, 'pluginID')?.get).toBeTypeOf('function');
   });
 
-  it('holds exactly the entry’s own names, each bound, passed or copied, and withholds the accessor of an owner’s native root', () => {
+  it('holds exactly the entry’s own names, each bound, passed or copied, and withholds the accessor of an owner’s native root and an owner’s own saved data', () => {
     // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v1.test.ts`).
-    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, 'ErrorTypes', 'extensionRootOf'].sort());
+    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, 'ErrorTypes', ...WITHHELD].sort());
     const { copy: seen, runtime } = copy();
     expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, 'ErrorTypes'].sort());
     for (const name of BOUND) {
@@ -59,15 +61,17 @@ describe('the curated entry as a contributor sees it', () => {
     }
   });
 
-  it('leads nowhere from the copy to the entry: no prototype, no accessor of a native root, nothing the entry’s own', () => {
+  it('leads nowhere from the copy to the entry: no prototype, no accessor of a native root or of saved data, nothing the entry’s own', () => {
     const { copy: seen } = copy();
     const ours = Object.getOwnPropertyNames(seen);
     expect(Object.getPrototypeOf(seen)).toBeNull();
-    expect(ours).not.toContain('extensionRootOf');
-    expect('extensionRootOf' in seen).toBe(false);
-    expect(seen.extensionRootOf).toBeUndefined();
-    expect(Reflect.get(seen, 'extensionRootOf')).toBeUndefined();
-    expect({ ...seen }.extensionRootOf).toBeUndefined();
+    for (const name of WITHHELD) {
+      expect(ours, name).not.toContain(name);
+      expect(name in seen, name).toBe(false);
+      expect(seen[name], name).toBeUndefined();
+      expect(Reflect.get(seen, name), name).toBeUndefined();
+      expect({ ...seen }[name], name).toBeUndefined();
+    }
     const unbound = new Set(Object.values(real));
     expect(Object.entries(seen).filter(([, value]) => unbound.has(value)).map(([name]) => name).sort()).toEqual(PASSED.slice().sort());
   });
@@ -78,9 +82,11 @@ describe('the curated entry as a contributor sees it', () => {
     expect(() => {
       seen.useConnections = real.useConnections as never;
     }).toThrow(TypeError);
-    expect(() => {
-      seen.extensionRootOf = real.extensionRootOf as never;
-    }).toThrow(TypeError);
+    for (const name of WITHHELD) {
+      expect(() => {
+        seen[name] = (real as unknown as Record<string, never>)[name]!;
+      }, name).toThrow(TypeError);
+    }
     expect(() => {
       delete seen.useResources;
     }).toThrow(TypeError);

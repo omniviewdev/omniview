@@ -1,4 +1,5 @@
 import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
+import { pluginData, type PluginData } from '@omniviewdev/runtime/ui/v1';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';
@@ -198,6 +199,32 @@ const tasksPage = {
 const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
 
 /**
+ * The lobby's presses, in a key of the owner's own saved data (LH2): the count outlives the page, and a window that shows the lobby follows a press made in another. A name that an entry gains is optional (a host that predates it leaves it out), so the plugin tests for it
+ * before it asks, and a host without `pluginData` shows a lobby with no counter.
+ */
+const presses = typeof pluginData === 'function' ? pluginData({ pluginID: 'fixture-x-owner', key: 'lobby-presses' }) : undefined;
+
+/** A press adds one to what the store holds, and tries again, on what the store has read, when another window pressed first. */
+async function press(store: PluginData): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const held = store.getSnapshot();
+    const next = (typeof held.value === 'number' ? held.value : 0) + 1;
+    if ((await store.swap(held.revision, next)).kind !== 'conflict') return;
+  }
+}
+
+function LobbyPresses({ store }: { readonly store: PluginData }) {
+  const { phase, value } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const count = phase === 'ready' ? String(typeof value === 'number' ? value : 0) : phase === 'loading' ? '…' : 'unavailable';
+  return (
+    <Stack gap={8}>
+      <Notice live="status">{`Presses: ${count}`}</Notice>
+      <Button onClick={() => void press(store)}>Press</Button>
+    </Stack>
+  );
+}
+
+/**
  * The board, a custom page of the owner's, with the two menus a page registers itself: a card's menu is one `useMenu` for the page, and the header's overflow is the kit's, which takes what to add. Both are made INSIDE the menu's opening, as the contract asks: the owner's item and, after a separator,
  * what contributors offer for the thing's facts (`context.extensions.menu`, which answers the owner's items as they are where nothing is offered); the header asks for the contributors' alone (an empty `own`), which it puts after its own. The same body is the board, read in a connection (its
  * sidebar can open a view, so the contributor's tool is offered), and the lobby, read in none (it has no sidebar: only information is offered).
@@ -216,6 +243,7 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
         commands={{ menu: [{ id: 'sort', label: 'Sort board', onSelect: () => undefined }] }}
         extendMenu={{ present: true, items: () => extensions?.menu(HEADER_OUTLET, route.page, []) ?? [] }}
       />
+      {route.page === 'lobby' && presses !== undefined ? <LobbyPresses store={presses} /> : null}
       <CardGrid label="Things on the board" items={THINGS} getKey={(thing) => thing.name} renderCard={(thing) => <ResourceCard title={thing.name} meta={thing.manager} menu={{ id: cardMenu, key: thing.name }} />} />
     </Stack>
   );

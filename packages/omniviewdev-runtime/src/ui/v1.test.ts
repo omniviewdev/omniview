@@ -12,6 +12,7 @@ const VALUES = [
   'listConnections',
   'openLogStream',
   'parseAppError',
+  'pluginData',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
@@ -21,8 +22,8 @@ const VALUES = [
   'valueToJSON',
 ] as const;
 
-// The opaque root, the log stream and the imperative connection list belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
-const ONLY_HERE: readonly string[] = ['extensionRootOf', 'listConnections', 'openLogStream', 'useConnectionMetadata'];
+// The opaque root, the log stream, the imperative connection list and a plugin's own saved data belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
+const ONLY_HERE: readonly string[] = ['extensionRootOf', 'listConnections', 'openLogStream', 'pluginData', 'useConnectionMetadata'];
 
 describe('@omniviewdev/runtime/ui/v1', () => {
   it('exposes exactly the curated owner values', () => {
