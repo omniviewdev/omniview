@@ -285,7 +285,9 @@ adopted. Distributions, bindings, shims, the YAML worker, root-level config
 timestamp files, their publications, and build reuse records stay untouched. A
 target that resolves through a symlink is refused. The result lists the removed paths; `--json` returns
 `{"workspaceID", "phase", "removed", "reinstalled"}`. If the reinstall fails, rerun
-the command; if the lockfile was left unverified, `unlink` and relink instead.
+the command; if the lockfile was left unverified (the link stays `applying`, and `unlink`
+and `reset-modules` both refuse it), run `workspace recover`, which keeps those bytes as a
+receipt and restores the original files, then `unlink`, and relink.
 
 When an `unlink` or `remove` was interrupted by such a refusal (link phase
 `unlinking`), `reset-modules` only deletes the same trees and forgets their

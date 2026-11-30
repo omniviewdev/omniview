@@ -882,6 +882,10 @@ func installComposition(ctx context.Context, w devcontract.ResolvedWorkspace, j 
 	if runErr == nil {
 		// pnpm read each vendored tarball itself: what it recorded must be what the composition checked, whatever happened to the file in between.
 		runErr = devcompose.CheckInstalled(p, current.Original)
+		if runErr != nil && current.OriginalHash != j.Files[lock].AppliedHash {
+			// The lock that pnpm rewrote stays pending: unlink and reset-modules leave unverified bytes alone, and recover is what keeps them.
+			runErr = fmt.Errorf("%w; the lock that pnpm wrote is left as it is and is not adopted: run workspace recover, then workspace unlink, repair the cause and link again", runErr)
+		}
 	}
 	if runErr == nil || current.OriginalHash == j.Files[lock].AppliedHash {
 		j.Files[lock].Applied, j.Files[lock].AppliedHash = current.Original, current.OriginalHash

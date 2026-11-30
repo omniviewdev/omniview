@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -153,6 +154,15 @@ func workspace(w devcontract.ResolvedWorkspace) error {
 }
 func hash(data []byte) string { d := sha256.Sum256(data); return hex.EncodeToString(d[:]) }
 func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]byte, error) {
+	return readInputUpTo(w, s, path, -1)
+}
+
+// errTooLarge is what readInputUpTo says of a file that holds more than its limit.
+var errTooLarge = errors.New("larger than its limit")
+
+// readInputUpTo is readInput for a file of at most limit bytes (of any size when limit is negative), and errTooLarge for a larger one. It reads one byte more
+// than the limit from the file that it opened, so a file that grew since it was looked at is refused, not read whole, and no fingerprint is recorded for it.
+func readInputUpTo(w devcontract.ResolvedWorkspace, s *sourceSet, path string, limit int64) ([]byte, error) {
 	if err := exactPath(path); err != nil {
 		return nil, err
 	}
@@ -160,7 +170,10 @@ func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]by
 		return nil, refusal("source input escapes feature root")
 	}
 	rel, _ := filepath.Rel(w.Root, path)
-	raw, e := os.ReadFile(path)
+	raw, e := readUpTo(path, limit)
+	if errors.Is(e, errTooLarge) {
+		return nil, e
+	}
 	if e != nil && !os.IsNotExist(e) {
 		return nil, refusal("cannot read source input %s", filepath.ToSlash(rel))
 	}
@@ -174,6 +187,23 @@ func readInput(w devcontract.ResolvedWorkspace, s *sourceSet, path string) ([]by
 	}
 	s.hashes[key] = fingerprint
 	return raw, nil
+}
+
+// readUpTo reads a file, or says errTooLarge when it holds more than limit bytes (any when limit is negative).
+func readUpTo(path string, limit int64) ([]byte, error) {
+	if limit < 0 {
+		return os.ReadFile(path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(raw)) > limit {
+		return nil, errTooLarge
+	}
+	return raw, err
 }
 
 // lockDocuments decodes a source lock once: the vendored-tarball pass and the seed read the same documents.

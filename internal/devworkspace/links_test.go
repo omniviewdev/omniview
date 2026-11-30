@@ -579,12 +579,18 @@ func TestCompositionInstallChecksWhatPnpmRecordedForAVendoredTarball(t *testing.
 	record := func(integrity string) string {
 		return "  vend@file:host/vendor/vend.tgz:\n    resolution: {integrity: " + integrity + ", tarball: file:host/vendor/vend.tgz}\n    version: 1.0.0\n"
 	}
-	for _, tc := range []struct{ name, packages, snapshots, want string }{
-		{"the integrity that was checked", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz: {}\n", ""},
-		{"another integrity", record("sha512-swapped"), "{}", "not the"},
-		{"no record of the tarball", "  other@1.0.0: {}\n", "{}", "did not install"},
-		{"a dependency that pnpm linked outside the tree", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz:\n    dependencies: {leak: link:../../tmp/secret}\n", `"leak"`},
-		{"no snapshot of the tarball", record("sha512-checked"), "{}", "no snapshot"},
+	// The importer resolves the dependency to the tarball's record, whose path is the one from the lock's directory; another importer that does so too is not
+	// what was checked.
+	placed := "  host:\n    dependencies:\n      vend: {specifier: 'file:vendor/vend.tgz', version: 'file:host/vendor/vend.tgz'}\n"
+	shared := placed + "  other:\n    dependencies:\n      vend: {specifier: 'file:vendor/vend.tgz', version: 'file:host/vendor/vend.tgz'}\n"
+	for _, tc := range []struct{ name, importers, packages, snapshots, want string }{
+		{"the integrity that was checked", placed, record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz: {}\n", ""},
+		{"another integrity", placed, record("sha512-swapped"), "{}", "not the"},
+		{"no record of the tarball", placed, "  other@1.0.0: {}\n", "{}", "did not install"},
+		{"a dependency that pnpm linked outside the tree", placed, record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz:\n    dependencies: {leak: link:../../tmp/secret}\n", `"leak"`},
+		{"no snapshot of the tarball", placed, record("sha512-checked"), "{}", "no snapshot"},
+		{"an importer that does not resolve the tarball", "  host: {}\n", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz: {}\n", "did not resolve"},
+		{"another importer that resolves the tarball too", shared, record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz: {}\n", `importer "other"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -599,7 +605,7 @@ func TestCompositionInstallChecksWhatPnpmRecordedForAVendoredTarball(t *testing.
 			j.Plan.Composition.Vendored = []devcompose.VendoredTarball{{Importer: "host", Name: "vend", Specifier: "file:vendor/vend.tgz", Tarball: "host/vendor/vend.tgz", Integrity: "sha512-checked", Override: "", Host: false}}
 			run := func(_ context.Context, _ string, _ string, args ...string) ([]byte, error) {
 				if args[0] == "install" {
-					lock := "lockfileVersion: '9.0'\nimporters: {}\npackages:\n" + tc.packages + "snapshots: " + tc.snapshots + "\n"
+					lock := "lockfileVersion: '9.0'\nimporters:\n" + tc.importers + "packages:\n" + tc.packages + "snapshots: " + tc.snapshots + "\n"
 					require.NoError(t, os.WriteFile(filepath.Join(w.Root, "pnpm-lock.yaml"), []byte(lock), 0600))
 				}
 				return nil, nil
@@ -611,9 +617,28 @@ func TestCompositionInstallChecksWhatPnpmRecordedForAVendoredTarball(t *testing.
 				return
 			}
 			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "workspace recover", "the way out of a lock that is left pending is named")
 			require.True(t, j.Files[2].Pending, "a lock that does not match what was checked is not adopted")
 		})
 	}
+}
+
+// A refusal of the lock that was already attested (pnpm wrote the same bytes) leaves nothing pending, so recovery is not what it asks for.
+func TestCompositionInstallRefusalOfTheAttestedLockLeavesNothingPending(t *testing.T) {
+	t.Parallel()
+	w, _ := linkInstallerFixture(t)
+	j := compositionJournalFixture(t, w)
+	tarball := filepath.Join(w.Root, "host/vendor/vend.tgz")
+	require.NoError(t, os.MkdirAll(filepath.Dir(tarball), 0o700))
+	require.NoError(t, os.WriteFile(tarball, []byte("tarball bytes"), 0o600))
+	sum := sha256.Sum256([]byte("tarball bytes"))
+	j.Plan.Composition.SourceHashes["host/vendor/vend.tgz"] = hex.EncodeToString(sum[:])
+	j.Plan.Composition.Vendored = []devcompose.VendoredTarball{{Importer: "host", Name: "vend", Specifier: "file:vendor/vend.tgz", Tarball: "host/vendor/vend.tgz", Integrity: "sha512-checked", Override: "", Host: false}}
+	run := func(context.Context, string, string, ...string) ([]byte, error) { return nil, nil } // pnpm leaves the lock as it is
+	err := installComposition(context.Background(), w.ResolvedWorkspace, j, run)
+	require.ErrorContains(t, err, "did not install")
+	require.NotContains(t, err.Error(), "workspace recover")
+	require.False(t, j.Files[2].Pending)
 }
 
 func TestDeselectedSourceDoesNotBlockUnlinkOrRemoval(t *testing.T) {

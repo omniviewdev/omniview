@@ -359,7 +359,9 @@ func seedLock(w devcontract.ResolvedWorkspace, sources sourceSet, plan *Plan, po
 		if doc["lockfileVersion"] != "9.0" {
 			return nil, nil, refusal("unsupported source lock version in %s", source)
 		}
-		doc = seedDocument(doc, sources.dropped[path], vendorsHost(sources.vendored, relative(plan.Root, filepath.Dir(path))))
+		// A root that vendors a host package locks autoInstallPeers: false for its own install, which the feature does not take over; the lock follows the
+		// feature's value, and the default only where the feature has none (the host's explicit false already is the lock's).
+		doc = seedDocument(doc, sources.dropped[path], vendorsHost(sources.vendored, relative(plan.Root, filepath.Dir(path))) && policy[autoInstallPeers] != false)
 		if err := mergeLockPolicy(main, doc, source); err != nil {
 			return nil, nil, err
 		}

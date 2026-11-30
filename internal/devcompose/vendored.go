@@ -51,9 +51,9 @@ func dependencySections() []string {
 // A vendored path is plain: no segment can mean anything to pnpm but a name ("~" is the home directory in a file: specifier).
 var vendoredSegment = regexp.MustCompile(`^[A-Za-z0-9._@+-]+$`)
 
-// What pnpm fetches from a registry: a version, a range or a tag, or an npm: alias of one. It has no ':' (but the alias's), '/', '\' or leading '.', so pnpm
-// cannot read it as a path, a URL or a git address.
-var registrySpec = regexp.MustCompile(`^(?:npm:(?:@[A-Za-z0-9._~-]+/)?[A-Za-z0-9~][A-Za-z0-9._~-]*@)?(?:[A-Za-z0-9^~<>=*|+ -][A-Za-z0-9._^~<>=*|+ -]*)?$`)
+// What pnpm fetches from a registry: a version, a range or a tag, or an npm: alias of one (a version is optional in an alias: "npm:lodash" is the latest, found
+// with the real pnpm 12.14.0). It has no ':' (but the alias's), '/', '\' or leading '.', so pnpm cannot read it as a path, a URL or a git address.
+var registrySpec = regexp.MustCompile(`^(?:npm:(?:@[A-Za-z0-9._~-]+/)?[A-Za-z0-9~][A-Za-z0-9._~-]*(?:@|$))?(?:[A-Za-z0-9^~<>=*|+ -][A-Za-z0-9._^~<>=*|+ -]*)?$`)
 
 // A GitHub shorthand ("user/repo", "user/repo#branch"): pnpm clones it, and reads a specifier with a separator that is not one as a path.
 var gitShorthand = regexp.MustCompile(`^[^:@%/\s.\\-][^:@%/\s\\]*/[^:@\s/%\\]+(?:#.*)?$`)
@@ -468,19 +468,19 @@ func vendoredOfLock(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, l
 		if filepath.IsAbs(key) || !within(filepath.Dir(lockPath), dir) || !selected || nearest[dir] != lockPath {
 			continue
 		}
-		inImporter, importerErr := vendoredOfImporter(w, s, plan, doc, dir, mapping(importers[key]), manifest)
+		inImporter, importerErr := vendoredOfImporter(w, s, plan, doc, filepath.Dir(lockPath), dir, mapping(importers[key]), manifest)
 		if importerErr != nil {
 			return nil, importerErr
 		}
 		found = append(found, inImporter...)
 	}
 	if len(found) != 0 {
-		s.dropped[lockPath] = vendoredRecords(doc, found)
+		s.dropped[lockPath] = vendoredRecords(doc, found, filepath.Dir(lockPath), plan.Root)
 	}
 	return found, nil
 }
 
-func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, doc map[string]any, dir string, importer, manifest map[string]any) ([]VendoredTarball, error) {
+func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, doc map[string]any, lockDir, dir string, importer, manifest map[string]any) ([]VendoredTarball, error) {
 	var found []VendoredTarball
 	for _, section := range dependencySections() {
 		dependencies := mapping(importer[section])
@@ -490,7 +490,7 @@ func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Pla
 			if version, _ := entry["version"].(string); !strings.HasPrefix(version, fileProtocol) || declaredSpecifier(manifest, name) == "" {
 				continue
 			}
-			v, tarballErr := vendoredTarball(w, s, plan, doc, dir, name, entry, manifest)
+			v, tarballErr := vendoredTarball(w, s, plan, doc, lockDir, dir, name, entry, manifest)
 			if tarballErr != nil {
 				return nil, tarballErr
 			}
@@ -500,14 +500,14 @@ func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Pla
 	return found, nil
 }
 
-// vendoredRecords lists the keys of the lock's packages and snapshots that belong to the tarballs: "name@file:path" and its peer-suffixed forms.
-func vendoredRecords(doc map[string]any, found []VendoredTarball) map[string]bool {
+// vendoredRecords lists the keys of the lock's packages and snapshots that belong to the tarballs: "name@file:path" and its peer-suffixed forms, where the path is
+// the tarball's from the directory of the lock (the lock's directory is not the importer's for a member of its workspace).
+func vendoredRecords(doc map[string]any, found []VendoredTarball, lockDir, root string) map[string]bool {
 	keys := map[string]bool{}
 	for _, section := range []string{lockPackages, lockSnapshots} {
 		for key := range mapping(doc[section]) {
 			for _, v := range found {
-				specifier := v.Name + "@" + v.Specifier
-				if isRecordOf(key, specifier) {
+				if isRecordOf(key, v.Name+"@"+fileProtocol+relative(lockDir, filepath.Join(root, v.Tarball))) {
 					keys[key] = true
 				}
 			}
@@ -522,7 +522,8 @@ func isRecordOf(key, base string) bool {
 }
 
 // seedDocument is a source lock as the seed takes it over: without the records of the tarballs that its importers vendor (the aggregate installs
-// them from their own files), and, for a root that vendors a host package, with the default for autoInstallPeers (settledByVendoring).
+// them from their own files), and, for a root that vendors a host package where the feature does not set autoInstallPeers false itself, with the
+// default for it (settledByVendoring).
 func seedDocument(doc map[string]any, dropped map[string]bool, settled bool) map[string]any {
 	settings := mapping(doc[lockSettings])
 	reopened := settled && settings[autoInstallPeers] == false
@@ -563,12 +564,16 @@ func declaredSpecifier(manifest map[string]any, name string) string {
 	return ""
 }
 
-// vendoredTarball checks one importer dependency whose lock pins a file: version and that package.json declares.
-func vendoredTarball(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, doc map[string]any, dir, name string, entry, manifest map[string]any) (*VendoredTarball, error) {
+// vendoredTarball checks one importer dependency whose lock pins a file: version and that package.json declares. The lock spells the dependency twice: the
+// specifier as package.json does, from the importer's directory, and the version, which is the key of the package's record, from the directory of the lock. They
+// are one path for the importer at the lock's root and two for a member of its workspace ("file:vendor/x.tgz" and "file:widgets/a/vendor/x.tgz": found with the
+// real pnpm 12.14.0), so the tarball is taken from the specifier, and the version must be that same file seen from the lock's directory.
+func vendoredTarball(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, doc map[string]any, lockDir, dir, name string, entry, manifest map[string]any) (*VendoredTarball, error) {
 	declared := declaredSpecifier(manifest, name)
 	source := relative(w.Root, filepath.Join(dir, manifestFile))
+	specifier, _ := entry["specifier"].(string)
 	version, _ := entry["version"].(string)
-	specifier, _, _ := strings.Cut(version, "(")
+	record, _, _ := strings.Cut(version, "(")
 	unusable := func(why string) error {
 		return refusal("vendored tarball %q of %q in %q %s; a vendored tarball must be a regular file inside the importer's own directory (no symlink, no '..', no absolute path), "+
 			"be the plain archive that npm pack and pnpm pack write (ustar, regular files and directories only: re-pack it if it is anything else), name its package, "+
@@ -578,10 +583,10 @@ func vendoredTarball(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, 
 	if !plain {
 		return nil, unusable("is not a plain relative path to a .tgz file")
 	}
-	if locked, _ := entry["specifier"].(string); !sameTarball(locked, specifier) {
-		return nil, unusable("is not the specifier its lock records for the dependency")
-	}
 	file := filepath.Join(dir, filepath.FromSlash(rel))
+	if !sameTarball(record, fileProtocol+relative(lockDir, file)) {
+		return nil, unusable(fmt.Sprintf("is not the specifier its lock records for the dependency (its version is %q)", record))
+	}
 	raw, readErr := readTarball(w, s, file, unusable)
 	if readErr != nil {
 		return nil, readErr
@@ -594,7 +599,7 @@ func vendoredTarball(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, 
 		return nil, unusable(fmt.Sprintf("is not an npm tarball of %q (its package.json names %q)", name, got))
 	}
 	integrity := lockIntegrity(raw)
-	if why = lockMismatch(doc, name, specifier, integrity); why != "" {
+	if why = lockMismatch(doc, name, record, integrity); why != "" {
 		return nil, unusable(why)
 	}
 	v := VendoredTarball{Importer: relative(plan.Root, dir), Name: name, Specifier: specifier, Tarball: relative(plan.Root, file), Integrity: integrity, Override: "", Host: false}
@@ -610,7 +615,8 @@ func vendoredTarball(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, 
 }
 
 // readTarball reads a tarball as an input of the composition, with the guards that every read of it has: a regular file with no symlink in or above
-// it, of a bounded size, outside repository metadata and output. unusable words what is wrong with the file.
+// it, outside repository metadata and output, and of a bounded size, which is judged on the bytes that are read (a file may grow after it was looked at).
+// unusable words what is wrong with the file.
 func readTarball(w devcontract.ResolvedWorkspace, s *sourceSet, file string, unusable func(string) error) ([]byte, error) {
 	info, statErr := os.Lstat(file)
 	switch {
@@ -620,13 +626,15 @@ func readTarball(w devcontract.ResolvedWorkspace, s *sourceSet, file string, unu
 		return nil, unusable("is a symlink or lies behind one")
 	case !info.Mode().IsRegular():
 		return nil, unusable("is not a regular file")
-	case info.Size() > maxVendoredBytes:
-		return nil, unusable("is larger than a vendored tarball may be")
 	}
 	if _, repoErr := repository(w, file); repoErr != nil {
 		return nil, unusable("lies in repository metadata or in an output directory (.git, .local, node_modules)")
 	}
-	return readInput(w, s, file)
+	raw, readErr := readInputUpTo(w, s, file, maxVendoredBytes)
+	if errors.Is(readErr, errTooLarge) {
+		return nil, unusable("is larger than a vendored tarball may be")
+	}
+	return raw, readErr
 }
 
 // lockIntegrity is the sha512 of a file as a lock spells it.
@@ -790,8 +798,9 @@ func dropHostPairs(overrides map[string]any, targets map[string]string) {
 
 // CheckInstalled compares what pnpm wrote in the aggregate lock with what the composition checked. pnpm reads each vendored tarball again, so a file
 // that changed after it was checked shows as a record with another integrity (or none); a host package's tarball must have no record at all, because
-// the workspace's own package is what the importer links. What pnpm resolved for a tarball that it installed as it is must be a registry package, a
-// package the workspace builds or another vendored tarball (checkResolved): that does not depend on how the archive was read.
+// the workspace's own package is what the importer links. The importer that the plan assigns a tarball to must resolve it, and no other importer may
+// (checkPlaced). What pnpm resolved for a tarball that it installed as it is must be a registry package, a package the workspace builds or another
+// vendored tarball (checkResolved): that does not depend on how the archive was read.
 func CheckInstalled(p Plan, lock []byte) error {
 	docs, decodeErr := decodeDocuments(lock)
 	if decodeErr != nil || len(docs) == 0 {
@@ -811,7 +820,46 @@ func CheckInstalled(p Plan, lock []byte) error {
 			return refusal("pnpm installed the vendored tarball %q of %q with the integrity %q, not the %q that was checked", v.Tarball, v.Name, integrity, v.Integrity)
 		}
 	}
+	if placedErr := checkPlaced(p, doc); placedErr != nil {
+		return placedErr
+	}
 	return checkResolved(p, doc)
+}
+
+// checkPlaced confirms where pnpm put each tarball it installed as it is. A package record says what was installed, not for whom: the importer that the plan
+// assigns the tarball to must resolve its dependency to that record, and no other importer may, or the tarball would reach a workspace that the rules did not
+// vet it for (an override is the whole feature's) and the importer that was vetted could be running something else.
+func checkPlaced(p Plan, doc map[string]any) error {
+	importers := mapping(doc["importers"])
+	for _, v := range p.Vendored {
+		if v.Host {
+			continue
+		}
+		record := fileProtocol + v.Tarball
+		if !resolvesTo(mapping(importers[v.Importer]), record, v.Name) {
+			return refusal("pnpm did not resolve %q for the importer %q to the vendored tarball %q that was checked; the install is not adopted", v.Name, v.Importer, v.Tarball)
+		}
+		for _, key := range sortedKeys(importers) {
+			if key != v.Importer && resolvesTo(mapping(importers[key]), record, "") {
+				return refusal("pnpm resolved a dependency of the importer %q to the vendored tarball %q of the importer %q; the install is not adopted", key, v.Tarball, v.Importer)
+			}
+		}
+	}
+	return nil
+}
+
+// resolvesTo is whether a dependency of the importer (the one named, or any when name is empty) resolved to the package record at record, in any section.
+func resolvesTo(importer map[string]any, record, name string) bool {
+	for _, section := range dependencySections() {
+		dependencies := mapping(importer[section])
+		for _, dependency := range sortedKeys(dependencies) {
+			version, _ := mapping(dependencies[dependency])["version"].(string)
+			if resolved, _, _ := strings.Cut(version, "("); resolved == record && (name == "" || dependency == name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkResolved reads what pnpm resolved for the tarballs it installed as they are. What they ask for that is no registry package, no package the workspace

@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -416,13 +417,13 @@ func TestCheckInputsReadsATarballWithTheGuardsOfTheFirstRead(t *testing.T) {
 	}{
 		{"a symlink to the same bytes", "symlink or lies behind one", func(t *testing.T, file string) {
 			must(t, os.Rename(file, file+".real"))
-			must(t, os.Symlink(file+".real", file))
+			symlink(t, file+".real", file)
 		}},
 		{"a directory", "not a regular file", func(t *testing.T, file string) {
 			must(t, os.Remove(file))
 			must(t, os.Mkdir(file, 0o700))
 		}},
-		{"a file of more than the largest size", "larger", func(t *testing.T, file string) { must(t, os.Truncate(file, maxVendoredBytes+1)) }},
+		{"a file of more than the largest size", "is larger than a vendored tarball may be", func(t *testing.T, file string) { must(t, os.Truncate(file, maxVendoredBytes+1)) }},
 		{"a file that is gone", "is missing", func(t *testing.T, file string) { must(t, os.Remove(file)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -453,16 +454,16 @@ func TestVendoredTarballFileRefusals(t *testing.T) {
 		{"a symlink to a tarball inside the importer", "symlink or lies behind one", func(t *testing.T, w devcontract.ResolvedWorkspace) {
 			target := filepath.Join(w.Root, "plugin-a/ui/vendor/real.tgz")
 			must(t, os.Rename(filepath.Join(w.Root, runtimeFile), target))
-			must(t, os.Symlink(target, filepath.Join(w.Root, runtimeFile)))
+			symlink(t, target, filepath.Join(w.Root, runtimeFile))
 		}},
 		{"a symlink to a tarball outside the tree", "symlink or lies behind one", func(t *testing.T, w devcontract.ResolvedWorkspace) {
 			must(t, os.WriteFile(filepath.Join(outside, "runtime.tgz"), npmTarball(t, runtimeName), 0o600))
 			must(t, os.Remove(filepath.Join(w.Root, runtimeFile)))
-			must(t, os.Symlink(filepath.Join(outside, "runtime.tgz"), filepath.Join(w.Root, runtimeFile)))
+			symlink(t, filepath.Join(outside, "runtime.tgz"), filepath.Join(w.Root, runtimeFile))
 		}},
 		{"a vendor directory that is a symlink out of the tree", "symlink or lies behind one", func(t *testing.T, w devcontract.ResolvedWorkspace) {
 			must(t, os.Rename(filepath.Join(w.Root, "plugin-a/ui/vendor"), filepath.Join(outside, "vendor")))
-			must(t, os.Symlink(filepath.Join(outside, "vendor"), filepath.Join(w.Root, "plugin-a/ui/vendor")))
+			symlink(t, filepath.Join(outside, "vendor"), filepath.Join(w.Root, "plugin-a/ui/vendor"))
 		}},
 		{"a path with ..", "plain relative path", spelled("file:vendor/../vendor/runtime-1.0.0.tgz")},
 		{"a tarball beside the importer, outside it", "plain relative path", func(t *testing.T, w devcontract.ResolvedWorkspace) {
@@ -492,7 +493,7 @@ func TestVendoredTarballFileRefusals(t *testing.T) {
 			must(t, file.Truncate(maxVendoredBytes))
 			must(t, file.Close())
 		}},
-		{"a file one byte over the largest size is not read", "larger", func(t *testing.T, w devcontract.ResolvedWorkspace) {
+		{"a file one byte over the largest size is not read", "is larger than a vendored tarball may be", func(t *testing.T, w devcontract.ResolvedWorkspace) {
 			must(t, os.Truncate(filepath.Join(w.Root, runtimeFile), maxVendoredBytes+1))
 		}},
 	})
@@ -700,6 +701,7 @@ func TestVendoredTarballManifestDependenciesMustComeFromARegistry(t *testing.T) 
 	refused := []string{
 		"link:/tmp/secret", "file:/tmp/secret", "link:../outside", "file:../outside", "workspace:*", "catalog:", "git+https://example.test/x.git", "github:user/repo",
 		"https://example.test/x.tgz", "./local", "../outside", "/tmp/secret", "~/secret", `C:\secret`, "user/repo", ".hidden",
+		"npm:", "npm:lodash/x", "npm:@scope", "npm:./x", "npm:lodash:x",
 	}
 	for _, section := range []string{"dependencies", "optionalDependencies", "peerDependencies"} {
 		for _, spec := range refused {
@@ -718,7 +720,7 @@ func TestVendoredTarballManifestDependenciesMustComeFromARegistry(t *testing.T) 
 }
 
 func TestVendoredTarballManifestDependenciesMayBeRegistrySpecs(t *testing.T) {
-	for _, spec := range []string{"^1.2.3", "~1.2", "1.x", "*", "", "latest", "next_1", ">=1.0.0 <2.0.0 || ^3", "1.2.3 - 2.3.4", "1.0.0-beta.1+build.5", "npm:@scope/name@^1.0.0", "npm:alias@1.0.0"} {
+	for _, spec := range []string{"^1.2.3", "~1.2", "1.x", "*", "", "latest", "next_1", ">=1.0.0 <2.0.0 || ^3", "1.2.3 - 2.3.4", "1.0.0-beta.1+build.5", "npm:@scope/name@^1.0.0", "npm:alias@1.0.0", "npm:lodash", "npm:@scope/name"} {
 		t.Run(spec, func(t *testing.T) {
 			manifest := `{"name":"@test/runtime","dependencies":{"a":"` + spec + `"},"optionalDependencies":{"b":"` + spec + `"},"peerDependencies":{"c":"` + spec + `"}}`
 			if name, why := scanTarball(withManifest(t, manifest)); name != runtimeName || why != "" {
@@ -774,11 +776,37 @@ func TestArchivesThatPnpmReadsDifferentlyAreRefusedBeforeAndAfterTheInstall(t *t
 	}
 }
 
-// installed is the aggregate lock that pnpm writes for the plan's tarballs: a record for each one it installs as it is, with the integrity that was checked, and
-// a snapshot with the body the test gives (none when it is empty); packages and snapshots are other records, as lines of those sections.
+// installed is the aggregate lock that pnpm writes for the plan's tarballs: each importer resolves the non-host tarballs it vendors to a record with the
+// integrity that was checked, and a snapshot with the body the test gives (none when it is empty); packages and snapshots are other records, as lines of
+// those sections.
 func installed(p Plan, snapshot, packages, snapshots string) []byte {
+	return installedBy(p, placements(p), snapshot, packages, snapshots)
+}
+
+// placements is the importers section of that lock: the dependency of each importer on its tarball, as pnpm writes it (the version is the record's path).
+func placements(p Plan) string {
+	byImporter := map[string]string{}
+	for _, v := range p.Vendored {
+		if !v.Host {
+			byImporter[v.Importer] += fmt.Sprintf("      '%s':\n        specifier: %s\n        version: file:%s\n", v.Name, v.Specifier, v.Tarball)
+		}
+	}
+	var importers strings.Builder
+	for _, key := range sortedKeys(byImporter) {
+		importers.WriteString("  " + key + ":\n    dependencies:\n" + byImporter[key])
+	}
+	return importers.String()
+}
+
+// installedBy is installed with the importers section that the test gives, as lines of it (none when it is empty).
+func installedBy(p Plan, importers, snapshot, packages, snapshots string) []byte {
 	var lock strings.Builder
-	lock.WriteString("lockfileVersion: '9.0'\nimporters: {}\npackages:\n" + packages)
+	if importers == "" {
+		importers = " {}\n"
+	} else {
+		importers = "\n" + importers
+	}
+	lock.WriteString("lockfileVersion: '9.0'\nimporters:" + importers + "packages:\n" + packages)
 	for _, v := range p.Vendored {
 		if !v.Host {
 			fmt.Fprintf(&lock, "  '%s@file:%s':\n    resolution: {integrity: %s, tarball: file:%s}\n    version: 1.0.0\n", v.Name, v.Tarball, v.Integrity, v.Tarball)
@@ -833,6 +861,45 @@ func TestCheckInstalledReadsWhatPnpmResolvedForATarball(t *testing.T) {
 	}
 }
 
+// A record says what pnpm installed, not for which importer: the importer that the plan assigns a tarball to must resolve its dependency to the record, and
+// no other importer may, or the tarball would reach a workspace that nothing vetted it for.
+func TestCheckInstalledReadsWhichImportersResolvedATarball(t *testing.T) {
+	const tarball = "p/ui/vendor/points-1.0.0.tgz"
+	plan := Plan{Root: "/r", Targets: map[string]string{}, Vendored: []VendoredTarball{
+		{Importer: "p/ui", Name: pointsName, Specifier: pointsSpec, Tarball: tarball, Integrity: "sha512-points", Override: "", Host: false},
+	}}
+	entry := func(name, version string) string {
+		return "      '" + name + "': {specifier: " + pointsSpec + ", version: '" + version + "'}\n"
+	}
+	importer := func(key, section string, entries ...string) string {
+		return "  " + key + ":\n    " + section + ":\n" + strings.Join(entries, "")
+	}
+	resolved := entry(pointsName, "file:"+tarball)
+	planned := importer("p/ui", "dependencies", resolved)
+	for _, tc := range []struct{ name, importers, want string }{
+		{"the planned importer resolves it", planned, ""},
+		{"with the peers that pnpm suffixes", importer("p/ui", "dependencies", entry(pointsName, "file:"+tarball+"(react@19.0.0)")), ""},
+		{"as an optional dependency", importer("p/ui", "optionalDependencies", resolved), ""},
+		{"another importer resolves another tarball", planned + importer("q/ui", "dependencies", entry(pointsName, "file:q/ui/vendor/points-1.0.0.tgz")), ""},
+		{"no importer at all", "", `did not resolve "@test/points" for the importer "p/ui"`},
+		{"the planned importer resolves a registry version", importer("p/ui", "dependencies", entry(pointsName, "1.0.0")), "did not resolve"},
+		{"the planned importer resolves it under another name", importer("p/ui", "dependencies", entry("other", "file:"+tarball)), "did not resolve"},
+		{"only another importer resolves it", importer("q/ui", "dependencies", resolved), "did not resolve"},
+		{"another importer resolves it too", planned + importer("q/ui", "dependencies", resolved), `dependency of the importer "q/ui"`},
+		{"another importer resolves it as a development dependency under another name, with peers",
+			planned + importer("q/ui", "devDependencies", entry("other", "file:"+tarball+"(react@19.0.0)")), `dependency of the importer "q/ui"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckInstalled(plan, installedBy(plan, tc.importers, "{}", "", ""))
+			if tc.want == "" {
+				must(t, err)
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("not refused for %q: %v", tc.want, err)
+			}
+		})
+	}
+}
+
 // pnpm reads each vendored tarball again when it installs. What it recorded in the lock must be what was checked: a file swapped in between, or an
 // override that sent the package to the registry, shows as another integrity or no record.
 func TestCheckInstalledComparesTheLockWithWhatWasChecked(t *testing.T) {
@@ -844,7 +911,8 @@ func TestCheckInstalledComparesTheLockWithWhatWasChecked(t *testing.T) {
 		return "  '" + name + "@file:" + tarball + "':\n    resolution: {integrity: " + integrity + ", tarball: file:" + tarball + "}\n    version: 1.0.0\n"
 	}
 	lock := func(records ...string) []byte {
-		return []byte("---\nlockfileVersion: '9.0'\nimporters: {}\n---\nlockfileVersion: '9.0'\nimporters: {}\npackages:\n" + strings.Join(records, "") +
+		return []byte("---\nlockfileVersion: '9.0'\nimporters: {}\n---\nlockfileVersion: '9.0'\nimporters:\n  p/ui:\n    dependencies:\n      '" + pointsName +
+			"':\n        specifier: " + pointsSpec + "\n        version: file:p/ui/vendor/points-1.0.0.tgz\npackages:\n" + strings.Join(records, "") +
 			"snapshots:\n  '" + pointsName + "@file:p/ui/vendor/points-1.0.0.tgz': {}\n")
 	}
 	points := record(pointsName, "p/ui/vendor/points-1.0.0.tgz", "sha512-checked")
@@ -947,7 +1015,7 @@ func TestRefusalsQuoteWhatThePluginWrote(t *testing.T) {
 	dependency, err := json.Marshal(map[string]any{"name": runtimeName, "dependencies": map[string]string{"leak" + escape: "link:/tmp" + escape}})
 	must(t, err)
 	refusesAll(t, []refusalCase{
-		{"a vendored path", "plain relative path", func(t *testing.T, w devcontract.ResolvedWorkspace) {
+		{"a vendored path", "specifier its lock records", func(t *testing.T, w devcontract.ResolvedWorkspace) {
 			// The escapes are written the way each file reads them, so that they reach the refusal as control characters.
 			replaceIn(t, w, pluginLock, "version: "+runtimeSpec+"\n", `version: "file:vendor/\x1b[2Jx.tgz"`+"\n")
 		}},
@@ -1175,5 +1243,140 @@ func TestVendoredTarballIsCheckedAgainstTheLockOfTheWorkspaceThatOwnsTheImporter
 	}
 	if !found {
 		t.Fatalf("the nested workspace's own lock was not the one that vouched for its tarball: %+v", p.Vendored)
+	}
+}
+
+// memberVendoring is the plugin when two members of its workspace vendor a tarball each, with the lock as pnpm 12.14.0 writes it: the specifier is the one of
+// the member's package.json, from the member's directory, and the version, which is the key of the record, is the path from the directory of the lock.
+func memberVendoring(t *testing.T) (devcontract.ResolvedWorkspace, []Root, map[string]string) {
+	t.Helper()
+	w, roots, targets := vendoring(t)
+	runtime, points := npmTarball(t, runtimeName), npmTarball(t, pointsName)
+	put(t, w.Root, "plugin-a/ui/widgets/a/vendor/runtime-1.0.0.tgz", string(runtime))
+	put(t, w.Root, "plugin-a/ui/widgets/a/package.json", `{"name":"widget-a","private":true,"dependencies":{"@test/runtime":"`+runtimeSpec+`"}}`)
+	put(t, w.Root, "plugin-a/ui/widgets/b/vendor/points-1.0.0.tgz", string(points))
+	put(t, w.Root, "plugin-a/ui/widgets/b/package.json", `{"name":"widget-b","private":true,"dependencies":{"@test/points":"`+pointsSpec+`"}}`)
+	put(t, w.Root, pluginJSON, `{"name":"plugin-ui","private":true}`)
+	put(t, w.Root, pluginYAML, "packages: ['widgets/*']\nstrictPeerDependencies: true\n")
+	put(t, w.Root, pluginLock, `lockfileVersion: '9.0'
+importers:
+  .: {}
+  widgets/a:
+    dependencies:
+      '@test/runtime':
+        specifier: `+runtimeSpec+`
+        version: file:widgets/a/vendor/runtime-1.0.0.tgz
+  widgets/b:
+    dependencies:
+      '@test/points':
+        specifier: `+pointsSpec+`
+        version: file:widgets/b/vendor/points-1.0.0.tgz
+packages:
+  '@test/points@file:widgets/b/vendor/points-1.0.0.tgz':
+    resolution: {integrity: `+integrityOf(points)+`, tarball: file:widgets/b/vendor/points-1.0.0.tgz}
+    version: 1.0.0
+  '@test/runtime@file:widgets/a/vendor/runtime-1.0.0.tgz':
+    resolution: {integrity: `+integrityOf(runtime)+`, tarball: file:widgets/a/vendor/runtime-1.0.0.tgz}
+    version: 1.0.0
+snapshots:
+  '@test/points@file:widgets/b/vendor/points-1.0.0.tgz': {}
+  '@test/runtime@file:widgets/a/vendor/runtime-1.0.0.tgz': {}
+`)
+	return w, roots, targets
+}
+
+func TestVendoredTarballOfAWorkspaceMemberIsFoundFromTheDirectoryOfItsLock(t *testing.T) {
+	w, roots, targets := memberVendoring(t)
+	p, err := New(w, roots, targets)
+	must(t, err)
+	runtime, points := vendoredNamed(p, runtimeName), vendoredNamed(p, pointsName)
+	if runtime.Importer != "plugin-a/ui/widgets/a" || runtime.Specifier != runtimeSpec || runtime.Tarball != "plugin-a/ui/widgets/a/vendor/runtime-1.0.0.tgz" || !runtime.Host ||
+		points.Importer != "plugin-a/ui/widgets/b" || points.Specifier != pointsSpec || points.Tarball != "plugin-a/ui/widgets/b/vendor/points-1.0.0.tgz" || points.Host || points.Override != "" {
+		t.Fatalf("the tarballs of the members were not found where their lock puts them: %+v", p.Vendored)
+	}
+	docs, err := decodeDocuments(generated(t, p, "pnpm-lock.yaml"))
+	must(t, err)
+	lock := docs[len(docs)-1]
+	for _, section := range []string{"packages", "snapshots"} {
+		for key := range mapping(lock[section]) {
+			if strings.Contains(key, "@test/") {
+				t.Fatalf("lock record %s of a member's vendored tarball was taken over", key)
+			}
+		}
+	}
+	dependencies := func(importer string) map[string]any {
+		return mapping(mapping(mapping(lock["importers"])[importer])["dependencies"])
+	}
+	if linked := mapping(dependencies("plugin-a/ui/widgets/a")[runtimeName]); linked["version"] != "link:../../../../omniview/packages/runtime" || linked["specifier"] != "workspace:*" {
+		t.Fatalf("the member does not link the workspace's package: %+v", linked)
+	}
+	if _, kept := dependencies("plugin-a/ui/widgets/b")[pointsName]; kept {
+		t.Fatal("a lock entry of a tarball that is installed as it is was taken over")
+	}
+	for _, name := range []string{"pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json"} {
+		if fileSpecifier.Match(generated(t, p, name)) {
+			t.Fatalf("a file: path reached the generated %s", name)
+		}
+	}
+	must(t, CheckInstalled(p, installed(p, "{}", "", "")))
+}
+
+// The tarball is the one that the member's specifier names; the version of the lock is that same file seen from the lock's directory, and nothing else.
+func TestVendoredTarballOfAMemberMustBeWhereItsLockRecordsIt(t *testing.T) {
+	for _, tc := range []struct{ name, version string }{
+		{"the version from the member's directory, as the specifier is", pointsSpec},
+		{"the version of another member's file", "file:widgets/a/vendor/runtime-1.0.0.tgz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, roots, targets := memberVendoring(t)
+			replaceIn(t, w, pluginLock, "version: file:widgets/b/vendor/points-1.0.0.tgz", "version: "+tc.version)
+			if _, err := New(w, roots, targets); err == nil || !strings.Contains(err.Error(), "specifier its lock records") {
+				t.Fatalf("a version that is not the member's own file was accepted: %v", err)
+			}
+		})
+	}
+}
+
+// A root that vendors a host package locks autoInstallPeers: false for its own install, and the feature takes the default for it. Where the host sets it
+// false itself, that is the feature's value, the same as the root's: the seed keeps the false, and the locks agree.
+func TestPeerSettingOfARootThatVendorsAHostPackageAgreesWithAHostThatSetsItFalse(t *testing.T) {
+	w, roots, targets := vendoring(t)
+	put(t, w.Root, pluginYAML, pointsPolicy+peerSettings)
+	replaceIn(t, w, pluginLock, "importers:", "settings: {autoInstallPeers: false, excludeLinksFromLockfile: false}\nimporters:")
+	replaceIn(t, w, "omniview/pnpm-workspace.yaml", "strictPeerDependencies: true\n", "strictPeerDependencies: true\nautoInstallPeers: false\n")
+	replaceIn(t, w, "omniview/pnpm-lock.yaml", "settings: {autoInstallPeers: true", "settings: {autoInstallPeers: false")
+	p, err := New(w, roots, targets)
+	if err != nil {
+		t.Fatalf("a root's false was made to conflict with the host's false: %v", err)
+	}
+	docs, err := decodeDocuments(generated(t, p, "pnpm-lock.yaml"))
+	must(t, err)
+	if settings := mapping(docs[len(docs)-1]["settings"]); settings["autoInstallPeers"] != false {
+		t.Fatalf("the feature's lock does not keep the host's setting: %+v", settings)
+	}
+	if policy := policyAfter(t, w, roots, targets); policy[autoInstallPeers] != false {
+		t.Fatalf("the host's setting is not the feature's: %+v", policy)
+	}
+}
+
+// A tarball is read from the file that was opened, up to its limit and one byte more: a file that grew since it was looked at is refused, not read whole, and
+// no fingerprint is kept for it.
+func TestReadInputUpToRefusesAFileThatGrewPastItsLimit(t *testing.T) {
+	w, _ := fixture(t)
+	put(t, w.Root, "plugin-a/ui/exact.bin", "0123456789")
+	put(t, w.Root, "plugin-a/ui/grown.bin", "0123456789A")
+	sources := sourceSet{hashes: map[string]string{}}
+	raw, err := readInputUpTo(w, &sources, filepath.Join(w.Root, "plugin-a/ui/exact.bin"), 10)
+	if err != nil || string(raw) != "0123456789" || sources.hashes["plugin-a/ui/exact.bin"] != hash(raw) {
+		t.Fatalf("a file of exactly the limit was not read: %q %v", raw, err)
+	}
+	if _, err = readInputUpTo(w, &sources, filepath.Join(w.Root, "plugin-a/ui/grown.bin"), 10); !errors.Is(err, errTooLarge) {
+		t.Fatalf("a file of one byte over the limit was read: %v", err)
+	}
+	if _, kept := sources.hashes["plugin-a/ui/grown.bin"]; kept {
+		t.Fatal("a fingerprint was kept for a file that was refused")
+	}
+	if raw, err = readInputUpTo(w, &sources, filepath.Join(w.Root, "plugin-a/ui/grown.bin"), -1); err != nil || len(raw) != 11 {
+		t.Fatalf("a read without a limit was bounded: %q %v", raw, err)
 	}
 }
