@@ -281,6 +281,22 @@ func mergeSeedRecords(dst map[string]any, src any, section, source string, owner
 	return nil
 }
 
+// nearestLocks maps each selected package to the lock of the workspace that owns it. Declaration ownership is independent of whether its lock
+// exists: a missing nested owner's lock must not reactivate an enclosing leftover importer.
+func nearestLocks(plan *Plan, sources sourceSet) map[string]string {
+	nearest := map[string]string{}
+	for _, pkg := range plan.Packages {
+		owner := ownerOf(sources, pkg.Path)
+		for _, path := range sources.locks {
+			if filepath.Dir(path) == owner {
+				nearest[pkg.Path] = path
+				break
+			}
+		}
+	}
+	return nearest
+}
+
 func seedLock(w devcontract.ResolvedWorkspace, sources sourceSet, plan *Plan, policy map[string]any, sourcePatches map[string]map[string]string) ([]map[string]any, map[string]string, error) {
 	emptyDocument := func() map[string]any {
 		return map[string]any{
@@ -317,35 +333,13 @@ func seedLock(w devcontract.ResolvedWorkspace, sources sourceSet, plan *Plan, po
 		}
 		return relative(w.Root, left) < relative(w.Root, right)
 	})
-	// Declaration ownership is independent of whether its lock exists. A missing
-	// nested owner's lock must not reactivate an enclosing leftover importer.
-	nearest := map[string]string{}
-	for _, pkg := range plan.Packages {
-		owner := workspaceOwner(pkg.Path, sources.configs)
-		if owner == "" {
-			for _, root := range sources.roots {
-				if within(root.Path, pkg.Path) && len(root.Path) > len(owner) {
-					owner = root.Path
-				}
-			}
-		}
-		for _, path := range sources.locks {
-			if filepath.Dir(path) == owner {
-				nearest[pkg.Path] = path
-				break
-			}
-		}
-	}
+	nearest := nearestLocks(plan, sources)
 	for _, path := range sources.locks {
-		raw, err := readInput(w, &sources, path)
+		docs, err := sources.lockDocuments(w, path)
 		if err != nil {
 			return nil, nil, err
 		}
-		docs, err := decodeDocuments(raw)
 		source := relative(w.Root, path)
-		if err != nil {
-			return nil, nil, refusal("invalid source lock in %s", source)
-		}
 		if len(docs) < 1 || len(docs) > 2 {
 			return nil, nil, refusal("unsupported source lock document layout in %s", source)
 		}
@@ -365,6 +359,7 @@ func seedLock(w devcontract.ResolvedWorkspace, sources sourceSet, plan *Plan, po
 		if doc["lockfileVersion"] != "9.0" {
 			return nil, nil, refusal("unsupported source lock version in %s", source)
 		}
+		doc = seedDocument(doc, sources.dropped[path], vendorsHost(sources.vendored, relative(plan.Root, filepath.Dir(path))))
 		if err := mergeLockPolicy(main, doc, source); err != nil {
 			return nil, nil, err
 		}
@@ -705,18 +700,41 @@ func validateManifestDependencies(w devcontract.ResolvedWorkspace, p Plan, manif
 				if err := validateLocalDependency(w, p, dir, name, specifier, source); err != nil {
 					return err
 				}
+				if err := validateBareSpecifier(p, name, specifier, source); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
 }
 
+// A specifier without a protocol is a registry version, range or tag (or a GitHub shorthand): pnpm reads every other one as a path, even one that does
+// not start like a path ("vendor/../x", "a/b/c"), and a path is not what the rules for local dependencies were written for.
+func validateBareSpecifier(p Plan, name, specifier, source string) error {
+	if _, managed := p.Targets[name]; managed || strings.Contains(specifier, ":") || registrySpec.MatchString(specifier) || gitShorthand.MatchString(specifier) {
+		return nil
+	}
+	return refusal("dependency %q in %q is %q, which pnpm may read as a path: a specifier without a protocol must be a registry version, range or tag, or user/repo", name, source, specifier)
+}
+
 // Explicit framework mappings have already been checked by validateTargets and
 // replace source specifiers with workspace:*. Other local edges must resolve to
 // the actual selected package, never another repository or an untracked member.
 func validateLocalDependency(w devcontract.ResolvedWorkspace, p Plan, dir, name, specifier, source string) error {
+	if strings.HasPrefix(specifier, fileProtocol) && strings.HasSuffix(specifier, ".tgz") {
+		// A host package's tarball and any other are accepted by the same rule: vendoredTarballs vouched for it.
+		if v := p.vendoredBy(dir, name); v != nil && sameTarball(v.Specifier, specifier) {
+			return nil
+		}
+		return refusal("tarball dependency %q (%q) in %q is not a vendored tarball that can be verified: it must be a regular file inside the importer's own directory, "+
+			"named for the package, with the sha512 integrity that the importer's pnpm-lock.yaml records, and ask pnpm for registry packages only", name, specifier, source)
+	}
 	if _, managed := p.Targets[name]; managed {
 		return nil
+	}
+	if pathSpecifier.MatchString(specifier) {
+		return refusal("path dependency %q (%q) in %q requires explicit reconciliation", name, specifier, source)
 	}
 	protocol, target, local := strings.Cut(specifier, ":")
 	if !local {
@@ -781,6 +799,12 @@ func rewriteImporter(w devcontract.ResolvedWorkspace, p Plan, dir string, src ma
 						}
 					}
 					copy[field] = value
+				}
+				if v := p.vendoredBy(dir, name); v != nil {
+					if !v.Host {
+						continue // installed from its own tarball, which pnpm resolves again: no lock record of it is taken over
+					}
+					copy["specifier"] = "workspace:*"
 				}
 				if target, ok := p.Targets[name]; ok {
 					copy["version"] = "link:" + relative(dir, target)

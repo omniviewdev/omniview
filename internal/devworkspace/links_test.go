@@ -2,6 +2,8 @@ package devworkspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -112,6 +114,65 @@ func TestLinkPlanIncludesRuntimeAndEverySelectedPlugin(t *testing.T) {
 		}
 	}
 	require.True(t, runtime, "runtime must receive its own effective-resolution diagnostics")
+}
+
+// The kit is a target of the composition only under the new UI, where the build graph builds it: the feature's own kit then replaces the copy
+// a plugin vendors (EX2d). The old UI's composition is what it was.
+func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
+	for _, tc := range []struct {
+		flavour string
+		kit     bool
+	}{{"", false}, {"next", true}} {
+		t.Run("OMNIVIEW_UI="+tc.flavour, func(t *testing.T) {
+			t.Setenv("OMNIVIEW_UI", tc.flavour)
+			root := linkFixtureRoot(t)
+			files := map[string]string{
+				"host/package.json":                                  `{"name":"host","private":true,"packageManager":"pnpm@12.14.0"}`,
+				"host/pnpm-workspace.yaml":                           "packages:\n  - packages/*\n",
+				"host/packages/omniviewdev-runtime/package.json":     `{"name":"@omniviewdev/runtime","version":"1.0.0"}`,
+				"host/packages/omniviewdev-providers/package.json":   `{"name":"@omniviewdev/providers","version":"1.0.0"}`,
+				"host/packages/omniviewdev-vite-plugin/package.json": `{"name":"@omniviewdev/vite-plugin","version":"1.0.0"}`,
+				"host/packages/kit/package.json":                     `{"name":"@omniviewdev/kit","version":"1.0.0","private":true}`,
+				"one/ui/package.json":                                `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
+			}
+			for path, content := range files {
+				path = filepath.Join(root, path)
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+				require.NoError(t, os.WriteFile(path, []byte(content), 0600))
+			}
+			w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "one", Directory: "one"}}, Plugins: []devcontract.Plugin{{ID: "one", RepositoryID: "one"}}, Links: devcontract.Links{HostPackages: true}}}}
+			w.Manifest.WorkspaceID = "11111111-1111-4111-8111-111111111111"
+			registerCompositionFixture(t, &w)
+			plan, err := makeLinkPlan(w)
+			require.NoError(t, err)
+			require.Equal(t, filepath.Join(root, "host/packages/omniviewdev-runtime"), plan.Composition.Targets["@omniviewdev/runtime"])
+			if tc.kit {
+				require.Equal(t, filepath.Join(root, "host/packages/kit"), plan.Composition.Targets["@omniviewdev/kit"])
+			} else {
+				require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
+			}
+			// A host with no kit (the protocol probe's synthetic host, which checks pnpm and not the flavour) is planned without it, whatever the flavour.
+			require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
+			registerCompositionFixture(t, &w)
+			plan, err = makeLinkPlan(w)
+			require.NoError(t, err)
+			require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
+			// A redirected kit directory is refused before discovery, with the other host packages', even when no host package is linked; under the
+			// old UI nothing looks at it before the composition's discovery does.
+			foreign := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(foreign, "package.json"), []byte(`{"name":"@omniviewdev/kit"}`), 0600))
+			require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
+			require.NoError(t, os.Symlink(foreign, filepath.Join(root, "host/packages/kit")))
+			w.Manifest.Links.HostPackages = false
+			registerCompositionFixture(t, &w)
+			_, err = makeLinkPlan(w)
+			if tc.kit {
+				require.ErrorContains(t, err, "dependency file path was redirected through a symlink")
+			} else {
+				require.ErrorContains(t, err, "source package/config directory was redirected through a symlink")
+			}
+		})
+	}
 }
 
 func TestSDKReplacementPreservesUserReplacement(t *testing.T) {
@@ -501,6 +562,49 @@ func TestCompositionInstallDoesNotAdoptSourceEditAtTerminalBoundary(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, edit, actual)
 	require.ErrorContains(t, restoreLinkFiles(w.Root, j), "unverified")
+}
+
+// pnpm reads a vendored tarball again when it installs. What it records for the file must be what the composition checked, and a lock that says
+// otherwise is not adopted: the file changed after it was checked, or the package came from somewhere else.
+func TestCompositionInstallChecksWhatPnpmRecordedForAVendoredTarball(t *testing.T) {
+	t.Parallel()
+	record := func(integrity string) string {
+		return "  vend@file:host/vendor/vend.tgz:\n    resolution: {integrity: " + integrity + ", tarball: file:host/vendor/vend.tgz}\n    version: 1.0.0\n"
+	}
+	for _, tc := range []struct{ name, packages, snapshots, want string }{
+		{"the integrity that was checked", record("sha512-checked"), "{}", ""},
+		{"another integrity", record("sha512-swapped"), "{}", "not the"},
+		{"no record of the tarball", "  other@1.0.0: {}\n", "{}", "did not install"},
+		{"a dependency that pnpm linked outside the tree", record("sha512-checked"), "\n  vend@file:host/vendor/vend.tgz:\n    dependencies: {leak: link:../../tmp/secret}\n", `"leak"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w, _ := linkInstallerFixture(t)
+			j := compositionJournalFixture(t, w)
+			// The fixture vendors nothing: record a tarball the way the composition does, a file below the host with its hash among the inputs.
+			tarball := filepath.Join(w.Root, "host/vendor/vend.tgz")
+			require.NoError(t, os.MkdirAll(filepath.Dir(tarball), 0o700))
+			require.NoError(t, os.WriteFile(tarball, []byte("tarball bytes"), 0o600))
+			sum := sha256.Sum256([]byte("tarball bytes"))
+			j.Plan.Composition.SourceHashes["host/vendor/vend.tgz"] = hex.EncodeToString(sum[:])
+			j.Plan.Composition.Vendored = []devcompose.VendoredTarball{{Importer: "host", Name: "vend", Specifier: "file:vendor/vend.tgz", Tarball: "host/vendor/vend.tgz", Integrity: "sha512-checked", Override: "", Host: false}}
+			run := func(_ context.Context, _ string, _ string, args ...string) ([]byte, error) {
+				if args[0] == "install" {
+					lock := "lockfileVersion: '9.0'\nimporters: {}\npackages:\n" + tc.packages + "snapshots: " + tc.snapshots + "\n"
+					require.NoError(t, os.WriteFile(filepath.Join(w.Root, "pnpm-lock.yaml"), []byte(lock), 0600))
+				}
+				return nil, nil
+			}
+			err := installComposition(context.Background(), w.ResolvedWorkspace, j, run)
+			if tc.want == "" {
+				require.NoError(t, err)
+				require.False(t, j.Files[2].Pending)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
+			require.True(t, j.Files[2].Pending, "a lock that does not match what was checked is not adopted")
+		})
+	}
 }
 
 func TestDeselectedSourceDoesNotBlockUnlinkOrRemoval(t *testing.T) {

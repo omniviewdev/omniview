@@ -172,6 +172,17 @@ func ownedLinkDirectory(root, path string) error {
 	return err
 }
 
+// kitLinked is whether the feature's own kit is a link target: under OMNIVIEW_UI=next, for a host that has one. A new-UI plugin builds against the kit (and
+// may vendor a tarball of it), and the build graph builds the kit under the same flavour, so an edit of the kit reaches the plugin. The protocol probe's
+// synthetic host has none: it checks pnpm, not the flavour. A directory that is a symlink counts as present, so that the redirect is refused below.
+func kitLinked(host string) bool {
+	if !nextUI() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(host, "packages", "kit")) //nolint:gosec // host is the selected host checkout; a redirected kit directory is refused by ownedLinkDirectory below
+	return err == nil
+}
+
 func makeLinkPlan(w Workspace) (linkPlan, error) {
 	var p linkPlan
 	repos := map[string]string{}
@@ -205,6 +216,10 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 		}
 		return nil
 	}
+	hostPackages := []string{"packages/omniviewdev-providers", "packages/omniviewdev-runtime", "packages/omniviewdev-vite-plugin"}
+	if kitLinked(host) {
+		hostPackages = append(hostPackages, "packages/kit")
+	}
 	if w.Manifest.Links.UIRepositoryID != nil {
 		root := repos[*w.Manifest.Links.UIRepositoryID]
 		if root == "" {
@@ -215,7 +230,7 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 		}
 	}
 	if w.Manifest.Links.HostPackages {
-		if err := addPackages(host, []string{"packages/omniviewdev-providers", "packages/omniviewdev-runtime", "packages/omniviewdev-vite-plugin"}); err != nil {
+		if err := addPackages(host, hostPackages); err != nil {
 			return p, err
 		}
 	}
@@ -235,7 +250,7 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 		return p, err
 	}
 	// Refuse redirected known host package directories even before discovery.
-	for _, rel := range []string{"packages/omniviewdev-runtime", "packages/omniviewdev-providers", "packages/omniviewdev-vite-plugin"} {
+	for _, rel := range hostPackages {
 		path := filepath.Join(host, rel)
 		if err := ownedLinkDirectory(w.Root, path); err != nil {
 			return p, err
@@ -862,6 +877,10 @@ func installComposition(ctx context.Context, w devcontract.ResolvedWorkspace, j 
 	current, err := snapshotLinkFile(j.Root, filepath.Join(j.Root, "pnpm-lock.yaml"))
 	if err != nil {
 		return errors.Join(runErr, err)
+	}
+	if runErr == nil {
+		// pnpm read each vendored tarball itself: what it recorded must be what the composition checked, whatever happened to the file in between.
+		runErr = devcompose.CheckInstalled(p, current.Original)
 	}
 	if runErr == nil || current.OriginalHash == j.Files[lock].AppliedHash {
 		j.Files[lock].Applied, j.Files[lock].AppliedHash = current.Original, current.OriginalHash
