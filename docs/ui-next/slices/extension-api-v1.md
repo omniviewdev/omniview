@@ -8,7 +8,7 @@ On `main` (#805, then the EX track, #844 to #869: [`status/EX.md`](../status/EX.
 |---|---|---|---|
 | A card in an Overview | A `section` point in an Overview | A scalar feature: `{ label, value }` | A visible, eligible card asks once for its pair. |
 | A tab on a detail page | A `view` point on the page's tab strip (`detail-tab`) | A Body, drawn with the kit | Mounts the Body inside the page. An optional related read supplies rows. |
-| A menu item in a page header (detail, overview, list), a list row, a custom page's menu or a terminal session's menu | A `menu` point | An item: information, `openView` or a command | Shows information, opens a contributed view, or runs the contributor's code after the host's question. |
+| A menu item in a page header (detail, overview, list), a list row, a custom page's menu or a terminal session's menu | A `menu` point | An item: information, `openView` or a command | Shows information, opens a contributed view, or runs the contributor's code: the host asks first only when the offer declares `confirm`, and otherwise runs the command as chosen. |
 | A view in the owner's sidebar tree | A `view` point on the owner's sidebar (`sidebar`) | A Body | Pushes one owner-hosted location in the same tab; Back returns to where the person was. |
 
 A **point** is a place an owner publishes. An **outlet** places it in a live view, with the **facts** the owner publishes for it. A contributor's **offer** is one piece of content; a **binding** targets one point with it. A **protocol** fixes the kind, the facts and the result, and its major version is its meaning.

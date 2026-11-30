@@ -586,7 +586,7 @@ browser mode only: `--mode native` is refused with
 the modes is not part of this change; a source workspace keeps working unchanged.
 
 For first launch, use plain `workspace edit` to select prerequisite repositories,
-then `workspace preflight`, then `workspace up` (it derives the protocol evidence when none is supplied, saved or stored, and `--link-evidence FILE` supplies one). The
+then `workspace preflight`, then `workspace up`. `preflight` reads files only (no network, no probe), so until protocol evidence is supplied (`--link-evidence FILE`), saved with the workspace's launch settings or stored in the collection it reports `link_evidence_required` and is not ready (exit 3): that is expected before the first `up`, which derives the evidence when none is supplied, saved or stored, and stores it for the collection. The
 [protocol acceptance gate](development-package-linking.md#protocol-acceptance-gate)
 documents how to generate genuine probe evidence. `edit --apply` requires accepted
 protocol evidence and valid saved launch settings before stopping a supervisor or
