@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import type { TabsStore } from './core/tabs';
 import styles from './Inspector.module.css';
 import { rememberFocus, restoreFocus, type Remembered } from './palette/focus';
 import type { ShellInspector } from './registration';
+import type { PageTab } from './tabs/PageHost';
+import { useInspectorOpening, useInspectorPage } from './useInspectorPage';
 
 type InspectorProps = {
   readonly inspector: ShellInspector;
@@ -15,9 +18,9 @@ const PAGE = '[data-shell-region="island"]';
  * The right region (LH4b), drawn while the registration has an inspector and the window has room (`useInspectorRoom`): the landmark named by the registration, holding the owner's content. It is a complementary landmark of its own and the
  * content is not: the kit's `InspectorPanel` has none. Its own element takes the focus (`tabIndex` -1, and an F6 stop) when it OPENS, once: when the registration appeared by an action in the page, and the focus was in the page or nowhere. A
  * region that is drawn because another tab was shown or because the window widened leaves the focus where it is (the tab strip, a field the person is typing in). Escape from inside it asks the owner to close (`useRegionKeys`); and when it
- * goes away with the focus lost, the focus returns to the element that had it when it mounted, or to the page when that is gone. It never closes itself: the owner stops registering it. It is keyed by the page, so another page is another region.
+ * goes away with the focus lost, the focus returns to the element that had it when it mounted, or to the page when that is gone. It never closes itself: the owner stops registering it.
  */
-export function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
+function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
   const element = useRef<HTMLElement>(null);
   /** Who had the focus when the region mounted, kept once: React runs the effect again in StrictMode, and by then the region may have the focus. */
   const opener = useRef<Remembered | null>(null);
@@ -45,4 +48,22 @@ export function Inspector({ inspector: { label, content }, opens }: InspectorPro
       {content}
     </aside>
   );
+}
+
+type InspectorSlotProps = {
+  readonly tabs: TabsStore;
+  readonly pageKey: ((tab: PageTab) => string) | undefined;
+  /** The registration's, whether or not the window has room for it. */
+  readonly inspector: ShellInspector | undefined;
+  readonly room: boolean;
+};
+
+/**
+ * Where the right region is drawn, at the end of the frame. It is a leaf that follows the tab on screen itself (`useInspectorPage`) so that the shell does not: a tab switch renders this and the region, and no page. It is there while
+ * the registration has none, because it must see a registration appear to tell an opening from a region that is drawn for another reason. It keys the region by the page: another tab is another region, drawn from scratch.
+ */
+export function InspectorSlot({ tabs, pageKey, inspector, room }: InspectorSlotProps) {
+  const page = useInspectorPage(tabs, pageKey);
+  const opens = useInspectorOpening(page, inspector !== undefined, room);
+  return inspector !== undefined && room ? <Inspector key={page} inspector={inspector} opens={opens} /> : null;
 }

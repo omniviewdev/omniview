@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import type { TabsStore } from './core/tabs';
-import { useActiveId, useLocation } from './tabs/hooks';
+import { useTabsSelector } from './tabs/hooks';
 import type { PageTab } from './tabs/PageHost';
 
 /**
  * Which page the right region belongs to: the tab on screen and the page it shows, by the page host's own key (`pageKey`, by default the place) and its generation. Another tab, another page and a reload are another region, which is
- * drawn from scratch: its content does not carry its state over, and it remembers the focus again. Empty while no tab is on screen.
+ * drawn from scratch: its content does not carry its state over, and it remembers the focus again. Empty while no tab is on screen. One string slice of the model, read here and not through `useLocation`: the guard of the page slots
+ * (tabs/renderCounts.test.tsx) counts that hook, and this follows the tab on screen for the region alone.
  */
 export function useInspectorPage(tabs: TabsStore, pageKey: ((tab: PageTab) => string) | undefined): string {
-  const id = useActiveId(tabs);
-  const location = useLocation(tabs, id);
-  return id === null || location === undefined ? '' : `${String(id)}|${pageKey?.({ id, location }) ?? location.key}|${String(location.generation)}`;
+  return useTabsSelector(tabs, (state) => {
+    const id = tabs.selectors.active(state);
+    const location = id === null ? undefined : tabs.selectors.location(state, id);
+    return id === null || location === undefined ? '' : `${String(id)}|${pageKey?.({ id, location }) ?? location.key}|${String(location.generation)}`;
+  });
 }
 
 /**
