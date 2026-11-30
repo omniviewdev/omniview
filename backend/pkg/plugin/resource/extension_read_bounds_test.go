@@ -231,7 +231,7 @@ func TestExtensionReadBoundsBelongToAGeneration(t *testing.T) {
 	require.Same(t, &old.evidence, read(old).bounds)
 	require.True(t, read(old).bounds.isVerified(key, time.Now()))
 	require.False(t, read(replacement).bounds.isVerified(key, time.Now()), "a replaced generation verified nothing")
-	require.False(t, old.evidence.slotsOf("west") == replacement.evidence.slotsOf("west"), "and has slots of its own")
+	require.NotEqual(t, old.evidence.slotsOf("west"), replacement.evidence.slotsOf("west"), "and has slots of its own")
 }
 
 // The second read of a selected object, from a tab mounted again or an update of the object, costs no Get for neighbors

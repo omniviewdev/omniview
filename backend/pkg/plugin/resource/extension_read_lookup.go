@@ -101,6 +101,14 @@ func (b *evidenceBounds) remember(citation verifiedCitation, at time.Time) {
 	b.verified[citation] = at.Add(evidenceMemoTTL)
 }
 
+// What the owner answers when it refuses one object: it may not be read, or it is not there. Any other failure is
+// acquisition that did not finish.
+const (
+	errorCodeDenied    = "PERMISSION_DENIED"
+	errorCodeForbidden = "FORBIDDEN"
+	errorCodeNotFound  = "NOT_FOUND"
+)
+
 // lookupJob is one Get a citation still owes. A worker writes only its own job; lookup applies the results after every
 // worker is done.
 type lookupJob struct {
@@ -205,7 +213,7 @@ func (e *relatedEvidence) fetch(job *lookupJob, slots chan struct{}, deadline ti
 	record, err := e.getter.Get(extensionread.WithReplyLimit(resourcev2.WithSession(ctx, session), limit), job.get)
 	if err != nil {
 		switch resourcev2.ErrorCode(err) {
-		case "PERMISSION_DENIED", "FORBIDDEN", "NOT_FOUND":
+		case errorCodeDenied, errorCodeForbidden, errorCodeNotFound:
 			// An inaccessible object cannot change the disclosed coverage.
 		default:
 			job.limited = true
