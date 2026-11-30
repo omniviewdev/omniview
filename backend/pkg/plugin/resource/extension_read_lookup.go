@@ -70,33 +70,41 @@ func (b *evidenceBounds) slotsOf(connection string) chan struct{} {
 	return slots
 }
 
+// isVerified reports whether this citation was verified and is not yet past its TTL. A citation names a person: one with
+// none is never verified.
 func (b *evidenceBounds) isVerified(citation verifiedCitation, now time.Time) bool {
+	if citation.principal == "" {
+		return false
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	until, known := b.verified[citation]
 	return known && now.Before(until)
 }
 
-// remember keeps a verification for evidenceMemoTTL from the moment the object was returned. A full memo first drops what
-// expired, at most once a second, and otherwise keeps what it has: it never holds more than maxEvidenceMemo.
+// remember keeps a verification for evidenceMemoTTL from the moment the object was returned. Before it does, it drops
+// every verification that has expired, at most once a second: the memo holds what is still verified, not what once was.
+// A memo full of live verifications keeps what it has, so it never holds more than maxEvidenceMemo. A citation names a
+// person: none is kept for an empty principal.
 func (b *evidenceBounds) remember(citation verifiedCitation, at time.Time) {
+	if citation.principal == "" {
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.verified == nil {
 		b.verified = make(map[verifiedCitation]time.Time)
 	}
-	if _, known := b.verified[citation]; !known && len(b.verified) >= maxEvidenceMemo {
-		if !at.Before(b.sweepAt) {
-			b.sweepAt = at.Add(time.Second)
-			for kept, until := range b.verified {
-				if !at.Before(until) {
-					delete(b.verified, kept)
-				}
+	if !at.Before(b.sweepAt) {
+		b.sweepAt = at.Add(time.Second)
+		for kept, until := range b.verified {
+			if !at.Before(until) {
+				delete(b.verified, kept)
 			}
 		}
-		if len(b.verified) >= maxEvidenceMemo {
-			return
-		}
+	}
+	if _, known := b.verified[citation]; !known && len(b.verified) >= maxEvidenceMemo {
+		return
 	}
 	b.verified[citation] = at.Add(evidenceMemoTTL)
 }

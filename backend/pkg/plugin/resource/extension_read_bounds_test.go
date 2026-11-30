@@ -45,8 +45,10 @@ func TestExtensionReadLookupGivesBackTheReservationOfAGetThatFailed(t *testing.T
 	const failingFirst = 40
 	for _, code := range []string{"PERMISSION_DENIED", "FORBIDDEN", "NOT_FOUND", "UNAUTHORIZED", "UNAVAILABLE", "INTERNAL"} {
 		t.Run(code, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second) // a leaked slot fails an assertion instead of hanging the test
+			defer cancel()
 			var started atomic.Int32
-			e := newLookupHarness(context.Background(), func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+			e := newLookupHarness(ctx, func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 				started.Add(1)
 				index, _ := strconv.Atoi(strings.TrimPrefix(request.Reference.Address.ID, "object-"))
 				if index < failingFirst {
@@ -54,7 +56,7 @@ func TestExtensionReadLookupGivesBackTheReservationOfAGetThatFailed(t *testing.T
 				}
 				return objectRecord(request), nil
 			})
-			jobs := owedJobs(context.Background(), maxEvidenceLookups)
+			jobs := owedJobs(ctx, maxEvidenceLookups)
 			e.lookup(jobs)
 			allowed, refused := settled(t, jobs)
 			require.EqualValues(t, maxEvidenceLookups, started.Load(), "every Get ran: none was skipped for want of reply bytes")
@@ -78,6 +80,8 @@ func TestExtensionReadLookupSharesAConnectionsSlotsAcrossReads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				bounds := new(evidenceBounds)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // a leaked slot fails an assertion instead of hanging the test
+				defer cancel()
 				var inflight, peak atomic.Int64
 				get := func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 					raise(&peak, inflight.Add(1))
@@ -88,7 +92,7 @@ func TestExtensionReadLookupSharesAConnectionsSlotsAcrossReads(t *testing.T) {
 				var reads sync.WaitGroup
 				start := time.Now()
 				for _, connection := range []string{"west", tc.other} {
-					e := newBoundedHarness(context.Background(), bounds, connection, get)
+					e := newBoundedHarness(ctx, bounds, connection, get)
 					jobs := owedJobs(context.Background(), 5*evidenceLookupWorkers)
 					reads.Go(func() { e.lookup(jobs) })
 				}
@@ -209,9 +213,13 @@ func TestExtensionReadAVerificationIsNeverServedToAnotherPersonOrConfiguration(t
 		ctx := context.WithValue(context.Background(), sourceEpochKey{}, sourceEpochSnapshot{Connection: connection, Epoch: epoch})
 		return &relatedEvidence{ctx: ctx, principal: principal, route: resourcev2.AccessRoute{Connection: connection}, bounds: bounds}
 	}
-	bounds.remember(read("me", "west", 1).verification("pods/web-1", "uid"), time.Now())
+	verification := func(e *relatedEvidence, incarnation string) verifiedCitation {
+		citation, _ := e.verification("pods/web-1", incarnation)
+		return citation
+	}
+	bounds.remember(verification(read("me", "west", 1), "uid"), time.Now())
 	served := func(e *relatedEvidence, incarnation string) bool {
-		return bounds.isVerified(e.verification("pods/web-1", incarnation), time.Now())
+		return bounds.isVerified(verification(e, incarnation), time.Now())
 	}
 	assert.True(t, served(read("me", "west", 1), "uid"), "the same person, connection and configuration")
 	assert.False(t, served(read("you", "west", 1), "uid"), "another person")

@@ -227,8 +227,8 @@ func (e *relatedEvidence) screen(ref resourcev2.ResourceReference) (*checkedEvid
 		entry.allowed = true
 		return entry, nil
 	}
-	memo := e.verification(key, *ref.Incarnation)
-	if e.bounds.isVerified(memo, time.Now()) {
+	memo, memoizable := e.verification(key, *ref.Incarnation)
+	if memoizable && e.bounds.isVerified(memo, time.Now()) {
 		entry.allowed = true // This person verified this very object on this connection a moment ago.
 		return entry, nil
 	}
@@ -250,10 +250,11 @@ func (e *relatedEvidence) observations(f *evidenceFamily, key string, entry *che
 	return true
 }
 
-// verification is how this read's person, connection and configuration name an object they verified.
-func (e *relatedEvidence) verification(address, incarnation string) verifiedCitation {
+// verification is how this read's person, connection and configuration name an object they verified. A read with no
+// person has none: nothing it verified is kept for, or served to, anyone.
+func (e *relatedEvidence) verification(address, incarnation string) (verifiedCitation, bool) {
 	epoch, _ := e.ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
-	return verifiedCitation{principal: e.principal, connection: e.route.Connection, epoch: epoch.Epoch, address: address, incarnation: incarnation}
+	return verifiedCitation{principal: e.principal, connection: e.route.Connection, epoch: epoch.Epoch, address: address, incarnation: incarnation}, e.principal != ""
 }
 
 // admit answers one citation, settling the one Get it may owe. Citations of a page are settled together beforehand by
