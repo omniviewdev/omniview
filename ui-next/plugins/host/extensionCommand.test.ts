@@ -3,7 +3,7 @@ import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
-import { carryOutCommand, COMMAND_DEADLINE_MS, commandsOf, runExtensionCommand, type CommandHost } from './extensionCommand';
+import { carryOutCommand, COMMAND_DEADLINE_MS, commandsOf, noticeTitle, runExtensionCommand, type CommandHost } from './extensionCommand';
 
 // What the host does with a command a person chose, over the real authority, the real role loader and a module that the test reads: nothing runs until the choice; the question the offer declares comes first and is the host's; the code is given the facts the offer asked for and
 // three members; its outcome is judged, told in the contributor's name and recorded; and a run whose choice no longer stands says nothing, whatever it answers.
@@ -38,6 +38,9 @@ const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryR
     { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }] }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) };
+/** The contributor, with the label of its `run` offer another one. */
+const labelled = (label: string): ExtensionSource => ({ ...peer, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
+  offers: offers.map(offer => (offer.id === 'run' ? { ...offer, label } : offer)), bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) });
 
 function response(source: string): PromiseLike<string> & { readonly cancel: () => Promise<void> } {
   return Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
@@ -45,9 +48,9 @@ function response(source: string): PromiseLike<string> & { readonly cancel: () =
 
 type Harness = Awaited<ReturnType<typeof host>>;
 /** The window's authority with the owner and the contributor, one placement of the owner's menu point, and a surface that says whether its page is still on screen. */
-async function host() {
+async function host(contributor: ExtensionSource = peer) {
   const a = new ExtensionAuthority();
-  await a.replaceSources([peer, sibling, owner]);
+  await a.replaceSources([contributor, sibling, owner]);
   const holder = {};
   const visit = {}; // One showing of the menu: the owner places other facts in it, as the menu helper's `replace` does.
   const place = (context: Readonly<Record<string, string>>) => a.setPlacement(holder, { owner: 'owner', point: 'owner/actions', placement: 'context-menu', ready: true, visible: true, visit,
@@ -745,6 +748,13 @@ describe('a run that has started', () => {
     expect(h.told().map(([, title, text]) => [title, text])).toEqual([['Run it · beta', 'Done'], ['Run it · alpha', 'Done']]);
   });
 
+  it('keeps what it was chosen for in the title of its notice when the label of the item fills the title: the label is cut, and two things are still two notices', async () => {
+    const h = await host(labelled('Run everything the contributor knows about this one thing, in full detail now!'));
+    await carryOutCommand(h.choice({ about: 'web' }), h.demand('run'));
+    await carryOutCommand(h.choice({ about: 'api' }), h.demand('run'));
+    expect(h.told().map(([, title]) => title)).toEqual(['Run everything the contributor knows about this one thing, in full detail… · api', 'Run everything the contributor knows about this one thing, in full detail… · web']);
+  });
+
   it('names the item, who it is from and what it was chosen for in the question, each through the text gate', async () => {
     const h = await host();
     const done = carryOutCommand(h.choice({ about: 'compile\u202e job', host: { name: () => 'Peer', openPage: h.openPage } }), h.demand('ask'));
@@ -857,5 +867,40 @@ describe('what the window knows of the commands it runs', () => {
     live.abort(); // The choice ended while the question was open.
     expect(question.getSnapshot()).toBeNull();
     expect(heard).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('the title of the notice that tells what a chosen item came to', () => {
+  const LONG = 'Describe everything the contributor knows about this one thing, in full detail';
+
+  it('is the item alone when nothing says what it was chosen for or the words are nothing once cleaned, and the item and its subject when they fit', () => {
+    expect(noticeTitle('Describe', undefined)).toBe('Describe');
+    expect(noticeTitle('Describe', '\u200b\u202e ')).toBe('Describe');
+    expect(noticeTitle('Describe', 'alpha')).toBe('Describe · alpha');
+    expect(noticeTitle('x'.repeat(100), undefined)).toBe(`${'x'.repeat(79)}…`);
+    expect(noticeTitle('A'.repeat(30), 'b'.repeat(44))).toBe(`${'A'.repeat(30)} · ${'b'.repeat(44)}`);
+  });
+
+  it('keeps the subject when the label leaves no room for it: the item is cut, and two subjects of one long label are two titles', () => {
+    expect(LONG).toHaveLength(78);
+    expect(noticeTitle(LONG, 'web')).toBe('Describe everything the contributor knows about this one thing, in full d… · web');
+    expect(noticeTitle(LONG, 'api')).toBe('Describe everything the contributor knows about this one thing, in full d… · api');
+  });
+
+  it('gives a subject up to 40 characters and the rest of the room to the item when both are long, and the subject what the item leaves when the item is short', () => {
+    expect(noticeTitle(LONG, 'b'.repeat(60))).toBe(`Describe everything the contributor… · ${'b'.repeat(39)}…`);
+    expect(noticeTitle(LONG, 'b'.repeat(40))).toBe(`Describe everything the contributor… · ${'b'.repeat(40)}`);
+    expect(noticeTitle('Describe', 'b'.repeat(120))).toBe(`Describe · ${'b'.repeat(68)}…`);
+    expect(noticeTitle('Describe', 'b'.repeat(60))).toBe(`Describe · ${'b'.repeat(60)}`);
+  });
+
+  it('never exceeds 80 characters and always shows the start of the subject, whatever the lengths of the two', () => {
+    for (const item of [1, 8, 37, 38, 60, 77, 78, 79, 80, 200]) {
+      for (const subject of [1, 3, 24, 39, 40, 41, 69, 70, 80, 300]) {
+        const title = noticeTitle('a'.repeat(item), 'b'.repeat(subject));
+        expect(title.length, `${String(item)} and ${String(subject)}`).toBeLessThanOrEqual(80);
+        expect(title.includes(' · b'), `${String(item)} and ${String(subject)}`).toBe(true);
+      }
+    }
   });
 });

@@ -412,10 +412,26 @@ export type CommandChoice = CommandChosen & {
 /** What the question says when the words the offer declared for it are nothing once the host's text gate has cleaned them. */
 const NO_WORDS = 'The plugin did not say what this does.';
 
-/** The title of the notice that tells what a chosen item came to: the item, and what it was chosen for when the surface has words for it (`<item> · <subject>`). The same item chosen for two things is two notices, not one that repeats. */
+/** What a title of a notice holds at most (`LIMITS.title` of the notices model), and what joins the item to what it was chosen for. */
+const TITLE = 80;
+const JOIN = ' · ';
+/** What the subject keeps of a title when the item and the subject do not both fit: a name of that many characters is whole. The item is cut to the rest. */
+const SUBJECT_KEPT = 40;
+
+/**
+ * The title of the notice that tells what a chosen item came to: the item, and what it was chosen for when the surface has words for it (`<item> · <subject>`), in at most 80 characters. When the two do not fit it is the item that is cut, and the subject keeps its words (up to 40
+ * characters, and what the item leaves unused when that is more), so that the same item chosen for two things is two notices, not one that repeats, however long its label is.
+ */
 export function noticeTitle(label: string, about: string | undefined): string {
-  const where = line(about, 80);
-  return line(where === '' ? label : `${label} · ${where}`, 80);
+  const item = line(label, TITLE);
+  const subject = line(about, TITLE);
+  if (subject === '') {
+    return item;
+  }
+
+  const room = TITLE - JOIN.length;
+  const kept = line(subject, Math.max(room - item.length, SUBJECT_KEPT));
+  return `${line(item, room - kept.length)}${JOIN}${kept}`;
 }
 
 /**
