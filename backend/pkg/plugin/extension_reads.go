@@ -79,10 +79,11 @@ func readEndpoint(name string) (string, string, bool) {
 	return owner, local, ok && extensionOwnerID(owner) && extensionSegment(local)
 }
 
-// declaredRead answers the read an owner's point declares for this load. The manifest is read once per load.
-func (pm *pluginManager) declaredRead(id string, s *extensionInstall, point string) (declaredRead, bool) {
+// declaredRead answers the read an owner's point declares for this load. The manifest is read once per load, from the
+// load's own package: the assets directory of an installed plugin, the snapshot of a development link.
+func (pm *pluginManager) declaredRead(s *extensionInstall, point string) (declaredRead, bool) {
 	s.readsOnce.Do(func() {
-		data, err := pm.readAsset(id, extensionManifestFile, extensionManifestLimit)
+		data, err := pm.readInstallAsset(s, extensionManifestFile, extensionManifestLimit)
 		if err != nil {
 			s.readsErr = err
 			return
@@ -110,7 +111,7 @@ func (pm *pluginManager) ResolveExtensionRead(key extensionread.Binding) (extens
 	if owner == nil || peer == nil {
 		return denied, false
 	}
-	read, declared := pm.declaredRead(ownerID, owner, pointID)
+	read, declared := pm.declaredRead(owner, pointID)
 	if !declared || read.ID != key.Read {
 		return denied, false
 	}

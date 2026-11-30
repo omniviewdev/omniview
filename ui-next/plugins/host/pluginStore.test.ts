@@ -113,6 +113,79 @@ describe('load', () => {
   });
 });
 
+describe('a plugin linked to its source tree', () => {
+  const linked = { ...descriptor('acme'), dev: true };
+
+  it('is imported from its dev server, and an installed plugin is not', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => good());
+    const store = new PluginStore(deps(importBundle));
+
+    await store.load(linked);
+    await store.load(descriptor('other'));
+
+    expect(importBundle.mock.calls).toEqual([['acme', true], ['other', false]]);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', dev: true });
+  });
+
+  it('is imported from its dev server again by a retry, and by the load after the host restarted it', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const store = new PluginStore(deps(importBundle));
+    await store.load(linked);
+    importBundle.mockImplementation(async () => good());
+    await store.retry(linked);
+
+    store.unload('acme', 'reloaded');
+    await store.revive('acme');
+
+    expect(importBundle.mock.calls.map(([, dev]) => dev)).toEqual([true, true, true]);
+  });
+
+  it('is held as loading and imported from nothing while its dev server has not answered, and loads under its first generation when it has', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => good());
+    const store = new PluginStore(deps(importBundle));
+
+    await store.load({ ...linked, pending: true });
+    await store.load({ ...linked, pending: true });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'loading', dev: true });
+    expect(importBundle).not.toHaveBeenCalled();
+
+    await store.load({ ...linked, generation: 'one' });
+
+    expect(importBundle).toHaveBeenCalledOnce();
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'one' });
+  });
+
+  it('is held as loading, and no longer as the failure it had, when its dev server is answering again', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const store = new PluginStore(deps(importBundle));
+    await store.load(linked);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed' });
+
+    await store.load({ ...linked, pending: true });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'loading' });
+    expect(importBundle).toHaveBeenCalledOnce();
+  });
+
+  it('is forgotten when the host says it has no page, and what was on its way is never ready', async () => {
+    const release = Promise.withResolvers<unknown>();
+    const loader = deps(async () => release.promise);
+    const store = new PluginStore(loader);
+    const loading = store.load(linked);
+
+    store.retract('acme');
+    release.resolve(good());
+    await loading;
+
+    expect(entry(store, 'acme')).toBeUndefined();
+    expect(loader.cleared).toEqual(['acme']);
+    expect(() => {
+      store.retract('unknown');
+    }).not.toThrow();
+  });
+});
+
 describe('retry', () => {
   it('drops the plugin\'s modules before it loads again, and the new answer replaces the failure', async () => {
     let attempt = 0;
@@ -224,7 +297,7 @@ const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t lo
 /** A store with these plugins loaded and ready. `read` changes what the bundles answer from then on. */
 async function loaded(...ids: readonly string[]) {
   let reading: LoaderDeps['importBundle'] = async () => good();
-  const loader = deps(async (id) => reading(id));
+  const loader = deps(async (id, dev) => reading(id, dev));
   const store = new PluginStore(loader);
   for (const id of ids) {
     await store.load(descriptor(id));

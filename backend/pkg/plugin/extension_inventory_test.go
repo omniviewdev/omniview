@@ -214,7 +214,8 @@ func TestDevLinkOverAnArchiveInstallPublishesNothingFromItsStaleAssets(t *testin
 	row := listedPlugin(t, pm, "flux")
 	require.True(t, row.DevMode)
 	require.Nil(t, row.Extension, "and none of them is published for the link")
-	require.Nil(t, row.HasPage, "or promised as its page")
+	require.NotNil(t, row.HasPage, "the link has said nothing of its page yet, and says there is none until its dev server answers")
+	require.False(t, *row.HasPage, "so that nothing of the archive's page is promised")
 	_, err = pm.ReadExtensionAsset("flux", old, "views")
 	require.ErrorIs(t, err, errExtensionUnavailable)
 }
@@ -385,15 +386,15 @@ func TestExtensionAssetReadIsBoundedAndContained(t *testing.T) {
 	})
 	t.Run("a read that spans a reload", func(t *testing.T) {
 		pm, generation := fresh(t)
-		data, err := pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, pm.readAsset)
+		data, err := pm.readCurrentAsset("flux", generation, extensionViewsFile, pm.readInstallAsset)
 		require.NoError(t, err, "without a reload the same read answers")
 		require.Equal(t, extensionViewsFor("flux"), string(data))
-		spanning := func(id, name string, limit int64) ([]byte, error) {
-			_, reloadErr := pm.ReloadPlugin(id) // the plugin is replaced while its module is being read
+		spanning := func(s *extensionInstall, name string, limit int64) ([]byte, error) {
+			_, reloadErr := pm.ReloadPlugin(s.id) // the plugin is replaced while its module is being read
 			require.NoError(t, reloadErr)
-			return pm.readAsset(id, name, limit)
+			return pm.readInstallAsset(s, name, limit)
 		}
-		data, err = pm.readCurrentAsset("flux", generation, extensionViewsFile, extensionModuleLimit, spanning)
+		data, err = pm.readCurrentAsset("flux", generation, extensionViewsFile, spanning)
 		require.ErrorIs(t, err, errExtensionUnavailable)
 		require.Nil(t, data, "bytes read across the reload do not escape")
 	})

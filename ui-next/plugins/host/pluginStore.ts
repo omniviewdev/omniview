@@ -1,6 +1,6 @@
 import { admitOrThrow } from '../contract/admit';
 import type { ContributionV1 } from '../contract/v1';
-import { canRetry, classify, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
+import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it
 // through `useSyncExternalStore`), and the loader is injected, so the rules here (bounded parallel loads, one load per plugin at a time, a retry that
@@ -14,6 +14,11 @@ export type PluginDescriptor = {
   /** The generation the host issued when it loaded the plugin, present only for a page that is also a source of extensions. A new generation is a new load: the page is loaded again with it. */
   readonly generation?: string;
   /**
+   * The plugin is linked to its source tree and served by its own dev server (`inventory.ts`): its bundle is imported from there, and an edit of the source is a new generation. It stays on the plugin's entry, so that a retry or a reload after a
+   * restart reads the bundle from the same place.
+   */
+  readonly dev?: boolean | undefined;
+  /**
    * The host holds the plugin as failed (`inventory.ts`): its load failed before the window asked, at the start of the host or while the window was away. The store shows it so from the first and reads no interface until the plugin runs: a
    * plugin that did not start has no process behind its pages, and the host's events do not reach a window that was not open.
    */
@@ -23,12 +28,17 @@ export type PluginDescriptor = {
    * Retry is offered: the host's events do not reach a window that was not open, so this is how a window that opens after the refusal learns it.
    */
   readonly incompatible?: Incompatibility | undefined;
+  /**
+   * A plugin linked to its source tree whose dev server has not answered yet (`inventory.ts`): nothing is known of its page, so the entry is held as loading and nothing is imported, until the host's next answer says that there is a page
+   * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
+   */
+  readonly pending?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation'>;
+type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev'>;
 
-const named = ({ id, name, generation }: PluginDescriptor): Named => generation === undefined ? { id, name } : { id, name, generation };
+const named = ({ id, name, generation, dev }: PluginDescriptor): Named => ({ id, name, ...(generation === undefined ? {} : { generation }), ...(dev === true ? { dev } : {}) });
 
 export type PluginEntry = Named &
   (
@@ -38,7 +48,8 @@ export type PluginEntry = Named &
   );
 
 export type LoaderDeps = {
-  readonly importBundle: (id: string) => Promise<unknown>;
+  /** `dev` is a plugin linked to its source tree: its bundle is the one its dev server builds. */
+  readonly importBundle: (id: string, dev: boolean) => Promise<unknown>;
   readonly clearBundle: (id: string) => void;
   readonly log: (message: string, detail: unknown) => void;
 };
@@ -47,11 +58,28 @@ export type LoaderDeps = {
 export const MAX_CONCURRENT_LOADS = 5;
 
 /**
+ * The address of the dev server the host started for a plugin linked to its source tree, read when the plugin is loaded (not before: a dev server can be restarted
+ * on another port). `viteURL` is empty until its Vite server answers. The bindings are imported on the first dev load, as the loader is on the first load.
+ */
+async function developmentOrigin(id: string): Promise<string> {
+  const { DevServerManager } = await import('@omniviewdev/runtime/api');
+  const { viteURL } = await DevServerManager.GetDevServerState(id);
+  if (viteURL === '') {
+    throw new DevServerError('The plugin\'s dev server is not ready.');
+  }
+
+  return viteURL;
+}
+
+/**
  * The production loader. SystemJS and the shared list are imported on the first load, so a screen that loads no plugin does not carry them: this is the
  * one place a static import cannot serve, because the point is to keep the loader out of the entry chunk.
  */
 export const productionDeps: LoaderDeps = {
-  importBundle: async (id) => (await import('../loader/importBundle')).importBundle(id),
+  importBundle: async (id, dev) => {
+    const loader = await import('../loader/importBundle');
+    return dev ? loader.importDevBundle(id, await developmentOrigin(id)) : loader.importBundle(id);
+  },
   clearBundle: (id) => {
     void import('../loader/importBundle').then((loader) => {
       loader.clearBundle(id);
@@ -127,7 +155,8 @@ export class PluginStore {
   async load(descriptor: PluginDescriptor): Promise<void> {
     const held = this.entries.get(descriptor.id);
     if (held) {
-      if (held.generation === descriptor.generation) {
+      // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
+      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         return;
       }
 
@@ -141,6 +170,11 @@ export class PluginStore {
 
     if (descriptor.failed === true) {
       this.set({ ...named(descriptor), phase: 'failed', failure: unloadedFailure('failed') });
+      return Promise.resolve();
+    }
+
+    if (descriptor.pending === true) {
+      this.set({ ...named(descriptor), phase: 'loading' });
       return Promise.resolve();
     }
 
@@ -181,8 +215,7 @@ export class PluginStore {
     }
 
     if (cause === 'uninstalled' || cause === 'disabled') {
-      this.supersede(id);
-      this.forget(id);
+      this.retract(id);
       return;
     }
 
@@ -200,6 +233,17 @@ export class PluginStore {
   }
 
   /**
+   * The host says the plugin has no page of its own (`inventory.ts`, `pluginsWithoutPage`): whatever the store holds of an interface of it goes, a load that was on its way is no longer wanted and its modules are dropped, as for a plugin that
+   * was uninstalled. It is how a plugin that was asked for a page before the host knew it had none (a route-less contributor linked to its source tree, while its dev server was down) stops being shown as one that did not load.
+   */
+  retract(id: string): void {
+    if (this.entries.has(id)) {
+      this.supersede(id);
+      this.forget(id);
+    }
+  }
+
+  /**
    * The plugin runs again (`plugin/state_change` to Running): a plugin that was gone loads again from its files. A plugin that is ready, loading, or failed to load on its own is left alone (a retry is
    * explicit), as is one the store has no entry for: the inventory loads that.
    */
@@ -209,7 +253,7 @@ export class PluginStore {
       return;
     }
 
-    return this.reload({ id, name: entry.name });
+    return this.reload(named(entry));
   }
 
   /**
@@ -235,7 +279,7 @@ export class PluginStore {
     }
 
     if (entry !== undefined && restarting) {
-      this.set({ id, name: entry.name, phase: 'failed', failure: unloadedFailure('failed') });
+      this.set({ ...named(entry), phase: 'failed', failure: unloadedFailure('failed') });
     }
   }
 
@@ -261,7 +305,7 @@ export class PluginStore {
   private async run(descriptor: PluginDescriptor, generation: number): Promise<void> {
     await this.acquire();
     try {
-      const exports = await this.deps.importBundle(descriptor.id);
+      const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true);
       this.settle(descriptor, generation, { ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
     } catch (error) {
       const failure = classify(error);

@@ -242,6 +242,13 @@ type pluginManager struct {
 
 	// startTimeout is how long a plugin's process may take to start. Zero is the loader's own timeout (pluginStartTimeout): only a test holds another.
 	startTimeout time.Duration
+
+	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
+	devTicker func() (<-chan time.Time, func())
+	// devFirstWait is how long a load waits for the dev server of a development link. Zero is devExtensionFirstWait: only a test holds another.
+	devFirstWait time.Duration
+	// devPollWait is how long a watcher waits for each answer. Zero is devExtensionPollWait: only a test holds another.
+	devPollWait time.Duration
 }
 
 // managedDevServers is the process boundary used by initialization and install
@@ -251,6 +258,9 @@ type managedDevServers interface {
 	IsManaged(pluginID string) bool
 	StartDevServerForPath(pluginID, path string) (devserver.DevServerState, error)
 	StopDevServer(pluginID string) error
+	// GetDevServerState is the host's record of the dev server it leased to a plugin, which is where a development link's
+	// extension snapshot is fetched from (extension_dev.go).
+	GetDevServerState(pluginID string) devserver.DevServerState
 }
 
 // pluginOpsLock returns a per-plugin mutex that serializes load/reload/unload

@@ -6,16 +6,17 @@ import type { TerminalChannels } from '../../shell/panel/terminal/channel';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from '../../shell/panel/terminal/localShell';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { PluginHostScreen } from './PluginHostScreen';
+import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 
 // What the screen of contributed pages gives the Terminal tool for a reload (#693 step 4): the terminal channels of the page, with the capabilities its window kept, read beside its session and its notifications; and a way to
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
 // the screen is what the test says: the host's window service is a map of slots, the loader of the channels is a promise the test settles, and the host component records the props it was given.
 
-type Inventory = { readonly plugins: readonly unknown[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
+type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined };
+type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -368,5 +369,24 @@ describe('the closed events the screen gives the host\'s count of forwards (PF2)
     expect(unsubscribe).not.toHaveBeenCalled();
     stop();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the plugins the screen holds for the window', () => {
+  it('forgets one the host says has no page: a plugin asked for a page before the host knew it had none is not one that did not load (EX2b)', async () => {
+    // A route-less contributor linked to its source tree, while its dev server was down: the host listed it with no word of a page, and the window held it as one that did not start.
+    world.inventory = { plugins: [{ id: 'acme', name: 'Acme', dev: true, failed: true }], state: 'ready', retry: () => undefined };
+    const view = render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(drawn()?.plugins?.getSnapshot().map((held) => held.id)).toEqual(['acme']);
+    });
+
+    // The dev server answers: the plugin has no page of its own.
+    world.inventory = { plugins: [], withoutPage: ['acme'], state: 'ready', retry: () => undefined };
+    view.rerender(<PluginHostScreen />);
+
+    expect(drawn()?.plugins?.getSnapshot()).toEqual([]);
+    // Dropping a plugin's modules asks the loader, which the store imports when it first needs it: the test does not end before that import has.
+    await vi.dynamicImportSettled();
   });
 });

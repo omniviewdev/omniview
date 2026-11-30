@@ -5,12 +5,16 @@ import type { PluginDescriptor } from './pluginStore';
 // refused because their process speaks a plugin protocol this Omniview does not run (`incompatible`: two numbers). The phase is read and nothing else of the plugin's state: the inventory carries the text of its last error
 // (`lastError`), which is the plugins page's to show and never this window's, so no word of a plugin or of its process reaches a page by this way.
 
-/** The members of an inventory entry (`PluginInfo`) that the window reads. `incompatible` is read as numbers or not at all (`readIncompatibility`). */
+/**
+ * The members of an inventory entry (`PluginInfo`) that the window reads. `incompatible` is read as numbers or not at all (`readIncompatibility`). `devMode` is a plugin linked to its source tree: its dev server serves its interface, and its
+ * `extension.generation` changes with each edit of its source (backend/pkg/plugin/extension_dev.go).
+ */
 export type InstalledPlugin = {
   readonly id: string;
   readonly origin: string;
   readonly enabled: boolean;
   readonly phase: string;
+  readonly devMode?: boolean;
   readonly hasPage?: boolean | null;
   readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
   readonly metadata: { readonly name: string; readonly version?: string };
@@ -25,21 +29,37 @@ export type InstalledPlugin = {
  */
 const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
 
+/**
+ * A plugin linked to its source tree whose dev server has not answered yet: the host says it has no page and gives no extension source, which is what a link says until its dev server's first answer
+ * (backend/pkg/plugin/extension_dev.go). Nothing is known of its page: the window holds it as loading and imports nothing. Another plugin that says it has no page and no source is one whose update is not yet durable.
+ */
+const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
+
 /** The plugins whose interface the window should load, in the order the host lists them. */
 export function describePlugins(plugins: readonly InstalledPlugin[]): readonly PluginDescriptor[] {
   return (
     plugins
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
-      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && plugin.hasPage !== false)
+      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
         return {
           id: plugin.id,
           ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
+          ...(plugin.devMode === true ? { dev: true } : {}),
+          ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),
         };
       })
   );
+}
+
+/**
+ * The plugins whose load the host says is current and has no page of its own: a package that ships extension files and no page, or a development link whose project has none. Whatever the window holds of an interface of one
+ * is dropped (`PluginStore.retract`).
+ */
+export function pluginsWithoutPage(plugins: readonly InstalledPlugin[]): readonly string[] {
+  return plugins.filter((plugin) => plugin.hasPage === false && plugin.extension).map((plugin) => plugin.id);
 }

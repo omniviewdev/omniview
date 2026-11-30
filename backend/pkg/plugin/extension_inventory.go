@@ -35,14 +35,27 @@ var (
 // that names it, an answer on its way back, is fenced by it: replacing or removing it under recordsMu cancels life, and
 // no later check finds it current, even when the plugin is loaded again from exactly the same files.
 type extensionInstall struct {
+	id         string
 	machine    *lifecycle.PluginStateMachine
 	generation string
 	life       context.Context
 	cancel     context.CancelFunc
+	// snapshot is what the dev server of a development link compiled for this load: it stands in for plugins/<id>/assets,
+	// which a link never reads. It is nil for an installed plugin, and a link always has one, empty until its dev server answers.
+	snapshot  *devExtension
+	devSource string // the source a link is served from, which is where its dev server is found
 
 	readsOnce sync.Once
 	reads     map[string]declaredRead // local point ID -> declared read; decoded once per generation
 	readsErr  error
+}
+
+func newExtensionInstall(id string, machine *lifecycle.PluginStateMachine, snapshot *devExtension, devSource string) *extensionInstall {
+	life, cancel := context.WithCancel(context.Background())
+	return &extensionInstall{
+		id: id, machine: machine, generation: rand.Text(), life: life, cancel: cancel, snapshot: snapshot, devSource: devSource,
+		readsOnce: sync.Once{}, reads: nil, readsErr: nil,
+	}
 }
 
 func extensionStartupDisabled() bool { return os.Getenv("OMNIVIEW_DISABLE_UI_EXTENSIONS") == "1" }
@@ -67,29 +80,34 @@ func extensionOwnerID(id string) bool {
 }
 
 // publishesExtensions reports whether a plugin can have extension points and offers: a user-installed plugin with a UI
-// whose ID can name a source, loaded from the files of its installation. Which installer put them there does not matter:
-// the registry, a local archive and the development workspace's archive runtime all leave the same files. A development
-// link does not qualify: it serves its interface from its dev server and keeps only plugin.yaml and bin under
-// plugins/<id>, so whatever sits in plugins/<id>/assets is the build of an install that came before it.
-func publishesExtensions(id, origin string, devSource bool, meta config.PluginMeta) bool {
-	return !devSource && origin != builtinPluginOrigin && meta.HasUICapabilities() && extensionOwnerID(id)
+// whose ID can name a source. Which installer put its files there does not matter: the registry, a local archive and the
+// development workspace's archive runtime all leave the same assets directory, and a development link is served by its
+// dev server (see devExtension).
+func publishesExtensions(id, origin string, meta config.PluginMeta) bool {
+	return origin != builtinPluginOrigin && meta.HasUICapabilities() && extensionOwnerID(id)
 }
 
 // setExtensionLocked issues the generation of this load of rec, a random token nobody can reuse, and fences the
 // previous load of the plugin. A plugin that publishes no extensions, or any plugin under the startup override, gets none.
-func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord) {
-	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.DevMode || rec.DevPath != "", rec.Metadata) {
+// linked is what the dev server of a development link compiled before the load began; a link without one starts with
+// nothing compiled, and its watcher issues a new generation when the dev server answers. A link that is turned off is never
+// the running load, so it has no snapshot and nothing watches it: enabling it again does not run it, a load does.
+func (pm *pluginManager) setExtensionLocked(rec *plugintypes.PluginRecord, linked *devExtension) {
+	if pm.extensionsOff || !publishesExtensions(rec.ID, rec.Origin, rec.Metadata) {
 		pm.replaceExtensionLocked(rec.ID, nil)
 		return
 	}
-	life, cancel := context.WithCancel(context.Background())
-	pm.replaceExtensionLocked(rec.ID, &extensionInstall{
-		machine: rec.StateMachine, generation: rand.Text(), life: life, cancel: cancel,
-		readsOnce: sync.Once{}, reads: nil, readsErr: nil,
-	})
+	switch {
+	case !devLinked(rec.DevMode, rec.DevPath) || !rec.Enabled:
+		linked = nil
+	case linked == nil:
+		linked = new(devExtension)
+	}
+	pm.replaceExtensionLocked(rec.ID, newExtensionInstall(rec.ID, rec.StateMachine, linked, rec.DevPath))
 }
 
 // replaceExtensionLocked fences both dispatch and blocked native reads of the old load before another can occupy the slot.
+// A development link's load is watched until it is replaced or retired.
 func (pm *pluginManager) replaceExtensionLocked(id string, next *extensionInstall) {
 	if old := pm.extensionInstalls[id]; old != nil {
 		old.cancel()
@@ -102,6 +120,9 @@ func (pm *pluginManager) replaceExtensionLocked(id string, next *extensionInstal
 		pm.extensionInstalls = make(map[string]*extensionInstall)
 	}
 	pm.extensionInstalls[id] = next
+	if next.snapshot != nil {
+		go pm.watchDevExtension(next)
+	}
 }
 
 func (pm *pluginManager) retireExtension(id string) {
@@ -166,9 +187,17 @@ func (pm *pluginManager) extensionInfoLocked(r *plugintypes.PluginRecord) (plugi
 
 // addExtensionManifest adds what a window reads of a package's extension files: whether it also ships an ordinary page
 // (a route-less contributor does not) and, for the current load s, its source. A package without a manifest has
-// neither, and behaves as it did before extension points. The bytes are read after the lock is released.
+// neither, and behaves as it did before extension points. The bytes of an installed package are read after the lock is
+// released. A development link is answered from the snapshot of its load, never from disk.
 func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *extensionInstall) {
-	if info.HasPage != nil || !publishesExtensions(info.ID, info.Origin, info.DevMode || info.DevPath != "", info.Metadata) {
+	if info.HasPage != nil {
+		return
+	}
+	if s != nil && s.snapshot != nil {
+		addDevExtension(info, s)
+		return
+	}
+	if devLinked(info.DevMode, info.DevPath) || !publishesExtensions(info.ID, info.Origin, info.Metadata) {
 		return
 	}
 	assets, err := pm.assetsRoot(info.ID)
@@ -188,16 +217,45 @@ func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *e
 	if !pm.extensionCurrent(info.ID, s) {
 		return
 	}
-	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
+	info.Extension = extensionSource(s.generation, data, err)
+}
+
+// addDevExtension adds what the dev server of a development link compiled: its page, and its source. A project that
+// declares no extension points still has a generation, which is how its page is loaded again after an edit. Until the dev
+// server has answered nothing is known of its page, so the window is told there is none: a load before the first generation
+// would be one that the first generation replaces. A dev server that answered and is not the preset's is shown to the window
+// as a page it can try, which is how it says why there is none.
+func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
+	switch {
+	case s.snapshot.noPreset:
+		info.HasPage = new(true)
+		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: errDevNoPreset.Error()}
+		return
+	case !s.snapshot.compiled():
+		info.HasPage = new(false)
+		return
+	}
+	info.HasPage = new(s.snapshot.page)
+	data, err := s.snapshot.asset(extensionManifestFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
+		return
+	}
+	info.Extension = extensionSource(s.generation, data, err)
+}
+
+// extensionSource is the source of a load from what reading its manifest answered.
+func extensionSource(generation string, manifest []byte, err error) *plugintypes.ExtensionSource {
+	source := &plugintypes.ExtensionSource{Generation: generation, Manifest: "", Error: ""}
 	switch {
 	case err == nil:
-		source.Manifest = string(data)
+		source.Manifest = string(manifest)
 	case errors.Is(err, errExtensionTooLarge):
 		source.Error = "extensions.v1.json is larger than 256 KiB."
 	default:
 		source.Error = "extensions.v1.json could not be read."
 	}
-	info.Extension = source
+	return source
 }
 
 // ReadExtensionAsset returns the module of one role, "features" or "views", of the load that issued generation. It
@@ -212,27 +270,36 @@ func (pm *pluginManager) ReadExtensionAsset(id, generation, role string) (string
 	default:
 		return "", errExtensionUnavailable
 	}
-	data, err := pm.readCurrentAsset(id, generation, name, extensionModuleLimit, pm.readAsset)
+	data, err := pm.readCurrentAsset(id, generation, name, pm.readInstallAsset)
 	if err != nil {
 		return "", errExtensionUnavailable
 	}
 	return string(data), nil
 }
 
-// readCurrentAsset reads one member of the load that issued generation. A read that spans a reload, an update or a
-// retirement gets nothing: the bytes may belong to the load that replaced it.
+// readCurrentAsset reads one module of the load that issued generation. A read that spans a reload, an update, a refresh
+// of a development link or a retirement gets nothing: the bytes may belong to the load that replaced it.
 func (pm *pluginManager) readCurrentAsset(
-	id, generation, name string, limit int64, read func(id, name string, limit int64) ([]byte, error),
+	id, generation, name string, read func(s *extensionInstall, name string, limit int64) ([]byte, error),
 ) ([]byte, error) {
 	s := pm.currentInstall(id, generation)
 	if s == nil {
 		return nil, errExtensionUnavailable
 	}
-	data, err := read(id, name, limit)
+	data, err := read(s, name, extensionModuleLimit)
 	if err != nil || !pm.extensionCurrent(id, s) {
 		return nil, errExtensionUnavailable
 	}
 	return data, nil
+}
+
+// readInstallAsset reads one file of the package of the load s: the snapshot of a development link, or the assets
+// directory of an installed plugin.
+func (pm *pluginManager) readInstallAsset(s *extensionInstall, name string, limit int64) ([]byte, error) {
+	if s.snapshot != nil {
+		return s.snapshot.asset(name)
+	}
+	return pm.readAsset(s.id, name, limit)
 }
 
 // readAsset reads one regular file of plugins/<id>/assets. A name that is absent answers fs.ErrNotExist and one over

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { OutputAsset, OutputBundle } from 'rollup';
 import type { Plugin, ResolvedConfig } from 'vite';
 import { configureWorkspaceOutput } from '../workspace';
+import { attachExtensionDevServer, devPageBuildMarker } from './dev';
 
 const manifest = 'extensions.v1.json';
 const modules = ['extensions.js', 'views.js'] as const;
@@ -70,18 +71,31 @@ async function publish(outDir: string, assets: ReadonlyMap<string, string>, remo
   }
 }
 
-/** Compile ui/src/extension.ts and its declared roles. No descriptor means ordinary Vite page behavior. */
+/**
+ * Compile ui/src/extension.ts and its declared roles. No descriptor means ordinary Vite page behavior.
+ * A build writes what it compiles into the package. A dev server serves it to the host, with the page, at /__omniview (see ./dev).
+ */
 export function omniviewExtensionsV1(): Plugin {
   let config: ResolvedConfig;
   let assets = new Map<string, string>();
   let routeLess = false;
+  // The build the dev server runs of the page (see ./dev): it emits the page only, and the dev server answers the extension files itself.
+  let pageBuild = false;
+  let stopDevServer: (() => Promise<void>) | undefined;
   const staged = new WeakMap<OutputBundle, OutputAsset[]>();
   return {
-    name: 'omniview-extensions-v1', apply: 'build', enforce: 'post',
-    config(user) {
+    name: 'omniview-extensions-v1', enforce: 'post',
+    config(user, env) {
+      // The workspace owns the project's node_modules and names where Vite may keep its cache instead (OMNIVIEW_VITE_CACHE_DIRECTORY): a project that has set no directory of its own gets that one, so no project needs a line for it.
+      const named = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
+      const cache = named !== undefined && named !== '' && user.cacheDir === undefined ? { cacheDir: named } : undefined;
+      if (env.command !== 'build') {
+        return cache;
+      }
+
       const root = path.resolve(user.root ?? process.cwd());
       if (!existsSync(path.join(root, 'src/extension.ts'))) {
-        return;
+        return cache;
       }
 
       configureWorkspaceOutput(user);
@@ -103,9 +117,12 @@ export function omniviewExtensionsV1(): Plugin {
 
         rollup.input = emptyEntry;
       }
+
+      return cache;
     },
     configResolved(resolved) {
       config = resolved;
+      pageBuild = resolved.plugins.some(plugin => plugin.name === devPageBuildMarker);
     },
     resolveId(id) {
       if (id === emptyEntry) {
@@ -118,6 +135,10 @@ export function omniviewExtensionsV1(): Plugin {
       }
     },
     async buildStart() {
+      if (config.command !== 'build' || pageBuild) {
+        return;
+      }
+
       const root = realpathSync(config.root), descriptor = path.join(root, 'src/extension.ts');
       this.addWatchFile(descriptor);
       assets = new Map();
@@ -138,6 +159,10 @@ export function omniviewExtensionsV1(): Plugin {
       });
     },
     generateBundle: { order: 'post', handler(_options, bundle, isWrite) {
+      if (pageBuild) {
+        return;
+      }
+
       for (const [name, item] of Object.entries(bundle)) {
         if (item.type === 'chunk' && item.facadeModuleId === emptyEntry) {
           removeBundleFile(bundle, name);
@@ -178,6 +203,10 @@ export function omniviewExtensionsV1(): Plugin {
       }
     } },
     writeBundle: { order: 'post', async handler(output, bundle) {
+      if (pageBuild) {
+        return;
+      }
+
       const dir = output.dir ?? path.resolve(config.root, config.build.outDir);
       await publish(dir, assets, routeLess, new Set(Object.keys(bundle)));
       for (const asset of staged.get(bundle) ?? []) {
@@ -186,5 +215,14 @@ export function omniviewExtensionsV1(): Plugin {
 
       staged.delete(bundle);
     } },
+    configureServer(server) {
+      stopDevServer = attachExtensionDevServer(server);
+    },
+    async closeBundle() {
+      // Rollup also closes the page build after each of its rebuilds, and that is not the end of the dev server.
+      if (this.environment.mode === 'dev') {
+        await stopDevServer?.();
+      }
+    },
   };
 }

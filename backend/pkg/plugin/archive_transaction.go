@@ -308,7 +308,7 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			pm.registerStateObserver(recovery.ID, resumed.StateMachine)
 			pm.recordsMu.Lock()
 			pm.records[recovery.ID] = resumed
-			pm.setExtensionLocked(resumed)
+			pm.setExtensionLocked(resumed, nil)
 			pm.recordsMu.Unlock()
 			return nil
 		}

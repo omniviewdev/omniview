@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describePlugins, type InstalledPlugin } from './inventory';
+import { describePlugins, pluginsWithoutPage, type InstalledPlugin } from './inventory';
 
 // What the host's inventory (`PluginManager.ListPlugins`) says of each plugin, as the window reads it (PU2): which plugins have an interface to load, under what name, and which the host holds as failed. The phase is read and nothing else of
 // the plugin's state: the inventory carries the text of its last error (`lastError`), which is the plugins page's to show, never the window's.
@@ -12,6 +12,30 @@ describe('describePlugins', () => {
       { id: 'acme', name: 'Name of acme' },
       { id: 'bare', name: 'bare' },
     ]);
+  });
+
+  it('says a plugin linked to its source tree is served by its dev server, and carries the generation its dev server\'s last edit gave it', () => {
+    const linked = plugin({ id: 'acme', devMode: true, hasPage: true, extension: { generation: 'g1' } });
+
+    expect(describePlugins([linked, plugin({ id: 'other', devMode: false })])).toEqual([
+      { id: 'acme', name: 'Name of acme', generation: 'g1', dev: true },
+      { id: 'other', name: 'Name of other' },
+    ]);
+  });
+
+  it('says a plugin linked to its source tree whose dev server has not answered is pending: nothing is known of its page, so it is described and not loaded', () => {
+    const waiting = plugin({ id: 'acme', devMode: true, hasPage: false });
+
+    expect(describePlugins([waiting])).toEqual([{ id: 'acme', name: 'Name of acme', dev: true, pending: true }]);
+  });
+
+  it('says nothing of a page for a plugin that is not a link and has none, or that answered that it has none, and lists the second to be forgotten', () => {
+    // An update that is not yet durable has no page and no source for a moment, and a route-less contributor that answered has a source and no page.
+    const updating = plugin({ id: 'updating', hasPage: false });
+    const answered = plugin({ id: 'contributor', devMode: true, hasPage: false, extension: { generation: 'g1', manifest: '{}' } });
+
+    expect(describePlugins([updating, answered])).toEqual([]);
+    expect(pluginsWithoutPage([updating, answered, plugin({ id: 'page', hasPage: true, extension: { generation: 'g2' } }), plugin({ id: 'bare' })])).toEqual(['contributor']);
   });
 
   it('leaves out what has no bundle to load here: the host\'s own frontends, and a plugin that was turned off', () => {

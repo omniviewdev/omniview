@@ -24,7 +24,7 @@ export async function prepareExtensions(root: string, descriptor: string, develo
     }
   }
 
-  const program = checkAuthor(root, config, graph.proofs, roles, watch);
+  const program = checkAuthor(root, descriptor, config, graph.proofs, roles, watch);
   const assets = new Map([['extensions.v1.json', json]]);
   for (const role of roles) {
     assets.set(role.asset, await moduleBytes(root, role, program, development, watch));

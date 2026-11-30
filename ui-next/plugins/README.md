@@ -45,6 +45,10 @@ OMNIVIEW_UI=next task build:server           # bin/Omniview-server: the real hos
 node ui-next/plugins/e2e/seam.check.mjs      # needs Playwright's browsers; exit 0 is a pass
 ```
 
+## A plugin in development
+
+A plugin linked to its source tree (`omniview-dev plugin dev link`, the workspace's default runtime, `InstallDevPluginFromPath`) is served by its own Vite dev server, and the window imports its page from there (`importDevBundle` in `loader/importBundle.ts`) through the loader an installed bundle goes through. What the plugin lists in its `vite.config.ts`, what the window shows for an edit, a failed build and a stopped dev server, and what a link costs are in [`docs/development-workspaces.md`](../../docs/development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext), once.
+
 ## Rules
 
 1. A bundle exports `contributionV1` and nothing else is the host's business. The version is the export name.

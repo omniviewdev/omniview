@@ -49,17 +49,14 @@ func (manager *pluginManager) retainStoppedDevInventory(state plugintypes.Plugin
 }
 
 func (manager *pluginManager) requireManagedArtifactStage(id, source string, metadata config.PluginMeta) error {
-	states, ok := manager.devServerMgr.(interface {
-		GetDevServerState(string) devserver.DevServerState
-	})
-	if !ok {
+	if manager.devServerMgr == nil {
 		return fmt.Errorf("workspace plugin %s requires the canonical managed start/link lifecycle", id)
 	}
 	canonical, err := devcontract.CanonicalPath(source)
 	if err != nil {
 		return err
 	}
-	state := states.GetDevServerState(id)
+	state := manager.devServerMgr.GetDevServerState(id)
 	if state.Mode != devserver.DevServerModeManaged || state.Generation == "" || state.DevPath != canonical {
 		return fmt.Errorf("workspace plugin %s has no matching managed source build; start or relink the selected source", id)
 	}
