@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -101,14 +101,14 @@ describe('the right region', () => {
     act(() => {
       screen.getByRole('button', { name: 'Details control' }).focus();
     });
-    await user.keyboard('{Escape}');
+    // The key is taken: it goes no further (the window's other listeners see it prevented).
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Details control' }), { key: 'Escape' })).toBe(false);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(region()).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Details control' })).toHaveFocus();
   });
 
-  it('leaves an Escape that a menu, a field or a dialog inside it took', async () => {
-    const user = userEvent.setup();
+  it('leaves an Escape that a menu, a field, a dialog or a popover inside it took', () => {
     const onClose = vi.fn();
     renderShell({
       inspector: detailsOf(
@@ -126,15 +126,16 @@ describe('the right region', () => {
           <dialog open>
             <button type="button">In a dialog</button>
           </dialog>
+          <div popover="manual">
+            <button type="button">In a popover</button>
+          </div>
         </>,
         onClose,
       ),
     });
-    for (const name of ['Takes Escape', 'In a dialog']) {
-      act(() => {
-        screen.getByRole('button', { name, hidden: true }).focus();
-      });
-      await user.keyboard('{Escape}');
+    // The key is dispatched at each control: an engine would deliver it there, but jsdom gives a control inside a popover that is not shown no focus.
+    for (const name of ['Takes Escape', 'In a dialog', 'In a popover']) {
+      fireEvent.keyDown(screen.getByRole('button', { name, hidden: true }), { key: 'Escape' });
     }
 
     expect(onClose).not.toHaveBeenCalled();
@@ -190,9 +191,13 @@ describe('the right region', () => {
 describe('the right region in a narrow window', () => {
   it('is not drawn in a window narrower than 1,024 px, and the owner is asked to close it once, when it is registered and when the window narrows', async () => {
     const onClose = vi.fn();
+    const inspector = detailsOf(undefined, onClose);
     resizeTo(1023);
-    const view = renderShell({ inspector: detailsOf(undefined, onClose) });
+    const view = renderShell({ inspector });
     expect(screen.queryByRole('complementary')).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // The same registration again, the window still narrow: the owner is not asked again.
+    await view.show({ inspector });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-shell-part="frame"]')).not.toHaveAttribute('data-inspector');
 
@@ -215,5 +220,20 @@ describe('the right region in a narrow window', () => {
 
     expect(region()).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('listens to the window only while the registration has a region', async () => {
+    const added = vi.spyOn(window, 'addEventListener');
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const resizes = (spy: typeof added) => spy.mock.calls.filter(([type]) => type === 'resize').length;
+    const view = renderShell();
+    const [before, after] = [resizes(added), resizes(removed)];
+
+    await view.show({ inspector: detailsOf() });
+    expect(resizes(added)).toBe(before + 1);
+    await view.show({});
+    expect(resizes(removed)).toBe(after + 1);
+    added.mockRestore();
+    removed.mockRestore();
   });
 });

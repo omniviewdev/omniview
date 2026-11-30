@@ -8,21 +8,27 @@ import type { ShellInspector } from './registration';
  */
 export const INSPECTOR_MIN_WINDOW = 1024;
 
-const subscribe = (notify: () => void) => {
-  window.addEventListener('resize', notify);
-  return () => {
-    window.removeEventListener('resize', notify);
-  };
-};
+type Width = { readonly subscribe: (notify: () => void) => () => void; readonly room: () => boolean };
 
-const hasRoom = () => window.innerWidth >= INSPECTOR_MIN_WINDOW;
+/** The window's width, read and listened to only while a registration has a region: a window without one holds no listener and reads nothing. */
+const watched: Width = {
+  subscribe: (notify) => {
+    window.addEventListener('resize', notify);
+    return () => {
+      window.removeEventListener('resize', notify);
+    };
+  },
+  room: () => window.innerWidth >= INSPECTOR_MIN_WINDOW,
+};
+const unwatched: Width = { subscribe: () => () => undefined, room: () => true };
 
 /**
  * Whether the window is wide enough to draw the right region. When a registration has one and the window is not, the owner is asked to close it (`onClose`), once each time that becomes so: when it is registered in a narrow window and
  * when the window narrows. The shell never closes it itself, and a window that widens again draws the region of a registration that is still there.
  */
 export function useInspectorRoom(inspector: ShellInspector | undefined): boolean {
-  const room = useSyncExternalStore(subscribe, hasRoom);
+  const width = inspector === undefined ? unwatched : watched;
+  const room = useSyncExternalStore(width.subscribe, width.room);
   const refused = inspector !== undefined && !room;
   const ask = useEffectEvent(() => {
     inspector?.onClose();

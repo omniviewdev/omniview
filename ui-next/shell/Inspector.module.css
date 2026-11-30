@@ -2,8 +2,6 @@
 @layer ov.shell {
   .inspector {
     grid-column: 6;
-    display: flex;
-    flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;

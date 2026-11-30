@@ -10,9 +10,10 @@
 //   inspector.focus      opened with Enter on the control: the focus is on the region's own element
 //   inspector.swap       new content replaces the old in place: the same element, another title, the focus where it was
 //   inspector.f6         F6 from the page goes to the region, and on from it to the top row
-//   inspector.menu       Escape closes the menu the content opened and leaves the region and the owner alone
-//   inspector.escape     the next Escape, from inside the region, asks the owner to close it, once
-//   inspector.return     the region goes (Escape, or the owner stops registering it) and the focus is on the control that opened it; the page has its width again
+//   inspector.menu       Escape closes a menu the content opened, opened with the keyboard and with the pointer, and leaves the region and the owner alone
+//   inspector.escape     the next Escape, from inside the region, asks the owner to close it, once, and the region goes
+//   inspector.gone       the region is removed with the registration (the owner stops registering it, or Escape was answered): the page has its width again
+//   inspector.return     the focus is on the control that opened the region after it went with the focus inside it
 //   inspector.narrow     1,023 px wide: no region, and the owner is asked to close it; 1,024 px: the region, and the page keeps 360 px
 //   inspector.axe        axe-core: nothing serious or critical in the window with the region open, and no violation at all in the region
 //   inspector.errors     the page raised no error and no request failed
@@ -72,7 +73,11 @@ async function openRegion(page) {
   );
 }
 
-const gone = (page) => page.waitForSelector(REGION, { state: 'detached', ...WAIT });
+const gone = (page) =>
+  page.waitForSelector(REGION, { state: 'detached', ...WAIT }).then(
+    () => true,
+    () => false,
+  );
 
 /** axe-core over the window with the region open, and over the region alone. A violation is `<id> (<impact>, <nodes>): <markup>`. */
 async function violations(page, axe) {
@@ -88,100 +93,126 @@ async function violations(page, axe) {
 
 /**
  * The section: for each viewport a fresh page, the region opened and read, then each of the behaviours above. `plant` is a negative control's fault, laid over the page before the steps (`css` after it loaded, `init` before its own scripts):
- * it is made outside every assertion, so removing an assertion removes only what judges it. `fail(where, what)` collects a failure.
+ * it is made outside every assertion, so removing an assertion removes only what judges it. `fail(where, what)` collects a failure; a step that cannot be done (a control that cannot be pressed, a wait that runs out) is one too.
  */
-export async function inspectorSection({ browser, engine, origin, axe, shots, plant = {}, viewports = NATIVE_VIEWPORTS, fail, record = () => undefined }) {
+export async function inspectorSection(args) {
+  const { browser, engine, origin, plant = {}, viewports = NATIVE_VIEWPORTS, fail } = args;
   for (const [viewportName, viewport] of Object.entries(viewports)) {
     const at = (name) => `inspector.${name} ${engine} ${viewportName}`;
     const { page, context, errors } = await open(browser, `${origin}/shell/probes/fixture.html?case=inspector`, viewport, { init: plant.init });
-    if (plant.css !== undefined) await page.addStyleTag({ content: plant.css });
-    const base = await read(page);
-    const rest = viewport.width - base.island[2];
-
-    if (!(await openRegion(page))) {
-      fail(at('landmark'), 'no region is drawn within 5 s of Enter on the control that opens it');
+    page.setDefaultTimeout(WAIT.timeout);
+    try {
+      if (plant.css !== undefined) await page.addStyleTag({ content: plant.css });
+      await readViewport({ ...args, page, errors, at, viewportName, viewport });
+    } catch (error) {
+      fail(at('steps'), `${error.name}: ${String(error.message).split('\n')[0]}`);
+    } finally {
       await context.close();
-      continue;
     }
+  }
+}
 
-    const on = await read(page);
-    const [rx, ry, rw, rh] = on.region;
-    const [ix, iy, iw, ih] = on.island;
-    const named = await page.getByRole('complementary', { name: 'Acme details' }).count();
-    if (named !== 1 || on.tag !== 'ASIDE' || !on.afterPage || on.tabindex !== '-1') fail(at('landmark'), `${String(named)} complementary landmarks named "Acme details", the element is ${String(on.tag)}, after the page: ${String(on.afterPage)}, tabindex ${String(on.tabindex)}`);
-    if (rw !== WIDTH || ry !== iy || rh !== ih || rx + rw !== on.window[2] - GUTTER) fail(at('fixed'), `the region is ${rw} x ${rh} at (${rx}, ${ry}), wanted ${WIDTH} px wide, as high as the page (${ih}) at y ${iy}, ending ${GUTTER} px from the window's right edge`);
-    if (iw !== base.island[2] - WIDTH - GUTTER || ix !== base.island[0] || rx < ix + iw) fail(at('beside'), `the page is ${iw} px wide from x ${ix}, wanted ${base.island[2] - WIDTH - GUTTER} px (${base.island[2]} less ${WIDTH + GUTTER}) from x ${base.island[0]}, and the region starts at ${rx}, where the page ends at ${ix + iw}`);
-    if (iw < PAGE_MIN || on.sideways) fail(at('fits'), `the page is ${iw} px wide (at least ${PAGE_MIN}), and the window ${on.sideways ? 'sticks out sideways' : 'does not'}`);
-    if (on.active !== 'region') fail(at('focus'), `the focus is on "${on.active}" after Enter on the control that opened the region, wanted the region`);
-    const [cx, cy, cw, ch] = on.content;
-    if (cx !== rx || cy !== ry || cw !== rw || ch !== rh) fail(at('fills'), `the content is ${cw} x ${ch} at (${cx}, ${cy}), wanted the region's ${rw} x ${rh} at (${rx}, ${ry})`);
-    if (shots !== undefined) await page.screenshot({ path: path.join(shots, `inspector-${engine}-${viewportName}.png`) });
+async function readViewport({ page, errors, at, fail, record = () => undefined, axe, shots, engine, viewportName, viewport }) {
+  const base = await read(page);
+  const rest = viewport.width - base.island[2];
 
-    // A new record replaces the old in place.
-    await page.evaluate((region) => {
-      document.querySelector(region).dataset.probe = 'same';
-      window.__inspector.swap();
-    }, REGION);
-    await page.waitForFunction(([region]) => document.querySelector(`${region} h2`)?.textContent === 'Entry 2', [REGION]);
-    const swapped = await read(page);
-    const same = await page.evaluate((region) => document.querySelector(region).dataset.probe === 'same', REGION);
-    if (!same || swapped.active !== on.active) fail(at('swap'), `the region is ${same ? 'the same element' : 'another element'}, the focus went from "${on.active}" to "${swapped.active}"`);
+  if (!(await openRegion(page))) {
+    fail(at('landmark'), 'no region is drawn within 5 s of Enter on the control that opens it');
+    return;
+  }
 
-    // F6 from the page: the region, then the window's first region.
-    await page.evaluate(() => document.querySelector('main').focus());
-    await page.keyboard.press('F6');
-    const f6 = (await read(page)).active;
-    await page.keyboard.press('F6');
-    const onward = (await read(page)).active;
-    if (f6 !== 'region' || onward !== 'tab') fail(at('f6'), `F6 from the page went to "${f6}", and F6 again to "${onward}", wanted the region and the tab on screen`);
+  const on = await read(page);
+  const [rx, ry, rw, rh] = on.region;
+  const [ix, iy, iw, ih] = on.island;
+  const named = await page.getByRole('complementary', { name: 'Acme details' }).count();
+  if (named !== 1 || on.tag !== 'ASIDE' || !on.afterPage || on.tabindex !== '-1') fail(at('landmark'), `${String(named)} complementary landmarks named "Acme details", the element is ${String(on.tag)}, after the page: ${String(on.afterPage)}, tabindex ${String(on.tabindex)}`);
+  if (rw !== WIDTH || ry !== iy || rh !== ih || rx + rw !== on.window[2] - GUTTER) fail(at('fixed'), `the region is ${rw} x ${rh} at (${rx}, ${ry}), wanted ${WIDTH} px wide, as high as the page (${ih}) at y ${iy}, ending ${GUTTER} px from the window's right edge`);
+  if (iw !== base.island[2] - WIDTH - GUTTER || ix !== base.island[0] || rx < ix + iw) fail(at('beside'), `the page is ${iw} px wide from x ${ix}, wanted ${base.island[2] - WIDTH - GUTTER} px (${base.island[2]} less ${WIDTH + GUTTER}) from x ${base.island[0]}, and the region starts at ${rx}, where the page ends at ${ix + iw}`);
+  if (iw < PAGE_MIN || on.sideways) fail(at('fits'), `the page is ${iw} px wide (at least ${PAGE_MIN}), and the window ${on.sideways ? 'sticks out sideways' : 'does not'}`);
+  if (on.active !== 'region') fail(at('focus'), `the focus is on "${on.active}" after Enter on the control that opened the region, wanted the region`);
+  const [cx, cy, cw, ch] = on.content;
+  if (cx !== rx || cy !== ry || cw !== rw || ch !== rh) fail(at('fills'), `the content is ${cw} x ${ch} at (${cx}, ${cy}), wanted the region's ${rw} x ${rh} at (${rx}, ${ry})`);
+  if (shots !== undefined) await page.screenshot({ path: path.join(shots, `inspector-${engine}-${viewportName}.png`) });
 
-    let found = { window: [], region: [] };
-    if (axe !== undefined) {
-      found = await violations(page, axe);
-      for (const { impact, text } of found.window) if (impact === 'serious' || impact === 'critical') fail(at('axe'), `window: ${text}`);
-      for (const { text } of found.region) fail(at('axe'), `region: ${text}`);
-    }
+  // A new record replaces the old in place.
+  await page.evaluate((region) => {
+    document.querySelector(region).dataset.probe = 'same';
+    window.__inspector.swap();
+  }, REGION);
+  await page.waitForFunction(([region]) => document.querySelector(`${region} h2`)?.textContent === 'Entry 2', [REGION]);
+  const swapped = await read(page);
+  const same = await page.evaluate((region) => document.querySelector(region).dataset.probe === 'same', REGION);
+  if (!same || swapped.active !== on.active) fail(at('swap'), `the region is ${same ? 'the same element' : 'another element'}, the focus went from "${on.active}" to "${swapped.active}"`);
 
-    // A menu inside takes the first Escape; the next is the region's.
-    await page.getByRole('button', { name: 'More actions' }).focus();
-    await page.keyboard.press('Enter');
+  // F6 from the page: the region, then the window's first region.
+  await page.evaluate(() => document.querySelector('main').focus());
+  await page.keyboard.press('F6');
+  const f6 = (await read(page)).active;
+  await page.keyboard.press('F6');
+  const onward = (await read(page)).active;
+  if (f6 !== 'region' || onward !== 'tab') fail(at('f6'), `F6 from the page went to "${f6}", and F6 again to "${onward}", wanted the region and the tab on screen`);
+
+  let found = { window: [], region: [] };
+  if (axe !== undefined) {
+    found = await violations(page, axe);
+    for (const { impact, text } of found.window) if (impact === 'serious' || impact === 'critical') fail(at('axe'), `window: ${text}`);
+    for (const { text } of found.region) fail(at('axe'), `region: ${text}`);
+  }
+
+  // A menu inside takes the first Escape; the next is the region's. Opened with the keyboard the focus is on an item, opened with the pointer on the menu: the menu is portaled out of the region and has the key either way (the readings
+  // say where the focus was).
+  const more = page.getByRole('button', { name: 'More actions' });
+  const menuFocus = [];
+  for (const how of ['key', 'pointer']) {
+    await more.focus();
+    if (how === 'key') await page.keyboard.press('Enter');
+    else await more.click();
     await page.waitForSelector('[role="menu"]');
+    menuFocus.push((await read(page)).active);
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="menu"]', { state: 'detached' });
     const menu = await read(page);
-    if (!menu.drawn || menu.closed !== 0 || menu.menus !== 0) fail(at('menu'), `after Escape in the menu: region drawn ${String(menu.drawn)}, menus ${menu.menus}, the owner was asked ${menu.closed} times; wanted the menu closed, the region drawn and the owner not asked`);
-    await page.keyboard.press('Escape');
-    await gone(page);
-    const escaped = await read(page);
-    if (escaped.closed !== 1) fail(at('escape'), `Escape inside the region asked the owner ${escaped.closed} times, wanted once`);
-    if (escaped.active !== 'opener' || escaped.island[2] !== base.island[2]) fail(at('return'), `after Escape the focus is on "${escaped.active}" and the page is ${escaped.island[2]} px wide, wanted the control that opened the region and ${base.island[2]} px`);
-
-    // The owner stops registering it (the page or the tab changed) while the focus is inside it.
-    await openRegion(page);
-    await page.evaluate((region) => {
-      document.querySelector(region).focus();
-      window.__inspector.drop();
-    }, REGION);
-    await gone(page);
-    const dropped = await read(page);
-    if (dropped.active !== 'opener' || dropped.island[2] !== base.island[2]) fail(at('return'), `after the owner dropped it the focus is on "${dropped.active}" and the page is ${dropped.island[2]} px wide, wanted the control that opened the region and ${base.island[2]} px`);
-
-    // The least window: below it no region and the owner is asked; at it the page keeps its 360 px.
-    await openRegion(page);
-    const asked = (await read(page)).closed;
-    await page.setViewportSize({ width: MIN_WINDOW - 1, height: viewport.height });
-    await gone(page);
-    const narrow = await read(page);
-    if (narrow.drawn || narrow.closed !== asked + 1 || narrow.island[2] !== MIN_WINDOW - 1 - rest) fail(at('narrow'), `at ${MIN_WINDOW - 1} px: region drawn ${String(narrow.drawn)}, the owner was asked ${narrow.closed - asked} times, the page is ${narrow.island[2]} px wide; wanted no region, once, ${MIN_WINDOW - 1 - rest} px`);
-    await page.setViewportSize({ width: MIN_WINDOW, height: viewport.height });
-    await openRegion(page);
-    const least = await read(page);
-    if (!least.drawn || least.island[2] < PAGE_MIN || least.sideways) fail(at('narrow'), `at ${MIN_WINDOW} px: region drawn ${String(least.drawn)}, the page is ${least.island[2]} px wide, sideways ${String(least.sideways)}; wanted the region and a page of ${PAGE_MIN} px or more`);
-
-    record(`${engine} ${viewportName}`, { page: [base.island[2], on.island[2], least.island[2]], region: on.region, focus: on.active, f6: [f6, onward], menu: [menu.drawn, menu.closed], escape: [escaped.closed, escaped.active], dropped: dropped.active, narrow: [narrow.drawn, narrow.closed - asked, narrow.island[2]], least: [least.drawn, least.sideways], axe: axe === undefined ? null : { window: found.window.map(({ text }) => text), region: found.region.length }, errors: errors.length });
-    if (errors.length > 0) fail(at('errors'), errors.join(' | '));
-    await context.close();
+    if (!menu.drawn || menu.closed !== 0 || menu.menus !== 0) fail(at('menu'), `after Escape in a menu opened with the ${how}: region drawn ${String(menu.drawn)}, menus ${menu.menus}, the owner was asked ${menu.closed} times; wanted the menu closed, the region drawn and the owner not asked`);
   }
+
+  // Each step below rests on the one before: a region that does not go is a failure of its own, and the rest of this viewport is not read.
+  const left = async (name, what) => {
+    if (await gone(page)) return true;
+    fail(at(name), `the region is still drawn ${WAIT.timeout / 1000} s after ${what}`);
+    return false;
+  };
+  await page.keyboard.press('Escape');
+  if (!(await left('escape', 'Escape inside it'))) return;
+  const escaped = await read(page);
+  if (escaped.closed !== 1) fail(at('escape'), `Escape inside the region asked the owner ${escaped.closed} times, wanted once`);
+  if (escaped.island[2] !== base.island[2]) fail(at('gone'), `after Escape the page is ${escaped.island[2]} px wide, wanted ${base.island[2]} px`);
+  if (escaped.active !== 'opener') fail(at('return'), `after Escape the focus is on "${escaped.active}", wanted the control that opened the region`);
+
+  // The owner stops registering it (the page or the tab changed) while the focus is inside it.
+  await openRegion(page);
+  await page.evaluate((region) => {
+    document.querySelector(region).focus();
+    window.__inspector.drop();
+  }, REGION);
+  if (!(await left('gone', 'the owner stopped registering it'))) return;
+  const dropped = await read(page);
+  if (dropped.island[2] !== base.island[2]) fail(at('gone'), `after the owner dropped it the page is ${dropped.island[2]} px wide, wanted ${base.island[2]} px`);
+  if (dropped.active !== 'opener') fail(at('return'), `after the owner dropped it the focus is on "${dropped.active}", wanted the control that opened the region`);
+
+  // The least window: below it no region and the owner is asked; at it the page keeps its 360 px.
+  await openRegion(page);
+  const asked = (await read(page)).closed;
+  await page.setViewportSize({ width: MIN_WINDOW - 1, height: viewport.height });
+  if (!(await left('narrow', `the window narrowed to ${MIN_WINDOW - 1} px`))) return;
+  const narrow = await read(page);
+  if (narrow.closed !== asked + 1 || narrow.island[2] !== MIN_WINDOW - 1 - rest) fail(at('narrow'), `at ${MIN_WINDOW - 1} px: the owner was asked ${narrow.closed - asked} times, the page is ${narrow.island[2]} px wide; wanted once and ${MIN_WINDOW - 1 - rest} px`);
+  await page.setViewportSize({ width: MIN_WINDOW, height: viewport.height });
+  await openRegion(page);
+  const least = await read(page);
+  if (!least.drawn || least.island[2] < PAGE_MIN || least.sideways) fail(at('narrow'), `at ${MIN_WINDOW} px: region drawn ${String(least.drawn)}, the page is ${least.island[2]} px wide, sideways ${String(least.sideways)}; wanted the region and a page of ${PAGE_MIN} px or more`);
+
+  record(`${engine} ${viewportName}`, { page: [base.island[2], on.island[2], least.island[2]], region: on.region, focus: on.active, f6: [f6, onward], menuFocus, escape: [escaped.closed, escaped.active], dropped: dropped.active, narrow: [narrow.closed - asked, narrow.island[2]], least: [least.drawn, least.sideways], axe: axe === undefined ? null : { window: found.window.map(({ text }) => text), region: found.region.length }, errors: errors.length });
+  if (errors.length > 0) fail(at('errors'), errors.join(' | '));
 }
 
 /**
