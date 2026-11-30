@@ -1,4 +1,5 @@
 import type { DataColor, IconName, StatusRole } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
 
 // What the tab on screen tells the shell about its plugin's frame: the seed of the contribution contract (decision R11, plan 2.4). Plain data. The shell
 // reads it and knows nothing of the plugin behind it; a plugin never reaches into the shell's DOM (ch16 S1). Every field is one line
@@ -155,6 +156,25 @@ export type ShellRail = {
   readonly current?: string | undefined;
 };
 
+/**
+ * The right region (LH4b): a quick view of one thing the page shows, in a fixed 360 px column at the right of the page island. It sits beside the page (the page narrows) and never over it. The owner draws what is in it (a kit
+ * `InspectorPanel` fills the box it is given) and decides whether it is open: the shell draws the region while the registration has one and never closes it itself. It is the one member of a registration that is not plain data,
+ * because the content is the owner's to draw and the owner is asked to close.
+ *
+ * What the region does, so that its content need not: it is the landmark (`complementary`, named by `label`); its own element takes the focus when it opens, once, and not when the content changes; Escape pressed inside it asks the owner to
+ * close it, unless a menu, a dialog or a control inside took the key; when it goes away with the focus inside it, the focus returns to the element that had it when the region opened, or to the page when that is gone; and it is removed with the
+ * registration (the page or the tab changed). Not built: resize, saving of the open state, an overlay for a narrow window. The window must be 1,024 px wide for the page to keep 360 px beside the rail, the sidebar and this region (the mock's
+ * least page width): in a narrower one the region is not drawn and the owner is asked to close it, when it is registered and when the window narrows.
+ */
+export type ShellInspector = {
+  /** Names the landmark. */
+  readonly label: string;
+  /** What fills the region. A new element of the same kind replaces the old in place: the focus does not move. */
+  readonly content: ReactNode;
+  /** Escape was pressed inside the region, or the window is too narrow to draw it: the owner stops registering it. The shell does not close the region itself. */
+  readonly onClose: () => void;
+};
+
 export type ShellRegistration = {
   /** The plugin the screen belongs to: its name names the frame's landmarks ("<name> workspace", "<name> scope"). */
   readonly plugin: { readonly name: string };
@@ -182,4 +202,6 @@ export type ShellRegistration = {
    * (a tab restored from a session is on screen long before the last plugin is). The rail's track and the sidebar are drawn empty at their rectangles, as for `pending`.
    */
   readonly held?: true;
+  /** The quick view at the right of the page: a fixed region beside it, with the page's own width taking the rest. Absent: no region, no track. */
+  readonly inspector?: ShellInspector;
 };
