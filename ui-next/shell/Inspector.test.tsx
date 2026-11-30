@@ -18,6 +18,8 @@ type Scene = {
   readonly inspector?: ShellInspector | undefined;
   /** Whether the page still has the control that opened the region. */
   readonly opener?: boolean;
+  /** Whether the page has a second control that removes itself when it is pressed: the way a person loses the focus to the body while the region stays open. */
+  readonly extra?: boolean;
 };
 
 const detailsOf = (content: ReactNode = <button type="button">Details control</button>, onClose = vi.fn()): ShellInspector => ({ label: 'Acme details', content, onClose });
@@ -25,8 +27,14 @@ const detailsOf = (content: ReactNode = <button type="button">Details control</b
 /** The shell over the real tab model; `show` hands it another scene, keeping the tabs and everything drawn under them. */
 function renderShell(first: Scene = {}, options: { readonly strict?: boolean } = {}) {
   const tabs = staticTabs([widgets]);
-  const shellOf = ({ inspector, opener = true }: Scene) => {
-    const shell = <Shell registration={{ ...frame, inspector }} tabs={tabs} renderPage={() => (opener ? <button type="button">Inspect</button> : null)} empty={null} />;
+  const shellOf = ({ inspector, opener = true, extra = false }: Scene) => {
+    const page = (
+      <>
+        {opener ? <button type="button">Inspect</button> : null}
+        {extra ? <button type="button">Remove me</button> : null}
+      </>
+    );
+    const shell = <Shell registration={{ ...frame, inspector }} tabs={tabs} renderPage={() => page} empty={null} />;
     return options.strict === true ? <StrictMode>{shell}</StrictMode> : shell;
   };
 
@@ -186,6 +194,43 @@ describe('the right region', () => {
     });
     await view.show({});
     expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveFocus();
+  });
+
+  it('gives the focus back when it goes away with the focus on a control inside it, as with the focus on the region itself', async () => {
+    const view = renderShell({});
+    act(() => {
+      inspect().focus();
+    });
+    await view.show({ inspector: detailsOf() });
+    act(() => {
+      screen.getByRole('button', { name: 'Details control' }).focus();
+    });
+    await view.show({});
+
+    expect(inspect()).toHaveFocus();
+  });
+
+  it('leaves a focus that was lost before it went away: its removal displaced nothing, so the opener is not given a focus the region never held', async () => {
+    const inspector = detailsOf();
+    const view = renderShell({ extra: true });
+    act(() => {
+      inspect().focus();
+    });
+    await view.show({ inspector, extra: true });
+    expect(region()).toHaveFocus();
+
+    // A control of the page is pressed and removes itself: the focus is lost, on the body, with the region still open.
+    act(() => {
+      screen.getByRole('button', { name: 'Remove me' }).focus();
+    });
+    await view.show({ inspector });
+    expect(document.body).toHaveFocus();
+
+    // The window narrows and the region goes: the opener, which is still on the page, is not given the focus.
+    resizeTo(1000);
+    await act(async () => undefined);
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(document.body).toHaveFocus();
   });
 });
 
