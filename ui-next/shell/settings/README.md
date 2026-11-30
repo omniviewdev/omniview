@@ -44,6 +44,8 @@ The session shows what the host holds and asks again when that may have changed:
 
 `terminal.nativeApplication` (a native-application chooser listing what the host finds), developer-only settings, multi-select / colour / date-time types, general-purpose schema grouping, AI Tools, Updates and Notifications pages.
 
+Never drawn here, by design: `extensions.disabled`, the list of turned-off extensions. It is not a text to type: the Extensions page of the shell (not built yet) is to write it, one switch at a time. The category's other setting, `extensions.enabled` (every extension on or off), is drawn as any switch, before the Developer page. Only the next shell's host declares the category (`internal/settings/definitions_next.go`): the host of the current shell does not send it.
+
 ## Checks
 
 `pnpm exec vitest run ui-next/shell/settings` (model, control, chords, containers, kind screen, stylesheet). Real-engine and real-host checks: the seam scenario `s` (`ui-next/plugins/e2e/seam.check.mjs`) and the settings probe (`ui-next/shell/probes/settings-probe.mjs`).

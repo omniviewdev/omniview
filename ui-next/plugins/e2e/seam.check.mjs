@@ -202,6 +202,7 @@
 //      old generation's module and reads the new one's), a reload withdraws a mounted tab, an uninstall takes every contribution away, and the same archive installed again is drawn under another generation. The owner turned off takes them away while the contributor runs; turned on again they are drawn again with nothing asked of the contributor.
 //      The owner also places the menu point in the rows of its list, in the list's header and in a custom page of its own, the board (EX7b): a right click and Shift+F10 on a row open the owner's item and the contributor's two for that row's facts (a row whose facts the items are not for has the owner's alone), the keyboard chooses the last one and it opens the
 //      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone.
+//      The person's two recovery switches (EX5a) are settings of the host, and the call that writes them is the one Settings and the Extensions page make: every extension turned off takes every contribution away within a moment and turned on brings them back in the same document, one offer turned off takes that one away and the others stay, and a window opened afterwards never draws it.
 //      SEAM_CONTROL=extensions runs x alone with every control of EXTENSIONS_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
@@ -527,6 +528,13 @@ const EXTENSIONS_CONTROLS = {
   'owner-named': /a call that names the owner's plugin is made as the contributor all the same/,
   'owner-connection': /the owner's connection, asked of the owner's plugin, is asked of the contributor's own backend/,
   'no-backend': /a contributor with no backend is told so, by the host, in the tab and in Problems/,
+  'switch-all': /with every extension turned off the window draws none of the contributions/,
+  'switch-all-on': /with every extension turned on again the window draws the contributions again, in the same document/,
+  'switch-one': /with one offer turned off the window draws every other contribution of the contributor/,
+  'switch-kept': /a window opened after an offer was turned off never draws it, not even for a moment/,
+  'switch-menu-closes': /the menu of a row that was open when the offer it lists was turned off is closed/,
+  'switch-row-menus': /with the information item turned off the menu of a row and the list's header menu hold the owner's items and the contributor's other item alone/,
+  'switch-board-menus': /with the information item turned off the board, a custom page, holds the owner's items and the contributor's other item alone in its header menu and in a card's menu/,
 };
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
@@ -6510,9 +6518,9 @@ async function standIn(page, answer, scope) {
   return async () => page.unroute('**/wails/runtime', handler);
 }
 
-/** The navigation and Appearance group order. Native terminal discovery remains outside this settings slice. */
-const SETTINGS_PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'developer'];
-const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication'];
+/** The navigation and Appearance group order. Native terminal discovery remains outside this settings slice, and the list of turned-off extensions is the Extensions page's, not a row to type. */
+const SETTINGS_PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'];
+const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication', 'extensions.disabled'];
 const APPEARANCE_ORDER = ['theme', 'density', 'textSize', 'motion', 'windowMaterial', 'glassStyle', 'chromeOpacity', 'contentOpacity', 'menuOpacity', 'sheetOpacity'];
 const SETTINGS_DRAWN_TYPES = ['toggle', 'integer', 'float', 'password', 'text', 'select'];
 
@@ -14765,6 +14773,7 @@ async function checkPorts(browser, engine, binary, work) {
  * reloaded, with its connection started again, they are drawn again with nothing asked of the contributor, which keeps its generation, and the owner has a new one. The contributor has a BACKEND OF ITS OWN (EX9): its tab reads the connections of its own plugin through the runtime's curated entry, also when its
  * code names the owner's plugin, and asks the owner's plugin for the owner's connection, which the host asks of the contributor's backend, so the tab says `not-found` and never `connected`. In the second connection, the owner's list and its custom page, the board, place the menu point (EX7b): a row's menu, the list's
  * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Last, the contributor is installed again as a build with no backend at all, and the host tells it so, in its tab and in Problems (EX9). Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
+ * THE SWITCHES (EX5a): a person turns every extension off and on, and one offer off, through the host's settings (`extensions.enabled`, `extensions.disabled`); the window follows within a moment, in the same document, and a window opened afterwards reads them before it draws anything.
  */
 async function checkExtensions(browser, engine, binary, work) {
   const dir = await mkdtemp(path.join(work, `extensions-${engine}-`));
@@ -15197,6 +15206,70 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual(await entries(), SOUTH, `${engine}: in south the sidebar lists the contributor's entry that tests that the facts arrived and the one that tests nothing, and not the one that tests the connection's list`),
     );
 
+    // 6b. THE SWITCHES (EX5a): a person's two recovery switches are settings of the host, and the call below is the one Settings and the Extensions page make. Every extension turned off takes every contribution of the contributor away within a moment, with the owner's page and its own menu as they are without one, and turned on
+    // brings them back in the same document with no reload; one offer turned off takes that one away and every other stays; and a window opened afterwards reads the setting before it draws anything, so it never draws that offer. Nothing asks the person anything: the call is all there is.
+    const switchTo = async (values) => callBound(host.base, SETTINGS_SERVICE, 'Commit', { kind: 'host' }, values);
+    await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
+    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await reaches(shown('one'), 'the window to draw the contributions before any switch is touched');
+    await page.evaluate(() => {
+      window.__sameDocument = true;
+    });
+    await switchTo({ 'extensions.enabled': false });
+    await reaches(BASELINE, 'the window to draw none of the contributions with every extension turned off');
+    await asserting(
+      'switch-all',
+      async () => plant('main', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual([await drawn(), await headerMenu()], [BASELINE, OWN_MENU], `${engine}: with every extension turned off the window draws none of the contributions, and the owner's page header has only its own menu items`),
+    );
+    await switchTo({ 'extensions.enabled': true });
+    await reaches(shown('one'), 'the window to draw the contributions again with every extension turned on');
+    await asserting(
+      'switch-all-on',
+      edgesTab.perturb,
+      edgesTab.undo,
+      async () => assert.deepEqual([await drawn(), await headerMenu(), await page.evaluate(() => window.__sameDocument === true)], [shown('one'), SHOWN_MENU, true], `${engine}: with every extension turned on again the window draws the contributions again, in the same document: nothing was reloaded`),
+    );
+    const WITHOUT_EDGES = { ...shown('one'), tabs: ['Overview', 'Activity', 'Broken', 'Gated'] };
+    await switchTo({ 'extensions.disabled': JSON.stringify([`${PEER}/detail`]) });
+    await reaches(WITHOUT_EDGES, 'the window to draw every contribution but the one offer that was turned off');
+    await asserting(
+      'switch-one',
+      async () => plant('main', DECOY_TABS),
+      unplant,
+      async () => assert.deepEqual([await drawn(), await headerMenu()], [WITHOUT_EDGES, SHOWN_MENU], `${engine}: with one offer turned off the window draws every other contribution of the contributor, its other tabs, its card, its menu items and its group of the sidebar, and not the tab of that offer`),
+    );
+    // A window opened after an offer was turned off must never draw it, not even for a moment: a watcher put in the page before its own scripts run records every tab of that name that is ever added to the document, and the assertion reads it.
+    await page.addInitScript(() => {
+      window.__edgesEverDrawn = false;
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records) {
+          for (const node of addedNodes) {
+            if (node instanceof Element && [node, ...node.querySelectorAll('[role="tab"]')].some((element) => element.getAttribute('role') === 'tab' && element.textContent === 'Edges')) window.__edgesEverDrawn = true;
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await reaches(WITHOUT_EDGES, 'a window opened afterwards to draw every contribution but the one offer that was turned off');
+    await asserting(
+      'switch-kept',
+      async () => plant('main', DECOY_TABS),
+      async () => {
+        await unplant();
+        await page.evaluate(() => {
+          window.__edgesEverDrawn = false;
+        });
+      },
+      async () => assert.deepEqual([await drawn(), await page.evaluate(() => window.__edgesEverDrawn === true)], [WITHOUT_EDGES, false], `${engine}: a window opened after an offer was turned off never draws it, not even for a moment: the setting is the host's, and the window reads it before it places anything`),
+    );
+
+    // The switches are put back as they were found, and the window goes back to the owner's list in south, where the next step starts.
+    await switchTo({ 'extensions.disabled': '[]' });
+    await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
+
     // 7. THE LIST AND THE BOARD (EX7b): the owner places its menu point in the rows of its list, in the list's header and in a custom page of its own, the board, whose menus the page registers itself and fills through `context.extensions.menu`. In south, where the contributor is drawn (installed
     // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has only its own; Shift+F10 on the third thing's link opens the first's menu.
     // The list's header menu adds the two after the owner's `Export things`, and the keyboard chooses the last item of a row's menu, which opens the contributor's tool in the window's one tab. The board's header menu and the menu of its first card say the same, and its second card's has the owner's item alone.
@@ -15266,6 +15339,38 @@ async function checkExtensions(browser, engine, binary, work) {
       decoyItem.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Describe'], ['Pin to board', '—', 'Describe']], `${engine}: the owner's lobby, a page read in no connection, offers the contributor's information item in its header menu and in a card's menu and not the item that opens its tool, which has no sidebar to open in`),
     );
+    // THE SWITCHES on these surfaces (EX5a): the contributor's information item turned off through the host's settings leaves every menu that lists it. With a row's menu open, that menu closes by itself (the item it listed is withdrawn); the menu of a row, the list's header menu, the
+    // board's header menu and the menu of a card hold the owner's items and the contributor's other item alone, and turned on again the item is back.
+    const itemsOff = async (...offers) => switchTo({ 'extensions.disabled': JSON.stringify(offers.map((offer) => `${PEER}/${offer}`)) });
+    await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
+    await thing('alpha').click({ button: 'right' });
+    await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await itemsOff('note');
+    await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
+    await asserting(
+      'switch-menu-closes',
+      async () => plant('main', '<div role="menu" data-decoy></div>'),
+      unplant,
+      async () => assert.equal(await page.getByRole('menu').count(), 0, `${engine}: the menu of a row that was open when the offer it lists was turned off is closed`),
+    );
+    await waitUntil("the row's menu to leave out the item that was turned off", async () => JSON.stringify(await rowMenu('alpha', 'pointer')) === JSON.stringify([...ROW_OWN, '—', 'Open']), 30_000);
+    await asserting(
+      'switch-row-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await rowMenu('alpha', 'pointer'), await headerMenu()], [[...ROW_OWN, '—', 'Open'], ['Export things', '—', 'Open']], `${engine}: with the information item turned off the menu of a row and the list's header menu hold the owner's items and the contributor's other item alone`),
+    );
+    await open(page, host.base, `#/${OWNER}/board?connection=${SOUTH_KEY}`);
+    await card('gamma').waitFor({ timeout: 30_000 });
+    await waitUntil("the board's header menu to leave out the item that was turned off", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Open']), 30_000);
+    await asserting(
+      'switch-board-menus',
+      decoyItem.perturb,
+      decoyItem.undo,
+      async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha')], [['Sort board', '—', 'Open'], ['Pin to board', '—', 'Open']], `${engine}: with the information item turned off the board, a custom page, holds the owner's items and the contributor's other item alone in its header menu and in a card's menu`),
+    );
+    await itemsOff();
+    await waitUntil("the board's header menu to list the item again", async () => JSON.stringify(await headerMenu()) === JSON.stringify(['Sort board', '—', 'Describe', 'Open']), 30_000);
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await thing('alpha').click({ button: 'right' });
     await page.getByRole('menu').waitFor({ timeout: 30_000 });

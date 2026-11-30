@@ -331,6 +331,42 @@ it.each(SURFACES)('ends an open menu of %s when its contributor goes away', asyn
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
+it.each(SURFACES)('ends an open menu of %s when the offer it lists is switched off', async (_name, show) => {
+  const { authority } = await show();
+  expect(drawn()).toContain('Always item');
+  act(() => {
+    authority.setSwitches({ enabled: true, disabled: new Set(['peer/always']) });
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+const NEXT_MENUS: Array<[string, 'list' | 'board', () => void, string]> = [
+  ['a row of a list', 'list', () => openRow('alpha'), 'Copy name'],
+  ['a card of a custom page', 'board', () => openCard('Card a'), 'Pin to board'],
+];
+
+it.each(NEXT_MENUS)('leaves an offer that is switched off out of the next menu of %s, leaves every offer out while extensions are off, and has them back when they are on again', async (_name, kind, open, own) => {
+  const { authority } = await mount(kind);
+  const user = userEvent.setup();
+  const switchTo = (enabled: boolean, ...off: string[]) => {
+    act(() => {
+      authority.setSwitches({ enabled, disabled: new Set(off) });
+    });
+  };
+
+  switchTo(true, 'peer/gated');
+  open();
+  expect(drawn()).toEqual([own, 'Always item']);
+  await user.keyboard('{Escape}');
+  switchTo(false);
+  open();
+  expect(drawn()).toEqual([own]);
+  await user.keyboard('{Escape}');
+  switchTo(true);
+  open();
+  expect(drawn()).toEqual([own, 'Always item', 'Gated item']);
+});
+
 it('places the facts of the row again when they change under its open menu, and ends the menu that offered an item they no longer allow', async () => {
   const { set } = await mount('list');
   openRow('alpha');

@@ -385,6 +385,27 @@ describe('the owner-hosted sidebar location', () => {
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
   });
 
+  it('takes the owner\u2019s group of leaves and the view mounted from one of them away when a person turns the extensions off, keeps the location, and lists the group again, without the offer still off, when they turn them on', async () => {
+    const { tabs, expand, authority } = await workspace();
+    fireEvent.click(await expand());
+    await screen.findByText(managerBody);
+    const history = tabs.getSnapshot().tabs.T.history;
+    act(() => {
+      authority.setSwitches({ enabled: false, disabled: new Set() });
+    });
+    expect(screen.queryByText(managerBody)).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
+    expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(tabs.getSnapshot().tabs.T.history).toBe(history);
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set([`${peer}/audit`]) });
+    });
+    fireEvent.click(await expand());
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Audit' })).toBeNull();
+    expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
+  });
+
   it('keeps a withdrawn owner’s document and uses the ordinary unavailable-owner page, never the peer’s frame', async () => {
     const { tabs, expand, authority, entry, setOwner } = await workspace();
     fireEvent.click(await expand());

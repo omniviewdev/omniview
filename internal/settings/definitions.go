@@ -7,5 +7,5 @@ import "github.com/omniviewdev/plugin-sdk/settings"
 func Definitions(isDev bool) []settings.Category {
 	telemetry := Telemetry
 	telemetry.Settings = buildTelemetrySettings(isDev)
-	return []settings.Category{General, Appearance, Terminal, Editor, Developer, telemetry}
+	return withNextCategories([]settings.Category{General, Appearance, Terminal, Editor, Developer, telemetry})
 }
