@@ -703,6 +703,8 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	})
 	if conn.Status == types.ConnectionStatusConnected {
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
+		// A scope watch the plugin refused for want of a started connection opens again now.
+		c.scopeWatches.connectionReady(pluginID, connectionID)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil

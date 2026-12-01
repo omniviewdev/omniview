@@ -14,18 +14,23 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The live values of a scope dimension (SC1, S5b). A window that shows the control of a dimension asks the host to watch it (WatchScopeValues); the plugin's side says THAT the values changed (resource.ScopeValuesWatcher) and the host
 // passes it on as one event without values (EventScopeValuesChanged). These tests play the plugin: every call of its WatchScopeValues is handed to the test, which signals, ends it, or lets its context end it, and every wait the host
 // would make before it opens a watch again is the test's to end (`reopenClock`). Nothing here waits on time to decide a result.
 
-var zoneRoute = resource.AccessRoute{Connection: "conn-1"}
+func zoneRoute() resource.AccessRoute { return resource.AccessRoute{Connection: "conn-1"} }
 
 // zoneChanged is what the event says when the values of the dimension of the one connection of these tests changed.
-var zoneChanged = ScopeValuesChangedPayload{PluginID: "p1", ConnectionID: "conn-1", Dimension: "zone"}
+func zoneChanged() ScopeValuesChangedPayload {
+	return ScopeValuesChangedPayload{PluginID: "p1", ConnectionID: "conn-1", Dimension: "zone"}
+}
 
-var zoneKey = scopeValuesKey{pluginID: "p1", route: zoneRoute, dimension: "zone"}
+func zoneKey() scopeValuesKey {
+	return scopeValuesKey{pluginID: "p1", route: zoneRoute(), dimension: "zone"}
+}
 
 // scopeWatchCall is one call of the provider's WatchScopeValues, as the plugin's side of it: what the host gave it (the context, with the revision of the catalog it pinned, and the callback to signal with) and the way to end it.
 type scopeWatchCall struct {
@@ -37,14 +42,23 @@ type scopeWatchCall struct {
 	end       chan error
 }
 
-// scopeWatchProvider is a provider that watches the values of a scope dimension.
+// scopeWatchProvider is a provider that watches the values of a scope dimension. A plugin over the wire ends a watch the host cancelled with its own CANCELLED, which is no context error (`wire`).
 type scopeWatchProvider struct {
 	*mockProvider
 	calls chan *scopeWatchCall
+	wire  bool
 }
 
 func newScopeWatchProvider() *scopeWatchProvider {
-	return &scopeWatchProvider{mockProvider: &mockProvider{CatalogFunc: scopeValuesCatalog("zone")}, calls: make(chan *scopeWatchCall, 16)}
+	return &scopeWatchProvider{mockProvider: &mockProvider{CatalogFunc: scopeValuesCatalog("zone")}, calls: make(chan *scopeWatchCall, 16), wire: false}
+}
+
+// cancelled is how the plugin's side answers when the context it was given ended.
+func (p *scopeWatchProvider) cancelled(ctx context.Context) error {
+	if p.wire {
+		return resource.NewError("CANCELLED", "The watch was cancelled.")
+	}
+	return ctx.Err()
 }
 
 func (p *scopeWatchProvider) WatchScopeValues(ctx context.Context, route resource.AccessRoute, dimension string, changed func()) error {
@@ -53,13 +67,13 @@ func (p *scopeWatchProvider) WatchScopeValues(ctx context.Context, route resourc
 	select {
 	case p.calls <- call:
 	case <-ctx.Done():
-		return ctx.Err()
+		return p.cancelled(ctx)
 	}
 	select {
 	case err := <-call.end:
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		return p.cancelled(ctx)
 	}
 }
 
@@ -109,10 +123,12 @@ func windowContext(window *invocation.Scope) context.Context {
 	return window.Context(context.Background())
 }
 
+func newWindow() *invocation.Scope { return invocation.NewScope(invocation.TrustedUI) }
+
 // watch is a window's interest in the values of zone in conn-1, which the host admitted.
 func (f *scopeWatchFixture) watch(t *testing.T, window *invocation.Scope) string {
 	t.Helper()
-	id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute, "zone")
+	id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
 	require.NoError(t, err)
 	require.NotEmpty(t, id)
 	return id
@@ -124,7 +140,7 @@ func (f *scopeWatchFixture) unwatch(t *testing.T, window *invocation.Scope, id s
 }
 
 // registered is how many watches and interests the host holds.
-func (f *scopeWatchFixture) registered() (watches, interests int) {
+func (f *scopeWatchFixture) registered() (int, int) {
 	f.ctrl.scopeWatches.mu.Lock()
 	defer f.ctrl.scopeWatches.mu.Unlock()
 	return len(f.ctrl.scopeWatches.watches), len(f.ctrl.scopeWatches.interests)
@@ -141,7 +157,7 @@ func (f *scopeWatchFixture) changes() int { return f.events.CountEvents(EventSco
 func (f *scopeWatchFixture) waitChanges(t *testing.T, n int) {
 	t.Helper()
 	for _, event := range f.events.WaitForNEvents(t, EventScopeValuesChanged, n, 5*time.Second) {
-		assert.Equal(t, []any{zoneChanged}, event.Data)
+		assert.Equal(t, []any{zoneChanged()}, event.Data)
 	}
 }
 
@@ -183,13 +199,13 @@ func (f *scopeWatchFixture) fire(t *testing.T) {
 
 func TestScopeValuesWatch_OneWatchServesEveryInterestAndEndsWithTheLast(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	first, second := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	first, second := newWindow(), newWindow()
 
 	idFirst := f.watch(t, first)
 	call := f.provider.next(t)
-	assert.Equal(t, zoneRoute, call.route)
+	assert.Equal(t, zoneRoute(), call.route)
 	assert.Equal(t, "zone", call.dimension)
-	catalog, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: zoneRoute})
+	catalog, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: zoneRoute()})
 	require.NoError(t, err)
 	assert.Equal(t, catalog.Revision, call.revision, "the watch pins the revision of the route's catalog")
 
@@ -198,7 +214,7 @@ func TestScopeValuesWatch_OneWatchServesEveryInterestAndEndsWithTheLast(t *testi
 	watches, interests := f.registered()
 	assert.Equal(t, 1, watches, "two interests in one dimension of one connection are one watch")
 	assert.Equal(t, 2, interests)
-	watch := f.watchOf(zoneKey)
+	watch := f.watchOf(zoneKey())
 	require.NotNil(t, watch)
 
 	// One of the two lets go: the watch stays, and the signal still tells the windows.
@@ -224,7 +240,7 @@ func TestScopeValuesWatch_ChangedNeverBlocksTheProvider(t *testing.T) {
 	f := newScopeWatchFixture(t)
 	held := &heldEmitter{inner: f.events, entered: make(chan struct{}, 4), release: make(chan struct{})}
 	f.ctrl.emitter = held
-	f.watch(t, invocation.NewScope(invocation.TrustedUI))
+	f.watch(t, newWindow())
 	call := f.provider.next(t)
 
 	call.changed()
@@ -264,7 +280,7 @@ func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) 
 		state.features, state.featuresReady = resource.FeatureSet{Traits: []resource.Feature{resource.FeatureScopeValues}}, true
 		f.ctrl.pluginsMu.Unlock()
 
-		_, err := f.ctrl.WatchScopeValues(windowContext(invocation.NewScope(invocation.TrustedUI)), "p1", zoneRoute, "zone")
+		_, err := f.ctrl.WatchScopeValues(windowContext(newWindow()), "p1", zoneRoute(), "zone")
 
 		require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 		watches, interests := f.registered()
@@ -276,7 +292,7 @@ func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) 
 		ctrl, _ := newTestControllerWithEmitter(t)
 		registerMockPlugin(ctrl, "plain", &mockProvider{CatalogFunc: scopeValuesCatalog("zone")})
 
-		_, err := ctrl.WatchScopeValues(windowContext(invocation.NewScope(invocation.TrustedUI)), "plain", zoneRoute, "zone")
+		_, err := ctrl.WatchScopeValues(windowContext(newWindow()), "plain", zoneRoute(), "zone")
 
 		require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 		assert.Empty(t, ctrl.scopeWatches.watches)
@@ -286,7 +302,7 @@ func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) 
 func TestScopeValuesWatch_RefusesADimensionTheRouteDoesNotDeclare(t *testing.T) {
 	f := newScopeWatchFixture(t)
 
-	_, err := f.ctrl.WatchScopeValues(windowContext(invocation.NewScope(invocation.TrustedUI)), "p1", zoneRoute, "band")
+	_, err := f.ctrl.WatchScopeValues(windowContext(newWindow()), "p1", zoneRoute(), "band")
 
 	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 	watches, interests := f.registered()
@@ -307,9 +323,9 @@ func TestScopeValuesWatch_AdmissionRefusesAForeignPluginAndConnection(t *testing
 		}
 		return nil
 	}))
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := newWindow()
 
-	_, err := f.ctrl.WatchScopeValues(windowContext(window), "p2", zoneRoute, "zone")
+	_, err := f.ctrl.WatchScopeValues(windowContext(window), "p2", zoneRoute(), "zone")
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	_, err = f.ctrl.WatchScopeValues(windowContext(window), "p1", resource.AccessRoute{Connection: "conn-2"}, "zone")
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
@@ -331,12 +347,12 @@ func TestScopeValuesWatch_AdmissionRefusesAForeignPluginAndConnection(t *testing
 
 func TestScopeValuesWatch_RetiringAWindowReleasesItsInterestsAndNoOthers(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	leaving, staying := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	leaving, staying := newWindow(), newWindow()
 	f.watch(t, leaving)
 	f.watch(t, leaving)
 	f.watch(t, staying)
 	call := f.provider.next(t)
-	watch := f.watchOf(zoneKey)
+	watch := f.watchOf(zoneKey())
 
 	f.ctrl.RetireSourceOwner("")
 	f.ctrl.RetireSourceOwner("unknown-owner")
@@ -351,7 +367,7 @@ func TestScopeValuesWatch_RetiringAWindowReleasesItsInterestsAndNoOthers(t *test
 	f.waitChanges(t, 1)
 
 	// A call of the retired window that was still running cannot take an interest after its window is gone.
-	_, err := f.ctrl.WatchScopeValues(windowContext(leaving), "p1", zoneRoute, "zone")
+	_, err := f.ctrl.WatchScopeValues(windowContext(leaving), "p1", zoneRoute(), "zone")
 	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
 
 	f.ctrl.RetireSourceOwner(staying.Principal().Owner())
@@ -364,7 +380,7 @@ func TestScopeValuesWatch_RetiringAWindowReleasesItsInterestsAndNoOthers(t *test
 
 func TestScopeValuesWatch_ALetGoTouchesOnlyTheCallersOwnInterestInThePluginItNames(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	owner, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	owner, other := newWindow(), newWindow()
 	id := f.watch(t, owner)
 	call := f.provider.next(t)
 
@@ -382,13 +398,13 @@ func TestScopeValuesWatch_ALetGoTouchesOnlyTheCallersOwnInterestInThePluginItNam
 
 func TestScopeValuesWatch_AWindowAsksForAtMostSomeWatches(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	window, other := newWindow(), newWindow()
 	var ids []string
 	for range maxScopeValuesInterestsPerOwner {
 		ids = append(ids, f.watch(t, window))
 	}
 
-	_, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute, "zone")
+	_, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	f.watch(t, other)
 	f.unwatch(t, window, ids[0])
@@ -397,7 +413,7 @@ func TestScopeValuesWatch_AWindowAsksForAtMostSomeWatches(t *testing.T) {
 
 func TestScopeValuesWatch_GenerationRetirementCancelsTheWatchAndTheNextGenerationGetsOne(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	f.watch(t, invocation.NewScope(invocation.TrustedUI))
+	f.watch(t, newWindow())
 	call := f.provider.next(t)
 
 	successor := f.retire()
@@ -409,14 +425,14 @@ func TestScopeValuesWatch_GenerationRetirementCancelsTheWatchAndTheNextGeneratio
 	assert.Equal(t, 1, f.changes())
 	f.fire(t)
 	again := successor.next(t)
-	assert.Equal(t, zoneRoute, again.route)
+	assert.Equal(t, zoneRoute(), again.route)
 	again.changed()
 	f.waitChanges(t, 2)
 }
 
 func TestScopeValuesWatch_AnAbnormalEndIsToldOnceAndOpenedAgainOnTheClock(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	f.watch(t, invocation.NewScope(invocation.TrustedUI))
+	f.watch(t, newWindow())
 
 	// An error before the watch was ever live: told once, then the host waits as long as it said it would and opens it again.
 	f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
@@ -442,6 +458,30 @@ func TestScopeValuesWatch_AnAbnormalEndIsToldOnceAndOpenedAgainOnTheClock(t *tes
 	f.provider.next(t)
 }
 
+// Whether an end is the host's own is for the host's context to say. The plugin's CANCELLED, which a stopped connection ends its watch with, is an error like another over the wire; and the plugin's answer to
+// a watch the host cancelled is that CANCELLED too, which is no outage.
+func TestScopeValuesWatch_OnlyTheHostsOwnContextMakesAnEndItsOwn(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	f.provider.wire = true
+	window := newWindow()
+	id := f.watch(t, window)
+	watch := f.watchOf(zoneKey())
+
+	// The plugin ends it with CANCELLED while a window still asks: the host did not cancel it, so it is an end like another.
+	f.provider.next(t).end <- resource.NewError("CANCELLED", "The connection stopped.")
+	assert.Equal(t, time.Second, f.waitAsked(t))
+	assert.Equal(t, 1, f.changes())
+	f.fire(t)
+	second := f.provider.next(t)
+
+	// The host cancels it, and the plugin answers with its CANCELLED: no event, no wait, and the loop is over.
+	f.unwatch(t, window, id)
+	waitFor(t, second.ctx.Done(), "the end of the plugin's watch")
+	waitFor(t, watch.done, "the end of the host's watch")
+	assert.Empty(t, f.clock.asked)
+	assert.Equal(t, 1, f.changes())
+}
+
 func TestScopeValuesWatch_ResetRequiredPinsTheCatalogAgainAndOpensAtOnce(t *testing.T) {
 	f := newScopeWatchFixture(t)
 	var revision atomic.Int32
@@ -451,14 +491,14 @@ func TestScopeValuesWatch_ResetRequiredPinsTheCatalogAgainAndOpensAtOnce(t *test
 		catalog.Revision = "r" + strconv.Itoa(int(revision.Load()))
 		return catalog, err
 	}
-	f.watch(t, invocation.NewScope(invocation.TrustedUI))
+	f.watch(t, newWindow())
 	first := f.provider.next(t)
 
 	// The plugin's catalog moved on: the revision the watch was opened with is stale. The host pins the current one and opens it again, with no wait and no event: the new watch's own signal tells the windows.
 	revision.Store(2)
 	first.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
 	second := f.provider.next(t)
-	current, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: zoneRoute})
+	current, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: zoneRoute()})
 	require.NoError(t, err)
 	assert.NotEqual(t, first.revision, second.revision)
 	assert.Equal(t, current.Revision, second.revision)
@@ -480,19 +520,121 @@ func TestScopeValuesWatch_ResetRequiredPinsTheCatalogAgainAndOpensAtOnce(t *test
 	assert.Empty(t, f.clock.asked)
 }
 
-func TestScopeValuesWatch_UnsupportedFromThePluginIsNotAskedAgainInThatGeneration(t *testing.T) {
+// A signal of a watch whose connection's configuration moved on says nothing, and the watch does not stay deaf: its pass ends and the next one pins the catalog anew, so what the plugin says from then on is heard.
+func TestScopeValuesWatch_ASignalAfterTheConnectionsConfigurationMovedEndsThePassAndOpensItAnew(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	f.watch(t, invocation.NewScope(invocation.TrustedUI))
+	f.watch(t, newWindow())
+	first := f.provider.next(t)
 
-	// The plugin cannot watch this dimension. It will not be able to a moment later: the host does not wait on its clock for it and tells no window, and it asks again only of the generation that replaces this one.
-	f.provider.next(t).end <- resource.NewError("UNSUPPORTED", "This dimension is not watched.")
-	successor := f.retire()
+	f.ctrl.pluginsMu.Lock()
+	f.ctrl.plugins["p1"].sourceEpoch = map[string]uint64{"conn-1": 7}
+	f.ctrl.pluginsMu.Unlock()
+	first.changed()
 
-	again := successor.next(t)
-	assert.Equal(t, zoneRoute, again.route)
+	waitFor(t, first.ctx.Done(), "the end of the stale pass")
+	second := f.provider.next(t)
 	assert.Empty(t, f.clock.asked)
-	assert.Empty(t, f.provider.calls)
-	assert.Zero(t, f.changes())
+	assert.Zero(t, f.changes(), "what the stale pass signalled is not told")
+	second.changed()
+	f.waitChanges(t, 1)
+}
+
+// A refusal that waiting does not change is not asked again on a timer, or all the time: a user who may not list the values is refused on every open, and a connection that was stopped answers INVALID_REQUEST in a
+// moment. The watch waits for what may change that: another window's interest, the connection starting, a new generation. Nothing is told, and the clock is never asked.
+func TestScopeValuesWatch_ARefusalIsNotAskedAgainOnATimerOnlyWhenSomethingMayHaveChanged(t *testing.T) {
+	for _, refusal := range []struct {
+		name string
+		err  error
+	}{
+		{"a permission refusal", resource.NewError("FORBIDDEN", "You may not list these.")},
+		{"unauthorized", resource.NewError("UNAUTHORIZED", "Sign in.")},
+		{"permission denied", resource.NewError("PERMISSION_DENIED", "Denied.")},
+		{"a connection that is not started", resource.NewError("INVALID_REQUEST", "Connection is not started.")},
+		{"the connection that is not started, by its own code", resource.NewError("CONNECTION_NOT_STARTED", "The connection is not started.")},
+		{"a dimension the plugin does not watch", resource.NewError("UNSUPPORTED", "This dimension is not watched.")},
+	} {
+		t.Run(refusal.name, func(t *testing.T) {
+			f := newScopeWatchFixture(t)
+			f.watch(t, newWindow())
+			f.provider.next(t).end <- refusal.err
+
+			// Another window asks for the same: that is one more reason to try, and one try.
+			f.watch(t, newWindow())
+			second := f.provider.next(t)
+			second.end <- refusal.err
+
+			// The connection starts.
+			f.ctrl.scopeWatches.connectionReady("p1", "conn-1")
+			third := f.provider.next(t)
+			third.end <- refusal.err
+
+			// The plugin starts again: the generation that refused it is over.
+			successor := f.retire()
+			fourth := successor.next(t)
+
+			assert.Equal(t, zoneRoute(), fourth.route)
+			assert.Empty(t, f.clock.asked, "a refusal is not waited out on a timer")
+			assert.Zero(t, f.changes(), "a refusal says nothing changed")
+			assert.Empty(t, f.provider.calls)
+		})
+	}
+}
+
+// The story of a stopped connection, through the host's own start: the plugin ends the watch with its CANCELLED (told once, one wait), the reopen finds the connection stopped and is refused in a moment, and then
+// nothing is asked until the connection starts. Its start opens the watch again, and the watch's first signal tells the windows, so they read what the plugin has now.
+func TestScopeValuesWatch_AStoppedConnectionIsNotAskedAgainUntilItStarts(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	var started atomic.Bool
+	started.Store(true)
+	refused := make(chan struct{}, 8)
+	f.provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+		if !started.Load() {
+			refused <- struct{}{}
+			return resource.Catalog{}, resource.NewError("INVALID_REQUEST", "Connection is not started.")
+		}
+		return scopeValuesCatalog("zone")(ctx, request)
+	}
+	f.provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		started.Store(true)
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: "north"}}, nil
+	}
+	f.watch(t, newWindow())
+	first := f.provider.next(t)
+	first.changed()
+	f.waitChanges(t, 1)
+
+	started.Store(false)
+	first.end <- resource.NewError("CANCELLED", "The connection stopped.")
+	assert.Equal(t, time.Second, f.waitAsked(t))
+	f.waitChanges(t, 2)
+	f.fire(t)
+	waitFor(t, refused, "the refusal of the reopen by the stopped connection")
+
+	status, err := f.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, status.Status)
+
+	second := f.provider.next(t)
+	assert.Empty(t, f.clock.asked, "the refused reopen is not waited out on a timer")
+	second.changed()
+	f.waitChanges(t, 3)
+}
+
+// A connection starting wakes the watches of that connection of that plugin, and no other.
+func TestScopeValuesWatch_AConnectionStartingWakesOnlyItsOwnWatches(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	mine := &scopeValuesWatch{key: zoneKey(), cancel: func() {}, wake: make(chan struct{}, 1), done: make(chan struct{}), refs: 1}
+	otherConnection := &scopeValuesWatch{key: scopeValuesKey{pluginID: "p1", route: resource.AccessRoute{Connection: "conn-2"}, dimension: "zone"}, cancel: func() {}, wake: make(chan struct{}, 1), done: make(chan struct{}), refs: 1}
+	otherPlugin := &scopeValuesWatch{key: scopeValuesKey{pluginID: "p2", route: zoneRoute(), dimension: "zone"}, cancel: func() {}, wake: make(chan struct{}, 1), done: make(chan struct{}), refs: 1}
+	for _, watch := range []*scopeValuesWatch{mine, otherConnection, otherPlugin} {
+		ctrl.scopeWatches.watches[watch.key] = watch
+	}
+
+	ctrl.scopeWatches.connectionReady("p1", "conn-1")
+
+	assert.Len(t, mine.wake, 1)
+	assert.Empty(t, otherConnection.wake)
+	assert.Empty(t, otherPlugin.wake)
 }
 
 func TestScopeValuesWatch_ASignalOfARetiredGenerationIsNotDelivered(t *testing.T) {
@@ -501,16 +643,16 @@ func TestScopeValuesWatch_ASignalOfARetiredGenerationIsNotDelivered(t *testing.T
 	generation := f.ctrl.plugins["p1"]
 	f.ctrl.pluginsMu.RUnlock()
 
-	f.ctrl.deliverScopeValuesChanged(context.Background(), zoneKey, generation)
+	require.NoError(t, f.ctrl.deliverScopeValuesChanged(context.Background(), zoneKey(), generation))
 	f.waitChanges(t, 1)
 
 	// The connection's configuration moved on since the watch was opened: what it says is of the old one.
 	moved := context.WithValue(context.Background(), sourceEpochKey{}, sourceEpochSnapshot{Connection: "conn-1", Epoch: 7})
-	f.ctrl.deliverScopeValuesChanged(moved, zoneKey, generation)
+	require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(f.ctrl.deliverScopeValuesChanged(moved, zoneKey(), generation)))
 	assert.Equal(t, 1, f.changes())
 
 	f.retire()
-	f.ctrl.deliverScopeValuesChanged(context.Background(), zoneKey, generation)
+	require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(f.ctrl.deliverScopeValuesChanged(context.Background(), zoneKey(), generation)))
 	assert.Equal(t, 1, f.changes())
 }
 
@@ -519,7 +661,7 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	f := newScopeWatchFixture(t)
 	windows := make([]*invocation.Scope, 4)
 	for i := range windows {
-		windows[i] = invocation.NewScope(invocation.TrustedUI)
+		windows[i] = newWindow()
 	}
 	var group sync.WaitGroup
 	for _, window := range windows {
@@ -527,7 +669,7 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 		go func() {
 			defer group.Done()
 			for range 50 {
-				id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute, "zone")
+				id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
 				if err != nil {
 					assert.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
 					return

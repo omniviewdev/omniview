@@ -25,21 +25,65 @@ import (
 //
 // THE LOOP (run). Each pass admits as the host, prepares the call as ScopeValues does (the generation, the route's catalog with the dimension declared, the
 // catalog's revision pinned) and opens the plugin's watch, which blocks until it ends. The plugin's callback only marks that it was called; the loop's own
-// goroutine then checks that the generation the watch was opened on is still the current one and emits. How a watch ends decides what comes next:
-//   - UNSUPPORTED: the plugin cannot watch it in that generation. Nobody is told and nothing waits on the clock: the loop waits for that generation to end and
-//     asks the next one.
+// goroutine then checks that the generation and the connection's configuration the watch was opened on are still current and emits. A signal that finds
+// them gone ends the pass instead, which opens again with the catalog pinned anew. Whether the watch's own end was the host's is decided by the loop's
+// context and never by the error: the plugin's error for a stopped connection is its own CANCELLED, which is no context.Canceled over the wire.
+// How a watch ends decides what comes next:
+//   - A refusal that waiting does not change (UNSUPPORTED, a permission refusal, INVALID_REQUEST, which a stopped connection answers in a moment): nothing is
+//     told and nothing is asked again on a timer. The watch waits until something may have changed it: another interest, the connection starting, or the
+//     generation that refused it ending.
 //   - RESET_REQUIRED: the revision it was opened with is stale. The loop pins the catalog again and opens it at once; a second in a row, with no signal between,
 //     is any other end.
 //   - Any other end, and a nil return while an interest holds it: the windows are told once for the outage (a signal may have been lost) and the watch is opened
-//     again after a wait that grows from one second to fifteen. The wait is the injected clock. A watch that signalled is a new beginning.
+//     again after a wait that grows from one second to fifteen. The wait is the injected clock. A watch that signalled is a new beginning, and its first
+//     signal (the plugin says one when the watch is live) tells the windows again, so a window reads after a reopen.
 //
 // Crash recovery is never called from here: whether a plugin is dead is for its connection and its lifecycle to say.
 
 // maxScopeValuesInterestsPerOwner bounds what one window can ask the host to watch: a window shows the controls of one connection at a time.
 const maxScopeValuesInterestsPerOwner = 16
 
-// scopeValuesReopenBackoff is the wait before a watch that ended is opened again, by the number of waits since it last signalled. The last is kept.
-var scopeValuesReopenBackoff = []time.Duration{time.Second, 5 * time.Second, 15 * time.Second}
+// The waits before a watch that ended is opened again, by the number of waits since it last signalled.
+const (
+	scopeValuesReopenQuick   = time.Second
+	scopeValuesReopenSlow    = 5 * time.Second
+	scopeValuesReopenSlowest = 15 * time.Second
+)
+
+// The classes of the plugin's error the loop tells apart (the SDK's reviewed vocabulary).
+const (
+	scopeCodeUnsupported          = "UNSUPPORTED"
+	scopeCodeInvalidRequest       = "INVALID_REQUEST"
+	scopeCodeForbidden            = "FORBIDDEN"
+	scopeCodeUnauthorized         = "UNAUTHORIZED"
+	scopeCodePermissionDenied     = "PERMISSION_DENIED"
+	scopeCodeConnectionNotStarted = "CONNECTION_NOT_STARTED"
+	scopeCodeResetRequired        = "RESET_REQUIRED"
+	scopeCodeNotFound             = "NOT_FOUND"
+	scopeCodeResourceLimit        = "RESOURCE_LIMIT"
+)
+
+// scopeValuesReopenWait is the wait before a watch that ended is opened again: one second, then five, then fifteen for as long as it keeps ending.
+func scopeValuesReopenWait(waits int) time.Duration {
+	switch waits {
+	case 0:
+		return scopeValuesReopenQuick
+	case 1:
+		return scopeValuesReopenSlow
+	default:
+		return scopeValuesReopenSlowest
+	}
+}
+
+// scopeValuesRefused is whether the plugin's answer is a refusal that waiting does not change.
+func scopeValuesRefused(code string) bool {
+	switch code {
+	case scopeCodeUnsupported, scopeCodeInvalidRequest, scopeCodeForbidden, scopeCodeUnauthorized, scopeCodePermissionDenied, scopeCodeConnectionNotStarted:
+		return true
+	default:
+		return false
+	}
+}
 
 // ScopeValuesChangedPayload is what EventScopeValuesChanged carries: which values changed, never the values.
 type ScopeValuesChangedPayload struct {
@@ -57,10 +101,34 @@ type scopeValuesKey struct {
 type scopeValuesWatch struct {
 	key    scopeValuesKey
 	cancel context.CancelFunc
+	// wake holds one mark when something happened that may let a watch the plugin refused open: another interest, the connection starting. A pass clears it
+	// before it opens, so a mark is only of what happened while the pass ran.
+	wake chan struct{}
 	// done closes when the watch's loop has ended.
 	done chan struct{}
 	// refs is the number of interests that hold the watch. Guarded by the registry's mutex.
 	refs int
+}
+
+// poke leaves the mark, if it is not there already.
+func (watch *scopeValuesWatch) poke() {
+	select {
+	case watch.wake <- struct{}{}:
+	default:
+	}
+}
+
+// waitForChange waits for what may let a refused watch open: a mark, or the end of the generation that refused it. It answers false when the watch's own
+// context ended first.
+func (watch *scopeValuesWatch) waitForChange(ctx context.Context, generation *pluginState) bool {
+	select {
+	case <-watch.wake:
+		return true
+	case <-generation.ctx.Done():
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 type scopeValuesInterest struct {
@@ -85,18 +153,20 @@ func newScopeValuesWatches(c *controller) *scopeValuesWatches {
 	return &scopeValuesWatches{
 		ctrl:      c,
 		after:     time.After,
+		mu:        sync.Mutex{},
 		watches:   make(map[scopeValuesKey]*scopeValuesWatch),
 		interests: make(map[string]*scopeValuesInterest),
 		retired:   make(map[string]struct{}),
 	}
 }
 
-// acquire takes an interest of owner in the key, and opens the key's watch when no other interest holds it.
+// acquire takes an interest of owner in the key. It opens the key's watch when no other interest holds it, and wakes it when one does: the interest was
+// admitted a moment ago, which a watch the plugin refused may be glad of.
 func (w *scopeValuesWatches) acquire(owner string, key scopeValuesKey) (*scopeValuesInterest, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if _, retired := w.retired[owner]; retired {
-		return nil, resourcev2.NewError("NOT_FOUND", "Scope values owner retired.")
+		return nil, resourcev2.NewError(scopeCodeNotFound, "Scope values owner retired.")
 	}
 	held := 0
 	for _, interest := range w.interests {
@@ -105,14 +175,16 @@ func (w *scopeValuesWatches) acquire(owner string, key scopeValuesKey) (*scopeVa
 		}
 	}
 	if held >= maxScopeValuesInterestsPerOwner {
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Scope values interest limit reached.")
+		return nil, resourcev2.NewError(scopeCodeResourceLimit, "Scope values interest limit reached.")
 	}
 	watch := w.watches[key]
 	if watch == nil {
 		ctx, cancel := context.WithCancel(invocation.HostContext(context.Background()))
-		watch = &scopeValuesWatch{key: key, cancel: cancel, done: make(chan struct{})}
+		watch = &scopeValuesWatch{key: key, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), refs: 0}
 		w.watches[key] = watch
 		go w.run(ctx, watch)
+	} else {
+		watch.poke()
 	}
 	watch.refs++
 	interest := &scopeValuesInterest{id: uuid.NewString(), owner: owner, watch: watch}
@@ -166,55 +238,78 @@ func (w *scopeValuesWatches) stopAll() {
 	}
 }
 
+// connectionReady wakes the watches of a connection that has started: one the plugin refused because the connection was not started opens again now.
+func (w *scopeValuesWatches) connectionReady(pluginID, connectionID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for key, watch := range w.watches {
+		if key.pluginID == pluginID && key.route.Connection == connectionID {
+			watch.poke()
+		}
+	}
+}
+
+// scopeValuesOutage is what a watch that keeps ending remembers since it last signalled: the waits it made, whether it used the one stale pin it is allowed,
+// and whether the windows were told of the outage.
+type scopeValuesOutage struct {
+	waits    int
+	repinned bool
+	told     bool
+}
+
 // run keeps the key's watch open for as long as ctx lives, which is as long as an interest holds the watch.
 func (w *scopeValuesWatches) run(ctx context.Context, watch *scopeValuesWatch) {
 	defer close(watch.done)
-	c, key := w.ctrl, watch.key
-	var waits int
-	var repinned, told bool
+	outage := scopeValuesOutage{waits: 0, repinned: false, told: false}
 	for {
-		generation, live, err := c.openScopeValuesWatch(ctx, key)
+		// A mark left before this pass says nothing of what the pass is about to find out.
+		select {
+		case <-watch.wake:
+		default:
+		}
+		generation, live, err := w.ctrl.openScopeValuesWatch(ctx, watch.key)
 		if ctx.Err() != nil {
 			return
 		}
 		if live {
-			waits, repinned, told = 0, false, false
+			outage = scopeValuesOutage{waits: 0, repinned: false, told: false}
 		}
-		switch resourcev2.ErrorCode(err) {
-		case "UNSUPPORTED":
-			if generation != nil {
-				select {
-				case <-generation.ctx.Done():
-				case <-ctx.Done():
-					return
-				}
-				continue
-			}
-		case "RESET_REQUIRED":
-			if !repinned {
-				repinned = true
-				continue
-			}
-		}
-		if !told {
-			told = true
-			c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connectionID", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
-			telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "closed_error")
-			c.emitScopeValuesChanged(key)
-		}
-		select {
-		case <-w.after(scopeValuesReopenBackoff[min(waits, len(scopeValuesReopenBackoff)-1)]):
-		case <-ctx.Done():
+		if !w.settle(ctx, watch, generation, err, &outage) {
 			return
 		}
-		waits++
-		telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "reconnect")
 	}
+}
+
+// settle does what the end of a pass says, waiting as it says, and answers false when the watch's own context ended meanwhile.
+func (w *scopeValuesWatches) settle(ctx context.Context, watch *scopeValuesWatch, generation *pluginState, err error, outage *scopeValuesOutage) bool {
+	code := resourcev2.ErrorCode(err)
+	switch {
+	case scopeValuesRefused(code) && generation != nil:
+		return watch.waitForChange(ctx, generation)
+	case code == scopeCodeResetRequired && !outage.repinned:
+		outage.repinned = true
+		return true
+	}
+	c, key := w.ctrl, watch.key
+	if !outage.told {
+		outage.told = true
+		c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connectionID", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
+		telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "closed_error")
+		c.emitScopeValuesChanged(key)
+	}
+	select {
+	case <-w.after(scopeValuesReopenWait(outage.waits)):
+	case <-ctx.Done():
+		return false
+	}
+	outage.waits++
+	telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "reconnect")
+	return true
 }
 
 // scopeValuesTarget is what an admission of a watch of a dimension of a connection names: the same target the read of its values (ScopeValues) is admitted with.
 func scopeValuesTarget(pluginID string, route resourcev2.AccessRoute, dimension string) invocation.Target {
-	return invocation.Target{Provider: pluginID, Connection: route.Connection, Scope: map[string]string{"dimension": dimension}}
+	return invocation.Target{Provider: pluginID, Connection: route.Connection, ResourceType: "", Object: "", Action: "", Scope: map[string]string{"dimension": dimension}}
 }
 
 // declaresScopeDimension is whether a type of the catalog declares dimension as one it is queried by, which is what makes it one a plugin lists values for.
@@ -247,24 +342,25 @@ func (c *controller) prepareScopeValuesWatch(ctx context.Context, pluginID strin
 		return fail(err)
 	}
 	if !features.Has(resourcev2.FeatureScopeValuesWatch) {
-		return fail(resourcev2.NewError("UNSUPPORTED", "Scope value watching is not supported."))
+		return fail(resourcev2.NewError(scopeCodeUnsupported, "Scope value watching is not supported."))
 	}
 	watcher, ok := provider.(resourcev2.ScopeValuesWatcher)
 	if !ok {
-		return fail(resourcev2.NewError("INVALID_REQUEST", "Provider advertised an unavailable scope values watch."))
+		return fail(resourcev2.NewError(scopeCodeInvalidRequest, "Provider advertised an unavailable scope values watch."))
 	}
 	_, catalog, err := c.routeCatalog(ctx, pluginID, route)
 	if err != nil {
 		return fail(err)
 	}
 	if !declaresScopeDimension(catalog, dimension) {
-		return fail(resourcev2.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route."))
+		return fail(resourcev2.NewError(scopeCodeUnsupported, "Scope discovery dimension is not declared on this route."))
 	}
 	return watcher, generation, resourcev2.WithCatalogRevision(ctx, catalog.Revision), cleanup, nil
 }
 
-// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. live is whether it signalled; generation is the one it was opened on.
-func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey) (generation *pluginState, live bool, err error) {
+// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. It answers the generation the watch was opened on (when it was) and
+// whether the watch signalled.
+func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey) (*pluginState, bool, error) {
 	admitted, err := c.admit(ctx, "resource.WatchScopeValues", scopeValuesTarget(key.pluginID, key.route, key.dimension))
 	if err != nil {
 		return nil, false, err
@@ -284,26 +380,30 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- watcher.WatchScopeValues(opened, key.route, key.dimension, changed) }()
+	live := false
 	for {
 		select {
 		case <-signalled:
 			live = true
-			c.deliverScopeValuesChanged(opened, key, generation)
-		case err = <-ended:
-			return generation, live, err
+			if staleErr := c.deliverScopeValuesChanged(opened, key, generation); staleErr != nil {
+				return generation, live, staleErr
+			}
+		case endErr := <-ended:
+			return generation, live, endErr
 		case <-ctx.Done():
 			return generation, live, ctx.Err()
 		}
 	}
 }
 
-// deliverScopeValuesChanged tells the windows that the values changed, unless the watch's generation is gone, or its connection's configuration moved on:
-// what a retired watch says is of what is no more.
-func (c *controller) deliverScopeValuesChanged(ctx context.Context, key scopeValuesKey, generation *pluginState) {
-	if c.currentGeneration(ctx, key.pluginID, generation) != nil {
-		return
+// deliverScopeValuesChanged tells the windows that the values changed, unless the watch is not current any more: its generation is gone or its connection's
+// configuration moved on. What a stale watch says is of what is no more, so it says nothing, and the error ends its pass.
+func (c *controller) deliverScopeValuesChanged(ctx context.Context, key scopeValuesKey, generation *pluginState) error {
+	if err := c.currentGeneration(ctx, key.pluginID, generation); err != nil {
+		return err
 	}
 	c.emitScopeValuesChanged(key)
+	return nil
 }
 
 func (c *controller) emitScopeValuesChanged(key scopeValuesKey) {
@@ -348,6 +448,8 @@ func (c *controller) WatchScopeValues(ctx context.Context, pluginID string, rout
 }
 
 // CloseScopeValuesWatch lets go of an interest. An id that is none, another plugin's, or another window's, is no error and no effect, as for a source view.
+//
+//nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) CloseScopeValuesWatch(ctx context.Context, pluginID, watchID string) (retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.CloseScopeValuesWatch", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
