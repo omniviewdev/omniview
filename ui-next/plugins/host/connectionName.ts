@@ -1,3 +1,4 @@
+import { isIconName, type IconName } from '@omniviewdev/kit';
 import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScopeFace, type ShellScopePicker } from '../../shell';
 
 // The ONE place a route's connection KEY becomes something a person reads (C1g). A route carries a connection by a key: the plugin's own id for it (`kind-kind-57a082bd74`), which the tab model compares and a plugin's
@@ -6,6 +7,9 @@ import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScop
 //
 // It is one place so that no surface can read the key by accident: the host makes the FACE of every tab from a route (`contributions.describe`), with the name where it has one, and every surface of the shell reads the
 // face. `connectionName.test.ts` holds the list of the files that read a route's connection parameter at all.
+
+/** The glyph of a face whose glyph the kit does not have, as the rail's `DEFAULT_RAIL_ICON` is for an entry: the kit draws its own glyphs and throws for a name it does not have, and a plugin's data is not trusted. */
+export const DEFAULT_FACE_ICON: IconName = 'package';
 
 /** The label a plugin written before the marker gives the lane's face that says the connection (the design lab's lane does too). */
 const FACE_LABEL = 'connection';
@@ -100,7 +104,7 @@ export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((fac
   const marked = faces.find((face) => face.role === 'connection');
   const legacy = marked ?? faces.find((face) => face.label.trim().toLowerCase() === FACE_LABEL && nameText(face.text) !== undefined);
   return faces.map((face): ShellLaneFace => {
-    const glyph = face.icon as ShellScopeFace['icon'];
+    const glyph: ShellScopeFace['icon'] = isIconName(face.icon) ? face.icon : DEFAULT_FACE_ICON;
     const dimension = face === legacy ? undefined : face.dimension;
     const control = typeof dimension === 'string' ? scoped?.(dimension) : undefined;
     if (typeof dimension === 'string' && control !== undefined) {

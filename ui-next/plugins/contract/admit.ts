@@ -1,3 +1,4 @@
+import { isIconName } from '@omniviewdev/kit';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v1';
 import { ContractError } from '../loader/failure';
 import { PALETTE_LIMITS } from './paletteRows';
@@ -520,6 +521,9 @@ function checkScopes(scopes: unknown, problems: Problems): void {
 
     if (!isBounded(dimension.icon, SCOPE_LIMITS.icon)) {
       problems.push(`${at}.icon is not a glyph name of at most ${String(SCOPE_LIMITS.icon)} characters`);
+    } else if (!isIconName(dimension.icon)) {
+      // The kit draws its own glyphs and throws for a name it does not have, where nothing catches it between the lane and the window's root.
+      problems.push(`${at}.icon "${dimension.icon}" is not a glyph the kit has`);
     }
 
     const { words } = dimension;

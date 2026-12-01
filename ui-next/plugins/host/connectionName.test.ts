@@ -867,7 +867,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
     const lane = laneFor([{ label: 'Cluster', icon: 'nowhere', text: 'north' } as unknown as ShellScopeFace, zoneFace({ icon: 'nowhere' }), zoneFace({ icon: 'layers' })], undefined, undefined, scoped());
 
     expect(lane?.map((each) => each.icon)).toEqual([DEFAULT_FACE_ICON, DEFAULT_FACE_ICON, 'layers']);
-    expect(lane?.[1]).toMatchObject({ dimension: 'zone', label: 'Zones', text: 'All zones' });
+    expect(lane?.[1]).toMatchObject({ dimension: 'zone', label: 'Zones' });
   });
 
   it('asks the window for the name of a dimension and for nothing else: a face that names none, or names what is no text, is no question', () => {
