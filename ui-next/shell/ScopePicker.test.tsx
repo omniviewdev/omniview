@@ -1038,6 +1038,39 @@ describe('several choices: what is read, and what keeps it open', () => {
     expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveFocus();
   });
 
+  // The popup is placed from the face's rectangle once, when it opens (`core/picker/place.ts`). A clamp is the one scroll that keeps it open, and it moves the face under it (the offset the group had is gone): the popup stands where the face was unless it is placed again.
+  it('stands under the face where the clamp left it: the popup is placed again from the face\'s rectangle, and only a clamp does that', async () => {
+    const rects = new Map<string, DOMRect>();
+    const rect = (left: number, top: number, width: number, height: number): DOMRect => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return rects.get(this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
+    });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+    try {
+      rects.set('scopeFace', rect(300, 6, 150, 28));
+      rects.set('picker', rect(0, 0, 320, 200));
+      render(laneOf(manyOf()));
+      extent(lane(), 400);
+      await userEvent.setup().click(face());
+      expect(popup()?.style.getPropertyValue('--_left')).toBe('300px');
+      expect(popup()?.style.getPropertyValue('--_edge')).toBe('38px');
+
+      // The face's text got shorter, the group's extent shrank and the browser moved its offset back: the face is 90 px further left, and 2 px lower.
+      rects.set('scopeFace', rect(210, 8, 90, 28));
+      extent(lane(), 250);
+      fireEvent.scroll(lane());
+
+      expect(popup()).not.toBeNull();
+      expect(popup()?.style.getPropertyValue('--_left')).toBe('210px');
+      expect(popup()?.style.getPropertyValue('--_edge')).toBe('40px');
+      expect(popup()).toHaveAttribute('data-side', 'below');
+    } finally {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      Reflect.deleteProperty(document.documentElement, 'clientHeight');
+    }
+  });
+
   it('closes on a scroll the person made, the extent of the group being the same, after such a clamp too', async () => {
     render(laneOf(manyOf()));
     extent(lane(), 400);
