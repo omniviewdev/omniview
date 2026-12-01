@@ -3,12 +3,14 @@ import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
 import type { DataTableColumn } from './types';
 
-/** Which columns stick to the start edge. One object for the table: a row is asked to render again only when the pins change. */
+/** Which columns stick to the start edge, and which to the end. One object for the table: a row is asked to render again only when the pins change. */
 export type Pins = {
   /** Per column slot, the selection column first when there is one. */
   readonly pinned: readonly boolean[];
   /** The slot of the last pinned column, which draws the edge line while the region is scrolled sideways; -1 when nothing is pinned. */
   readonly edge: number;
+  /** The slot of the column that sticks to the end edge (the row's commands), or -1. */
+  readonly end: number;
 };
 
 type RowProps<TRow> = {
@@ -50,7 +52,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu,
             // The cell of a flexible column takes the width the planner gives it and clips (the mock's `.fx`). This is NOT `data-ov-clip`: that is
             // the cut signal the tip host reads (a part that cuts its own text names the text a tip may show), and a cell is not such a part.
             data-ov-flexible={column.fit === 'fixed' ? undefined : ''}
-            data-ov-pin={pins.pinned[slot] ? slot : undefined}
+            data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >
             {column.cell(row)}

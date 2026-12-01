@@ -27,6 +27,8 @@ export type FitColumnDeclaration = {
   readonly sortable: boolean;
   /** A utility column (selection): it leads the table and is pinned with the identity. */
   readonly utility?: boolean | undefined;
+  /** A column of commands that ends the row: the last, fixed, with no header word. It sticks to the end edge once the table scrolls. */
+  readonly trailing?: boolean | undefined;
   /** `fixed`: the width of the cell in px. */
   readonly width?: number | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
@@ -42,7 +44,7 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
   return declared.map((column, index) => {
     if (column.kind === 'fixed') {
       const width = column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility };
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility, trailing: column.trailing };
     }
 
     const insetStart = index === 0 ? EDGE_INSET : CELL_INSET;

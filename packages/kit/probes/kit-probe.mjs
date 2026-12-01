@@ -19,6 +19,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
+//   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, always wider than its cell: the commands that end the row are whole inside the region at the start of the scroll (pinned to the end edge), and the keyboard scrolls a control of a column that passes under them clear of them
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -639,6 +640,39 @@ async function applied(browser, url, where) {
   await context.close();
 }
 
+// ---- the commands that end a row stay in reach while the table scrolls sideways ---------------------------------------------------------------------
+// The example is wider than its cell at every width of the page. Its last column (fixed, no header word) is pinned to the end edge, so its buttons are whole inside the region with the table at the start of its
+// scroll, and a control of the Group column, which passes under the pinned cell, is scrolled clear of it when the keyboard reaches it (the region's scroll padding). That second check is Chromium's: on a freshly loaded page WebKit moved the focus
+// to the control at 1440 wide without scrolling the region (it did at 1280 and 1024), which no rule of the table decides, so it is recorded in docs/ui-next/status/LH7.md and not asserted.
+async function commands(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=DataTable`, { waitUntil: 'load' });
+  const region = page.locator('[data-example="DataTable/CommandsInReach"] [role="region"]');
+  await region.waitFor();
+  for (const width of [1440, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await awaitFonts(page);
+    const at = await region.evaluate((box) => {
+      const edges = (element) => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right });
+      const pinned = box.querySelector('tbody td[data-ov-pin="end"]');
+      const control = box.querySelector('tbody tr td:nth-child(3) button');
+      const seen = { overflows: box.scrollWidth > box.clientWidth, region: edges(box), pinned: pinned && edges(pinned), commands: pinned && edges(pinned.querySelector('button')) };
+      pinned?.querySelector('button')?.focus();
+      control.focus();
+      return { ...seen, control: edges(control) };
+    });
+    const named = `${where} commands at ${width}`;
+    if (!at.overflows) fail(named, 'the table fits its cell, so the check proves nothing');
+    if (at.pinned === null) fail(named, 'no cell is pinned to the end edge');
+    else if (at.commands.left < at.region.left - 0.5 || at.commands.right > at.region.right + 0.5) fail(named, `the commands (${at.commands.left} to ${at.commands.right}) are not whole inside the region (${at.region.left} to ${at.region.right})`);
+    else if (where === 'chromium' && at.control.right > at.pinned.left + 0.5) fail(named, `the focused control ends at ${at.control.right}, under the pinned commands that start at ${at.pinned.left}`);
+  }
+
+  report.notes.push(`${where} commands: whole inside the region at 1440, 1280 and 1024 wide${where === 'chromium' ? ', and the focus clear of them' : ''}`);
+  await context.close();
+}
+
 // ---- MiddleEllipsis: a cut name is announced and copied once, whole -----------------------------------------------------------
 // Head and tail are two boxes of a flex row, which both engines read as two words (`alertmanager-5d5bcf5596 -qxv45`) and copy with a line
 // break between. The name is the single string `data-ov-full` holds: the accessibility tree (Playwright's aria snapshot, both engines) of
@@ -693,6 +727,7 @@ try {
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
         await applied(browser, partsUrl, engineName);
+        await commands(browser, partsUrl, engineName);
       }
       if (SHOTS) {
         await page.evaluate(() => window.scrollTo(0, 0));

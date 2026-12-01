@@ -31,7 +31,7 @@ function nextDirection(sort: DataTableSort | undefined, column: string): DataTab
 /** The declared columns, in the form the fit takes; the selection column leads the table when there is one. */
 function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
-  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column) => {
+  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
     return {
       id: column.id,
@@ -42,6 +42,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       width: column.width,
       lead: column.lead,
       trail: column.trail,
+      // The last column, when it is fixed and has no word to show or sort by, is the row's commands: they stay at the end edge while the table scrolls.
+      trailing: index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !sorts,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
@@ -98,9 +100,13 @@ export function DataTable<TRow>({
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
-  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1') }), [pinKey]);
+  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
+  // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
+  const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
+  const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
+  const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
 
   const onBodyClick = (event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
@@ -136,7 +142,7 @@ export function DataTable<TRow>({
       aria-label={label}
       tabIndex={0}
       data-ov-lines={lines}
-      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px` }}
+      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
       data-ov-scrolled={scrolled ? '' : undefined}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a

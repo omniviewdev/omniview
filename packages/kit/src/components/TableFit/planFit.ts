@@ -7,6 +7,8 @@
 // offset of the text, a measure of text, the trailing inset) holds whenever the columns fit with it; when only the compact floor fits the
 // table still fits, with names clipped further; when neither fits the table scrolls sideways, with the readable floors and the identity at
 // its full floor. When it scrolls, or even when it does not, the leading utility columns and the identity stay put (they are pinned).
+// A column of commands that ends the row (`trailing`) is pinned to the end edge once the table scrolls, so the buttons of a row stay in reach when a region beside the
+// page narrows it (the quick view). The mock pins at the start only; the end is the kit's.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
 // flexible column comes from a sample of the rows (`sample.ts`, `fitColumns.ts`), and the planner only sees the result (ruling R9).
@@ -28,6 +30,8 @@ export type FitInput = {
   readonly full: number;
   /** A utility column (selection): it leads the table and is pinned with the identity. */
   readonly utility?: boolean | undefined;
+  /** A column of commands that ends the row (the last, `fixed` and with no header word): it sticks to the end edge once the table scrolls. */
+  readonly trailing?: boolean | undefined;
 };
 
 export type FitPlan = {
@@ -43,6 +47,8 @@ export type FitPlan = {
   readonly pinned: readonly boolean[];
   /** Per column: the distance from the start edge at which a pinned column sticks; 0 for the others. */
   readonly offsets: readonly number[];
+  /** The column that sticks to the end edge of the scroll region, or -1: the commands that end the row, once the table scrolls and leaves room for the rest. */
+  readonly end: number;
 };
 
 export type FitOptions = {
@@ -62,7 +68,7 @@ type FlexColumn = { readonly index: number; readonly input: FitInput };
 export function planFit(columns: readonly FitInput[], available: number, options: FitOptions = {}): FitPlan {
   const stretch = options.stretch ?? true;
   if (columns.length === 0) {
-    return { widths: [], total: 0, scroll: false, floor: 'read', pinned: [], offsets: [] };
+    return { widths: [], total: 0, scroll: false, floor: 'read', pinned: [], offsets: [], end: -1 };
   }
 
   const flex: FlexColumn[] = [];
@@ -82,7 +88,7 @@ export function planFit(columns: readonly FitInput[], available: number, options
   // Nothing to fit into yet (the container has not been measured, or is hidden): the columns as they want to be.
   if (!(available > 0)) {
     const widths = columns.map((input) => input.natural);
-    return { widths, total: naturalTotal, scroll: false, floor: 'read', pinned: columns.map(() => false), offsets: columns.map(() => 0) };
+    return { widths, total: naturalTotal, scroll: false, floor: 'read', pinned: columns.map(() => false), offsets: columns.map(() => 0), end: -1 };
   }
 
   const scroll = fixedTotal + sumOf(minOf) > available;
@@ -124,8 +130,8 @@ export function planFit(columns: readonly FitInput[], available: number, options
   }
 
   const total = widths.reduce((sum, width) => sum + width, 0);
-  const pins = pinPlan(columns, widths, available);
-  return { widths, total, scroll, floor, pinned: pins.pinned, offsets: pins.offsets };
+  const pins = pinPlan(columns, widths, available, scroll);
+  return { widths, total, scroll, floor, pinned: pins.pinned, offsets: pins.offsets, end: pins.end };
 }
 
 /** Whole pixels. With a `target` the widths add up to it: the columns with the largest fractions take the spare pixels. */
@@ -152,19 +158,17 @@ function wholePixels(real: readonly number[], flex: readonly FlexColumn[], targe
 }
 
 /**
- * Which columns stick to the start edge of the scroll region (13 T7): everything up to the identity column when that takes at most half of
- * the container, else the utility columns and the identity alone while they leave `PIN_RESERVE` px for the rest, else nothing.
+ * Which columns stick to the edges of the scroll region. At the start (13 T7): everything up to the identity column when that takes at most half of
+ * the container, else the utility columns and the identity alone while they leave `PIN_RESERVE` px for the rest, else nothing. At the end, once the table
+ * scrolls: the column of commands, while it leaves `PIN_RESERVE` px for the rest. When it and the start pins together would leave less, the commands stay
+ * and the start pins go: a row whose buttons cannot be reached cannot be used.
  */
-function pinPlan(columns: readonly FitInput[], widths: readonly number[], available: number): { pinned: boolean[]; offsets: number[] } {
+function pinPlan(columns: readonly FitInput[], widths: readonly number[], available: number, scroll: boolean): { pinned: boolean[]; offsets: number[]; end: number } {
   const pinned = columns.map(() => false);
   const offsets = columns.map(() => 0);
-  const identity = columns.findIndex((column) => column.kind === 'id');
-  if (identity < 0 || identity > PIN_REACH) {
-    return { pinned, offsets };
-  }
-
   const widthOf = (index: number) => widths[index] ?? 0;
-  const leading = Array.from({ length: identity + 1 }, (_, index) => index);
+  const identity = columns.findIndex((column) => column.kind === 'id');
+  const leading = identity < 0 || identity > PIN_REACH ? [] : Array.from({ length: identity + 1 }, (_, index) => index);
   const utility = leading.filter((index) => index === identity || columns[index]?.utility === true);
   const sumOf = (indexes: readonly number[]) => indexes.reduce((total, index) => total + widthOf(index), 0);
   let group: readonly number[] = [];
@@ -174,6 +178,12 @@ function pinPlan(columns: readonly FitInput[], widths: readonly number[], availa
     group = utility;
   }
 
+  const last = columns.length - 1;
+  const end = scroll && columns[last]?.trailing === true && widthOf(last) <= available - PIN_RESERVE ? last : -1;
+  if (end >= 0 && sumOf(group) + widthOf(end) > available - PIN_RESERVE) {
+    group = [];
+  }
+
   let left = 0;
   for (const index of group) {
     pinned[index] = true;
@@ -181,5 +191,5 @@ function pinPlan(columns: readonly FitInput[], widths: readonly number[], availa
     left += widthOf(index);
   }
 
-  return { pinned, offsets };
+  return { pinned, offsets, end };
 }

@@ -72,7 +72,7 @@ export function TableHeader<TRow>({ columns, selection, sort, onSort, pins }: He
               className={styles.head}
               data-ov-align={column.align === 'end' ? 'end' : undefined}
               data-ov-sortable={sortable ? '' : undefined}
-              data-ov-pin={pins.pinned[slot] ? slot : undefined}
+              data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
               data-ov-edge={pins.edge === slot ? '' : undefined}
               aria-sort={sortable ? (direction ?? 'none') : undefined}
             >

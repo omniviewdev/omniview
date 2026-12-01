@@ -390,10 +390,11 @@ describe('commands at the end of the row (LH7)', () => {
     VIEWPORT.width = 1117;
   });
 
-  it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row', () => {
+  it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row, and the region scrolls a focused control clear of them', () => {
     VIEWPORT.width = 300;
     render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
     expect(atEnd()).toEqual(['TH', 'TD', 'TD', 'TD']);
+    expect(screen.getByRole('region').style.getPropertyValue('--_cover-end')).toBe('80px');
   });
 
   it('are not pinned while the table fits', () => {

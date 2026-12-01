@@ -12,6 +12,7 @@
     height: 100%;
     max-height: var(--_max-height, none);
     overflow: auto;
+    scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -283,8 +284,8 @@
     background-color: var(--ov-selection-active);
   }
 
-  /* Pinned columns stay at the start edge while the region scrolls sideways. Only cells are sticky, never rows; the offsets are the
-     table's, written once for the table, not once for a cell. */
+  /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
+     rows; the offsets are the table's, written once for the table, not once for a cell. */
   .head[data-ov-pin],
   .cell[data-ov-pin] {
     position: sticky;
@@ -329,9 +330,16 @@
     background-color: var(--ov-selection-active);
   }
 
-  /* The edge of the pinned group shows only while the region is scrolled sideways. */
+  /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's
+     while the table scrolls at all (the planner pins the end only then). */
   .region[data-ov-scrolled] .head[data-ov-edge],
   .region[data-ov-scrolled] .cell[data-ov-edge] {
-    box-shadow: inset -1px 0 0 var(--ov-border-subtle);
+    box-shadow: inset -1px 0 0 var(--ov-border-raised);
+  }
+
+  .head[data-ov-pin='end'],
+  .cell[data-ov-pin='end'] {
+    inset-inline-end: 0;
+    box-shadow: inset 1px 0 0 var(--ov-border-raised);
   }
 }
