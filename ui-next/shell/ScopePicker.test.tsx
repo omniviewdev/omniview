@@ -659,3 +659,256 @@ describe('where it stands', () => {
     expect(within(popup()!).getAllByRole('option')).toHaveLength(3);
   });
 });
+
+// Several choices (SC1): `picker.many` makes the list a multi-select. The host keeps the choice: the picker reports the whole new list and stays open.
+describe('several choices', () => {
+  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
+  const zoneInput = (): HTMLElement => screen.getByRole('combobox', { name: 'Zones' });
+  const rows = (): string[] => options().map((option) => option.textContent.replace(/\s+/g, ' ').trim());
+  const ticked = (): string[] => options().filter((option) => option.getAttribute('aria-selected') === 'true').map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? option.textContent.trim());
+
+  /** A host that keeps the choice as the shell's host does: whatever the picker reports becomes `chosen`. */
+  function Kept({ start, accept, note, onChange }: { readonly start: readonly string[]; readonly accept?: boolean; readonly note?: string; readonly onChange: (ids: readonly string[]) => void }) {
+    const [chosen, setChosen] = useState(start);
+    const picker = make({
+      ...ZONES,
+      current: undefined,
+      note,
+      many: {
+        all: 'All zones',
+        chosen,
+        accept,
+        onChange: (ids) => {
+          onChange(ids);
+          setChosen(ids);
+        },
+      },
+    });
+    return laneOf(picker, 'Zones');
+  }
+
+  async function openMany(props: { start?: readonly string[]; accept?: boolean; note?: string } = {}) {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const view = render(<Kept start={props.start ?? []} accept={props.accept} note={props.note} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: /^Connection:/ }));
+    return { user, onChange, ...view };
+  }
+
+  it('is a multi-select list: the all row first and checked while nothing is chosen, then one option for each value, none checked', async () => {
+    await openMany();
+
+    expect(screen.getByRole('listbox', { name: 'Zones' })).toHaveAttribute('aria-multiselectable', 'true');
+    expect(rows()[0]).toBe('All zones');
+    expect(options()).toHaveLength(4);
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(options()[0]?.querySelector('[data-ov-glyph="check"]')).not.toBeNull();
+    expect(options()[1]?.querySelector('[data-ov-glyph="check"]')).toBeNull();
+  });
+
+  it('checks the chosen options with a glyph, and not the all row', async () => {
+    await openMany({ start: ['south'] });
+
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false']);
+    expect(options().map((option) => option.querySelector('[data-ov-glyph="check"]') !== null)).toEqual([false, false, true, false]);
+    expect(ticked()).toEqual(['south']);
+  });
+
+  it('is a single choice, as it was, when the host gives no `many`', async () => {
+    await open();
+
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-multiselectable');
+    expect(options()).toHaveLength(3);
+    expect(screen.queryByText('All zones')).toBeNull();
+  });
+
+  it('adds the id of a clicked option to the whole list and stays open, then takes it away again', async () => {
+    const { user, onChange } = await openMany({ start: ['north'] });
+
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(onChange).toHaveBeenLastCalledWith(['north', 'south']);
+    expect(popup()).not.toBeNull();
+    expect(ticked()).toEqual(['north', 'south']);
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(onChange).toHaveBeenLastCalledWith(['south']);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(popup()).not.toBeNull();
+    expect(zoneInput()).toHaveFocus();
+  });
+
+  it('reports [] when the last chosen id is taken away: that is every value, never a choice of none', async () => {
+    const { user, onChange } = await openMany({ start: ['south'] });
+
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(options()[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reports [] for the all row, whatever was chosen, and keeps the picker open', async () => {
+    const { user, onChange } = await openMany({ start: ['north', 'south'] });
+
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(popup()).not.toBeNull();
+    expect(ticked()).toEqual(['All zones']);
+  });
+
+  it('does not read `onChoose` or `current`', async () => {
+    const onChoose = vi.fn();
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(laneOf(make({ ...ZONES, current: 'north', onChoose, many: { all: 'All zones', chosen: [], onChange } })));
+    await user.click(face());
+
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+
+    expect(onChange).toHaveBeenCalledWith(['north']);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('is chosen by the keyboard: ArrowDown to an option, Space or Enter toggles it, Escape closes and gives the focus to the face', async () => {
+    const { user, onChange } = await openMany();
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[0]?.id);
+
+    await user.keyboard('{ArrowDown}');
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[1]?.id);
+    await user.keyboard(' ');
+    expect(onChange).toHaveBeenLastCalledWith(['north']);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(['north', 'south']);
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(['north']);
+    expect(popup()).not.toBeNull();
+    expect(zoneInput()).toHaveFocus();
+
+    await user.keyboard('{ArrowUp}{ArrowUp}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith([]);
+
+    await user.keyboard('{Escape}');
+    expect(popup()).toBeNull();
+    expect(screen.getByRole('button', { name: /^Connection:/ })).toHaveFocus();
+  });
+
+  it('closes on Tab as it does in a single choice', async () => {
+    const { onChange } = await openMany();
+
+    fireEvent.keyDown(zoneInput(), { key: 'Tab' });
+
+    expect(popup()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('types a space into the field once there is a query, and toggles with Enter', async () => {
+    const { user, onChange } = await openMany();
+
+    await user.keyboard('nor ');
+
+    expect(zoneInput()).toHaveValue('nor ');
+    expect(onChange).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith(['north']);
+  });
+
+  it('hides the all row while a query is typed, and brings it back when the field is empty', async () => {
+    const { user } = await openMany();
+
+    await user.keyboard('so');
+    expect(rows()).toEqual(['south Disconnected']);
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[0]?.id);
+
+    await user.clear(zoneInput());
+    expect(rows()[0]).toBe('All zones');
+    expect(options()).toHaveLength(4);
+  });
+
+  it('says what changed: the name chosen, the name removed, and the all row when every value is meant', async () => {
+    const { user } = await openMany();
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(said()).toBe('north chosen');
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(said()).toBe('south chosen');
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(said()).toBe('south removed');
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+    expect(said()).toBe('All zones');
+  });
+
+  it('draws the reason of an option the host made for a chosen id the list does not have, as it does for any option', async () => {
+    const lost: ShellPickerOption = { id: 'gone', label: 'gone', state: { role: 'stopped', word: 'Not found' }, reason: 'no longer exists' };
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(laneOf(make({ ...ZONES, options: [...OPTIONS, lost], many: { all: 'All zones', chosen: ['gone'], onChange } })));
+    await user.click(face());
+
+    expect(screen.getByRole('option', { name: /^gone/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /^gone/ })).toHaveTextContent('no longer exists');
+    await user.click(screen.getByRole('option', { name: /^gone/ }));
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it('does not toggle a busy option', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const busy: ShellPickerOption = { ...OPTIONS[0] as ShellPickerOption, busy: true };
+    render(laneOf(make({ ...ZONES, options: [busy], many: { all: 'All zones', chosen: [], onChange } })));
+    await user.click(face());
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe('a value that is typed', () => {
+    it('is offered as the last row when the query is no option\'s name, and chosen with the others kept', async () => {
+      const { user, onChange } = await openMany({ start: ['north'], accept: true });
+
+      await user.keyboard('  west ');
+      expect(rows().at(-1)).toBe('Use "west"');
+
+      await user.click(screen.getByRole('option', { name: 'Use "west"' }));
+      expect(onChange).toHaveBeenCalledWith(['north', 'west']);
+      expect(popup()).not.toBeNull();
+    });
+
+    it('is the only row when nothing matches, and is chosen by Enter', async () => {
+      const { user, onChange } = await openMany({ accept: true });
+
+      await user.keyboard('zzz{Enter}');
+
+      expect(onChange).toHaveBeenCalledWith(['zzz']);
+      expect(screen.queryByText('No matches for "zzz"')).toBeNull();
+    });
+
+    it('is not offered when the query is exactly the name of an option, when nothing is typed, or when the host did not ask for it', async () => {
+      const { user } = await openMany({ accept: true });
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+      await user.keyboard('north');
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+      await user.keyboard('h');
+      expect(screen.getByRole('option', { name: 'Use "northh"' })).toBeInTheDocument();
+      cleanup();
+
+      const other = await openMany();
+      await other.user.keyboard('west');
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+    });
+  });
+
+  it('says its note above the list, and says it once when it opens', async () => {
+    await openMany({ note: 'Only some zones loaded.' });
+
+    expect(screen.getByText('Only some zones loaded.')).toHaveAttribute('data-shell-part', 'pickerHint');
+    expect(said()).toContain('Only some zones loaded.');
+  });
+
+  it('says no note when the host has none, in either mode', async () => {
+    await open();
+    expect(document.querySelector('[data-shell-part="pickerHint"]')).toBeNull();
+  });
+});

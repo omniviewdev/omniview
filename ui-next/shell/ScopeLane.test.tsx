@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { ScopeLane } from './ScopeLane';
@@ -88,5 +89,56 @@ describe('a face with a picker', () => {
     rerender(<ScopeLane label="Acme scope" faces={[{ ...control, picker: undefined }]} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Connection: north');
+  });
+});
+
+describe('a face with a cue', () => {
+  const dimension: ShellLaneFace = { label: 'Zones', icon: 'folder-tree', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes' };
+
+  it('draws the cue as one muted line after the face, and has assistive technology read it after the face', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Nodes');
+    const button = screen.getByRole('button', { name: 'Zones: All zones' });
+
+    expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
+    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Nodes');
+    expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button).not.toContainElement(cue);
+  });
+
+  it('draws the cue after a face that is plain text when it has a dimension and no picker, with no button', () => {
+    render(<ScopeLane label="Acme scope" faces={[dimension]} />);
+    const lane = screen.getByRole('group', { name: 'Acme scope' });
+
+    expect(within(lane).queryAllByRole('button')).toHaveLength(0);
+    expect(lane).toHaveTextContent('Zones: All zones');
+    expect(screen.getByText('Does not filter Nodes')).toBeInTheDocument();
+  });
+
+  it('draws no cue line for a face without one', () => {
+    render(<ScopeLane label="Acme scope" faces={[plain]} />);
+
+    expect(document.querySelector('[data-shell-part="scopeCue"]')).toBeNull();
+  });
+});
+
+describe('a face whose picker chooses several', () => {
+  const faceOf = (chosen: readonly string[]): ShellLaneFace => ({
+    label: 'Zones',
+    icon: 'folder-tree',
+    text: chosen.length === 0 ? 'All zones' : chosen.join(', '),
+    dimension: 'zone',
+    picker: { ...picker, current: undefined, many: { all: 'All zones', chosen, onChange: vi.fn() } },
+  });
+
+  it('stays open when the choice changes, and says the new value', async () => {
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[faceOf([])]} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Zones: All zones' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    rerender(<ScopeLane label="Acme scope" faces={[faceOf(['north'])]} />);
+
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zones: north' })).toHaveAttribute('aria-expanded', 'true');
   });
 });
