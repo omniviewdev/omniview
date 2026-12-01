@@ -21,3 +21,24 @@ export function isNativeWindow(scope: unknown = window): boolean {
     return false;
   }
 }
+
+/** The pieces of the window `isFullscreenWindow` reads. */
+type Screen = {
+  readonly innerWidth: number;
+  readonly innerHeight: number;
+  readonly screen: { readonly width: number; readonly height: number };
+  readonly matchMedia?: (query: string) => { readonly matches: boolean };
+};
+
+/**
+ * True when the window fills its whole screen: the page asked for fullscreen (`display-mode: fullscreen`), or the OS made the window fullscreen, which hides the menu bar
+ * and the title bar so the page is as large as the screen. A zoomed or maximised window keeps the menu bar or a dock, so it is shorter than the screen and does not count.
+ */
+export function isFullscreenWindow(scope: Screen = window): boolean {
+  if (scope.matchMedia?.('(display-mode: fullscreen)').matches === true) {
+    return true;
+  }
+
+  const { width, height } = scope.screen;
+  return width > 0 && height > 0 && scope.innerWidth >= width && scope.innerHeight >= height;
+}
