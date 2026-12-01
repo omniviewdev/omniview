@@ -38,7 +38,7 @@ describe('the values of a dimension', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ plugin: 'acme', connection: 'k1', dimension: 'zone' });
-    expect(state(store)).toEqual({ status: 'loading', values: [] });
+    expect(state(store)).toEqual({ status: 'loading', values: [], kept: false });
     expect(listener).toHaveBeenCalledTimes(1);
 
     calls[0]?.answer.resolve(['south', 'north', 'south', '']);
@@ -59,7 +59,7 @@ describe('the values of a dimension', () => {
     store.subscribe(listener);
 
     const second = ask(store);
-    expect(state(store)).toEqual({ status: 'loading', values: ['north'] });
+    expect(state(store)).toEqual({ status: 'loading', values: ['north'], kept: true });
     calls[1]?.answer.resolve(['north']);
     await second;
 
@@ -122,7 +122,7 @@ describe('the values of a dimension', () => {
     calls[1]?.answer.resolve(['b']);
     await b;
     expect(state(store, 'k2')).toEqual({ status: 'ready', values: ['b'] });
-    expect(state(store, 'k1')).toEqual({ status: 'loading', values: [] });
+    expect(state(store, 'k1')).toEqual({ status: 'loading', values: [], kept: false });
     calls.forEach((call) => {
       call.answer.resolve([]);
     });
@@ -199,7 +199,7 @@ describe('the values of a dimension', () => {
     calls[0]?.answer.reject({ code: 'RESOURCE_LIMIT', title: 'Too many', message: 'There are too many.' });
     await expect(done).resolves.toBeUndefined();
 
-    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'RESOURCE_LIMIT' });
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'RESOURCE_LIMIT', kept: false });
   });
 
   it.each([['UNSUPPORTED'], ['FORBIDDEN']])('are failed with the code %s', async (code) => {
@@ -223,7 +223,7 @@ describe('the values of a dimension', () => {
     calls[0]?.answer.reject({ message: JSON.stringify(answer), cause: answer, kind: 'RuntimeError' });
     await done;
 
-    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'UNSUPPORTED' });
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'UNSUPPORTED', kept: false });
   });
 
   it('are failed with no code when the refusal has none', async () => {
@@ -234,7 +234,7 @@ describe('the values of a dimension', () => {
     calls[0]?.answer.reject(new Error('the network went away'));
     await done;
 
-    expect(state(store)).toEqual({ status: 'failed', values: [], code: undefined });
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: undefined, kept: false });
   });
 
   it('keep the list they had when a later read fails, and are ready again when one works', async () => {
@@ -247,12 +247,42 @@ describe('the values of a dimension', () => {
     const second = ask(store);
     calls[1]?.answer.reject(new Error('gone'));
     await second;
-    expect(state(store)).toEqual({ status: 'failed', values: ['north'], code: undefined });
+    expect(state(store)).toEqual({ status: 'failed', values: ['north'], code: undefined, kept: true });
 
     const third = ask(store);
     calls[2]?.answer.resolve(['north', 'south']);
     await third;
     expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
+  });
+
+  // What a state says of its list is what the picker says of a chosen value that the list does not hold: that it is not found, once a list was read, and nothing at all before (`picker.ts`). A list that was read and is empty is a list.
+  it('say whether the list they hold was read, through a read that is in flight and through one that fails, and an empty list that was read is one', async () => {
+    const { read, calls } = reader();
+    const store = createScopeValues(read);
+    const first = ask(store);
+    expect(state(store)).toEqual({ status: 'loading', values: [], kept: false });
+    calls[0]?.answer.reject(new Error('down'));
+    await first;
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: undefined, kept: false });
+
+    const second = ask(store);
+    expect(state(store)).toEqual({ status: 'loading', values: [], kept: false });
+    calls[1]?.answer.resolve([]);
+    await second;
+    expect(state(store)).toEqual({ status: 'ready', values: [] });
+
+    const third = ask(store);
+    expect(state(store)).toEqual({ status: 'loading', values: [], kept: true });
+    calls[2]?.answer.reject(new Error('down'));
+    await third;
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: undefined, kept: true });
+
+    const fourth = ask(store);
+    expect(state(store)).toEqual({ status: 'loading', values: [], kept: true });
+    store.abort('acme', 'k1', 'zone');
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: undefined, kept: true });
+    calls[3]?.answer.resolve(['late']);
+    await fourth;
   });
 
   it('abort every read in flight when the store is disposed, and change nothing afterwards', async () => {
@@ -362,7 +392,7 @@ describe('the values of a dimension', () => {
       store.forget('acme', 'k1');
       const again = ask(store);
 
-      expect(state(store)).toEqual({ status: 'loading', values: [] });
+      expect(state(store)).toEqual({ status: 'loading', values: [], kept: false });
       calls[1]?.answer.resolve(['south']);
       await again;
       expect(state(store)).toEqual({ status: 'ready', values: ['south'] });
