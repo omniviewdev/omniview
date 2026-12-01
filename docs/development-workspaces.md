@@ -266,6 +266,28 @@ does not disable browser console output, diagnostic RPCs or failure artifacts.
 
 For a desktop window, choose `--mode native`. Native MCP additionally requires `--mcp`; it is authenticated, explicitly compiled development tooling, not a production endpoint. The private per-generation MCP token is in `<workspace>/.local/mcp-<generation>.secret`; never print/share the token. MCP is advertised only after the host confirms actual authenticated native JavaScript/binding identity. Browser/native support and required OS versions remain distinct; see [native toolchain](development-native-toolchain.md).
 
+### A native macOS app with plugins from checkouts, outside a workspace (`task dev:native-next`)
+
+For a desktop window of the new UI with a plugin built from its checkout, without a workspace, run in the host checkout:
+
+```sh
+task dev:native-next PLUGIN_DIRS=~/path/to/omniview-plugin-kubernetes
+```
+
+It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with the `feature-ui-next` channel, so nothing of the installed Omniview is read or written. Parameters (`task --summary dev:native-next`):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `UI` | `next` | `OMNIVIEW_UI` of the build; `current` builds the previous UI. |
+| `PLUGIN_DIRS` | none | Plugin checkouts, space or comma separated. |
+| `NAME` | `default` | Keeps several side by side; part of the default `DATA_DIR` and of the app's bundle id. |
+| `DATA_DIR` | `~/.omniview-dev/native-next/<NAME>` | Holds `Omniview.app` (a copy), `home/` (the app's `HOME`; state root `home/.omniview-feature-ui-next`, plugins in `plugins/<id>`, `.kube/config` a link to `KUBECONFIG`) and `app.log`. Refused when it is the real home, holds it, or is inside `~/Library` or a `~/.omniview*` state root. |
+| `KUBECONFIG` | `$KUBECONFIG`, else `~/.kube/config` | Linked, never copied or written. |
+| `LAUNCH` | `true` | `false` builds and installs only. |
+| `CLEAN` | `false` | `true` replaces `DATA_DIR` once the builds have succeeded, so a failed build leaves the old instance; only a directory the task made (it holds `.native-next`). |
+
+To delete an instance: `rm -rf` its `DATA_DIR`. The task is macOS only.
+
 ## Endpoints, ports and context
 
 Inspection separates lifecycle phase, build stages, the authenticated `instance` descriptor and externally owned `services`. Host/control readiness is verified against the exact UUID, generation, selected state root, selected host source and captured process identity. Browser HTML must contain the selected safe boot identity. Vite/HMR require the actual owned listener plus a real authenticated websocket `connected` frame; `services.vite.hmr` retains the observed HMR path, not a guessed HTTP-to-WS conversion. Host descriptor endpoint fields remain null until their own actual observation succeeds.

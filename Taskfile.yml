@@ -229,6 +229,37 @@ tasks:
         vars:
           CLI_COMMAND: workspace rollback
 
+  dev:native-next:
+    summary: "Build the native macOS app (new UI), install plugins from checkouts into an isolated data directory, and launch it there"
+    desc: |
+      task dev:native-next [UI=next] [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
+      UI          next (default, the new UI) or current: becomes OMNIVIEW_UI of the build.
+      PLUGIN_DIRS plugin checkouts, space or comma separated (default none); each is built with its hack/package.sh and installed into DATA_DIR.
+      NAME        keeps several side by side (default "default"); names the default DATA_DIR and the app's bundle id.
+      DATA_DIR    everything the app reads and writes: its copy, its HOME, its state root. Refused when it is, or is inside, the real application data.
+      KUBECONFIG  linked, read-only, as the app's ~/.kube/config (default: $KUBECONFIG, else ~/.kube/config).
+      LAUNCH      false builds and installs only.
+      CLEAN       true replaces DATA_DIR, removed only once the builds succeeded (and only a directory this task made).
+    dir: "{{.ROOT_DIR}}"
+    platforms: [darwin]
+    vars:
+      UI: '{{.UI | default "next"}}'
+      NAME: '{{.NAME | default "default"}}'
+      DATA_DIR: '{{.DATA_DIR | default (printf "%s/.omniview-dev/native-next/%s" (env "HOME") (.NAME | default "default"))}}'
+    env:
+      NATIVE_NEXT_DATA_DIR: '{{.DATA_DIR}}'
+      NATIVE_NEXT_NAME: '{{.NAME}}'
+      NATIVE_NEXT_PLUGIN_DIRS: '{{.PLUGIN_DIRS | default ""}}'
+      NATIVE_NEXT_KUBECONFIG: '{{.KUBECONFIG | default (env "KUBECONFIG") | default (printf "%s/.kube/config" (env "HOME"))}}'
+      NATIVE_NEXT_CLEAN: '{{.CLEAN | default "false"}}'
+      NATIVE_NEXT_APP: '{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.app'
+    cmds:
+      - node scripts/native-next.mjs guard
+      - OMNIVIEW_UI={{.UI}} task darwin:build DEV=true
+      - task: darwin:create:app:bundle
+      - node scripts/native-next.mjs install
+      - '{{if ne (.LAUNCH | default "true") "false"}}node scripts/native-next.mjs launch{{end}}'
+
   # Build-only server artifact. Development launches use `task dev SERVER=true`
   # or canonical `workspace up --mode browser` with an explicit workspace.
 
