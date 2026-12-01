@@ -493,6 +493,7 @@ func TestSourceOwnerRetirementUsesOneSharedDeadline(t *testing.T) {
 	ctrl := &controller{}
 	sc := newSourceCoordinator(ctrl)
 	ctrl.sources = sc
+	ctrl.scopeWatches = newScopeValuesWatches(ctrl)
 	timers := make(chan time.Duration, 10)
 	tick := make(chan time.Time, 1)
 	sc.after = func(d time.Duration) <-chan time.Time { timers <- d; return tick }

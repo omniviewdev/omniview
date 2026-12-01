@@ -1041,16 +1041,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 	if err != nil {
 		return nil, err
 	}
-	declared := false
-	for _, descriptor := range catalog.Types {
-		for _, candidate := range descriptor.QueryDimensions {
-			if candidate.Name == dimension {
-				declared = true
-				break
-			}
-		}
-	}
-	if !declared {
+	if !declaresScopeDimension(catalog, dimension) {
 		return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
 	}
 	ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
