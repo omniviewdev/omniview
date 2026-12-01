@@ -254,7 +254,8 @@ func TestScopeValuesWatch_OneWatchServesEveryInterestAndEndsWithTheLast(t *testi
 // A burst of signals must not hold the plugin's callback: the SDK calls it on the goroutine that reads the stream. The consumer of the signals is held in the event here, as it is when the app delivers events slowly.
 func TestScopeValuesWatch_ChangedNeverBlocksTheProvider(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	held := &heldEmitter{inner: f.events, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	held := newHeldEmitter(t, f.events)
+	held.holding.Store(true)
 	f.ctrl.emitter = held
 	f.watch(t, newWindow())
 	call := f.provider.next(t)
@@ -270,20 +271,38 @@ func TestScopeValuesWatch_ChangedNeverBlocksTheProvider(t *testing.T) {
 	}()
 	waitFor(t, burst, "a burst of signals")
 
-	close(held.release)
+	held.letGoOfAll()
 	f.waitChanges(t, 2)
 	assert.Equal(t, 2, f.changes(), "the burst while an event was held is one more event, not a thousand")
 }
 
+// heldEmitter holds each event it is given while `holding` is set, until the test lets it go: a send on `release` lets one go, and letGoOfAll lets every one go from then on. It registers letGoOfAll as a cleanup of the test, so a test that fails
+// with an event held does not leave the consumer of the signals blocked in it for good, and the plugin's callback behind it.
 type heldEmitter struct {
 	inner   *recordingEmitter
+	holding atomic.Bool
 	entered chan struct{}
 	release chan struct{}
+	letGo   sync.Once
+}
+
+func newHeldEmitter(t *testing.T, inner *recordingEmitter) *heldEmitter {
+	t.Helper()
+	held := &heldEmitter{inner: inner, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	t.Cleanup(held.letGoOfAll)
+	return held
+}
+
+func (e *heldEmitter) letGoOfAll() {
+	e.holding.Store(false)
+	e.letGo.Do(func() { close(e.release) })
 }
 
 func (e *heldEmitter) Emit(key string, data ...any) {
-	e.entered <- struct{}{}
-	<-e.release
+	if e.holding.Load() {
+		e.entered <- struct{}{}
+		<-e.release
+	}
 	e.inner.Emit(key, data...)
 }
 
@@ -768,22 +787,43 @@ func TestScopeValuesWatch_ASignalOfARetiredGenerationIsNotDelivered(t *testing.T
 	assert.Equal(t, 1, f.changes())
 }
 
-// Windows ask and let go from many goroutines at once, and a window retires among them: nothing is left over, and the race detector has nothing to say.
+// Windows ask and let go from many goroutines at once, and one of them retires among them: from then on it is refused (NOT_FOUND) and no other window ever is, and nothing is left over. The retirement begins when every window has made some rounds and
+// is not waited for: the others are asking and letting go while it runs, and each of them makes more rounds after it. The race detector has nothing to say.
 func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
+	const (
+		windowCount  = 4
+		warmupRounds = 5
+		roundsAfter  = 10
+	)
 	f := newScopeWatchFixture(t)
-	windows := make([]*invocation.Scope, 4)
+	windows := make([]*invocation.Scope, windowCount)
 	for i := range windows {
 		windows[i] = newWindow()
 	}
+	var warmed sync.WaitGroup
+	warmed.Add(windowCount)
+	var retired atomic.Bool
+	refused := make([]error, windowCount)
 	var group sync.WaitGroup
-	for _, window := range windows {
+	for i, window := range windows {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for range 50 {
+			warm := sync.OnceFunc(warmed.Done)
+			defer warm()
+			after := 0
+			for round := 0; ; round++ {
+				if round == warmupRounds {
+					warm()
+				}
+				if retired.Load() {
+					if after++; after > roundsAfter {
+						return
+					}
+				}
 				id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
 				if err != nil {
-					assert.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
+					refused[i] = err
 					return
 				}
 				assert.NoError(t, f.ctrl.CloseScopeValuesWatch(windowContext(window), "p1", id))
@@ -793,13 +833,19 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	group.Add(1)
 	go func() {
 		defer group.Done()
+		warmed.Wait()
 		f.ctrl.RetireSourceOwner(windows[0].Principal().Owner())
+		retired.Store(true)
 	}()
 	group.Wait()
-	for _, window := range windows {
-		f.ctrl.RetireSourceOwner(window.Principal().Owner())
-	}
 
+	// Only the window that was retired is refused, and with NOT_FOUND: every other window made all its rounds, before and after the retirement.
+	require.Error(t, refused[0], "the retired window was never refused")
+	assert.Equal(t, "NOT_FOUND", resource.ErrorCode(refused[0]))
+	for i := 1; i < windowCount; i++ {
+		assert.NoError(t, refused[i], "window %d was not retired and was refused", i)
+	}
+	// Nothing is left over, and this is read before any window that is left is retired for cleanup: that would hide an interest one of them did not let go of.
 	watches, interests := f.registered()
 	assert.Zero(t, watches)
 	assert.Zero(t, interests)
