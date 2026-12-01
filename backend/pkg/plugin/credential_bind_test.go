@@ -392,11 +392,11 @@ func TestAPluginThatAdvertisesTheCredentialCapabilityIsBoundBeforeItRuns(t *test
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	// The plugin advertises every role and the prompt. The SDK refuses a second offer that does not agree the same
-	// set, so a successful answer says that the set the host offered is the one agreed: the host callback and the
-	// material, and nothing the plugin could have used without a bind.
-	agreed, err := client.Negotiate(ctx, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback})
+	// set, so a successful answer says that the set the host offered is the one agreed: the host callback, the
+	// material and the slots whose sources the host attaches, and nothing the plugin could have used without a bind.
+	agreed, err := client.Negotiate(ctx, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots})
 	require.NoError(t, err)
-	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureMaterial}, agreed)
+	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots}, agreed)
 	inventory, err := client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
 	require.Len(t, inventory.Types, 1)
@@ -486,6 +486,11 @@ type credentialClientFake struct {
 	stopHook func()
 	// served is the callback service the bind was given.
 	served credential.HostService
+	// inventory is what the plugin's declarations hold. attach, when set, answers AttachSources (credential_attach_test.go):
+	// an error fails the call, and it may wait for the end of the context. attached is what each call was given, in order.
+	inventory credential.Inventory
+	attach    func(ctx context.Context, connection string, revision uint64, sources []credential.SourceRef) error
+	attached  []credentialAttached
 }
 
 // enter records a call and the deadline of its context. A call that has none fails at once instead of waiting for an
@@ -530,7 +535,23 @@ func (f *credentialClientFake) Declarations(ctx context.Context, owner string) (
 			return credential.Inventory{}, err
 		}
 	}
-	return credential.Inventory{}, nil
+	f.mu.Lock()
+	inventory := f.inventory
+	f.mu.Unlock()
+	return inventory, nil
+}
+
+func (f *credentialClientFake) AttachSources(
+	ctx context.Context, connection string, revision uint64, sources []credential.SourceRef,
+) error {
+	f.mu.Lock()
+	f.attached = append(f.attached, newCredentialAttached(connection, revision, sources))
+	attach := f.attach
+	f.mu.Unlock()
+	if attach != nil {
+		return attach(ctx, connection, revision, sources)
+	}
+	return nil
 }
 
 func (f *credentialClientFake) ServeCredentials(ctx context.Context, service credential.HostService) (func(), error) {
@@ -631,7 +652,7 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	require.Equal(t, []string{"init:true", "start:true"}, seen, "the bind was in place when the host initialised and started the plugin")
 	require.Equal(t, []string{"negotiate", "declarations", "serve"}, fake.called(), "in the order the SDK needs")
 	require.Equal(t, credentialPluginID, fake.owner, "the declarations are pinned to the plugin that was installed")
-	require.ElementsMatch(t, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback}, fake.offered)
+	require.ElementsMatch(t, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots}, fake.offered)
 	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
 	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "the client is dispensed once, and kept")

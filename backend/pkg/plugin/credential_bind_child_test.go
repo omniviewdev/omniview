@@ -41,6 +41,9 @@ const (
 	// credentialChildResultEnv names the file the consumer child appends what each command it was given came to, a line
 	// each (credential_registry_child_test.go).
 	credentialChildResultEnv = "OMNIVIEW_CREDENTIAL_TEST_RESULT_FILE"
+	// credentialChildCreatedEnv names the file the consumer child appends each client it creates to, a line each: the
+	// connection and what the slot's source was when the client was created, which is what the plugin saw of the start.
+	credentialChildCreatedEnv = "OMNIVIEW_CREDENTIAL_TEST_CREATED_FILE"
 
 	// credentialCanary is what a plugin that wants it known writes into the error of a credential call. Nothing of it
 	// may reach the host's record of the failure, its events or its logs.
