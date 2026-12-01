@@ -363,7 +363,10 @@ func (c *controller) createSession(
 	// A window never asks for replay markers: the lane asks for them for every session it makes.
 	opts.Options.ReplayMarkers = true
 
-	s := &session{id: opts.SessionID, pluginID: pluginID, connectionID: connectionID, headless: false, sink: discardSink{}}
+	s := &session{
+		id: opts.SessionID, pluginID: pluginID, connectionID: connectionID, headless: false,
+		sink: newWindowSink(c, pluginID, opts.SessionID),
+	}
 	if err = c.reserve(s); err != nil {
 		return nil, err
 	}

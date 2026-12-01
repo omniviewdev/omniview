@@ -24,10 +24,3 @@ type sink interface {
 	// discard stops the sink and drops what it holds: nobody wants the output of a session that was closed.
 	discard()
 }
-
-// discardSink takes the output of a session and keeps none of it.
-type discardSink struct{}
-
-func (discardSink) batch(*sdklogs.LogLineBatch) {}
-func (discardSink) event(*sdklogs.Event)        {}
-func (discardSink) discard()                    {}

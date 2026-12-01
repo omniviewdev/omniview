@@ -1,0 +1,220 @@
+package logsv2
+
+import (
+	"maps"
+
+	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
+)
+
+// The events the window listens on for a session, and what each one carries (doc.go has the contract these types implement).
+const (
+	linesTopicPrefix = "core/logs2/lines/"
+	eventTopicPrefix = "core/logs2/event/"
+)
+
+func topicLines(sessionID string) string { return linesTopicPrefix + sessionID }
+func topicEvent(sessionID string) string { return eventTopicPrefix + sessionID }
+
+// The types of event on the event topic of a session.
+const (
+	eventSourceState = "source_state"
+	eventCaughtUp    = "caught_up"
+	eventSummary     = "summary"
+	eventReady       = "ready"
+	eventEnded       = "ended"
+)
+
+// entryJSON is a row of the table of sources of a session: what the lines of an n belong to.
+type entryJSON struct {
+	N      uint32            `json:"n"`
+	Origin uint32            `json:"origin"`
+	ID     string            `json:"id"`
+	Label  string            `json:"label"`
+	Labels map[string]string `json:"labels"`
+	Replay bool              `json:"replay"`
+}
+
+func entryJSONOf(e *sdklogs.SourceEntry) entryJSON {
+	labels := maps.Clone(e.Labels)
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return entryJSON{N: e.N, Origin: e.Ref.Origin, ID: e.Ref.ID, Label: e.Label, Labels: labels, Replay: e.Replay}
+}
+
+// lineJSON is one line: its source by n, its time in epoch microseconds (zero for none), its text, and the numbers of its level and origin in the contract.
+type lineJSON struct {
+	N      uint32 `json:"n"`
+	TS     int64  `json:"ts"`
+	Text   string `json:"text"`
+	Level  int    `json:"level"`
+	Origin int    `json:"origin"`
+	Replay bool   `json:"replay,omitempty"`
+}
+
+func lineJSONOf(l *sdklogs.LogLine) lineJSON {
+	return lineJSON{N: l.N, TS: l.TimestampMicros, Text: string(l.Content), Level: int(l.Level), Origin: int(l.Origin), Replay: l.Replay}
+}
+
+// linesPayload is what the window is sent on the lines topic of a session.
+type linesPayload struct {
+	Sources []entryJSON    `json:"sources"`
+	Lines   []lineJSON     `json:"lines"`
+	Dropped map[uint32]int `json:"dropped,omitempty"`
+}
+
+// refJSON names a source.
+type refJSON struct {
+	Origin uint32 `json:"origin"`
+	ID     string `json:"id"`
+}
+
+// sourceJSON is a source as a session reports it.
+type sourceJSON struct {
+	Origin         uint32            `json:"origin"`
+	ID             string            `json:"id"`
+	Kind           string            `json:"kind"`
+	Label          string            `json:"label"`
+	Labels         map[string]string `json:"labels"`
+	Default        bool              `json:"default"`
+	State          string            `json:"state"`
+	WaitingReason  string            `json:"waiting_reason,omitempty"`
+	FailureCode    string            `json:"failure_code,omitempty"`
+	FailureMessage string            `json:"failure_message,omitempty"`
+	EndedMessage   string            `json:"ended_message,omitempty"`
+	Selected       bool              `json:"selected"`
+	Pinned         bool              `json:"pinned"`
+}
+
+func sourceJSONOf(info *sdklogs.SourceInfo) sourceJSON {
+	labels := maps.Clone(info.Labels)
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return sourceJSON{
+		Origin: info.Ref.Origin, ID: info.Ref.ID, Kind: info.Kind, Label: info.Label, Labels: labels, Default: info.Default,
+		State: stateName(info.State), WaitingReason: waitingReasonName(info.WaitingReason),
+		FailureCode: info.FailureCode, FailureMessage: info.FailureMessage, EndedMessage: info.EndedMessage,
+		Selected: info.Selected, Pinned: info.Pinned,
+	}
+}
+
+// summaryJSON counts the sources of a session. A count the plugin does not know is absent, never zero.
+type summaryJSON struct {
+	Total          *int   `json:"total,omitempty"`
+	Selected       *int   `json:"selected,omitempty"`
+	Streaming      int    `json:"streaming"`
+	Waiting        *int   `json:"waiting,omitempty"`
+	Pending        *int   `json:"pending,omitempty"`
+	Failed         *int   `json:"failed,omitempty"`
+	FailureClass   string `json:"failure_class,omitempty"`
+	Limit          int32  `json:"limit"`
+	Ceiling        int32  `json:"ceiling"`
+	Revision       uint64 `json:"revision"`
+	CatalogStopped bool   `json:"catalog_stopped,omitempty"`
+}
+
+func summaryJSONOf(s *sdklogs.Summary) summaryJSON {
+	return summaryJSON{
+		Total: s.Total, Selected: s.Selected, Streaming: s.Streaming, Waiting: s.Waiting, Pending: s.Pending, Failed: s.Failed,
+		FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling, Revision: s.Revision, CatalogStopped: s.CatalogStopped,
+	}
+}
+
+// eventPayload is what the window is sent on the event topic of a session: Type says which member is set.
+type eventPayload struct {
+	Type    string       `json:"type"`
+	Source  *sourceJSON  `json:"source,omitempty"`
+	Ref     *refJSON     `json:"ref,omitempty"`
+	Summary *summaryJSON `json:"summary,omitempty"`
+	Cause   string       `json:"cause,omitempty"`
+	Message string       `json:"message,omitempty"`
+}
+
+// eventPayloadOf is an event of the plugin as the window is sent it; ok is false for a type of event this host does not know.
+func eventPayloadOf(ev *sdklogs.Event) (payload eventPayload, ok bool) {
+	switch ev.Type {
+	case sdklogs.EventSourceState:
+		source := sourceJSONOf(&ev.Source)
+		return eventPayload{Type: eventSourceState, Source: &source}, true
+	case sdklogs.EventSourceCaughtUp:
+		return eventPayload{Type: eventCaughtUp, Ref: &refJSON{Origin: ev.Ref.Origin, ID: ev.Ref.ID}}, true
+	case sdklogs.EventSummary:
+		summary := summaryJSONOf(&ev.Summary)
+		return eventPayload{Type: eventSummary, Summary: &summary}, true
+	case sdklogs.EventSessionReady:
+		return eventPayload{Type: eventReady}, true
+	case sdklogs.EventSessionEnded:
+		return endedPayload(ev.Cause, ev.Message), true
+	}
+	return eventPayload{}, false
+}
+
+// endedPayload is the end of a session, with its cause.
+func endedPayload(cause sdklogs.EndCause, message string) eventPayload {
+	return eventPayload{Type: eventEnded, Cause: causeName(cause), Message: message}
+}
+
+// stateName is the name of a source's state. A state this host does not know is "unknown".
+func stateName(s sdklogs.SourceState) string {
+	switch s {
+	case sdklogs.StateAvailable:
+		return "available"
+	case sdklogs.StateWaiting:
+		return "waiting"
+	case sdklogs.StatePending:
+		return "pending"
+	case sdklogs.StateConnecting:
+		return "connecting"
+	case sdklogs.StateStreaming:
+		return "streaming"
+	case sdklogs.StateReconnecting:
+		return "reconnecting"
+	case sdklogs.StateEnded:
+		return "ended"
+	case sdklogs.StateFailed:
+		return "failed"
+	case sdklogs.StateRemoved:
+		return "removed"
+	}
+	return "unknown"
+}
+
+// waitingReasonName is why a waiting source has no slot: empty for a source that is not waiting, "unknown" for a reason this host does not know.
+func waitingReasonName(w sdklogs.WaitingReason) string {
+	switch w {
+	case sdklogs.WaitingNone:
+		return ""
+	case sdklogs.WaitingLimit:
+		return "limit"
+	case sdklogs.WaitingBreaker:
+		return "breaker"
+	}
+	return "unknown"
+}
+
+// The causes a session ends with, as the window is told. The host ends a session with the second and the third when its plugin stops or its stream breaks, because the plugin cannot say it itself.
+const (
+	causeClosed         = "closed"
+	causeCompleted      = "completed"
+	causePluginStopped  = "plugin-stopped"
+	causeConnectionLost = "connection-lost"
+	causeFailed         = "failed"
+	causeUnknown        = "unknown"
+)
+
+func causeName(c sdklogs.EndCause) string {
+	switch c {
+	case sdklogs.EndClosed:
+		return causeClosed
+	case sdklogs.EndCompleted:
+		return causeCompleted
+	case sdklogs.EndPluginStopped:
+		return causePluginStopped
+	case sdklogs.EndConnectionLost:
+		return causeConnectionLost
+	case sdklogs.EndFailed:
+		return causeFailed
+	}
+	return causeUnknown
+}
