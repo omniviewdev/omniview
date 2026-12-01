@@ -37,9 +37,8 @@ export function compareAvailability(printed) {
 }
 
 /**
- * The requests the page made that the host refused (status 400 or more), as readable lines. None is excused. A call the page cancels hangs up on its own request (the Wails runtime patch,
- * `patches/@wailsio__runtime@3.1.0.patch`), so the host's 422 with code CANCELLED is not an answer this check sees for the page's own cancellation (the first load of the Pods page drew four to seven of them
- * before, in both engines): one that arrives is the host cancelling a call the page did not.
+ * The requests the page made that the host refused (status 400 or more), as readable lines. None is excused: a call the page cancels hangs up on its own request (the Wails runtime patch,
+ * `patches/@wailsio__runtime@3.1.0.patch`), so a 422 with code CANCELLED that arrives here is the host cancelling a call the page did not.
  *   failures   { status, method, path, asked, answered } of each response of 400 or more
  */
 export function refusedRequests(failures) {
