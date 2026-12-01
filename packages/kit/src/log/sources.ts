@@ -64,6 +64,12 @@ function nameOf(source: LogFeedSource): string {
   return source.label === undefined || source.label === '' ? source.id : source.label;
 }
 
+/** The values a source the feed lists has for the dimensions: its labels when they are a record, and nothing otherwise (a Go nil map reaches a view as null). */
+function labelsOf(source: LogFeedSource): Readonly<Record<string, string>> | undefined {
+  const labels: unknown = source.labels;
+  return typeof labels === 'object' && labels !== null && !Array.isArray(labels) ? (labels as Readonly<Record<string, string>>) : undefined;
+}
+
 /** The sources the reader hides, as the view asks about them: by interned index. A flat array of flags, so that asking is an index and no lookup. */
 export class HiddenSources implements SourceMask {
   /** How many sources are hidden: the ids the host named, whether the view has heard of them or not. */
@@ -223,10 +229,10 @@ export class LogSources {
       const known = this.known.get(source.id);
       if (known !== undefined) {
         known.label = nameOf(source);
-        known.labels = source.labels;
+        known.labels = labelsOf(source);
       } else if (source.state !== 'available') {
         // A feed that says nothing of the state of a source follows it, and the source has its hue now; one it says is selected has it when its first line comes.
-        this.register(source.id, nameOf(source), source.labels, source.state === undefined);
+        this.register(source.id, nameOf(source), labelsOf(source), source.state === undefined);
       }
     }
 
@@ -236,7 +242,7 @@ export class LogSources {
   /** Hears of a source from a line: its place in the series is the number of sources heard of before it. It has the name and values the listing gave it, if it listed it as available. */
   private hear(id: string): Known {
     const listed = this.listing_.get(id);
-    const known = this.register(id, listed === undefined ? id : nameOf(listed), listed?.labels, true);
+    const known = this.register(id, listed === undefined ? id : nameOf(listed), listed === undefined ? undefined : labelsOf(listed), true);
     this.refresh();
     return known;
   }
