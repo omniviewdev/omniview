@@ -174,7 +174,7 @@ export type DetailView = {
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a group, an age). With neither a state nor a fact the kind is the one fact, so the identity line is always there and nothing moves when the object arrives. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
-  /** The page's own commands in the one order the design allows (primary, at most two secondary, danger, the overflow menu); the page owns Refresh. A command's `onSelect` is the plugin's callback. */
+  /** The page's own commands in the one order the design allows (primary, at most two secondary, danger, the overflow menu); the page owns Refresh. A command's `onSelect` is the plugin's callback. A command that acts on one of several targets gives them as its `menu` (the kit Menu's items): its button then opens them, and the `onSelect` of a target is the plugin's callback too; an overflow entry with `items` opens a submenu of its own. */
   readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
   /** The header's operation slot, for an operation of the plugin's own (a restart). Absent: the slot shows the page's own acknowledgements, the Refresh feedback and a failed read. */
   readonly operation?: PageOperation | undefined;

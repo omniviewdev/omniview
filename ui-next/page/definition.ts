@@ -38,7 +38,7 @@ export type ListPageDefinition<TRow> = {
   readonly nouns: { readonly one: string; readonly other: string };
   /** A kind tile before the heading. A list's header has none in the design; a page may. */
   readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined } | undefined;
-  /** The page's own commands. The Refresh command is the page's, not the definition's: it is not here. */
+  /** The page's own commands. The Refresh command is the page's, not the definition's: it is not here. A command that acts on one of several targets gives them as its `menu` (the kit Menu's items) and its button then opens them; an overflow entry with `items` opens a submenu of its own. The `onSelect` of a target is the plugin's callback, like a command's. */
   readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
   readonly quickFilters?: ListQuickFilters<TRow> | undefined;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;

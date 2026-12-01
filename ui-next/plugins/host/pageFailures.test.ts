@@ -29,6 +29,7 @@ const actionOf = (items: readonly MenuItem[] | undefined, id: string): MenuActio
 
   return undefined;
 };
+
 const target = (id: string, label: string): MenuAction => ({ kind: 'action', id, label, onSelect: throws });
 
 describe('guardCommands', () => {
@@ -58,7 +59,7 @@ describe('guardCommands', () => {
     guarded?.secondary?.[0]?.onSelect();
     guarded?.secondary?.[1]?.onSelect();
     guarded?.danger?.onSelect();
-    guarded?.menu?.[0]?.onSelect();
+    guarded?.menu?.[0]?.onSelect?.();
     expect(failed.mock.calls.map((call) => call[2])).toEqual([
       { id: 'a', label: 'A' },
       { id: 'b', label: 'B' },

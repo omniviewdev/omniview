@@ -478,6 +478,29 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       rerender(header({ note: 'Read-only details', commands: { primary: menuCommand(on, noop) } }));
       expect(screen.getByRole('menu')).toBe(menu);
     });
+
+    it('has examples that show what it documents: TargetMenu\'s menu buttons open their targets, TargetMenuDisabled keeps a chevron and opens nothing, OverflowSubmenu has a submenu row for each', () => {
+      const { unmount } = render(<MenuHost><examples.TargetMenu /></MenuHost>);
+      const popups = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-haspopup') === 'menu').map(nameOf);
+      expect(popups()).toEqual(['Attach', 'Watch', 'More actions for orders-api']);
+      fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+      expect(within(screen.getByRole('menu', { name: 'Attach' })).getAllByRole('menuitem').map(nameOf)).toEqual(['replica a', 'replica b', 'worker 1', 'worker 2']);
+      expect(screen.getByRole('menuitem', { name: 'worker 1' }).getAttribute('aria-disabled')).toBe('true');
+      unmount();
+
+      const disabled = render(<MenuHost><examples.TargetMenuDisabled /></MenuHost>);
+      const attach = screen.getByRole('button', { name: 'Attach' });
+      expect(attach.getAttribute('aria-disabled')).toBe('true');
+      expect(attach.querySelector('[data-ov-glyph="chevron-down"]')).not.toBeNull();
+      fireEvent.click(attach);
+      expect(screen.queryByRole('menu')).toBeNull();
+      disabled.unmount();
+
+      render(<MenuHost><examples.OverflowSubmenu /></MenuHost>);
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for Items' }));
+      const rows = screen.getAllByRole('menuitem');
+      expect(rows.map((row) => [nameOf(row), row.getAttribute('aria-haspopup')])).toEqual([['Attach', 'menu'], ['Copy list link', null], ['Send to', 'menu']]);
+    });
   });
 
   describe('the overflow menu (design 14 PX1)', () => {
@@ -834,7 +857,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'TargetMenu'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'TargetMenu', 'TargetMenuDisabled'].sort(),
     );
   });
 

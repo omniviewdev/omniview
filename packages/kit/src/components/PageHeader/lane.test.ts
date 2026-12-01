@@ -5,7 +5,7 @@ import { laneMode } from './lane';
 // 8 px between controls, the title 10 px a character after a 32 px tile and gap, and 12 px of air; the lane stays beside the title when
 // the sum is at most 700 px, the width of a 1030 px window's page less its inset.
 const lane = (overrides: Partial<Parameters<typeof laneMode>[0]> = {}) =>
-  laneMode({ labels: [], icons: 0, titleLength: 5, hasTile: false, ...overrides });
+  laneMode({ labels: [], chevrons: 0, icons: 0, titleLength: 5, hasTile: false, ...overrides });
 
 describe('laneMode', () => {
   it('is short for three controls or fewer: they stay on the title row until the page is 520 px wide', () => {

@@ -1,4 +1,4 @@
-import type { PageHeaderCommands } from '@omniviewdev/kit';
+import type { MenuItem, PageHeaderCommand, PageHeaderCommands, PageHeaderMenuItem } from '@omniviewdev/kit';
 import { useCallback, useMemo } from 'react';
 import type { ListPageDefinition } from '../contract/v1';
 import { useNotices } from '../../shell';
@@ -42,7 +42,35 @@ function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFai
   return { ...command, onSelect: run };
 }
 
-/** The commands of a header with every `onSelect` guarded: the primary, the secondary ones, the danger one and the overflow menu. Nothing in, nothing out. */
+/** The items of a menu with the action of each target guarded, in groups and submenus at any depth: what a person chooses in a command's menu is the plugin's callback like the command's own. A checkbox or a radio group holds a value, not a command: it is left as it is. */
+function guardItems(items: readonly MenuItem[], failed: CommandFailure): readonly MenuItem[] {
+  return items.map((item) => {
+    switch (item.kind) {
+      case 'action':
+        return guard(item, failed);
+      case 'group':
+      case 'submenu':
+        return { ...item, items: guardItems(item.items, failed) };
+      case 'checkbox':
+      case 'radio':
+      case 'separator':
+        return item;
+    }
+  });
+}
+
+/** A command with its `onSelect` guarded and, when it has targets, the action of each of them. */
+function guardCommand(command: PageHeaderCommand, failed: CommandFailure): PageHeaderCommand {
+  const guarded = guard(command, failed);
+  return command.menu === undefined ? guarded : { ...guarded, menu: guardItems(command.menu, failed) };
+}
+
+/** An entry of the overflow menu: the entry that runs is guarded, and the one that opens a submenu has no callback of its own, so its items are. */
+function guardEntry(entry: PageHeaderMenuItem, failed: CommandFailure): PageHeaderMenuItem {
+  return entry.items === undefined ? guard(entry, failed) : { ...entry, items: guardItems(entry.items, failed) };
+}
+
+/** The commands of a header with every callback a person can press guarded: the `onSelect` of the primary, the secondary ones, the danger one and the overflow menu, and the action of each target in a command's menu or a submenu entry. Nothing in, nothing out. */
 export function guardCommands(commands: Omit<PageHeaderCommands, 'utility'> | undefined, failed: CommandFailure): Omit<PageHeaderCommands, 'utility'> | undefined {
   if (commands === undefined) {
     return undefined;
@@ -50,10 +78,10 @@ export function guardCommands(commands: Omit<PageHeaderCommands, 'utility'> | un
 
   return {
     ...commands,
-    ...(commands.primary === undefined ? {} : { primary: guard(commands.primary, failed) }),
-    ...(commands.secondary === undefined ? {} : { secondary: commands.secondary.map((command) => guard(command, failed)) }),
-    ...(commands.danger === undefined ? {} : { danger: guard(commands.danger, failed) }),
-    ...(commands.menu === undefined ? {} : { menu: commands.menu.map((entry) => guard(entry, failed)) }),
+    ...(commands.primary === undefined ? {} : { primary: guardCommand(commands.primary, failed) }),
+    ...(commands.secondary === undefined ? {} : { secondary: commands.secondary.map((command) => guardCommand(command, failed)) }),
+    ...(commands.danger === undefined ? {} : { danger: guardCommand(commands.danger, failed) }),
+    ...(commands.menu === undefined ? {} : { menu: commands.menu.map((entry) => guardEntry(entry, failed)) }),
   };
 }
 
