@@ -99,6 +99,13 @@ function changeText(before: readonly ShellPickerOption[], after: readonly ShellP
  */
 type Told = { readonly text: string; readonly counts: boolean };
 
+/** Where the popup stands for the face as it is now: the rectangle of the face, the size the popup measures and the window; `core/picker/place.ts` decides. */
+function placeNow(popup: HTMLElement, anchor: HTMLElement): Placement {
+  const { documentElement } = popup.ownerDocument;
+  const size = popup.getBoundingClientRect();
+  return placePicker(anchor.getBoundingClientRect(), { width: size.width, height: size.height }, { width: documentElement.clientWidth, height: documentElement.clientHeight });
+}
+
 /** A label as the filter cut it: the matched runs in weight 600 and the rest plain. The runs never move, so the place of a run in the text is its key. */
 function Label({ text, ranges }: { readonly text: string; readonly ranges: readonly Range[] }) {
   return (
@@ -176,7 +183,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   const empty = picker.options.length === 0;
   const note = empty ? picker.empty : results.length === 0 && !rows.some((row) => row.kind === 'use') ? noMatches(query.trim()) : '';
 
-  // Mounting is opening: the popover goes to the top layer, is placed once from the rectangle of the face and its own, and the field takes the keyboard. The popup is `position: fixed` whether or not the engine has the Popover API, so
+  // Mounting is opening: the popover goes to the top layer, is placed from the rectangle of the face and its own (and again when a clamp moves the face, below), and the field takes the keyboard. The popup is `position: fixed` whether or not the engine has the Popover API, so
   // where it has none (an engine that does not know the attribute) it is simply the open box it is drawn as, which clips only under an ancestor with a transform, a filter or containment.
   useLayoutEffect(() => {
     const popup = root.current;
@@ -189,9 +196,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
       showPopover(popup);
     }
 
-    const { documentElement } = popup.ownerDocument;
-    const size = popup.getBoundingClientRect();
-    setPlacement(placePicker(anchor.getBoundingClientRect(), { width: size.width, height: size.height }, { width: documentElement.clientWidth, height: documentElement.clientHeight }));
+    setPlacement(placeNow(popup, anchor));
     input.focus({ preventScroll: true });
   }, [anchor]);
 
@@ -208,14 +213,14 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   }, [anchor]);
 
   // The group's furthest offset, as it was when the popup opened and at each scroll since. A group whose content gets narrower (a choice made the face's text shorter) has its offset clamped by the browser, which fires `scroll`
-  // with no one having scrolled: that scroll comes with another furthest offset, and the popup stays.
+  // with no one having scrolled: that scroll comes with another furthest offset, the popup stays, and it is placed again, for the clamp moved the face under it.
   const reach = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const lane = anchor.parentElement;
     reach.current = lane === null ? undefined : lane.scrollWidth - lane.clientWidth;
   }, [anchor]);
 
-  // The popup is placed once. Close it if the window resizes or its anchor moves in the header's horizontal scroller.
+  // The popup follows the face through a clamp and no other scroll: close it if the window resizes or its anchor moves in the header's horizontal scroller by a scroll the person made.
   useEffect(() => {
     const view = anchor.ownerDocument.defaultView;
     const lane = anchor.parentElement;
@@ -225,6 +230,8 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
       reach.current = now;
       if (!clamped) {
         onClose();
+      } else if (root.current !== null) {
+        setPlacement(placeNow(root.current, anchor));
       }
     };
 
