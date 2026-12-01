@@ -382,6 +382,50 @@ func TestEveryAnswerToAWindowSaysTheName(t *testing.T) {
 	})
 }
 
+// GetAllConnectionStates says a connection's source name only while a person's name is shown in its place: none for a connection nobody
+// named, once the name is given back, or for a name typed equal to the source's. No other answer says it: each has the person's name.
+func TestAConnectionSaysItsSourceNameOnlyWhileAPersonsNameIsShownInItsPlace(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	ctx := testInvocationContext()
+	require.Empty(t, h.state("c1").SourceName, "nobody named a connection")
+
+	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North prod"))
+	require.Equal(t, "kind-dev", h.state("c1").SourceName)
+	require.Contains(t, marshalled(t, h.state("c1")), `"sourceName":"kind-dev"`)
+
+	h.setList(listedConnection("c1", "kind-dev-2", "https://one"), listedConnection("c2", "kind-two", "https://two"))
+	h.load()
+	require.Equal(t, "kind-dev-2", h.state("c1").SourceName, "it follows the source")
+
+	h.base.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) { return h.connected(id), nil }
+	answers := map[string]func() (any, error){
+		"ListConnections":    func() (any, error) { return h.ctrl.ListConnections(ctx, failurePlugin) },
+		"ListAllConnections": func() (any, error) { return h.ctrl.ListAllConnections(ctx) },
+		"LoadConnections":    func() (any, error) { return h.ctrl.LoadConnections(ctx, failurePlugin) },
+		"GetConnection":      func() (any, error) { return h.ctrl.GetDisplayedConnection(ctx, failurePlugin, "c1") },
+		"StartConnection":    func() (any, error) { return h.ctrl.StartConnection(ctx, failurePlugin, "c1") },
+		"CheckConnection":    func() (any, error) { return h.ctrl.CheckConnection(ctx, failurePlugin, "c1") },
+		"StopConnection":     func() (any, error) { return h.ctrl.StopConnection(ctx, failurePlugin, "c1") },
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			got, err := answer()
+			require.NoError(t, err)
+			require.NotContains(t, marshalled(t, got), "kind-dev-2")
+		})
+	}
+	for _, key := range []string{failurePlugin + "/connection/sync", EventConnectionStatus} {
+		for _, event := range h.emitter.EventsWithKey(key) {
+			require.NotContains(t, marshalled(t, event.Data), "kind-dev-2", key)
+		}
+	}
+
+	for _, typed := range []string{"", "kind-dev-2"} {
+		require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", typed))
+		require.Empty(t, h.state("c1").SourceName, "typed %q", typed)
+	}
+}
+
 func TestConnectionNamesSurviveARestartAndAreInTheFirstList(t *testing.T) {
 	svc := appstate.NewTestService(t)
 	source := &namesSource{}

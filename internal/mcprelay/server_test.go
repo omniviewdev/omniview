@@ -171,9 +171,12 @@ func (f *fakeConnections) GetAllConnectionStates(context.Context) (map[string][]
 	out := make(map[string][]resource.ConnectionState)
 	for plugin, connections := range f.connections {
 		for _, connection := range connections {
-			out[plugin] = append(out[plugin], resource.ConnectionState{
-				Connection: connection, Readiness: sdktypes.ConnectionStatusConnected,
-			})
+			state := resource.ConnectionState{Connection: connection, Readiness: sdktypes.ConnectionStatusConnected}
+			// As the host's states say it (LH8): the source's name of a connection a person named. The relay reads none of it.
+			if _, named := f.shown[plugin+"/"+connection.ID]; named {
+				state.SourceName = connection.Name
+			}
+			out[plugin] = append(out[plugin], state)
 		}
 	}
 	return out, nil
@@ -1269,6 +1272,8 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 		listed[connection.ID] = connection.Name
 	}
 	require.Equal(t, map[string]string{"prod": "Live", "test": "Test cluster"}, listed)
+	// The state the host reads the connections from says the source's name of "prod" as well (LH8): it is a window's, and the relay says none of it.
+	require.NotContains(t, text, "Production")
 
 	policies, err := h.service.ListConnectionPolicies()
 	require.NoError(t, err)

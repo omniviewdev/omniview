@@ -860,10 +860,15 @@ func (c *controller) GetAllConnectionStates(ctx context.Context) (_result map[st
 	for pluginID, conns := range connsCopy {
 		states := make([]ConnectionState, 0, len(conns))
 
-		for _, conn := range conns {
+		// conns is listed[pluginID] with the names people gave said (displayed), index for index: where a name differs, the source's is
+		// the one a window offers to give back.
+		for i, conn := range conns {
 			cs, err := c.connectionState(ctx, pluginID, conn)
 			if err != nil {
 				return nil, err
+			}
+			if source := listed[pluginID][i].Name; source != conn.Name {
+				cs.SourceName = source
 			}
 
 			states = append(states, cs)

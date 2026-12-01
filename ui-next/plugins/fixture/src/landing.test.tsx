@@ -205,6 +205,7 @@ describe('the connections fixture with a landing', () => {
     expect(admit({ contributionV1 })).toMatchObject({ ok: true });
     expect(contributionV1.landing).toBe('landing');
     expect(contributionV1.pages.all).toMatchObject({ kind: 'custom', scope: 'plugin', layout: 'pane' });
+    expect(contributionV1.pages.settings).toMatchObject({ kind: 'custom', scope: 'plugin', subject: 'id' });
     expect(contributionV1.home).toBe('overview');
     expect(contributionV1.pages.overview).toBe(withoutLanding.pages.overview);
     expect(Object.hasOwn(withoutLanding, 'landing')).toBe(false);

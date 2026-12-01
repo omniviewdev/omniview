@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContextV1, DetailPageV1, DetailSource, DetailView } from '../contract/v1';
+import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
@@ -353,6 +353,30 @@ describe('a connection the host\'s list names', () => {
 
     await waitFor(() => {
       expect(sayingOnly(NEW)).toBe(true);
+    });
+  });
+});
+
+// A page that says which parameter of its route holds the key of a connection of its plugin (LH8): a window restored before the host has read the list keeps what its tabs were saved with, and says the list's name once it has.
+describe('a page about a connection of its plugin', () => {
+  const SOUTH_KEY = 'south-9a8b7c6d5e';
+  const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'sliders-horizontal', subject: 'id', Body: () => <p>About</p> };
+  const savedTab = (id: string, key: string, name: string) => {
+    const route = { plugin: 'acme', contribution: 'about', params: { id: key } };
+    return { id, route, key: `acme:about?id=${key}`, face: { title: 'Connection settings', icon: 'sliders-horizontal', path: [{ label: 'Acme' }, { label: name }, { label: 'Connection settings' }], facets: [name], pluginName: 'Acme', singleton: false, identity: 'key' }, pinned: false, preview: false, history: { entries: [route], index: 0 } };
+  };
+
+  it('keeps what the saved tabs said while the host has not read the connections, and says the name the list gives once it has', async () => {
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [savedTab('t1', KEY, NAME), savedTab('t2', SOUTH_KEY, 'south')] }, rail: null, panel: { version: 1 } });
+    const read = Promise.withResolvers<Record<string, StateRecord[]>>();
+    const connections: ConnectionsApi = { ...unusedVerbs, states: async () => read.promise, start: async () => Promise.resolve({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, about } }) }], { session: openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 }), connections });
+    const labels = () => tabs().map((tab) => tab.getAttribute('aria-label'));
+
+    expect(labels()).toEqual([`Connection settings, ${NAME}`, 'Connection settings, south']);
+    read.resolve({ acme: [{ connection: { id: KEY, name: 'North prod' }, readiness: 'CONNECTED' }, { connection: { id: SOUTH_KEY, name: 'south' }, readiness: 'CONNECTED' }] });
+    await waitFor(() => {
+      expect(labels()).toEqual(['Connection settings, North prod', 'Connection settings, south']);
     });
   });
 });

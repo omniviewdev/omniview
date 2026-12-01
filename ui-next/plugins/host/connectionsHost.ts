@@ -36,7 +36,7 @@ function toldOf(connection: HostConnection): ConnectionV1 {
   }
 
   const { role, word } = faceOf(connection.state);
-  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, busy: connection.busy });
+  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, busy: connection.busy });
   told.set(connection, made);
   return made;
 }

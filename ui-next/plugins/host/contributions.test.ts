@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Route } from '../../shell';
+import { createTabsStore, type Route } from '../../shell';
 import type { CustomPageV1, FrameV1, OverviewPageV1 } from '../contract/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
@@ -630,6 +630,60 @@ describe('a plugin with a landing', () => {
 
     expect(complete?.(route('slow', HOME_PAGE), nowhere)).toEqual(route('slow', HOME_PAGE));
     expect(complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(HOME_ROUTE);
+  });
+});
+
+describe('a custom page about a connection of its plugin', () => {
+  const Body = (): null => null;
+  const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings-2', subject: 'id', Body };
+  const NORTH = 'north-0123456789';
+  const SOUTH = 'south-9876543210';
+  const withPage = (page: CustomPageV1 = about): PluginEntry => ready('acme', 'Acme plugin', { pages: { ...acme().pages, about: page } });
+  const at = (key: string) => route('acme', 'about', { id: key });
+
+  it('tells two tabs apart by the name the host\'s list gives each connection (the key is said nowhere), follows a rename with no call of the page, and keeps no old name on a tab moved to a connection the host does not hold', () => {
+    const { contributions, names } = world([withPage()]);
+    const store = connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]);
+    names.follow(store);
+    const tabs = createTabsStore({ contributions });
+    const open = (key: string) => {
+      const opened = tabs.open({ route: at(key) }, { how: 'new', source: 'test' });
+      expect(opened.status).toBe('done');
+      return 'id' in opened ? opened.id : '';
+    };
+
+    const [first, second] = [open(NORTH), open(SOUTH)];
+    const nameOf = (id: string) => tabs.selectors.identity(tabs.getSnapshot(), id)?.name;
+
+    expect([nameOf(first), nameOf(second)]).toEqual(['Connection settings, North prod', 'Connection settings, south']);
+    expect(contributions.describe(at(NORTH))).toMatchObject({ path: ['Acme', 'North prod', 'Connection settings'], scope: undefined });
+    expect(JSON.stringify(contributions.describe(at(NORTH)))).not.toContain(NORTH);
+    store.set({ connections: [connection('acme', NORTH, 'Payments'), connection('acme', SOUTH, 'south')] });
+    expect(nameOf(first)).toBe('Connection settings, Payments');
+    tabs.replace(first, at('gone-0123456789'));
+    expect(nameOf(first)).not.toContain('Payments');
+  });
+
+  it('is a stand-in, which a tab that has a face keeps, while the host holds no such connection of this plugin (a list not read; a key only another plugin lists), and none for a page with no usable subject', () => {
+    const { contributions, names } = world([withPage(), ready('other', 'Other plugin', { pages: { ...acme().pages, about } })]);
+
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, path: ['Acme', 'Connection settings'], facets: [], scope: undefined });
+    names.follow(connectionStore([connection('other', NORTH, 'Their north'), connection('acme', SOUTH, 'south')]));
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, facets: [] });
+    expect(contributions.describe(at(SOUTH))).not.toHaveProperty('provisional');
+    expect(contributions.describe(route('other', 'about', { id: NORTH }))).toMatchObject({ facets: ['Their north'] });
+    for (const subject of [undefined, 'toString', 'other']) {
+      expect(world([withPage({ ...about, subject })]).contributions.describe(at(NORTH)), String(subject)).not.toHaveProperty('provisional');
+    }
+  });
+
+  it('does not read a page of a connection that way: its route names the connection, and `subject` is for the page that is read in none', () => {
+    const { contributions, names } = world([withPage({ ...about, scope: 'connection' })]);
+    names.follow(connectionStore([connection('acme', NORTH, 'North prod')]));
+
+    const described = contributions.describe(route('acme', 'about', { connection: NORTH, id: 'gone-0123456789' }));
+    expect(described).toMatchObject({ scope: { id: NORTH, label: 'North prod' }, facets: ['North prod'] });
+    expect(described).not.toHaveProperty('provisional');
   });
 });
 

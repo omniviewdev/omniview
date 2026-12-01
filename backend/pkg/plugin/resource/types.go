@@ -13,6 +13,11 @@ type ConnectionState struct {
 	// Connection metadata (name, avatar, labels, etc.)
 	Connection types.Connection `json:"connection"`
 
+	// SourceName is the name the connection's source gave it, present only while a person's name is shown in Connection.Name's place (LH8): a
+	// window's name field offers it where it is empty, and offers to give it back. It is a window's alone: the other answers, the events
+	// and the MCP relay say the person's name and never this one.
+	SourceName string `json:"sourceName,omitempty"`
+
 	// Registered native-client state, not network health. UNKNOWN is not stopped.
 	// A connection whose last start failed reads FAILED here, whatever else the provider reports
 	// for it, unless the provider reports it CONNECTED.

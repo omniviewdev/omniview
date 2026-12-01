@@ -63,6 +63,14 @@ describe('the view of a plugin\'s connections', () => {
     expect(told).toMatchObject({ labels: { env: 'prod', team: 'core' }, busy: 'checking', state: 'connected' });
     expect(Object.isFrozen(told?.labels)).toBe(true);
   });
+
+  it('tells the name the source gave a connection a person named, and none for one nobody named; another plugin\'s page is told none of it', () => {
+    const host = hostConnections(connectionStore([connection('acme', 'north-1', 'North prod', 'connected', { sourceName: 'kind-north' }), south, connection('other', 'east-3', 'Eastern', 'connected', { sourceName: 'kind-east' })]));
+    const [north0, south0] = connectionsHostsOf(host, fakeVerbs())('acme').getSnapshot().connections;
+
+    expect([north0?.sourceName, south0?.sourceName]).toEqual(['kind-north', undefined]);
+    expect(JSON.stringify(connectionsHostsOf(host, fakeVerbs())('other').getSnapshot())).not.toContain('kind-north');
+  });
 });
 
 describe('open and the verbs', () => {

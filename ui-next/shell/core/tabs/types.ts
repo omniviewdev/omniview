@@ -77,8 +77,8 @@ export type Description = {
   /** The part of the key that says which page this is. Absent: the contribution and its parameters. A plugin leaves out what is not identity (a sub-tab). */
   readonly key?: string | undefined;
   /**
-   * A stand-in the host made from what it knows (the plugin's name) because the plugin has not said anything yet: it is still loading. It names a tab that has no face of its own (one opened
-   * at the plugin before it loaded), and is never taken for what the plugin says: a tab that already has a face (restored with one, or described by the plugin before) keeps it, as it does when
+   * A stand-in the host made from what it knows (the plugin's name) because the plugin has not said anything yet: it is still loading, or the name a tab is about is one the host does not hold yet (LH8, a page about a connection). It names a tab that has no face of its
+   * own (one opened at the plugin before it loaded), and is never taken for what the plugin says: a tab that already has a face (restored with one, or described by the plugin before) keeps it, as it does when
    * the plugin says nothing.
    */
   readonly provisional?: true | undefined;
