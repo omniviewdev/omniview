@@ -65,7 +65,10 @@ export type LogFeedCause = {
   readonly message: string;
 };
 
-/** What a source is doing, as a feed says it. `waiting` is selected and held back by a limit, `pending` is not openable yet, `available` is known and not selected. */
+/**
+ * What a source is doing, as a feed says it. `waiting` is selected and held back by a limit, `pending` is not openable yet, `available` is known and not selected. A source that is `available` is in the feed's
+ * catalog and not one of the log's sources: the view does not count it (no Source column, no hold, no hue) until its state moves on or a line names it.
+ */
 export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
 
 /**
@@ -91,14 +94,14 @@ export type LogFeedSource = {
    * `labels`), and this name for a source that has no such value.
    */
   readonly label?: string | undefined;
-  /** What the source is doing now. Absent: the feed does not say. */
+  /** What the source is doing now. Absent: the feed does not say, and the view takes the source to be followed. */
   readonly state?: LogFeedSourceState | undefined;
   /** The producer's last word about the source: why it waits, the attempt to reconnect, the failure. */
   readonly message?: string | undefined;
   /**
    * The values the source has for the dimensions its feed's sources vary by (a group and a part of it, a host), keyed by dimension (`LogFeedDimension.key`). The first dimension that varies across the sources the
-   * view has heard of gives each value a hue, and the values of the dimensions that vary are what the Source column says, in the order of the dimensions. Absent or empty: the source has none, and the view says its
-   * name and gives it a hue of its own.
+   * view has heard of gives each value a hue (when its first source delivers a line), and the values of the dimensions that vary are what the Source column says, in the order of the dimensions. Absent or empty: the
+   * source has none, and the view says its name and gives it a hue of its own.
    */
   readonly labels?: Readonly<Record<string, string>> | undefined;
   /** Where the source stands in its replay. Absent: the feed does not say. */
