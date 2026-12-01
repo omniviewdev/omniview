@@ -16973,6 +16973,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
 
     // The cut: the page's events socket is cut and refused until it is let back, and the page has tried it again and been refused.
     const events = proxy.events;
+    await waitUntil("the page's events socket to be open", async () => events.counts.passed > 0, 30_000);
     const passedBefore = events.counts.passed;
     const cut = events.cut();
     events.refuse(Number.POSITIVE_INFINITY);
