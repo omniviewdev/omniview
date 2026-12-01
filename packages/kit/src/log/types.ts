@@ -104,7 +104,10 @@ export type LogFeedSource = {
    * source has none, and the view says its name and gives it a hue of its own.
    */
   readonly labels?: Readonly<Record<string, string>> | undefined;
-  /** Where the source stands in its replay. Absent: the feed does not say. */
+  /**
+   * Where the source stands in its replay. Absent: the feed does not say. A source that was started is listed as `replaying` no later than its first line: the view decides its first screen when the first lines are
+   * taken in, and holds them for the sources that are replaying then; a source that is said to replay after that is not waited for, and a source whose first line comes after the log began has its replay shown as a block.
+   */
   readonly replay?: LogFeedSourceReplay | undefined;
 };
 
@@ -117,7 +120,8 @@ export type LogFeedSnapshot = {
   readonly cause: LogFeedCause | undefined;
   /**
    * The sources the feed has heard of, in the order it heard of them. A feed that follows several lists them here, so the view has the column before a second source speaks; a feed that lists none is
-   * read from its lines. The runtime's stream lists them (`LogStreamSnapshot.sources`), and what it lists satisfies this as it is.
+   * read from its lines. The runtime's stream lists them (`LogStreamSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
+   * than its first line, so that the view's first screen waits for it; the listing it sees when the first lines are taken in is the one that decides.
    */
   readonly sources?: readonly LogFeedSource[] | undefined;
   /**

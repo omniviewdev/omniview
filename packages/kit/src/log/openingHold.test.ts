@@ -61,6 +61,7 @@ describe('the decision', () => {
       ],
       100,
       0,
+      true,
     );
     expect(hold.holding).toBe(true);
     expect(hold.progress).toEqual({ ready: 0, of: 2 });
@@ -69,7 +70,7 @@ describe('the decision', () => {
 
   it('waits for a source that is replaying and says nothing of its state', () => {
     const hold = new OpeningHold();
-    hold.look([{ id: 'a', replay: 'replaying' }, { id: 'b' }], 0, 0);
+    hold.look([{ id: 'a', replay: 'replaying' }, { id: 'b' }], 0, 0, true);
     expect(hold.progress).toEqual({ ready: 0, of: 1 });
   });
 });
@@ -77,21 +78,21 @@ describe('the decision', () => {
 describe('the end', () => {
   it('comes when every source has caught up, the look that sees it says so, and the hold does not come back', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a'), replaying('b'), replaying('c')], 0, 0);
-    expect(hold.look([live('a'), replaying('b'), replaying('c')], 50, 10)).toBe(false);
+    hold.look([replaying('a'), replaying('b'), replaying('c')], 0, 0, true);
+    expect(hold.look([live('a'), replaying('b'), replaying('c')], 50, 10, true)).toBe(false);
     expect(hold.progress).toEqual({ ready: 1, of: 3 });
-    expect(hold.look([live('a'), live('b'), replaying('c')], 60, 20)).toBe(false);
+    expect(hold.look([live('a'), live('b'), replaying('c')], 60, 20, true)).toBe(false);
     expect(hold.progress).toEqual({ ready: 2, of: 3 });
-    expect(hold.look([live('a'), live('b'), live('c')], 70, 30)).toBe(true);
+    expect(hold.look([live('a'), live('b'), live('c')], 70, 30, true)).toBe(true);
     expect(hold.holding).toBe(false);
     expect(hold.progress).toBeUndefined();
-    expect(hold.look([live('a'), live('b'), replaying('c')], 80, 30)).toBe(false);
+    expect(hold.look([live('a'), live('b'), replaying('c')], 80, 30, true)).toBe(false);
     expect(hold.holding).toBe(false);
   });
 
   it('counts a source as done when it has ended, failed or been removed, when it will say nothing of its replay, when it reconnects, and when the feed no longer lists it', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a'), replaying('b'), replaying('c'), replaying('d'), replaying('e'), replaying('f')], 0, 0);
+    hold.look([replaying('a'), replaying('b'), replaying('c'), replaying('d'), replaying('e'), replaying('f')], 0, 0, true);
     expect(
       hold.look(
         [
@@ -103,30 +104,31 @@ describe('the end', () => {
         ],
         10,
         0,
+        true,
       ),
     ).toBe(true);
   });
 
   it('comes at 3 s, and not a moment before, whatever the sources say', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a')], 1000, 0);
-    expect(hold.look([replaying('a')], 1000 + OPENING_MS - 1, 0)).toBe(false);
+    hold.look([replaying('a')], 1000, 0, true);
+    expect(hold.look([replaying('a')], 1000 + OPENING_MS - 1, 0, true)).toBe(false);
     expect(hold.holding).toBe(true);
-    expect(hold.look([replaying('a')], 1000 + OPENING_MS, 0)).toBe(true);
+    expect(hold.look([replaying('a')], 1000 + OPENING_MS, 0, true)).toBe(true);
     expect(hold.holding).toBe(false);
   });
 
   it('comes when 10,000 lines are held', () => {
     expect(OPENING_CAP).toBe(10_000);
     const hold = new OpeningHold({ cap: 3 });
-    hold.look([replaying('a')], 0, 0);
-    expect(hold.look([replaying('a')], 1, 2)).toBe(false);
-    expect(hold.look([replaying('a')], 2, 3)).toBe(true);
+    hold.look([replaying('a')], 0, 0, true);
+    expect(hold.look([replaying('a')], 1, 2, true)).toBe(false);
+    expect(hold.look([replaying('a')], 2, 3, true)).toBe(true);
   });
 
   it('comes when it is told to: a pause, a clear, the end of the feed, or lines that were shown already, and says whether it was holding', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a')], 0, 0);
+    hold.look([replaying('a')], 0, 0, true);
     expect(hold.end()).toBe(true);
     expect(hold.holding).toBe(false);
     expect(hold.end()).toBe(false);
@@ -134,7 +136,7 @@ describe('the end', () => {
     const idle = new OpeningHold();
     expect(idle.end()).toBe(false);
     // Told before it ever looked: there is no first screen to wait for.
-    expect(idle.look([replaying('a')], 0, 0)).toBe(false);
+    expect(idle.look([replaying('a')], 0, 0, true)).toBe(false);
     expect(idle.holding).toBe(false);
   });
 });
@@ -142,14 +144,14 @@ describe('the end', () => {
 describe('how far it is', () => {
   it('takes in a source that is listed and replaying while the hold lasts, and says the same object until a number changes', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a')], 0, 0);
+    hold.look([replaying('a')], 0, 0, true);
     const first = hold.progress;
-    hold.look([replaying('a')], 10, 5);
+    hold.look([replaying('a')], 10, 5, true);
     expect(hold.progress).toBe(first);
-    hold.look([replaying('a'), replaying('b')], 20, 5);
+    hold.look([replaying('a'), replaying('b')], 20, 5, true);
     expect(hold.progress).toEqual({ ready: 0, of: 2 });
     expect(hold.progress).not.toBe(first);
-    hold.look([live('a'), replaying('b')], 30, 5);
+    hold.look([live('a'), replaying('b')], 30, 5, true);
     expect(hold.progress).toEqual({ ready: 1, of: 2 });
   });
 });

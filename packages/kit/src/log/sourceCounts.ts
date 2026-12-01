@@ -58,6 +58,11 @@ export class SourceCounters {
     return this.retained[slot] ?? 0;
   }
 
+  /** Whether the buffer has taken a line of the source since the last Clear, whether it holds it still or gave it up: the source has a line in the log. */
+  seen(slot: number): boolean {
+    return (this.retained[slot] ?? 0) + (this.evicted[slot] ?? 0) > 0;
+  }
+
   /** Makes room for `slot`, doubling the arrays: a source is heard of rarely and a line often. */
   private room(slot: number): void {
     if (slot < this.retained.length) {

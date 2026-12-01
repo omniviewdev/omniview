@@ -32,7 +32,7 @@ function isWaitedFor(source: LogFeedSource): boolean {
 export class OpeningHold {
   private readonly ms: number;
   private readonly cap: number;
-  /** `new`: not decided. `holding`: lines wait. `done`: the first screen is shown, or there was nothing to wait for: it does not come back. */
+  /** `new`: not decided: nothing is waited for yet and no line has been taken in. `holding`: lines wait. `done`: the first screen is shown, or there was nothing to wait for: it does not come back. */
   private phase: 'new' | 'holding' | 'done' = 'new';
   /** The sources that were waited for, by id, as the listings named them while the hold lasted. */
   private readonly expected = new Set<string>();
@@ -49,6 +49,11 @@ export class OpeningHold {
     return this.phase === 'holding';
   }
 
+  /** The first screen is decided and over: shown, or there was nothing to wait for. It does not come back, and the listing is not looked at for it again. */
+  get over(): boolean {
+    return this.phase === 'done';
+  }
+
   /** How far it is while it holds, undefined otherwise. The same object until a number changes. */
   get progress(): OpeningProgress | undefined {
     return this.info;
@@ -60,10 +65,11 @@ export class OpeningHold {
   }
 
   /**
-   * Looks at what the feed lists, the time and how many lines are held. The first look decides whether there is anything to wait for; later ones follow the sources that were waited for, and any that are listed
-   * and replaying while the hold lasts. Returns true when the hold ended in this look: what is held goes now.
+   * Looks at what the feed lists, the time and how many lines are held. A look that finds a source that was started and is replaying begins the hold; later ones follow the sources that were waited for, and any that
+   * are listed and replaying while the hold lasts. A look that finds none leaves the first screen undecided until the first lines have been taken in (`taken`): a source that is started is listed as replaying no later
+   * than its first line, so lines are never waited for on a listing that came before the sources said it, and are never held for one that comes after them. Returns true when the hold ended in this look: what is held goes now.
    */
-  look(sources: readonly LogFeedSource[] | undefined, now: number, held: number): boolean {
+  look(sources: readonly LogFeedSource[] | undefined, now: number, held: number, taken: boolean): boolean {
     if (this.phase === 'done') {
       return false;
     }
@@ -80,7 +86,10 @@ export class OpeningHold {
 
     if (this.phase === 'new') {
       if (waiting === 0) {
-        this.phase = 'done';
+        if (taken) {
+          this.phase = 'done';
+        }
+
         return false;
       }
 

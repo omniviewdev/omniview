@@ -279,8 +279,6 @@ export class LogViewModel {
   private holdAt = Number.POSITIVE_INFINITY;
   /** A second source is known: what the view reads passes through the ordering stage. It stays so for the life of the view, as the source column does. */
   private ordering = false;
-  /** The first screen has been decided (held and shown, or not needed): the listing is not looked at for it again. */
-  private openingOver = false;
   /** What the stage's sink did in this frame: the rows that left the head of the list, and the lines added. */
   private shifted = 0;
   private added = 0;
@@ -325,7 +323,7 @@ export class LogViewModel {
     this.sources.learn(first.sources, first.dimensions);
     this.ordering = this.sources.count > 1;
     if (this.ordering) {
-      this.watch(this.now());
+      this.watch(this.now(), false);
     }
 
     this.stats = this.computeStats();
@@ -811,7 +809,7 @@ export class LogViewModel {
       this.stream.resume();
     }
 
-    if (this.watch(started)) {
+    if (this.watch(started, false)) {
       changed = true;
     }
 
@@ -852,22 +850,23 @@ export class LogViewModel {
           this.sources.note(line.source);
         }
 
-        // The second source is known: from here what is read is ordered, and the first screen is decided.
-        if (!this.ordering && this.sources.count > 1 && this.watch(started)) {
-          changed = true;
+        // The second source is known: from here what is read is ordered. The first screen is decided below, once this slice is in the stage.
+        if (!this.ordering && this.sources.count > 1) {
+          this.ordering = true;
         }
 
         if (this.ordering) {
           // The feed holds more than this slice: the view is catching up, and a hold is for a stream that is going.
           const catchUp = batch.held > 0;
-          // A source whose first line comes after the log began has its replay shown as one block, and the lines that name no source are never that.
+          // A source whose first line comes after the log began, and has no line in the log yet, has its replay shown as one block; the lines that name no source are never that.
           const begun = this.buffer.next > 1;
           for (const line of batch.lines) {
             const slot = this.sources.slotOf(line.source);
-            this.stage.ingest(line, slot, started, catchUp, begun && slot !== 0);
+            this.stage.ingest(line, slot, started, catchUp, begun && slot !== 0 && !this.counters.seen(slot));
           }
 
-          if (this.opening.holding && this.watch(started)) {
+          // The first screen is decided when the first lines are in: the listing says by then which sources replay, and what the lines are held for is set before any of them is released.
+          if (!this.opening.over && this.watch(started, batch.lines.length > 0)) {
             changed = true;
           }
 
@@ -957,10 +956,11 @@ export class LogViewModel {
   }
 
   /**
-   * What the listing and the clock say to the stage. A second source starts it. The first screen is held or shown (a log that has shown a line needs none). A replay that was being collected is over when its
-   * source says so: it has caught up, will say nothing, or has ended. Returns whether the first screen's progress changed or it ended, so the snapshot is published.
+   * What the listing and the clock say to the stage. A second source starts it. The first screen is held or shown (a log that has shown a line needs none); it stays undecided until the first lines have been taken in
+   * (`taken`), so that sources that are listed as replaying by the time their lines come are waited for. A replay that was being collected is over when its source says so: it has caught up, will say nothing, or has
+   * ended. Returns whether the first screen's progress changed or it ended, so the snapshot is published.
    */
-  private watch(now: number): boolean {
+  private watch(now: number, taken: boolean): boolean {
     if (this.sources.count > 1) {
       this.ordering = true;
     }
@@ -970,10 +970,9 @@ export class LogViewModel {
     }
 
     let changed = false;
-    if (!this.openingOver) {
+    if (!this.opening.over) {
       const was = this.opening.progress;
-      const ended = this.buffer.next > 1 ? this.opening.end() : this.opening.look(this.stream.getSnapshot().sources, now, this.stage.held);
-      this.openingOver = !this.opening.holding;
+      const ended = this.buffer.next > 1 ? this.opening.end() : this.opening.look(this.stream.getSnapshot().sources, now, this.stage.held, taken);
       this.stage.hold(this.opening.holding);
       if (ended) {
         this.stage.flush();
@@ -994,7 +993,6 @@ export class LogViewModel {
 
   /** The first screen needs no more waiting: a pause, the end of the feed, a gap, a Clear. Says whether it was holding lines. */
   private openUp(): boolean {
-    this.openingOver = true;
     this.stage.hold(false);
     return this.opening.end();
   }
