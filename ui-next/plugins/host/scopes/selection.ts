@@ -161,6 +161,12 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
           return;
         }
 
+        // The cap is kept as the cap on values is: what does not fit is refused, and what is held stays. A window saves what it holds and reads back at most `MAX_CHOICES`, in the order they are saved in, so a choice held beyond the cap would be lost, and
+        // it need not be the last one made. Changing a choice that is held, or taking it away, is never refused.
+        if (before === undefined && held.size >= MAX_CHOICES) {
+          return;
+        }
+
         held.set(key, { plugin, connection, dimension: dimension.dimension, values, selection: Object.freeze({ dimension: dimension.dimension, match: 'oneOf', values }) });
       }
 
