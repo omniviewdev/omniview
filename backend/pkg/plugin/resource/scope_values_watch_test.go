@@ -559,6 +559,67 @@ func TestScopeValuesWatch_OnlyAWatchThatStayedLiveAsLongAsTheLongestWaitIsANewBe
 	}
 }
 
+// slowToPrepare makes the preparation of the next pass of a watch (it reads the route's catalog) take all but one second of the longest wait on the fixture's clock, once, when `slow` is set.
+func (f *scopeWatchFixture) slowToPrepare(slow *atomic.Bool) func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	return func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+		if slow.CompareAndSwap(true, false) {
+			f.clock.advance(scopeValuesReopenSlowest - time.Second)
+		}
+		return scopeValuesCatalog("zone")(ctx, request)
+	}
+}
+
+// A watch is live from its first signal, and that is where "as long as the longest wait" is counted from: a pass whose opening was slow (the plugin took its time to answer the catalog) and whose watch then ends a second after it signalled was
+// live for a second, and the outage goes on. Counted from before the opening it would be a new beginning: the waits would start again at one second, the outage would be told again, and a reset would be pinned again at once.
+func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotFromBeforeItsOpening(t *testing.T) {
+	t.Run("an ordinary end goes on waiting longer and is not told again", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		var slow atomic.Bool
+		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.watch(t, newWindow())
+
+		// An outage: told once, and its first wait is over.
+		f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		assert.Equal(t, time.Second, f.waitAsked(t))
+		assert.Equal(t, 1, f.changes())
+		slow.Store(true)
+		f.fire(t)
+
+		// The next pass takes 14 s to prepare, its watch signals, and it ends a second later.
+		call := f.provider.next(t)
+		call.changed()
+		f.waitChanges(t, 2)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+		assert.Equal(t, 5*time.Second, f.waitAsked(t), "the outage goes on")
+		assert.Equal(t, 2, f.changes(), "and is not told again")
+	})
+	t.Run("a reset after the stale pin is waited out and is not pinned again at once", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		var slow atomic.Bool
+		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.watch(t, newWindow())
+
+		// The first reset of an outage is a stale pin: pinned again at once, with no wait and nothing told. The next pass is the slow one: it is armed once this one is open.
+		first := f.provider.next(t)
+		slow.Store(true)
+		first.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
+		call := f.provider.next(t)
+		assert.Empty(t, f.clock.asked)
+		assert.Zero(t, f.changes())
+
+		// That pass takes 14 s to prepare, its watch signals, and it is reset a second later: the pin was used.
+		call.changed()
+		f.waitChanges(t, 1)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
+
+		assert.Equal(t, time.Second, f.waitAsked(t), "the second reset of the outage waits")
+		assert.Equal(t, 2, f.changes(), "and is told")
+	})
+}
+
 // Whether an end is the host's own is for the host's context to say. The plugin's CANCELLED, which a stopped connection ends its watch with, is an error like another over the wire; and the plugin's answer to
 // a watch the host cancelled is that CANCELLED too, which is no outage.
 func TestScopeValuesWatch_OnlyTheHostsOwnContextMakesAnEndItsOwn(t *testing.T) {
