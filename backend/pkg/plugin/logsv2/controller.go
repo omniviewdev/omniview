@@ -252,21 +252,28 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	return nil
 }
 
-// retirePlugin takes the plugin and its sessions out of the controller and ends its stream.
+// takeSessionsLocked takes the sessions of a plugin out of the index and returns them.
+func (c *controller) takeSessionsLocked(pluginID string) []*session {
+	var taken []*session
+	for id, s := range c.sessions {
+		if s.pluginID == pluginID {
+			taken = append(taken, s)
+			delete(c.sessions, id)
+		}
+	}
+	return taken
+}
+
+// retirePlugin takes the plugin and its sessions out of the controller, tells the window its sessions ended, and ends the plugin's stream. The window is told before the stream is waited for, and what is sent to it is
+// not waited for at all.
 func (c *controller) retirePlugin(pluginID string) {
 	c.mu.Lock()
 	stream := c.plugins[pluginID]
 	delete(c.plugins, pluginID)
-	var retired []*session
-	for id, s := range c.sessions {
-		if s.pluginID == pluginID {
-			retired = append(retired, s)
-			delete(c.sessions, id)
-		}
-	}
+	retired := c.takeSessionsLocked(pluginID)
 	c.mu.Unlock()
 	for _, s := range retired {
-		s.sink.discard()
+		s.sink.end(sdklogs.EndPluginStopped, messagePluginStopped)
 	}
 	if stream != nil {
 		stream.stop()
@@ -351,7 +358,7 @@ func (c *controller) createSession(
 	if err != nil {
 		return nil, err
 	}
-	stream, err := c.stream(pluginID)
+	stream, err := c.openStream(pluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -477,6 +484,20 @@ func (c *controller) stream(pluginID string) (*pluginStream, error) {
 	stream, ok := c.plugins[pluginID]
 	if !ok {
 		return nil, apperror.PluginNotFound(pluginID)
+	}
+	return stream, nil
+}
+
+// openStream is the plugin a session is created on: one whose stream is open, since a session of a plugin that cannot send a line would never show one.
+func (c *controller) openStream(pluginID string) (*pluginStream, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	stream, ok := c.plugins[pluginID]
+	if !ok {
+		return nil, apperror.PluginNotFound(pluginID)
+	}
+	if stream.down {
+		return nil, resourcev2.NewError("CONNECTION_ERROR", "Log stream of the plugin is closed.")
 	}
 	return stream, nil
 }

@@ -224,6 +224,20 @@ func (w *windowSink) enqueueEventLocked(payload eventPayload) {
 	w.queue = append(w.queue, queued{lines: nil, size: 0, event: &payload, key: key})
 }
 
+// end tells the window the session ended, after the lines that were held for it. The end is the last thing the sink sends.
+func (w *windowSink) end(cause sdklogs.EndCause, message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// A sink that stopped was discarded, or the plugin's own end came first: the window is told once.
+	if w.stopped {
+		return
+	}
+	w.sealLocked()
+	w.enqueueEventLocked(endedPayload(cause, message))
+	w.stopped = true
+	w.signalLocked()
+}
+
 // discard stops the sink and drops what it holds.
 func (w *windowSink) discard() {
 	w.mu.Lock()

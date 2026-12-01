@@ -18,6 +18,8 @@ type pluginStream struct {
 	// in is the input of the stream: closing it, as cancelling the context does, ends the stream and with it every session of the plugin.
 	in   chan sdklogs.StreamInput
 	done chan struct{} // closed when the goroutine that reads the stream has returned
+	// down is set, under the controller's lock, when the stream ended while the plugin ran: the plugin can send no line or event, so it takes no session.
+	down bool
 }
 
 // stop ends the stream and waits for the goroutine that reads it.
@@ -41,16 +43,32 @@ func (c *controller) readStream(ctx context.Context, stream *pluginStream, out <
 				if ctx.Err() == nil {
 					logger.Warnw(ctx, "log provider stream closed unexpectedly")
 					telemetry.RecordPluginStreamEvent(ctx, stream.id, "logs", "closed_error")
+					c.streamLost(stream)
 				}
 				return
 			}
 			if frame.Err != nil {
 				logger.Warnw(ctx, "log provider stream broke", "errorClass", telemetryutil.ErrorClass(frame.Err))
 				telemetry.RecordPluginStreamEvent(ctx, stream.id, "logs", "closed_error")
+				c.streamLost(stream)
 				return
 			}
 			c.route(ctx, stream, frame)
 		}
+	}
+}
+
+// streamLost ends the sessions of a plugin whose stream ended while the plugin ran. No line or event of them can reach the host any more, and the plugin cannot say so: the window is told, with the cause
+// connection-lost, and the sessions leave the index. The plugin stays the manager's to stop, and takes no new session until it starts again.
+func (c *controller) streamLost(stream *pluginStream) {
+	c.mu.Lock()
+	if c.plugins[stream.id] == stream {
+		stream.down = true
+	}
+	lost := c.takeSessionsLocked(stream.id)
+	c.mu.Unlock()
+	for _, s := range lost {
+		s.sink.end(sdklogs.EndConnectionLost, messageConnectionLost)
 	}
 }
 

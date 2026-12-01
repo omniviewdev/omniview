@@ -203,6 +203,12 @@ const (
 	causeUnknown        = "unknown"
 )
 
+// What the window is told when the host ends a session itself.
+const (
+	messagePluginStopped  = "The plugin stopped."
+	messageConnectionLost = "The connection to the plugin was lost."
+)
+
 func causeName(c sdklogs.EndCause) string {
 	switch c {
 	case sdklogs.EndClosed:

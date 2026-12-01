@@ -21,6 +21,9 @@ type sink interface {
 	batch(b *sdklogs.LogLineBatch)
 	// event takes an event of the session, after every line that came before it.
 	event(ev *sdklogs.Event)
+	// end delivers the end of the session when its plugin cannot say it, because the plugin stopped or its stream broke: after every line the plugin did send, and then it stops the sink. A session that ended
+	// already is not ended again.
+	end(cause sdklogs.EndCause, message string)
 	// discard stops the sink and drops what it holds: nobody wants the output of a session that was closed.
 	discard()
 }
