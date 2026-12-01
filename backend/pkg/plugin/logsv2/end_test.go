@@ -1,0 +1,200 @@
+package logsv2
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
+)
+
+// A session always ends for its window with a cause. The plugin says how a session ends when it can; when the plugin stops or its stream breaks it cannot, so the host says it: a cause and a message, after every line
+// the plugin did send, and then the session leaves the index.
+
+type theEnd struct {
+	cause   string
+	message string
+}
+
+// endsOf is the ends the window was told of one session.
+func endsOf(t *testing.T, events []emitted, session string) []theEnd {
+	t.Helper()
+	var ends []theEnd
+	for _, payload := range eventPayloads(events, session) {
+		var event struct {
+			Type    string `json:"type"`
+			Cause   string `json:"cause"`
+			Message string `json:"message"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(payload), &event), payload)
+		if event.Type == "ended" {
+			ends = append(ends, theEnd{cause: event.Cause, message: event.Message})
+		}
+	}
+	return ends
+}
+
+// sinkOf is the sink of a session of the index.
+func (h *host) sinkOf(id string) *windowSink {
+	h.t.Helper()
+	h.ctrl.mu.RLock()
+	defer h.ctrl.mu.RUnlock()
+	s, ok := h.ctrl.sessions[id]
+	require.True(h.t, ok)
+	sink, ok := s.sink.(*windowSink)
+	require.True(h.t, ok, "the sink of a session of a window")
+	return sink
+}
+
+// awaitEnded returns the events once the window was told that the session ended.
+func (h *host) awaitEnded(session string) []emitted {
+	h.t.Helper()
+	return h.window.await(h.t, "the end of the session "+session, func(e []emitted) bool { return len(endsOf(h.t, e, session)) > 0 })
+}
+
+func TestWhenAPluginStopsEverySessionOfItIsEndedWithItsCauseAndLeavesTheIndex(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	h.startOther("other-plugin")
+	first, second := h.create(), h.create()
+	theirs := h.createIn("other-plugin", testConnection)
+	// The first session holds lines that the window was not sent yet.
+	h.provider.send(batchOf(first, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "held")))
+	h.provider.settle()
+
+	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+
+	events := h.awaitEnded(first)
+	events = h.awaitEnded(second)
+	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, first), "the end comes after the lines that were held for the window")
+	assert.Equal(t, []string{"held"}, textsOf(linesOf(t, events, first)))
+	assert.Equal(t, []string{"ended"}, kindsOf(t, events, second))
+	for _, id := range []string{first, second} {
+		assert.Equal(t, []theEnd{{cause: "plugin-stopped", message: "The plugin stopped."}}, endsOf(t, events, id), "the SDK cannot tell the window the plugin stopped, so the host does")
+		assert.False(t, h.indexed(id), "the session of a plugin that stopped is out of the index")
+	}
+	assert.True(t, h.indexed(theirs), "the sessions of another plugin are not touched")
+	assert.Empty(t, endsOf(t, events, theirs))
+	assert.Zero(t, h.clock.pending(), "the interval of the lines that were held is stopped")
+}
+
+func TestAPluginIsRetiredTheSameWayWhenItShutsDownAndWhenTheServiceDoes(t *testing.T) {
+	for name, retire := range map[string]func(h *host){
+		"shutdown": func(h *host) {
+			require.NoError(t, h.ctrl.OnPluginShutdown(testPlugin, config.PluginMeta{ID: testPlugin}))
+		},
+		"service": func(h *host) { require.NoError(t, h.ctrl.ServiceShutdown()) },
+		"restart": func(h *host) { h.startPlugin() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.startPlugin()
+			id := h.create()
+
+			retire(h)
+
+			events := h.awaitEnded(id)
+			assert.Equal(t, []theEnd{{cause: "plugin-stopped", message: "The plugin stopped."}}, endsOf(t, events, id))
+			assert.False(t, h.indexed(id))
+		})
+	}
+}
+
+func TestASessionThatEndedByItselfIsNotToldToEndAgainWhenItsPluginStops(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	id := h.create()
+	sink := h.sinkOf(id)
+	h.provider.send(eventOf(id, sdklogs.Event{Type: sdklogs.EventSessionEnded, Cause: sdklogs.EndCompleted, Message: "done"}))
+	h.provider.settle()
+	h.awaitEnded(id)
+
+	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+
+	// The sink ended with the plugin's own end, so its sender is gone: anything the stop queued for it would stay queued.
+	sink.mu.Lock()
+	queued := len(sink.queue)
+	sink.mu.Unlock()
+	assert.Zero(t, queued, "the window is told once")
+	assert.Equal(t, []theEnd{{cause: "completed", message: "done"}}, endsOf(t, h.window.all(), id), "and with the cause the plugin gave")
+	assert.False(t, h.indexed(id))
+}
+
+func TestWhenTheStreamOfAPluginBreaksEverySessionOfItEndsAsAConnectionLost(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	otherProvider := h.startOther("other-plugin")
+	first, second := h.create(), h.create()
+	theirs := h.createIn("other-plugin", testConnection)
+	h.provider.send(batchOf(first, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "held")))
+	h.provider.settle()
+
+	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
+
+	events := h.awaitEnded(first)
+	events = h.awaitEnded(second)
+	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, first))
+	for _, id := range []string{first, second} {
+		assert.Equal(t, []theEnd{{cause: "connection-lost", message: "The connection to the plugin was lost."}}, endsOf(t, events, id))
+		assert.False(t, h.indexed(id))
+	}
+	assert.True(t, h.indexed(theirs), "the stream of another plugin did not break")
+	otherProvider.send(batchOf(theirs, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "still here")))
+	h.clock.awaitTimers(t, 1)
+	h.clock.Advance(flushAfter)
+	h.window.await(t, "the line of the other plugin", func(e []emitted) bool { return len(textsOf(linesOf(t, e, theirs))) == 1 })
+}
+
+func TestAStreamThatClosesWithoutAnErrorWhileThePluginRunsEndsItsSessionsAsAConnectionLost(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	id := h.create()
+
+	h.provider.endStream()
+
+	events := h.awaitEnded(id)
+	assert.Equal(t, []theEnd{{cause: "connection-lost", message: "The connection to the plugin was lost."}}, endsOf(t, events, id))
+	assert.False(t, h.indexed(id))
+}
+
+func TestAPluginWhoseStreamIsDownTakesNoSessionAndStartsAgain(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	h.create()
+	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
+	h.window.await(t, "the end of the session", func(e []emitted) bool { return len(e) == 1 })
+
+	_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{})
+	assert.Equal(t, "CONNECTION_ERROR", resourcev2.ErrorCode(err), "a session of a plugin that can no longer send a line is not made: it would never show one")
+	assert.Empty(t, h.provider.callsOf("CloseSession"))
+	assert.Len(t, h.provider.callsOf("CreateSession"), 1, "the plugin is not asked to create it")
+	assert.True(t, h.ctrl.HasPlugin(testPlugin), "the plugin is the manager's to stop")
+
+	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+	h.startPlugin()
+	id := h.create()
+	assert.True(t, h.indexed(id), "a plugin that started again takes sessions")
+}
+
+func TestThePluginIsStoppedEvenWhenTheWindowDoesNotTakeWhatItIsSent(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	id := h.create()
+	h.provider.send(batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "one")))
+	h.provider.settle()
+	release := h.window.holdBack()
+
+	// The stop does not wait for the window: a window that is stuck does not hold a plugin's lifecycle.
+	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+	assert.False(t, h.ctrl.HasPlugin(testPlugin))
+	assert.False(t, h.indexed(id))
+	h.window.awaitHeld(t, 1)
+	release()
+
+	events := h.awaitEnded(id)
+	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, id))
+}
