@@ -514,3 +514,65 @@ describe('labels that are not a record of text (LOGS-MS review notes)', () => {
     expect(sources.tag('a')?.text).toBe('a');
   });
 });
+
+describe('the tags of all the sources', () => {
+  const listing = (...entries: Array<readonly [string, LogFeedSourceState | undefined, Record<string, string>?]>): LogFeedSource[] =>
+    entries.map(([id, state, labels]) => ({ id, label: id, state, ...(labels === undefined ? {} : { labels }) }));
+
+  it('are the tags of the sources that have one, by id: a source that was not heard of has none', () => {
+    const sources = new LogSources();
+    expect(sources.tags().size).toBe(0);
+    sources.note('a');
+    sources.learn(listing(['b', 'waiting'], ['c', 'available']));
+    // `b` is selected and has said nothing: it takes no hue yet. `c` is only in the catalog.
+    expect([...sources.tags().keys()]).toEqual(['a']);
+    sources.note('b');
+    expect([...sources.tags().keys()]).toEqual(['a', 'b']);
+    expect(sources.tags().get('b')).toBe(sources.tag('b'));
+  });
+
+  it('are the same map until a tag changes, so that a reader of it is drawn again only for a change', () => {
+    const sources = new LogSources();
+    sources.note('a');
+    const first = sources.tags();
+    expect(sources.tags()).toBe(first);
+    sources.note('a');
+    expect(sources.tags()).toBe(first);
+    // The same listing again changes no tag.
+    const list = listing(['a', 'streaming']);
+    sources.learn(list);
+    const second = sources.tags();
+    sources.learn(list);
+    expect(sources.tags()).toBe(second);
+    // A new name is a new tag, and a new map.
+    sources.learn([{ id: 'a', label: 'the first', state: 'streaming' }]);
+    expect(sources.tags()).not.toBe(second);
+    expect(sources.tags().get('a')?.label).toBe('the first');
+    // A source that is heard of is a new tag too.
+    const third = sources.tags();
+    sources.note('b');
+    expect(sources.tags()).not.toBe(third);
+    expect(sources.tags().size).toBe(2);
+  });
+
+  it('say what the Source column says, with the hue of the value of the first dimension that varies', () => {
+    const sources = new LogSources();
+    sources.learn(
+      listing(['x/1', 'streaming', { group: 'x', part: 'app' }], ['x/2', 'streaming', { group: 'x', part: 'side' }], ['y/1', 'streaming', { group: 'y', part: 'app' }]),
+      [
+        { key: 'group', label: 'Group' },
+        { key: 'part', label: 'Part' },
+      ],
+    );
+    // A source the feed says is streaming takes its hue when its first line comes.
+    for (const id of ['x/1', 'x/2', 'y/1']) {
+      sources.note(id);
+    }
+
+    expect([...sources.tags().values()].map((tag) => [tag.text, tag.hue])).toEqual([
+      ['x · app', 'blue'],
+      ['x · side', 'blue'],
+      ['y · app', 'purple'],
+    ]);
+  });
+});
