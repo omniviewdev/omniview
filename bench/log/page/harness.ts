@@ -32,8 +32,26 @@ declare global {
     __benchCommits?: number[];
     /** Counts of what the page did, installed by the init script of the runner before the page's own code runs. */
     __benchCounts?: { adds: number; removes: number; inStageAdds: number; inStageRemoves: number; rootCustomWrites: number; otherCustomWrites: number };
+    /** What the head of the built kit's `attach()` calls in the tap build (`OV_BENCH_TAP=1`, vite.config.ts): it tells the harness of the model. */
+    __benchModel?: (model: object) => void;
+    /** The host's controls while the hosted kit variant is mounted (`?host=1`, variants/Kit.tsx). */
+    __benchHost?: { readonly setVisible: (visible: boolean) => void; readonly setHidden: (ids: ReadonlySet<string>) => void };
   }
 }
+
+/**
+ * What the order cells read of the kit's model: members the product keeps to itself, read in the bench's own copy of the built package (the tap build). A change in the model that moves one is a failed cell, with the
+ * name of the member, and not a quiet wrong number.
+ */
+type TappedModel = {
+  readonly stage: { readonly held: number; ingest: (...args: unknown[]) => void };
+  readonly sink: { line: (line: LogFeedLine, slot: number) => void };
+  applyFilter: () => void;
+  readonly unsubscribe: (() => void) | undefined;
+};
+
+/** The table of the frame that read each line is indexed by `seq` modulo its size: no line stays in the stage or the feed for two million lines. */
+const READ_MASK = (1 << 21) - 1;
 
 const CAPACITY = 1 << 16;
 
@@ -71,6 +89,10 @@ export class Harness {
   sampleScroll = false;
   failure: string | undefined;
   lastRead: LogFeedLine | undefined;
+  /** Set by the page when its feed has disorder: moves the feed's clock, in ms, for the time of a fill. */
+  shiftClock: ((ms: number) => void) | undefined;
+  /** The model the built kit made, once the tap build has told of it. */
+  model: TappedModel | undefined;
 
   private readonly channel = new MessageChannel();
   private longTasks: Array<{ start: number; duration: number }> = [];
@@ -78,6 +100,17 @@ export class Harness {
   private windowCache: HTMLElement | null = null;
   private frameWaiter: ((elapsed: number) => void) | null = null;
   private scrollAt: number | null = null;
+  private readonly tapped = new WeakSet<object>();
+  /** When each line was read, by `seq`, while an order window is open: made when the first window opens, so that a run that has none holds nothing for it. */
+  private readAt = new Float64Array(0);
+  private recording = false;
+  private heldMax = 0;
+  private delays: number[] = [];
+  private times: number[] = [];
+  private slots: number[] = [];
+  private seqs: number[] = [];
+  /** How long each rebuild of the view's index took (the model's `applyFilter`), in ms, since the page began. */
+  private readonly rebuilds: number[] = [];
 
   /** Resolves with the page's facts once the variant is mounted. */
   readonly ready: Promise<unknown>;
@@ -92,6 +125,9 @@ export class Harness {
     ready.promise.catch(() => undefined);
     // From the first line of the page's script, before anything mounts: what the mount writes at the root is on the record (`rootWrites()`) until a run's `watchRoot()` starts its own window.
     this.watchRoot();
+    window.__benchModel = (model) => {
+      this.tap(model as TappedModel);
+    };
     this.channel.port1.onmessage = (event: MessageEvent<number>) => {
       const index = event.data;
       this.work[index] = performance.now() - (this.startedAt[index] ?? 0);
@@ -149,6 +185,13 @@ export class Harness {
         const last = batch.lines.at(-1);
         if (last !== undefined) {
           this.lastRead = last;
+        }
+
+        if (this.recording) {
+          const at = performance.now();
+          for (const line of batch.lines) {
+            this.readAt[line.seq & READ_MASK] = at;
+          }
         }
 
         return batch;
@@ -306,7 +349,11 @@ export class Harness {
 
   /** Makes `count` lines at once, held for the reader. */
   fill(count: number) {
+    // A feed with disorder writes on the real clock, so a fill is written to end a second ago: the stream that follows it is later than every line of it.
+    this.shiftClock?.(-count - 1000);
     this.feed?.emit(count);
+    this.feed?.land();
+    this.shiftClock?.(0);
   }
 
   /** Wait until the reader has taken every held line, then three frames more. */
@@ -551,5 +598,165 @@ export class Harness {
   /** React commits so far (the hook's count). */
   commits(): number {
     return window.__benchCommits?.length ?? 0;
+  }
+
+  // ---- the order cells (the tap build) ------------------------------------------------------------------------------------------------
+
+  /** The built kit told of its model, at the head of its `attach()`: wrap what the order cells read. Once for each model, however often the view is hidden and shown. */
+  private tap(model: TappedModel) {
+    if (this.tapped.has(model)) {
+      return;
+    }
+
+    this.tapped.add(model);
+    this.model = model;
+    const { stage, sink } = model;
+    const ingest = stage.ingest.bind(stage);
+    stage.ingest = (...args) => {
+      ingest(...args);
+      if (stage.held > this.heldMax) {
+        this.heldMax = stage.held;
+      }
+    };
+
+    const line = sink.line;
+    sink.line = (feedLine, slot) => {
+      if (this.recording) {
+        this.released(feedLine, slot);
+      }
+
+      line(feedLine, slot);
+    };
+
+    const rebuild = model.applyFilter.bind(model);
+    model.applyFilter = () => {
+      const at = performance.now();
+      rebuild();
+      this.rebuilds.push(performance.now() - at);
+    };
+  }
+
+  /** A line leaves the stage for the buffer: how long since the frame that read it, its time, its source and its number. */
+  private released(line: LogFeedLine, slot: number) {
+    const at = this.readAt[line.seq & READ_MASK] ?? 0;
+    this.delays.push(at === 0 ? Number.NaN : performance.now() - at);
+    this.times.push(Date.parse(line.timestamp));
+    this.slots.push(slot);
+    this.seqs.push(line.seq);
+  }
+
+  /** Opens an order window: from now every line the model releases is recorded, and the most lines its stage holds is counted again from what it holds now. */
+  orderBegin() {
+    if (this.readAt.length === 0) {
+      this.readAt = new Float64Array(READ_MASK + 1);
+    } else {
+      this.readAt.fill(0);
+    }
+    this.delays = [];
+    this.times = [];
+    this.slots = [];
+    this.seqs = [];
+    this.heldMax = this.model?.stage.held ?? 0;
+    this.recording = true;
+  }
+
+  /** Closes the window and gives what it recorded, for `bench/log/order.mjs` to turn into figures. */
+  orderEnd() {
+    this.recording = false;
+    return { delays: this.delays, times: this.times, slots: this.slots, seqs: this.seqs, heldMax: this.heldMax };
+  }
+
+  /** What the order cells need to know of the page before they start: the kit's model was told of, whether it is attached to the feed, how many lines its stage holds, and the sources the feed lists. */
+  modelState() {
+    return {
+      tapped: this.model !== undefined,
+      attached: this.model?.unsubscribe !== undefined,
+      stageHeld: this.model?.stage.held ?? 0,
+      sources: this.feed?.getSnapshot().sources?.map((source) => source.id) ?? [],
+    };
+  }
+
+  private host() {
+    const host = window.__benchHost;
+    if (host === undefined) {
+      throw new Error('the page has no host: the order cells mount the kit with ?host=1');
+    }
+
+    return host;
+  }
+
+  /** Shows or hides the view as a tab that is not in front is, and waits two frames for React to commit it and the model to attach or let go. */
+  async setVisible(visible: boolean) {
+    this.host().setVisible(visible);
+    await nextFrame();
+    await nextFrame();
+    return this.modelState();
+  }
+
+  /**
+   * The reader hides `ids`: waits for the model to rebuild the view's index (its next frame; a change that rebuilds nothing is an error, and not a quick step), then for the frames that draw the new rows. Gives how long
+   * the rebuild took (the model's `applyFilter`), the longest frame from the change to the end, and the first line the list shows now.
+   */
+  async setHidden(ids: readonly string[]) {
+    const host = this.host();
+    const before = this.rebuilds.length;
+    const from = this.frames;
+    host.setHidden(new Set(ids));
+    for (let guard = 0; guard < 120 && this.rebuilds.length === before; guard += 1) {
+      await nextFrame();
+    }
+
+    if (this.rebuilds.length === before) {
+      throw new Error('the view did not rebuild its index in 120 frames');
+    }
+
+    const rebuildMs = this.rebuilds.at(-1) ?? Number.NaN;
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const work = Array.from(this.work.subarray(from, Math.max(from, this.frames - 1))).filter((value) => !Number.isNaN(value));
+    return { rebuildMs, frameMaxMs: work.length === 0 ? Number.NaN : Math.max(...work), first: this.firstVisible() };
+  }
+
+  /**
+   * The hidden view comes back: waits until its model is attached again, has read what the feed held while it was away, and its stage has let go of it, and says how long that took and in how many frames. The wait
+   * is bounded: a view that never catches up is an error, and not a run that never ends.
+   */
+  async comeBack(guardFrames = 3600) {
+    const host = this.host();
+    const startedAt = performance.now();
+    const from = this.frames;
+    host.setVisible(true);
+    for (let guard = 0; guard < guardFrames; guard += 1) {
+      await nextFrame();
+      const state = this.modelState();
+      if (state.attached && state.stageHeld === 0 && (this.feed?.stats().held ?? 0) === 0) {
+        return { drainMs: performance.now() - startedAt, frames: this.frames - from, ...state };
+      }
+    }
+
+    throw new Error(`the view had not caught up with the feed after ${guardFrames} frames: the feed holds ${this.feed?.stats().held ?? 0} lines and the stage ${this.model?.stage.held ?? 0}`);
+  }
+
+  /** What the status strip says: the lines the view holds, among other things. */
+  stripText() {
+    return document.querySelector('#stage [aria-label="Session status"]')?.textContent ?? '';
+  }
+
+  /** The first row the list shows below its header: the one the reader is looking at first. Its ordinal, and the words of its source. */
+  firstVisible() {
+    const scroller = this.probe?.scroller();
+    if (scroller === null || scroller === undefined) {
+      return undefined;
+    }
+
+    const top = scroller.getBoundingClientRect().top + (this.probe?.headerHeight() ?? 0);
+    for (const row of scroller.querySelectorAll<HTMLElement>('[role="row"][data-n]')) {
+      if (row.getBoundingClientRect().bottom > top + 0.5) {
+        return { n: Number(row.dataset.n), source: row.querySelectorAll('[role="gridcell"]')[2]?.textContent ?? '' };
+      }
+    }
+
+    return undefined;
   }
 }
