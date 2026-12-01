@@ -38,13 +38,22 @@ export type EmptyInput = {
   readonly buffered: number;
   /** The first screen is held for the sources that were started at open: how many have caught up, of how many. */
   readonly opening?: OpeningProgress | undefined;
+  /** The sources the reader hides hold every line the view has. */
+  readonly sourcesHidden?: boolean | undefined;
 };
 
-/** What the list says when it has no row, and whether it offers the way back from a filter that hides every line. */
-export function emptyText({ state, filtered, buffered, opening }: EmptyInput): { readonly text: string; readonly clear: boolean } {
+/**
+ * What the list says when it has no row, and what it offers: the way back from a level filter that hides every line (`clear`), or the choice of sources when the sources the reader hides are every line the log holds
+ * (`choose`, absent when it is not offered). The sources come before the level, since the way back from the level would show nothing.
+ */
+export function emptyText({ state, filtered, buffered, opening, sourcesHidden }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
   // The first screen of a log of several sources is held until they have caught up (LOGS-MS 4.2): the list says how far it is, whatever else is true.
   if (opening !== undefined) {
     return { text: `Loading the latest lines of ${NUMBER.format(opening.ready)} of ${NUMBER.format(opening.of)} sources…`, clear: false };
+  }
+
+  if (sourcesHidden === true && buffered > 0) {
+    return { text: 'No lines from the shown sources', clear: false, choose: true };
   }
 
   if (filtered && buffered > 0) {

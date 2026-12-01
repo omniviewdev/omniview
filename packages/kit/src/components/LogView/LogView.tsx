@@ -36,9 +36,23 @@ export type LogViewProps = {
    * (a view that is hidden by React's `Activity` releases its effects, and so lets go too: a hidden toolbar is not drawn again for it). Absent: the view has no hands but its own.
    */
   readonly controls?: LogViewControls | undefined;
+  /**
+   * The sources whose lines the view does not draw, by the id their lines carry (`LogFeedLine.source`): the host's word, as the sources it streams are its own to choose. The lines stay in the view's buffer, so
+   * showing a source again shows what it had; a source the view has not heard of yet is hidden when it is. A change is made in the next animation frame, in one pass over the buffer, and the reader keeps the first
+   * line they are looking at. When they hide every line the view holds, the list says so and offers "Choose sources" (see `onSourcesChange`). Absent: every source shows.
+   */
+  readonly hiddenSources?: ReadonlySet<string> | undefined;
+  /**
+   * The reader asks to change which sources show: the "Choose sources" of the list that is empty because the sources they hide are every line it holds. The view has no chooser of its own; the host answers by
+   * opening its own and passing a new `hiddenSources`. Absent: the list says no line is from the shown sources and offers nothing.
+   */
+  readonly onSourcesChange?: (() => void) | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** No source is hidden: what a view that is not told is. A constant, so that a view with none hidden passes the same set every render. */
+const NO_SOURCES: ReadonlySet<string> = new Set();
 
 /**
  * The log viewer: a find bar and a level quick filter over a windowed list of lines, and a status strip (design 16 S120). It is fed by a feed (see
@@ -47,7 +61,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
@@ -70,6 +84,10 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   const [options, setOptions] = useState<SearchOptions>({ query: defaultQuery, regex: false, caseSensitive: false });
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    model.setHiddenSources(hiddenSources);
+  }, [model, hiddenSources]);
 
   // A new model (another feed) starts with the search the reader has typed.
   const applySearch = useEffectEvent(() => {
@@ -94,11 +112,12 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
 
   // A stream that was created has started, whatever lines it brought: only a creation that failed (stage `create`) is one that never started. Lines held are proof of a stream that ran too.
   const failed = status.state === 'failed' && status.cause !== undefined ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0) : undefined;
-  const empty = snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening: snapshot.opening }) : undefined;
+  const empty =
+    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening: snapshot.opening, sourcesHidden: snapshot.sourcesHidden }) : undefined;
   // The cause is the body of the log only when there is nothing else to say in the body: no line to show and no filter to clear. A filter that hides every
   // line gets its own message and its button, and the cause stays at the foot of the list, as it does when there are lines: the failure is the stream's, and
-  // the reader must not have to clear a filter to learn it.
-  const failureIsBody = failed !== undefined && empty !== undefined && !empty.clear;
+  // the reader must not have to clear a filter to learn it. The sources the reader hides are a filter too.
+  const failureIsBody = failed !== undefined && empty !== undefined && !empty.clear && empty.choose !== true;
   const failure =
     failed === undefined ? null : (
       <div className={styles.notice} role="alert">
@@ -150,6 +169,11 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
                     }}
                   >
                     Clear filters
+                  </Button>
+                ) : null}
+                {empty.choose === true && onSourcesChange !== undefined ? (
+                  <Button size="compact" onClick={onSourcesChange}>
+                    Choose sources
                   </Button>
                 ) : null}
               </div>

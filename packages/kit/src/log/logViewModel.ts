@@ -23,6 +23,7 @@ import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch'
 import { LineView } from './lineView';
 import { OpeningHold, type OpeningProgress } from './openingHold';
 import { OrderStage, type StageSink } from './orderStage';
+import { SourceCounters, type SourceCounts } from './sourceCounts';
 import { LogSources, type SourceTag } from './sources';
 import { formatStamp } from './time';
 import type { LogEntry, LogFeed, LogFeedState, LogTimestamps } from './types';
@@ -121,6 +122,8 @@ export type ViewSnapshot = {
    * it is set the list has no row, and says "Loading the latest lines of N of M sources".
    */
   readonly opening: OpeningProgress | undefined;
+  /** The sources the reader hides hold every line the view has (and it holds some): the list is empty because of them, and the way back is to choose which sources show. */
+  readonly sourcesHidden: boolean;
 };
 
 /** What the strip says. A new object only when a number changed. */
@@ -239,6 +242,7 @@ export class LogViewModel {
   private readonly sources = new LogSources();
   private readonly stage = new OrderStage();
   private readonly opening = new OpeningHold();
+  private readonly counters = new SourceCounters();
   /** Where the stage hands the lines it lets go: the entry is made now, so the ordinals follow the order the lines go in (LOGS-MS 4.2). */
   private readonly sink: StageSink = {
     line: (line, slot) => {
@@ -280,6 +284,8 @@ export class LogViewModel {
   /** What the stage's sink did in this frame: the rows that left the head of the list, and the lines added. */
   private shifted = 0;
   private added = 0;
+  /** The reader changed which sources show: the next frame builds the view again. */
+  private filterDirty = false;
 
   private rowHeight = 24;
   private viewport = 0;
@@ -413,6 +419,12 @@ export class LogViewModel {
       return;
     }
 
+    for (const entry of lost) {
+      if (entry.kind === 'line') {
+        this.counters.evict((entry.sourceIndex ?? -1) + 1);
+      }
+    }
+
     this.afterEviction(this.view.shrunk(lost));
     // The search lost the matches of the lines that went. The current one may have been among them, and a snapshot that named it would say matches were kept and none was current.
     if (this.search.version !== this.searchRevision) {
@@ -530,6 +542,7 @@ export class LogViewModel {
     this.openUp();
     this.disarmHold();
     this.buffer.clear();
+    this.counters.clear();
     this.view.reset();
     this.search.restart();
     this.pickCurrent();
@@ -554,6 +567,30 @@ export class LogViewModel {
     } else {
       this.stream.resume();
     }
+  }
+
+  // ---- the source filter ----
+
+  /**
+   * Tells the view which sources the reader hides (the host's word, by id). The change is made in the next frame, in one pass over the buffer, however many changes come before it; the same sources again make no work.
+   * A source the view has not heard of yet is hidden when it is.
+   */
+  setHiddenSources(hidden: ReadonlySet<string>): void {
+    if (!this.sources.setHidden(hidden)) {
+      return;
+    }
+
+    this.filterDirty = true;
+    this.requestFrame();
+  }
+
+  /**
+   * What the view says of the lines of one source: held, evicted and dropped before they were read (the last is an estimate: see `SourceCounters.drop`). Undefined for a source the view has not heard of; '' is the
+   * lines that name no source.
+   */
+  sourceCounts(id: string): SourceCounts | undefined {
+    const slot = this.sources.slotIfKnown(id);
+    return slot === undefined ? undefined : this.counters.at(slot);
   }
 
   // ---- the level filter ----
@@ -752,6 +789,12 @@ export class LogViewModel {
     // What the feed lists of its sources is read first: a listing and the lines that came with it are one snapshot, and the series follows the listing's order. It is read here and not in a listener, because
     // the frame is the one place the view changes.
     let changed = this.sources.learn(this.stream.getSnapshot().sources);
+    // The reader's change of which sources show is made here, once, however many changes came since the last frame.
+    if (this.filterDirty) {
+      this.applyFilter();
+      changed = true;
+    }
+
     let again = false;
     this.shifted = 0;
     this.added = 0;
@@ -787,6 +830,8 @@ export class LogViewModel {
         held = batch.held;
         if (batch.dropped > 0) {
           this.unread += batch.dropped;
+          // The feed does not say whose lines it dropped: the source of the line that follows the gap is the best guess there is.
+          this.counters.drop(batch.lines[0] === undefined ? 0 : this.sources.slotOf(batch.lines[0].source), batch.dropped);
           // What the stage holds was read before the gap: it goes first, so the marker stands where the lines were lost.
           if (this.ordering) {
             if (this.openUp()) {
@@ -1001,14 +1046,57 @@ export class LogViewModel {
     this.holdAt = Number.POSITIVE_INFINITY;
   }
 
+  /**
+   * Makes the reader's change of sources: the view's index is built again from the buffer in one pass, the search starts over the lines that show, and a reader who had scrolled back keeps the first line they
+   * were looking at (or the next that shows, when that one is hidden): the list is moved to its place in the new rows. A reader who follows the end goes on following it.
+   */
+  private applyFilter(): void {
+    this.filterDirty = false;
+    const count = this.view.length;
+    const anchor = count === 0 ? undefined : this.view.ordinalAt(Math.min(count - 1, Math.floor(this.effectiveTop() / this.rowHeight)));
+    this.view.setHidden(this.sources.hidden);
+    this.search.restart();
+    this.currentMatch = 0;
+    this.autoCurrent = true;
+    if (!this.following) {
+      this.scrollTop = this.clampTop((anchor === undefined ? 0 : this.view.lowerBound(anchor)) * this.rowHeight);
+      this.issue(this.scrollTop);
+    }
+
+    this.tellSoon();
+  }
+
+  /** Whether the sources the reader hides hold every line the view has: asked when the list has no row, so the sum over the sources that show is rare. */
+  private hidesEverything(): boolean {
+    if (this.sources.hidden.count === 0 || this.buffer.lines === 0) {
+      return false;
+    }
+
+    let shown = this.counters.retainedAt(0);
+    for (let index = 0; index < this.sources.count; index += 1) {
+      if (!this.sources.hidden.has(index)) {
+        shown += this.counters.retainedAt(index + 1);
+      }
+    }
+
+    return shown === 0;
+  }
+
   /** Puts an entry at the end of the buffer and in the view; returns how many entries left the head of the view. */
   private append(entry: LogEntry): number {
+    // Whether the list shows the entry is asked before it is in the view: a reader scrolled back is told of the lines that came that they can see.
+    const shows = this.view.shows(entry);
     const evicted = this.buffer.push(entry);
     if (entry.kind === 'line') {
       this.added += 1;
-      if (!this.following) {
+      this.counters.add((entry.sourceIndex ?? -1) + 1);
+      if (!this.following && shows) {
         this.unseen += 1;
       }
+    }
+
+    if (evicted?.kind === 'line') {
+      this.counters.evict((evicted.sourceIndex ?? -1) + 1);
     }
 
     return this.view.pushed(entry, evicted);
@@ -1163,6 +1251,7 @@ export class LogViewModel {
       minRank: this.view.rank,
       sourceColumn,
       opening: this.opening.progress,
+      sourcesHidden: this.view.length === 0 && this.hidesEverything(),
     };
   }
 

@@ -1553,10 +1553,12 @@ describe('a log of several sources (LOGS-MS)', () => {
     { id: 'item/orders-api/worker', label: 'worker' },
   ] as const;
   const sourceCells = (view: RenderResult) => rowsOf(view).map((current) => current.querySelectorAll('[role="gridcell"]')[2]?.textContent);
+  const headsOf = (view: RenderResult) => within(view.getByRole('grid')).getAllByRole('columnheader').map((head) => head.textContent);
   /** The lines of the feed are held for 150 ms by the stage: lets that time go by. */
   const lapse = () => {
     frame(12);
   };
+
   const draw = (feed: SyntheticFeed, extra: { readonly hiddenSources?: ReadonlySet<string>; readonly onSourcesChange?: () => void } = {}) => {
     const ui = (props: typeof extra = extra): ReactElement => <LogView label="worker-0 · app" feed={feed} {...props} />;
     const view = render(ui());
