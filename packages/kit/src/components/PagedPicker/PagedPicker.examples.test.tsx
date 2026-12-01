@@ -32,6 +32,16 @@ async function open(Example: () => ReactElement) {
 
 const rowsOf = (dialog: HTMLElement) => within(within(dialog).getByRole('listbox', { name: 'Items' })).queryAllByRole('option');
 
+/** The row at a place, which the test says is there. */
+const rowAt = (dialog: HTMLElement, index: number): HTMLElement => {
+  const found = rowsOf(dialog).at(index);
+  if (found === undefined) {
+    throw new Error(`No row at ${String(index)}`);
+  }
+
+  return found;
+};
+
 describe('the examples of the paged picker', () => {
   it('has one for each state worth seeing: facets, loading, the cap, a failure, no match, the limit field and the states', () => {
     expect(Object.keys(examples).sort()).toEqual(['Capped', 'Empty', 'Facets', 'Failed', 'LimitField', 'Loading', 'States']);
@@ -50,7 +60,7 @@ describe('the examples of the paged picker', () => {
 
   it('Facets: Apply tells the example what was chosen, and the example says it', async () => {
     const dialog = await open(examples.Facets);
-    fireEvent.click(rowsOf(dialog)[1] as HTMLElement);
+    fireEvent.click(rowAt(dialog, 1));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     expect(screen.getByRole('status').textContent).toMatch(/^Applied: /);
     expect(screen.getByRole('status').textContent).not.toMatch(/nothing/i);
@@ -65,7 +75,8 @@ describe('the examples of the paged picker', () => {
   it('Capped: 5,000 rows, of which it holds 2,000: the row after them says so', async () => {
     const dialog = await open(examples.Capped);
     const list = within(dialog).getByRole('listbox', { name: 'Items' });
-    Object.defineProperty(list, 'scrollTop', { configurable: true, writable: true, value: 24 * 2000 });
+    // The example has dimensions to say under each label: its rows are 40 px high.
+    Object.defineProperty(list, 'scrollTop', { configurable: true, writable: true, value: 40 * 2000 });
     fireEvent.scroll(list);
     expect(within(list).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
   });

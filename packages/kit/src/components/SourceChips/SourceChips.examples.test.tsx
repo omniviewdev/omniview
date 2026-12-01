@@ -44,6 +44,16 @@ const show = (Example: () => ReactElement, width: number) => {
 
 const chips = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button');
 
+/** The chip at a place, which the test says is there. */
+const chipAt = (index: number): HTMLElement => {
+  const found = chips().at(index);
+  if (found === undefined) {
+    throw new Error(`No chip at ${String(index)}`);
+  }
+
+  return found;
+};
+
 describe('the examples of the strip of sources', () => {
   it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row and the log that holds it', () => {
     expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'States']);
@@ -57,7 +67,7 @@ describe('the examples of the strip of sources', () => {
 
   it('FewSources: a press is reported 300 ms after, and the example says what was reported', () => {
     show(examples.FewSources, 2000);
-    fireEvent.click(chips()[2] as HTMLElement);
+    fireEvent.click(chipAt(2));
     expect(screen.getByRole('status').textContent).not.toMatch(/^Reported/);
     act(() => {
       vi.advanceTimersByTime(300);
@@ -97,9 +107,13 @@ describe('the examples of the strip of sources', () => {
   it('FailedAndWaiting: the failed source says why and offers to try it again in its menu, and the sources over the limit wait', () => {
     show(examples.FailedAndWaiting, 4000);
     const failed = chips().find((chip) => chip.getAttribute('data-ov-state') === 'failed');
-    expect(failed?.getAttribute('data-ov-tip')).toMatch(/Failed: /);
+    if (failed === undefined) {
+      throw new Error('No source failed');
+    }
+
+    expect(failed.getAttribute('data-ov-tip')).toMatch(/Failed: /);
     expect(chips().filter((chip) => chip.getAttribute('data-ov-state') === 'waiting').length).toBeGreaterThan(1);
-    fireEvent.contextMenu(failed as HTMLElement, { button: 2, clientX: 10, clientY: 10 });
+    fireEvent.contextMenu(failed, { button: 2, clientX: 10, clientY: 10 });
     expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeTruthy();
   });
 

@@ -1,0 +1,48 @@
+/* What every example of the strip of sources sits in: a stand-in for the filter row of a log (a control, and the strip that takes the room the row leaves), at three widths, and what the example says of what the strip reported. */
+@layer ov.components {
+  .scene {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: var(--ov-spacing-6) var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-content);
+  }
+
+  .wide {
+    width: 760px;
+  }
+
+  .medium {
+    width: 460px;
+  }
+
+  .narrow {
+    width: 260px;
+  }
+
+  .view {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 960px;
+    height: 300px;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .said {
+    display: block;
+  }
+}
