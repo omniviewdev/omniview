@@ -256,7 +256,7 @@
 
   /* The Source column of a log that follows more than one source (the mock's `.plog__table th:nth-child(3), td:nth-child(3) { width: 168px }`, shell-panel.css 103), between the level and the
      message, with the 10 px inset of every cell. It holds a chip, the mock's `.chip` (base.css 1368): 12/16 type in the muted colour, a 1 px subtle edge, the control radius, a 6 px inset and a 4 px gap,
-     18 px high in a 24 px row, that gives way to the cell (`max-width: 100%`); its swatch is the 8 px square of `.swatch` (base.css 1585) in the hue of the source's place in the series. The name is
+     18 px high in a 24 px row, that gives way to the cell (`max-width: 100%`); its swatch is the 8 px square of `.swatch` (base.css 1585) in the hue of the source's value (LOGS-MS D9). The words are
      text, so the swatch is never what says which source it is. */
   .source {
     display: flex;
@@ -296,7 +296,8 @@
     background-color: var(--_accent);
   }
 
-  /* The series of seven, in the mock's order (`SRC_COLORS`, shell-panel.js 332), each a role of the theme as the hues of an ANSI span are (`.plog__a`): in the default theme they are the mock's own values. */
+  /* The series of seven, each a role of the theme as the hues of an ANSI span are (`.plog__a`): in the default theme they are the mock's own values. The order a new value takes them in is the model's (sources.ts
+     SOURCE_HUES, owner decision D9): the three that double as status roles, green, amber and red, come after blue, purple and cyan, and gray is last. */
   .chip[data-ov-hue='blue'] {
     --_accent: var(--ov-link);
   }

@@ -1,30 +1,61 @@
 // The sources a log view has heard of (L2). A log that follows several sources (a service's instances, an application's processes) shows which one wrote each line, as the mock does (shell-panel.js
-// `chipOf`, `badgesOn`): a name that is text, and a hue from a series of seven that makes two sources tell apart at a glance. A source is heard of from a line that names it or from the
-// feed's own list of what it follows, whichever comes first; the view shows the column when it has heard of more than one, and never takes it back, so the shape of the log does not change under
-// a reader who is scrolled somewhere in it.
+// `chipOf`, `badgesOn`): a name that is text, and a hue from a series of seven that makes sources tell apart at a glance. A source is heard of from a line that names it or from the feed's own list of what it
+// follows, whichever comes first; the view shows the column when it has heard of more than one, and never takes it back, so the shape of the log does not change under a reader who is scrolled somewhere in it.
+//
+// What the column says and which hue a source has (LOGS-MS 4.4, owner decision D9). A feed says which keys its sources vary by (`LogFeedSnapshot.dimensions`, in order; else the key order of the first source's `labels`)
+// and gives each source its values. The DIMENSIONS THAT VARY are those with two different values among the sources heard of. The column says a source's values of them, in order, joined with ' · ', and the full name
+// (the label, else the id) is for the tip and the copy; nothing is cut from a value. The HUE goes by the first dimension that varies, one hue to each of its values: a value that is heard of takes the hue least used
+// among the values heard of so far (the first of the series when several are), and keeps it for the life of the view, so from two to seven values all differ and a value keeps its hue while others come and go (a value
+// the feed stops listing still counts: its lines are in the log, and it may come back). A source with no value for that dimension, and every source when no dimension varies, has a hue of its own, given the same way.
+// When the first dimension that varies is another after hues were given (a second group appears in a log that had one), the hues are given again by the new dimension, in the order the sources were heard of: a value
+// takes the hue its first source showed unless a value before it took that hue, and any other value takes the least used. So the source shown first in each value keeps its hue.
 //
 // A source is also a NUMBER: the order the view heard of it in, from 0, which never changes. The entries of the log carry it, so that a filter by source and the per-source counters are arrays indexed by it and
 // no row is compared by the text of an id. Its SLOT is one more: slot 0 is the lines that name no source.
 import type { SourceMask } from './lineView';
-import type { LogFeedSource, LogHue } from './types';
+import type { LogFeedDimension, LogFeedSource, LogHue } from './types';
 
-/** The hues of the series, in the mock's order (`SRC_COLORS`, shell-panel.js 332). The eighth source takes the first again, as the mock's `i % 7` does: the name is what tells them apart. */
-export const SOURCE_HUES: readonly LogHue[] = ['blue', 'green', 'amber', 'purple', 'cyan', 'red', 'gray'];
+/**
+ * The hues of the series, in the order a new value takes them. Owner decision D9: the hues that double as status roles (green for success, amber for a warning, red for an error, gray for the absence of one) come last,
+ * so a log of a few sources draws none of them. The mock's own order (`SRC_COLORS`, shell-panel.js 332: blue, green, amber, purple, cyan, red, gray) put three of them second, third and sixth: a mock erratum.
+ */
+export const SOURCE_HUES: readonly LogHue[] = ['blue', 'purple', 'cyan', 'green', 'amber', 'red', 'gray'];
 
-/** A source as a row draws it. The same object for a source until its label changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
+/** What stands between the values of the dimensions in what a column says. */
+const JOINER = ' · ';
+
+/** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
 export type SourceTag = {
   readonly id: string;
-  /** What the row says: the label the feed gave, else the id. */
+  /** The full name: the label the feed gave, else the id. The tip of the name, a copy and the marker of a source that joined late say it. */
   readonly label: string;
-  /** The hue of the source's place in the series: its order of first being heard of, which never changes. */
+  /** What the Source column says: the values the source has of the dimensions that vary, in order, joined with ' · '; the full name when it has none of them. */
+  readonly text: string;
+  /** The hue of the source's value of the first dimension that varies (of the source itself when it has none), which it keeps for the life of the view. */
   readonly hue: LogHue;
 };
 
-function makeTag(id: string, label: string, place: number): SourceTag {
-  return { id, label, hue: SOURCE_HUES[place % SOURCE_HUES.length] ?? 'gray' };
+/** What the view knows of a source: its full name, the values the feed last gave it, and the tag a row draws. */
+type Known = {
+  readonly id: string;
+  /** The place of the source in the order it was heard of, one more than its index. */
+  readonly slot: number;
+  label: string;
+  labels: Readonly<Record<string, string>> | undefined;
+  tag: SourceTag | undefined;
+};
+
+/** The value a source has for a key: undefined when it has none or an empty one. */
+function valueOf(labels: Readonly<Record<string, string>> | undefined, key: string): string | undefined {
+  if (labels === undefined || !Object.hasOwn(labels, key)) {
+    return undefined;
+  }
+
+  const value = labels[key];
+  return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** The sources a reader hides, as the view asks about them: by interned index. A flat array of flags, so that asking is an index and no lookup. */
+/** The sources the reader hides, as the view asks about them: by interned index. A flat array of flags, so that asking is an index and no lookup. */
 export class HiddenSources implements SourceMask {
   /** How many sources are hidden: the ids the host named, whether the view has heard of them or not. */
   count = 0;
@@ -55,23 +86,33 @@ export class LogSources {
   /** What the view asks about the sources the reader hides: by interned index. */
   readonly hidden = new HiddenSources();
 
-  private readonly tags = new Map<string, SourceTag>();
-  /** The slot of each source, by id. */
-  private readonly slots = new Map<string, number>();
-  /** The id of each source, by index. */
-  private readonly ids: string[] = [];
+  /** The sources heard of, by id, and by the order they were heard of in. */
+  private readonly known = new Map<string, Known>();
+  private readonly order: Known[] = [];
   /** The id the last line named, and its slot: lines of one source come in runs, so most lines are answered by a comparison and not by a lookup. `''` names none. */
   private lastId = '';
   private lastSlot = 0;
   private listed: readonly LogFeedSource[] | undefined;
+  /** What the feed declared of its dimensions with the latest listing, and the keys of the declaration; undefined when it declared none. */
+  private declared: readonly LogFeedDimension[] | undefined;
+  private declaredKeys: readonly string[] | undefined;
   /** What the latest listing says of each source it lists. */
   private readonly listing_ = new Map<string, LogFeedSource>();
   /** The ids the reader hides, as the host named them. */
   private hiddenIds: ReadonlySet<string> = new Set();
+  /** The keys that vary across the sources heard of, in the order of the dimensions: what a column says. */
+  private varying: readonly string[] = [];
+  /** The dimension the hues are given by: the first that varies. Undefined while none does. */
+  private hueBy: string | undefined;
+  /** The hue of each value of `hueBy` and of each source that has no value for it: never forgotten, so that a value or a source that comes back has the hue it had. */
+  private readonly valueHues = new Map<string, LogHue>();
+  private readonly sourceHues = new Map<string, LogHue>();
+  /** How many values and sources hold each hue of the series. */
+  private readonly uses: number[] = SOURCE_HUES.map(() => 0);
 
   /** How many sources the view has heard of. */
   get count(): number {
-    return this.tags.size;
+    return this.order.length;
   }
 
   /** A line named `id`. A line that names none (`''`) is no source. */
@@ -89,7 +130,7 @@ export class LogSources {
       return 0;
     }
 
-    const slot = this.slots.get(id) ?? this.add(id, id);
+    const slot = this.known.get(id)?.slot ?? this.hear(id, id, undefined);
     this.lastId = id;
     this.lastSlot = slot;
     return slot;
@@ -97,7 +138,7 @@ export class LogSources {
 
   /** The id of the source in a slot; '' for slot 0, the lines that name none. */
   idOfSlot(slot: number): string {
-    return this.ids[slot - 1] ?? '';
+    return this.order[slot - 1]?.id ?? '';
   }
 
   /** What the latest listing says of a source, when it lists it. */
@@ -107,7 +148,7 @@ export class LogSources {
 
   /** The slot of a source the view has heard of; undefined for one it has not (and for '', which names none: it is slot 0 and is never unknown). */
   slotIfKnown(id: string): number | undefined {
-    return id === '' ? 0 : this.slots.get(id);
+    return id === '' ? 0 : this.known.get(id)?.slot;
   }
 
   /**
@@ -129,7 +170,7 @@ export class LogSources {
     this.hiddenIds = next;
     this.hidden.assign(next.size);
     for (const id of next) {
-      const slot = this.slots.get(id);
+      const slot = this.known.get(id)?.slot;
       if (slot !== undefined) {
         this.hidden.mark(slot - 1);
       }
@@ -140,22 +181,24 @@ export class LogSources {
 
   /** The tag of a source the view has heard of. */
   tag(id: string): SourceTag | undefined {
-    return this.tags.get(id);
+    return this.known.get(id)?.tag;
   }
 
   /**
-   * What the feed lists: sources it follows that may not have spoken yet, in the order it lists them, and the names it gives them. A listing is the feed's word as it stands: the name of a source is the label
-   * the latest listing gives it, else its id, so a label that goes away is the id again, which is what the host's card says from the same listing (the rows and the card never disagree). A source already
-   * heard of keeps its place in the series, and one the feed no longer lists keeps its last name (its lines are still in the log). The same list read again changes nothing. Returns whether anything a row draws changed.
+   * What the feed lists: sources it follows that may not have spoken yet, in the order it lists them, the names it gives them, the values it gives them of its dimensions, and the dimensions it declares. A listing is the
+   * feed's word as it stands: the name of a source is the label the latest listing gives it, else its id, so a label that goes away is the id again, which is what the host's card says from the same listing (the rows
+   * and the card never disagree); its values are the latest listing's too. A source already heard of keeps its place in the series, and one the feed no longer lists keeps its last name and values (its lines are still
+   * in the log). The same list and declaration read again change nothing. Returns whether anything a row draws changed.
    */
-  learn(list: readonly LogFeedSource[] | undefined): boolean {
-    if (list === this.listed || list === undefined) {
+  learn(list: readonly LogFeedSource[] | undefined, dimensions?: readonly LogFeedDimension[]): boolean {
+    if (list === undefined || (list === this.listed && dimensions === this.declared)) {
       return false;
     }
 
     this.listed = list;
+    this.declared = dimensions;
+    this.declaredKeys = dimensions === undefined || dimensions.length === 0 ? undefined : dimensions.map((dimension) => dimension.key);
     this.listing_.clear();
-    let changed = false;
     for (const source of list) {
       if (source.id === '') {
         continue;
@@ -163,12 +206,55 @@ export class LogSources {
 
       this.listing_.set(source.id, source);
       const label = source.label === undefined || source.label === '' ? source.id : source.label;
-      const known = this.tags.get(source.id);
+      const known = this.known.get(source.id);
       if (known === undefined) {
-        this.add(source.id, label);
-        changed = true;
-      } else if (label !== known.label) {
-        this.tags.set(source.id, { ...known, label });
+        this.register(source.id, label, source.labels);
+      } else {
+        known.label = label;
+        known.labels = source.labels;
+      }
+    }
+
+    return this.refresh();
+  }
+
+  /** Hears of a source from a line: its place in the series is the number of sources heard of before it. Returns its slot. */
+  private hear(id: string, label: string, labels: Readonly<Record<string, string>> | undefined): number {
+    const slot = this.register(id, label, labels);
+    this.refresh();
+    return slot;
+  }
+
+  private register(id: string, label: string, labels: Readonly<Record<string, string>> | undefined): number {
+    const slot = this.order.length + 1;
+    const known: Known = { id, slot, label, labels, tag: undefined };
+    this.known.set(id, known);
+    this.order.push(known);
+    if (this.hiddenIds.has(id)) {
+      this.hidden.mark(slot - 1);
+    }
+
+    return slot;
+  }
+
+  /**
+   * Works out the dimensions that vary, the hue each source has and what its column says, from the sources heard of and what the feed said, and gives a new tag to each source whose name, words or hue is not what its
+   * tag says. Returns whether any did (a source that is new has none, and does).
+   */
+  private refresh(): boolean {
+    this.varying = this.varyingKeys(this.declaredKeys ?? this.keysOfLabels());
+    const hueBy = this.varying[0];
+    if (hueBy !== this.hueBy) {
+      this.regive(hueBy);
+    }
+
+    let changed = false;
+    for (const known of this.order) {
+      const text = this.textOf(known);
+      const hue = this.hueOf(known);
+      const tag = known.tag;
+      if (tag?.label !== known.label || tag.text !== text || tag.hue !== hue) {
+        known.tag = { id: known.id, label: known.label, text, hue };
         changed = true;
       }
     }
@@ -176,16 +262,110 @@ export class LogSources {
     return changed;
   }
 
-  /** Hears of a source: its place in the series is the number of sources heard of before it. Returns its slot. */
-  private add(id: string, label: string): number {
-    this.tags.set(id, makeTag(id, label, this.ids.length));
-    this.ids.push(id);
-    const slot = this.ids.length;
-    this.slots.set(id, slot);
-    if (this.hiddenIds.has(id)) {
-      this.hidden.mark(slot - 1);
+  /** The keys of the labels of the sources heard of, in the order the dimensions go when the feed declares none: the keys of the first source that has labels, then the new keys of the sources after it. */
+  private keysOfLabels(): readonly string[] {
+    const keys: string[] = [];
+    const seen = new Set<string>();
+    for (const known of this.order) {
+      for (const key of known.labels === undefined ? [] : Object.keys(known.labels)) {
+        if (!seen.has(key)) {
+          seen.add(key);
+          keys.push(key);
+        }
+      }
     }
 
-    return slot;
+    return keys;
+  }
+
+  /** The keys, in order, that have two different values among the sources that have one. */
+  private varyingKeys(keys: readonly string[]): string[] {
+    const varying: string[] = [];
+    for (const key of keys) {
+      let first: string | undefined;
+      for (const known of this.order) {
+        const value = valueOf(known.labels, key);
+        if (value === undefined) {
+          continue;
+        }
+
+        if (first === undefined) {
+          first = value;
+        } else if (value !== first) {
+          varying.push(key);
+          break;
+        }
+      }
+    }
+
+    return varying;
+  }
+
+  /** What the column says of a source: its values of the dimensions that vary, joined; its full name when it has none. */
+  private textOf(known: Known): string {
+    let text = '';
+    for (const key of this.varying) {
+      const value = valueOf(known.labels, key);
+      if (value !== undefined) {
+        text = text === '' ? value : `${text}${JOINER}${value}`;
+      }
+    }
+
+    return text === '' ? known.label : text;
+  }
+
+  /** The hue of a source: that of its value of the dimension the hues go by, or its own when it has none. A value or a source with no hue yet takes one. */
+  private hueOf(known: Known): LogHue {
+    const value = this.hueBy === undefined ? undefined : valueOf(known.labels, this.hueBy);
+    const hues = value === undefined ? this.sourceHues : this.valueHues;
+    const key = value ?? known.id;
+    let hue = hues.get(key);
+    if (hue === undefined) {
+      hue = this.leastUsed();
+      hues.set(key, hue);
+    }
+
+    return hue;
+  }
+
+  /** Takes the hue least used by the values and sources that have one, the first of the series when several are. */
+  private leastUsed(): LogHue {
+    let least = 0;
+    for (let index = 1; index < this.uses.length; index += 1) {
+      if ((this.uses[index] ?? 0) < (this.uses[least] ?? 0)) {
+        least = index;
+      }
+    }
+
+    this.uses[least] = (this.uses[least] ?? 0) + 1;
+    return SOURCE_HUES[least] ?? 'gray';
+  }
+
+  /**
+   * The first dimension that varies is another (or the first has come, or none does any more): the hues are given again by it, in the order the sources were heard of. A value takes the hue its first source showed,
+   * unless a value before it took that hue; any other value takes the hue least used. So the source shown first in each value keeps its hue where it can.
+   */
+  private regive(hueBy: string | undefined): void {
+    this.hueBy = hueBy;
+    this.valueHues.clear();
+    this.sourceHues.clear();
+    this.uses.fill(0);
+    for (const known of this.order) {
+      const value = hueBy === undefined ? undefined : valueOf(known.labels, hueBy);
+      const hues = value === undefined ? this.sourceHues : this.valueHues;
+      const key = value ?? known.id;
+      if (hues.has(key)) {
+        continue;
+      }
+
+      const shown = known.tag?.hue;
+      const index = shown === undefined ? -1 : SOURCE_HUES.indexOf(shown);
+      if (shown !== undefined && index >= 0 && this.uses[index] === 0) {
+        this.uses[index] = 1;
+        hues.set(key, shown);
+      } else {
+        hues.set(key, this.leastUsed());
+      }
+    }
   }
 }

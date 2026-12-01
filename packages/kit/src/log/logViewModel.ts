@@ -321,7 +321,8 @@ export class LogViewModel {
     this.timer = options.timer ?? defaultTimer;
     this.searchSnapshot = this.makeSearchSnapshot();
     this.sample(true);
-    this.sources.learn(this.stream.getSnapshot().sources);
+    const first = this.stream.getSnapshot();
+    this.sources.learn(first.sources, first.dimensions);
     this.ordering = this.sources.count > 1;
     if (this.ordering) {
       this.watch(this.now());
@@ -788,7 +789,8 @@ export class LogViewModel {
     const started = this.now();
     // What the feed lists of its sources is read first: a listing and the lines that came with it are one snapshot, and the series follows the listing's order. It is read here and not in a listener, because
     // the frame is the one place the view changes.
-    let changed = this.sources.learn(this.stream.getSnapshot().sources);
+    const status = this.stream.getSnapshot();
+    let changed = this.sources.learn(status.sources, status.dimensions);
     // The reader's change of which sources show is made here, once, however many changes came since the last frame.
     if (this.filterDirty) {
       this.applyFilter();
