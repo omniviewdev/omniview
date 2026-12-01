@@ -123,12 +123,9 @@ describe('selectAllMatching', () => {
   });
 
   it('takes two searches that differ only in the order of their filters and the spaces round the text for one', () => {
-    const where = [
-      { key: 'zone', values: ['north', 'south'] },
-      { key: 'group', values: ['web'] },
-    ];
-    const once = selectAllMatching(NO_SELECTION, 'web', where);
-    const again = selectAllMatching(once, ' web  ', [where[1]!, { key: 'zone', values: ['south', 'north'] }]);
+    const group = { key: 'group', values: ['web'] };
+    const once = selectAllMatching(NO_SELECTION, 'web', [{ key: 'zone', values: ['north', 'south'] }, group]);
+    const again = selectAllMatching(once, ' web  ', [group, { key: 'zone', values: ['south', 'north'] }]);
     expect(again).toBe(once);
   });
 

@@ -56,7 +56,10 @@ function say(error: unknown): string {
 
 export class PagedReader<T, Q, M> {
   private readonly listeners = new Set<() => void>();
-  private readonly options: ReaderOptions<T, Q, M>;
+  private readonly idOf: (item: T) => string;
+  private readonly same: (a: T, b: T) => boolean;
+  private readonly cap: number;
+  private load: ReaderOptions<T, Q, M>['load'];
   private items: readonly T[] = [];
   private starts: Start[] = [];
   private next: string | undefined;
@@ -73,8 +76,16 @@ export class PagedReader<T, Q, M> {
   private snapshot: ReaderSnapshot<T, M>;
 
   constructor(options: ReaderOptions<T, Q, M>) {
-    this.options = options;
+    this.load = options.load;
+    this.idOf = options.id;
+    this.same = options.same;
+    this.cap = options.cap;
     this.snapshot = this.build();
+  }
+
+  /** The function the next request is made with: a caller whose loader is a new function on every render keeps the reader's pace, and the requests in flight are not touched. */
+  setLoad(load: ReaderOptions<T, Q, M>['load']): void {
+    this.load = load;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -108,7 +119,7 @@ export class PagedReader<T, Q, M> {
         this.failure = result.failure;
         this.failedAt = 'first';
       } else {
-        this.items = this.fresh(result.page.items, []).slice(0, this.options.cap);
+        this.items = this.fresh(result.page.items, []).slice(0, this.cap);
         this.starts = [{ index: 0, cursor: undefined }];
         this.next = result.page.next;
         this.meta = result.page.meta;
@@ -122,7 +133,7 @@ export class PagedReader<T, Q, M> {
 
   /** Asks for the next page, when there is one and none is on its way, and the list is not at its cap. */
   more(): void {
-    if (this.phase !== 'ready' || this.paging || this.next === undefined || this.items.length >= this.options.cap) {
+    if (this.phase !== 'ready' || this.paging || this.next === undefined || this.items.length >= this.cap) {
       return;
     }
 
@@ -143,7 +154,7 @@ export class PagedReader<T, Q, M> {
         this.failedAt = 'more';
       } else {
         this.starts.push({ index: this.items.length, cursor });
-        this.items = [...this.items, ...this.fresh(result.page.items, this.items)].slice(0, this.options.cap);
+        this.items = [...this.items, ...this.fresh(result.page.items, this.items)].slice(0, this.cap);
         this.next = result.page.next;
         this.meta = result.page.meta ?? this.meta;
       }
@@ -181,12 +192,12 @@ export class PagedReader<T, Q, M> {
       }
 
       const kept = this.items.slice(0, start.index);
-      const before = new Map(this.items.slice(start.index).map((item) => [this.options.id(item), item]));
+      const before = new Map(this.items.slice(start.index).map((item) => [this.idOf(item), item]));
       const fresh = this.fresh(result.page.items, kept).map((item) => {
-        const old = before.get(this.options.id(item));
-        return old !== undefined && this.options.same(old, item) ? old : item;
+        const old = before.get(this.idOf(item));
+        return old !== undefined && this.same(old, item) ? old : item;
       });
-      this.items = [...kept, ...fresh].slice(0, this.options.cap);
+      this.items = [...kept, ...fresh].slice(0, this.cap);
       this.starts = [...this.starts.slice(0, page), start];
       this.next = result.page.next;
       this.meta = result.page.meta ?? this.meta;
@@ -229,7 +240,7 @@ export class PagedReader<T, Q, M> {
     }
 
     try {
-      const page = await this.options.load(current, cursor, signal);
+      const page = await this.load(current, cursor, signal);
       return version === this.version ? { page } : undefined;
     } catch (error) {
       return version === this.version ? { failure: say(error) } : undefined;
@@ -238,10 +249,10 @@ export class PagedReader<T, Q, M> {
 
   /** The items of a page that the list does not hold yet, each once. */
   private fresh(items: readonly T[], held: readonly T[]): T[] {
-    const seen = new Set(held.map((item) => this.options.id(item)));
+    const seen = new Set(held.map((item) => this.idOf(item)));
     const fresh: T[] = [];
     for (const item of items) {
-      const id = this.options.id(item);
+      const id = this.idOf(item);
       if (!seen.has(id)) {
         seen.add(id);
         fresh.push(item);
@@ -252,7 +263,7 @@ export class PagedReader<T, Q, M> {
   }
 
   private build(): ReaderSnapshot<T, M> {
-    const full = this.items.length >= this.options.cap;
+    const full = this.items.length >= this.cap;
     return {
       items: this.items,
       phase: this.phase,

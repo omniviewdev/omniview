@@ -22,7 +22,7 @@ type Call = {
 function setup(cap = 100) {
   const calls: Call[] = [];
   const reader = new PagedReader<Item, Query, Meta>({
-    load: (query, cursor, signal) =>
+    load: async (query, cursor, signal) =>
       new Promise((resolve, reject) => {
         calls.push({
           query,
@@ -33,6 +33,8 @@ function setup(cap = 100) {
             await settle();
           },
           fail: async (error) => {
+            // A loader may reject with any value, and the reader tells it by its text.
+            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
             reject(error);
             await settle();
           },

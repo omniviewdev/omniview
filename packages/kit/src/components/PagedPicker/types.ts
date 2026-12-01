@@ -1,3 +1,4 @@
+import type { DataAttributes } from '../../shared/dataAttributes';
 import type { StatusRole } from '../Status';
 
 /** A way rows differ that a search can be narrowed by (a group, a zone): `key` is the key of the rows' `values`, `label` is what a person calls it. */
@@ -130,3 +131,36 @@ export type PagedPickerRaise = {
   readonly label: string;
   readonly value: number;
 };
+
+export type PagedPickerProps = {
+  /** What is chosen from: the accessible name of the dialog, its list and its search field. */
+  readonly label: string;
+  /** What the button that opens the picker says ("20 of 340 items"). */
+  readonly trigger: string;
+  /** What is chosen now. The picker edits a draft of it while it is open and reports the draft when it is applied; the next opening starts from the selection the caller has then. */
+  readonly selection: PagedPickerSelection;
+  /**
+   * The draft, applied: on Apply, and when the picker is closed by a press or the focus outside it, or by its button. Escape and Cancel report nothing. A draft that is what the selection was, with the limit it
+   * had, is not reported.
+   */
+  readonly onApply: (result: PagedPickerResult) => void;
+  /** Asks for one page of rows. The catalog is never held here: every query, and every page of it, is a call. The signal is aborted when the answer is no longer wanted. */
+  readonly loadPage: (request: PagedPickerRequest, signal: AbortSignal) => Promise<PagedPickerPage>;
+  /** Pages through all the values of a dimension, for a dimension that has more values than the twenty that come with the rows. Without it such a dimension offers no more. */
+  readonly loadFacetValues?: ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>) | undefined;
+  /** The dimensions the search can be narrowed by, in order: a button each. A row says its values of them under its label. */
+  readonly dimensions?: readonly PagedPickerDimension[] | undefined;
+  /** The states a row can be in. A state filter is offered when there are any. */
+  readonly states?: readonly PagedPickerState[] | undefined;
+  /** A number that changes when the catalog does. While the picker is open it reads again the rows in view (from the page that holds the first of them), and not while the pointer is over the list. */
+  readonly revision?: number | undefined;
+  /** What the footer says of the choice ("312 selected, 20 stream (limit 20)"). It is the caller's: it says what the caller knows, which is not the draft (see `onDraftChange`). */
+  readonly footer?: string | undefined;
+  /** A number the choice is held to, with a field that changes it. */
+  readonly limit?: PagedPickerLimit | undefined;
+  /** An action that fills the limit field with a higher number. */
+  readonly raiseLimit?: PagedPickerRaise | undefined;
+  /** The draft changed (a row ticked, a rule added, the limit committed), so that the caller can say in the footer what Apply would do. */
+  readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+} & DataAttributes;

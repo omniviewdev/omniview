@@ -1,0 +1,159 @@
+import { useRef, useState, type KeyboardEvent, type RefObject, type UIEvent } from 'react';
+import { windowOf, type RowWindow } from '../../log/window';
+import { heightOf, useMeasure } from '../DataTable/useMeasure';
+
+/** Rows mounted beyond the rows in view on each side, and the step the window moves in (the log list's own values, `log/logViewModel.ts`): React draws a new window once per step, not once per row. */
+const OVERSCAN = 8;
+const STEP = 4;
+/** The height of the list until it has been measured: more than the list ever shows, so that no row that may be in view is left out. */
+const VIEWPORT_FALLBACK = 320;
+
+const clientHeightOf = (element: Element): number => element.clientHeight;
+
+type ListboxOptions = {
+  /** The keys of the rows that can be chosen, in order: the list's rows, not the row after them that says it is loading. */
+  readonly keys: readonly string[];
+  /** Rows after the chosen ones that say something (it is loading, it failed, there is more than it shows): 0 or 1. */
+  readonly extra: number;
+  /** What a row is, in px, until the stylesheet's is read from the probe. */
+  readonly rowFallback: number;
+  /** The reader chose the row at this place with a key. */
+  readonly onToggle: (index: number) => void;
+};
+
+export type Listbox = {
+  /** The rows to mount: from `start` up to, and not including, `end`, of `keys.length + extra` rows. */
+  readonly window: RowWindow;
+  readonly rowHeight: number;
+  /** The place of the active row among the keys; -1 for a list with no row. */
+  readonly active: number;
+  /** The active row is the one that was moved to, and the first until one is. */
+  readonly setActive: (index: number) => void;
+  readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** Back to the top, with the first row active: a new query. */
+  readonly reset: () => void;
+  /** The first row in view, and how far into it the list is scrolled. */
+  readonly look: () => { readonly first: number; readonly offset: number };
+  /** Scrolls so that the row at `index` is `offset` px above the top of the list. */
+  readonly keep: (index: number, offset: number) => void;
+};
+
+/**
+ * The arithmetic list of a picker, over two elements the caller draws and holds the refs of: `list`, the element that scrolls and holds the focus, and `probe`, a box as tall as a row, from the stylesheet. The refs are
+ * the caller's, so that what the hook gives back is plain values that a render may read. The list's rows: which of the rows are mounted (every row is one height, so the window is arithmetic and does not depend on how many there are: `log/window.ts`), which row is active, and the keys of a
+ * listbox with an active descendant. The focus stays on the list and the active row is what the focus is on. The active row is named by its key and not by its place, so a list that is read again keeps it.
+ */
+export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: RefObject<HTMLDivElement | null>, { keys, extra, rowFallback, onToggle }: ListboxOptions): Listbox {
+  const rowHeight = useMeasure(probeRef, heightOf, rowFallback);
+  const viewport = useMeasure(listRef, clientHeightOf, VIEWPORT_FALLBACK);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [activeKey, setActiveKey] = useState<string>();
+  /** Where the list really is: the state only changes when the window does. */
+  const top = useRef(0);
+
+  const count = keys.length + extra;
+  const found = activeKey === undefined ? -1 : keys.indexOf(activeKey);
+  const active = keys.length === 0 ? -1 : Math.max(0, found);
+  const range = windowOf({ count, rowHeight, viewport, scrollTop, overscan: OVERSCAN, step: STEP });
+
+  const scrollTo = (next: number) => {
+    top.current = next;
+    setScrollTop(next);
+    if (listRef.current !== null) {
+      listRef.current.scrollTop = next;
+    }
+  };
+
+  const moveTo = (index: number) => {
+    const to = Math.max(0, Math.min(keys.length - 1, index));
+    const key = keys[to];
+    if (key === undefined) {
+      return;
+    }
+
+    setActiveKey(key);
+    // The row is brought into view, by the least that does it.
+    const above = to * rowHeight;
+    const below = above + rowHeight;
+    if (above < top.current) {
+      scrollTo(above);
+    } else if (below > top.current + viewport) {
+      scrollTo(below - viewport);
+    }
+  };
+
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const next = event.currentTarget.scrollTop;
+    top.current = next;
+    const moved = windowOf({ count, rowHeight, viewport, scrollTop: next, overscan: OVERSCAN, step: STEP });
+    if (moved.start !== range.start || moved.end !== range.end) {
+      setScrollTop(next);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The keys of a button inside the list are the button's, and a chord, a composition and a key with Shift are not the list's.
+    if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+
+    const screenful = Math.max(1, Math.floor(viewport / rowHeight) - 1);
+    switch (event.key) {
+      case 'ArrowDown':
+        moveTo(active + 1);
+        break;
+      case 'ArrowUp':
+        moveTo(active - 1);
+        break;
+      case 'PageDown':
+        moveTo(active + screenful);
+        break;
+      case 'PageUp':
+        moveTo(active - screenful);
+        break;
+      case 'Home':
+        moveTo(0);
+        break;
+      case 'End':
+        moveTo(keys.length - 1);
+        break;
+      case ' ':
+      case 'Enter':
+        if (!event.repeat && active >= 0) {
+          onToggle(active);
+        }
+
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+  };
+
+  return {
+    window: range,
+    rowHeight,
+    active,
+    setActive: (index) => {
+      const key = keys[index];
+      if (key !== undefined) {
+        setActiveKey(key);
+      }
+    },
+    onScroll,
+    onKeyDown,
+    reset: () => {
+      setActiveKey(undefined);
+      scrollTo(0);
+    },
+    look: () => {
+      const first = Math.floor(top.current / rowHeight);
+      return { first, offset: top.current - first * rowHeight };
+    },
+    keep: (index, offset) => {
+      scrollTo(Math.max(0, index * rowHeight + offset));
+    },
+  };
+}
