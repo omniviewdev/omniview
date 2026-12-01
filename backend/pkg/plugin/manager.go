@@ -310,13 +310,20 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string) {
 }
 
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {
+	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made (watchCredential):
+	// the report of its crash that comes from outside, as the controller's does, is the same crash, which is told once. This
+	// is asked before anything else, the span of the crash included, so that a report that is dropped has changed nothing of
+	// the plugin. For a plugin that has a bind it is also its retirement, which then comes before the stops of the binds
+	// below, any of which may wait for a process that does not answer.
+	if pm.retireCredential(pluginID) && expected == nil {
+		return
+	}
 	crashSpan, endCrash := pm.lifecycleScope("plugin.Crash", pluginID)
 	var crashErr error
 	defer func() { endCrash(crashErr) }()
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
-	pm.retireCredential(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
