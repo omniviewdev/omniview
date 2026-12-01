@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ScopeSelectionV1 } from '../../contract/v1';
-import { createScopeSelection, MAX_VALUE_LENGTH, MAX_VALUES } from './selection';
+import { restoreScopes } from './persist';
+import { createScopeSelection, MAX_CHOICES, MAX_VALUE_LENGTH, MAX_VALUES } from './selection';
 import { tiers, zones } from './testing';
 
 // The choice of each connection (SC1): one entry for each dimension a plugin declares, every value until something is chosen, and the same object for the same choice.
@@ -60,6 +61,37 @@ describe('the choice of a connection', () => {
     expect(listener).not.toHaveBeenCalled();
     const [entry] = held;
     expect(entry?.match === 'oneOf' && entry.values).toHaveLength(MAX_VALUES);
+  });
+
+  // What is saved is what is read back: a window reads at most `MAX_CHOICES` choices (`restoreScopes`) and takes the first of them in the order they are saved in, so a choice that is held and saved beyond that would be lost, and it need not be the one that was
+  // made last. A choice for another dimension of another connection is refused at the cap, as a choice of too many values is: the ones held stay, and nobody is told.
+  it('holds 512 choices, and refuses a new one beyond, so that every choice held is read back: one it holds can still be changed and taken away', () => {
+    const store = createScopeSelection();
+    const connection = (index: number): string => `k${String(index).padStart(4, '0')}`;
+    for (let index = 0; index < MAX_CHOICES; index += 1) {
+      store.set('acme', connection(index), zones, ['north']);
+    }
+
+    const listener = vi.fn();
+    store.subscribe(listener);
+    // It sorts before every other, so a save that kept the first 512 would lose one that was held.
+    store.set('acme', 'a-one-too-many', zones, ['north']);
+
+    expect(store.get('acme', 'a-one-too-many', [zones])).toEqual([any('zone')]);
+    expect(listener).not.toHaveBeenCalled();
+    const saved = store.serialise();
+    expect(saved.choices).toHaveLength(MAX_CHOICES);
+    const read = restoreScopes(JSON.stringify(saved));
+    expect(read.problems).toEqual([]);
+    expect(read.choices.map(({ connection: name }) => name)).toEqual(saved.choices.map(({ connection: name }) => name));
+
+    store.set('acme', connection(0), zones, ['south']);
+    expect(store.get('acme', connection(0), [zones])).toEqual([oneOf('zone', 'south')]);
+    store.set('acme', connection(1), zones, []);
+    expect(store.get('acme', connection(1), [zones])).toEqual([any('zone')]);
+    store.set('acme', 'a-one-too-many', zones, ['north']);
+    expect(store.get('acme', 'a-one-too-many', [zones])).toEqual([oneOf('zone', 'north')]);
+    expect(store.serialise().choices).toHaveLength(MAX_CHOICES);
   });
 
   it('drops a value of more than 253 characters and keeps the rest', () => {
