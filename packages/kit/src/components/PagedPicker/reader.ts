@@ -31,6 +31,8 @@ export type ReaderSnapshot<T, M> = {
   readonly meta: M | undefined;
   /** How many queries have had their first page. A reader of it speaks once for each. */
   readonly settled: number;
+  /** How many re-reads (`refresh`) were applied. The rows that follow a change of it are the answer of one, not a page that came on its own. */
+  readonly refreshed: number;
 };
 
 export type ReaderOptions<T, Q, M> = {
@@ -65,6 +67,7 @@ export class PagedReader<T, Q, M> {
   private failedAt: 'first' | 'more' | undefined;
   private paging = false;
   private settled = 0;
+  private refreshed = 0;
   private version = 0;
   private controller: AbortController | undefined;
   private snapshot: ReaderSnapshot<T, M>;
@@ -187,6 +190,7 @@ export class PagedReader<T, Q, M> {
       this.starts = [...this.starts.slice(0, page), start];
       this.next = result.page.next;
       this.meta = result.page.meta ?? this.meta;
+      this.refreshed += 1;
       this.commit();
     });
   }
@@ -258,6 +262,7 @@ export class PagedReader<T, Q, M> {
       capped: this.phase === 'ready' && this.next !== undefined && full,
       meta: this.meta,
       settled: this.settled,
+      refreshed: this.refreshed,
     };
   }
 
