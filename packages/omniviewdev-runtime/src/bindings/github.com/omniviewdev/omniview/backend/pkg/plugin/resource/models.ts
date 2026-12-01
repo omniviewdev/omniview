@@ -219,6 +219,13 @@ export class ConnectionState {
     "connection": types$0.Connection;
 
     /**
+     * SourceName is the name the connection's source gave it, present only while a person's name is shown in Connection.Name's place (LH8): a
+     * window's name field offers it where it is empty, and offers to give it back. It is a window's alone: the other answers, the events
+     * and the MCP relay say the person's name and never this one.
+     */
+    "sourceName"?: string;
+
+    /**
      * Registered native-client state, not network health. UNKNOWN is not stopped.
      * A connection whose last start failed reads FAILED here, whatever else the provider reports
      * for it, unless the provider reports it CONNECTED.
@@ -291,21 +298,21 @@ export class ConnectionState {
      */
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType1;
-        const $$createField3_0 = $$createType9;
-        const $$createField4_0 = $$createType11;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType9;
+        const $$createField5_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField2_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField3_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField3_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField4_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField5_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }

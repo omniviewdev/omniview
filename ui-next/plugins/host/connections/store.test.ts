@@ -1014,6 +1014,31 @@ describe('labels', () => {
   });
 });
 
+describe('source names', () => {
+  it('carries the name the source gave a connection a person named, cut as every name is, and none for one nobody named: the connection is the same object while the host says the same and another when it stops saying it', async () => {
+    const world = build();
+    const named = (sourceName?: string): StateRecord => ({ connection: { id: 'main', name: 'North prod' }, readiness: 'CONNECTED', ...(sourceName === undefined ? {} : { sourceName }) });
+    const others = [record('plain', 'Plain'), { connection: { id: 'blank', name: 'Blank' }, sourceName: ' \n ', readiness: 'CONNECTED' }, { connection: { id: 'huge', name: 'Huge' }, sourceName: 'n'.repeat(1_000_000), readiness: 'CONNECTED' }];
+    await loadedWith(world, { acme: [named('  kind-dev '), ...others] });
+    const first = connection(world, 'acme', 'main');
+
+    expect(first?.sourceName).toBe('kind-dev');
+    expect(connection(world, 'acme', 'plain')?.sourceName).toBeUndefined();
+    expect(connection(world, 'acme', 'blank')?.sourceName).toBeUndefined();
+    expect(connection(world, 'acme', 'huge')?.sourceName).toBe(`${'n'.repeat(NAME_MAX - 1)}…`);
+
+    await loadedWith(world, { acme: [named('kind-dev'), ...others] });
+    expect(connection(world, 'acme', 'main')).toBe(first);
+
+    await loadedWith(world, { acme: [named('kind-dev-2'), ...others] });
+    expect(connection(world, 'acme', 'main')?.sourceName).toBe('kind-dev-2');
+
+    await loadedWith(world, { acme: [named(), ...others] });
+    expect(connection(world, 'acme', 'main')?.sourceName).toBeUndefined();
+    expect(connection(world, 'acme', 'main')?.name).toBe('North prod');
+  });
+});
+
 /** What a hold lets go of: the test takes it for granted that the connection was held. */
 const releaseOf = async (held: Hold): Promise<void> => {
   if (!held.ok) {

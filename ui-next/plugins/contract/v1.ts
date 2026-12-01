@@ -227,6 +227,9 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // (data, labels, description) goes on following the source, and a started client stays started. An empty `name` gives the source's own name back. A refusal answers the host's own sentence ("A connection name is 120 characters at most.", "<plugin> is restarting; try again in a moment."), which the page shows as it is: it changes nothing and tells no window.
 // The answer comes once the window's list was read again, as long as that read takes; a read that fails leaves the view as it was and the answer is still ok. The host draws no dialog: the plugin draws its own field.
 //
+// The source's name (LH8) is minor, on the terms of the rename verb: `ConnectionV1` gains ONE NEW optional member, `sourceName`, the name the connection's source gave it, present only while a person's own name is `name`. (1) Nothing that exists is removed, renamed or given another meaning: `name` is still what a person reads. (2) Every bundle written before it is admitted and drawn as before.
+// (3) Rule (3) cannot be kept by the letter, as for `rename`: a host that predates it leaves `sourceName` absent, which a name field tests for. It is absent for a connection nobody named and once the name is given back (`rename(key, '')`), is cut as a name is (200 characters) and follows the source. The host tells it to the page of the connection's own plugin and to no other, and to no contributor, the MCP relay, the console or a log.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -389,6 +392,8 @@ export type ConnectionV1 = {
   readonly key: string;
   /** What a person reads. Never empty and never the key. */
   readonly name: string;
+  /** The name the connection's source gave it (LH8), present only while a person's own name (`rename`) is `name`: a name field offers it where it is empty and offers to give it back only when it is here. Absent for a connection nobody named, and once the name is given back. */
+  readonly sourceName?: string | undefined;
   /** The plugin's secondary text for it (the SDK connection's description: a region, a provider), one line as the host makes it: white space collapsed, at most 200 characters. Absent when the plugin gives none. */
   readonly description?: string | undefined;
   /** The labels the plugin's backend put on the connection (the SDK connection's `labels`), as it gave them: the ones whose value is text, in the order the host lists them, and `{}` when there are none. The same object while they do not change, so a page that reads them is not drawn again. The host reads none of them. */
