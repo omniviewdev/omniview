@@ -12,7 +12,7 @@ export const ALL_OPTION = '';
 /** What a chosen value says that the list, once read, does not hold. */
 export const NOT_FOUND = 'Not found. It may be gone.';
 
-/** What an option says of its state: one word for each, so that two states are never told apart by a glyph alone. */
+/** What an option says of its state: one word for each, so that two states are never told apart by a glyph alone. A value that is chosen says `CHOSEN` whether the list holds it or not; `MISSING` is a chosen value that the read list does not hold. */
 const LISTED: ShellPickerState = { role: 'info', word: 'Available' };
 const CHOSEN: ShellPickerState = { role: 'info', word: 'Chosen' };
 const MISSING: ShellPickerState = { role: 'attention', word: 'Not found' };
@@ -56,8 +56,9 @@ export function pickerOf({ dimension, values, selection, onChange, onOpen }: Sco
   const one = dimension.select === 'one';
   const listed = new Set(values.values);
   const found = values.status === 'ready';
+  const picked = new Set(chosen);
   const options: ShellPickerOption[] = [
-    ...values.values.map((value): ShellPickerOption => ({ id: value, label: value, state: LISTED })),
+    ...values.values.map((value): ShellPickerOption => ({ id: value, label: value, state: picked.has(value) ? CHOSEN : LISTED })),
     ...chosen.filter((value) => !listed.has(value)).map((value): ShellPickerOption => (found ? { id: value, label: value, state: MISSING, reason: NOT_FOUND } : { id: value, label: value, state: CHOSEN })),
   ].sort((a, b) => compareValues(a.label, b.label));
 

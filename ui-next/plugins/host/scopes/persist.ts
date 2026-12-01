@@ -16,7 +16,12 @@ export type ScopesStorage = {
   readonly write: (text: string) => Promise<void>;
 };
 
+/** Why saved text cannot be used at all: it is not a document (`unreadable`), or a newer build wrote it (`foreign-version`). */
+export type Unusable = 'unreadable' | 'foreign-version';
+
 export type RestoredScopes = {
+  /** Set when the text could not be used. A window then starts with every value and must not write over it: it is what a newer build, or a person, left. Absent for nothing saved and for a document that was read, damaged choices dropped or not. */
+  readonly reason?: Unusable | undefined;
   /** The choices that could be used, each of a different dimension of a connection; at most `MAX_CHOICES`. */
   readonly choices: readonly SavedChoice[];
   /** What was dropped or fixed, one sentence for each; empty when nothing was wrong. */
@@ -37,17 +42,17 @@ export function restoreScopes(text: string | undefined): RestoredScopes {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    return { choices: [], problems: [`the text is not JSON (${error instanceof Error ? error.message : String(error)})`] };
+    return { choices: [], reason: 'unreadable', problems: [`the text is not JSON (${error instanceof Error ? error.message : String(error)})`] };
   }
 
   const migrated = migrate(parsed, { current: SCOPES_VERSION, steps: {} });
   if (!migrated.ok) {
-    return migrated.reason === 'missing' ? { choices: [], problems: [] } : { choices: [], problems: [migrated.detail] };
+    return migrated.reason === 'missing' ? { choices: [], problems: [] } : { choices: [], reason: migrated.reason, problems: [migrated.detail] };
   }
 
   const entries: unknown = migrated.value.choices;
   if (!Array.isArray(entries)) {
-    return { choices: [], problems: ['the list of choices is not a list'] };
+    return { choices: [], reason: 'unreadable', problems: ['the list of choices is not a list'] };
   }
 
   const problems: string[] = [];
@@ -112,7 +117,12 @@ export async function loadScopes(storage: ScopesStorage, { log = defaultLog }: L
     return { store: createScopeSelection(), attach: () => () => undefined };
   }
 
-  const { choices, problems } = restoreScopes(text);
+  const { choices, problems, reason } = restoreScopes(text);
+  if (reason !== undefined) {
+    log(`The saved scope choices could not be used (${problems.join('; ')}), so this window starts with every value and does not save any: a write would replace them.`, problems);
+    return { store: createScopeSelection(), attach: () => () => undefined };
+  }
+
   if (problems.length > 0) {
     log(`The saved scope choices were repaired or dropped: ${problems.join('; ')}.`, problems);
   }

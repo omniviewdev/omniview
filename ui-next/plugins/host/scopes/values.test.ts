@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MAX_VALUE_LENGTH } from './selection';
 import { createScopeValues, type ScopeValuesReader } from './values';
 import { deferred, type Deferred } from './testing';
 
@@ -258,5 +259,100 @@ describe('the values of a dimension', () => {
     expect(calls.every((call) => call.signal.aborted)).toBe(true);
     expect(state(store, 'k1').status).toBe('idle');
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('are ready with no value when the backend answers nothing, as a list with no entry arrives', async () => {
+    const { read, calls } = reader();
+    const store = createScopeValues(read);
+    const done = ask(store);
+
+    calls[0]?.answer.resolve(null as unknown as readonly string[]);
+    await done;
+
+    expect(state(store)).toEqual({ status: 'ready', values: [] });
+  });
+
+  it('leave out a value of more than 253 characters', async () => {
+    const { read, calls } = reader();
+    const store = createScopeValues(read);
+    const done = ask(store);
+
+    calls[0]?.answer.resolve(['north', 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)]);
+    await done;
+
+    expect(state(store).values).toEqual(['north', 'y'.repeat(MAX_VALUE_LENGTH)]);
+  });
+
+  it('hand out lists that nobody can change', async () => {
+    const { read, calls } = reader();
+    const store = createScopeValues(read);
+    expect(Object.isFrozen(state(store).values)).toBe(true);
+    const done = ask(store);
+
+    calls[0]?.answer.resolve(['north']);
+    await done;
+
+    expect(Object.isFrozen(state(store).values)).toBe(true);
+  });
+
+  describe('forgetting a connection', () => {
+    it('drops its lists and ends its reads, and tells the listeners', async () => {
+      const { read, calls } = reader();
+      const store = createScopeValues(read);
+      const listed = ask(store, 'k1');
+      calls[0]?.answer.resolve(['north']);
+      await listed;
+      const running = ask(store, 'k1');
+      void store.refresh('acme', 'k1', 'tier');
+      const listener = vi.fn();
+      store.subscribe(listener);
+
+      store.forget('acme', 'k1');
+
+      expect(state(store, 'k1')).toEqual({ status: 'idle', values: [] });
+      expect(store.get('acme', 'k1', 'tier')).toEqual({ status: 'idle', values: [] });
+      expect(calls[1]?.signal.aborted).toBe(true);
+      expect(calls[2]?.signal.aborted).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+      calls[1]?.answer.resolve(['late']);
+      await running;
+      expect(state(store, 'k1')).toEqual({ status: 'idle', values: [] });
+    });
+
+    it('leaves the other connections and plugins as they are, and tells nobody of one it never knew', async () => {
+      const { read, calls } = reader();
+      const store = createScopeValues(read);
+      const other = ask(store, 'k2');
+      const plugin = store.refresh('other', 'k1', 'zone');
+      calls[0]?.answer.resolve(['south']);
+      await other;
+      const listener = vi.fn();
+      store.subscribe(listener);
+
+      store.forget('acme', 'nothing');
+      store.forget('acme', 'k1');
+
+      expect(listener).not.toHaveBeenCalled();
+      expect(state(store, 'k2')).toEqual({ status: 'ready', values: ['south'] });
+      expect(store.get('other', 'k1', 'zone').status).toBe('loading');
+      calls[1]?.answer.resolve([]);
+      await plugin;
+    });
+
+    it('reads again from nothing when it is asked for after', async () => {
+      const { read, calls } = reader();
+      const store = createScopeValues(read);
+      const first = ask(store);
+      calls[0]?.answer.resolve(['north']);
+      await first;
+
+      store.forget('acme', 'k1');
+      const again = ask(store);
+
+      expect(state(store)).toEqual({ status: 'loading', values: [] });
+      calls[1]?.answer.resolve(['south']);
+      await again;
+      expect(state(store)).toEqual({ status: 'ready', values: ['south'] });
+    });
   });
 });
