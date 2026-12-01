@@ -337,6 +337,7 @@ describe('the replay of a source that joins after the log began', () => {
     release(stage, 0);
     stage.ingest(replay(2, 1200, 'again'), 2, 500, false, true);
     expect(stage.collecting).toEqual([]);
-    expect(release(stage, 500 + HOLD_MS)).toEqual(['again']);
+    // a1 was not due before: it goes now, ahead of the burst by its clock, and the burst is no block.
+    expect(release(stage, 500 + HOLD_MS)).toEqual(['a1', 'again']);
   });
 });
