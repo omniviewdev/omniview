@@ -1,0 +1,342 @@
+// The ordering stage of a log that follows several sources (LOGS-MS 4.2): per-source queues, a k-way merge by the lines' own clocks, released a short hold after they were read. The stage is the model's, and
+// these tests drive it alone: the clock is a number they pass, so every assertion is about which lines go when, never about time passing.
+import { describe, expect, it } from 'vitest';
+import { HELD_CAP, HOLD_MS, OrderStage, REPLAY_BLOCK_MS, SKEW_MS, type StageSink } from './orderStage';
+import type { LogFeedLine } from './types';
+
+const BASE = Date.UTC(2024, 0, 15, 10, 30, 0);
+let sequence = 0;
+
+/** A line of `slot`'s source, written `ms` after the base instant ('' for a line with no time). */
+function line(slot: number, ms: number | undefined, text = `${String(slot)}@${String(ms)}`, extra: Partial<LogFeedLine> = {}): LogFeedLine {
+  sequence += 1;
+  return { seq: sequence, source: `s${String(slot)}`, timestamp: ms === undefined ? '' : new Date(BASE + ms).toISOString(), text, level: undefined, ...extra };
+}
+
+class Collector implements StageSink {
+  readonly out: string[] = [];
+  line = (given: LogFeedLine): void => {
+    this.out.push(given.text);
+  };
+
+  joined = (slot: number, lines: number): void => {
+    this.out.push(`[s${String(slot)} joined, ${String(lines)}]`);
+  };
+}
+
+/** Releases what is due at `now`, as the model's frame does: until the stage has nothing more to give. */
+function release(stage: OrderStage, now: number, limit = 10_000): string[] {
+  const sink = new Collector();
+  while (stage.release(now, sink, limit)) {
+    // The limit stopped the pass: ask again, as the next frame does.
+  }
+
+  return sink.out;
+}
+
+describe('the hold', () => {
+  it('holds a line for 150 ms after the frame that read it, and not a moment more', () => {
+    expect(HOLD_MS).toBe(150);
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100), 1, 1000, false, false);
+    expect(stage.held).toBe(1);
+    expect(release(stage, 1000 + HOLD_MS - 1)).toEqual([]);
+    expect(stage.held).toBe(1);
+    expect(release(stage, 1000 + HOLD_MS)).toEqual(['1@100']);
+    expect(stage.held).toBe(0);
+  });
+
+  it('says when the next line is due, and nothing when none is held', () => {
+    const stage = new OrderStage();
+    expect(stage.wake()).toBeUndefined();
+    stage.ingest(line(1, 100), 1, 1000, false, false);
+    stage.ingest(line(2, 120), 2, 1040, false, false);
+    expect(stage.wake()).toBe(1000 + HOLD_MS);
+    release(stage, 1000 + HOLD_MS);
+    expect(stage.wake()).toBe(1040 + HOLD_MS);
+    release(stage, 1040 + HOLD_MS);
+    expect(stage.wake()).toBeUndefined();
+  });
+
+  it('is skipped for lines read while the feed still holds more: they are due at once', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100), 1, 1000, true, false);
+    stage.ingest(line(2, 90), 2, 1000, true, false);
+    expect(release(stage, 1000)).toEqual(['2@90', '1@100']);
+  });
+});
+
+describe('the order of the lines', () => {
+  it('puts lines that arrive within the hold in the order of their clocks, a line that is not due yet before one that is when its clock is earlier', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 200), 1, 0, false, false);
+    // Read 100 ms later, so it is not due when the first is: its clock is earlier, and it goes first.
+    stage.ingest(line(2, 100), 2, 100, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['2@100', '1@200']);
+  });
+
+  it('never reorders the lines of a source: a line older than the one before it takes that line\'s place in the order', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100, 'first'), 1, 0, false, false);
+    stage.ingest(line(1, 50, 'older'), 1, 0, false, false);
+    stage.ingest(line(2, 75, 'other'), 2, 0, false, false);
+    stage.ingest(line(1, 200, 'last'), 1, 0, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['other', 'first', 'older', 'last']);
+  });
+
+  it('keeps a line that has no time next to the line before it in its source, and takes the key of the line read before it when it is the first of its source', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100, 'a1'), 1, 0, false, false);
+    stage.ingest(line(1, undefined, 'a2 unstamped'), 1, 0, false, false);
+    stage.ingest(line(2, 150, 'b1'), 2, 0, false, false);
+    stage.ingest(line(3, undefined, 'c1 unstamped, first of its source'), 3, 0, false, false);
+    stage.ingest(line(1, 200, 'a3'), 1, 0, false, false);
+    // c1 took the key of b1, the line read before it (150): it goes with it, after a2 (100) and before a3 (200).
+    expect(release(stage, HOLD_MS)).toEqual(['a1', 'a2 unstamped', 'b1', 'c1 unstamped, first of its source', 'a3']);
+  });
+
+  it('breaks a tie by the source of the line released last, then by arrival', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100, 'a1'), 1, 0, false, false);
+    stage.ingest(line(2, 100, 'b1'), 2, 0, false, false);
+    stage.ingest(line(1, 100, 'a2'), 1, 0, false, false);
+    stage.ingest(line(2, 100, 'b2'), 2, 0, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['a1', 'a2', 'b1', 'b2']);
+  });
+
+  it('merges any number of sources into one sequence in the order of the clocks', () => {
+    const stage = new OrderStage();
+    const clocks = [
+      [10, 40, 70, 100],
+      [20, 30, 90],
+      [5, 60, 65, 95, 110],
+      [50],
+    ];
+    clocks.forEach((list, index) => {
+      list.forEach((ms) => {
+        stage.ingest(line(index + 1, ms, String(ms)), index + 1, 0, false, false);
+      });
+    });
+    expect(release(stage, HOLD_MS).map(Number)).toEqual([5, 10, 20, 30, 40, 50, 60, 65, 70, 90, 95, 100, 110]);
+  });
+
+  it('appends a line that comes too late for its place: it is released after the lines that went before it, in its own time', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'on time'), 1, 0, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['on time']);
+    stage.ingest(line(2, 500, 'late'), 2, 160, false, false);
+    expect(release(stage, 160 + HOLD_MS - 1)).toEqual([]);
+    expect(release(stage, 160 + HOLD_MS)).toEqual(['late']);
+  });
+
+  it('releases a late line at once when a line that is due has a clock after it', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'due'), 1, 0, false, false);
+    stage.ingest(line(2, 900, 'late, read a moment ago'), 2, 100, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['late, read a moment ago', 'due']);
+  });
+
+  it('holds a line whose clock is after every line that is due until it is due itself', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 100, 'early'), 1, 0, false, false);
+    stage.ingest(line(2, 300, 'later'), 2, 100, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['early']);
+    expect(release(stage, 100 + HOLD_MS)).toEqual(['later']);
+  });
+});
+
+describe('a source whose clock is not the others\'', () => {
+  it('does not set the bound when it runs more than 150 ms ahead of the median: the lines of the others are released in order, and its own wait for them', () => {
+    expect(SKEW_MS).toBe(150);
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'x1'), 1, 0, false, false);
+    stage.ingest(line(2, 1010, 'y1'), 2, 0, false, false);
+    stage.ingest(line(3, 6000, 'z1, five seconds ahead'), 3, 0, false, false);
+    stage.ingest(line(1, 1100, 'x2'), 1, 100, false, false);
+    stage.ingest(line(2, 1120, 'y2'), 2, 100, false, false);
+    // x1 and y1 are due; z1 is too, and its clock would release x2 and y2 before they are due and before a line between them can come.
+    expect(release(stage, HOLD_MS)).toEqual(['x1', 'y1']);
+    expect(stage.held).toBe(3);
+    // x2 and y2 are due now, and the others hold nothing more once they go: z1 is the median of what is left and is released.
+    expect(release(stage, 100 + HOLD_MS)).toEqual(['x2', 'y2', 'z1, five seconds ahead']);
+  });
+
+  it('keeps the lines of the others in order while the ahead source goes on writing', () => {
+    const stage = new OrderStage();
+    const out: string[] = [];
+    for (let step = 0; step < 6; step += 1) {
+      const at = step * 100;
+      stage.ingest(line(1, at + 10, `x${String(step)}`), 1, at, false, false);
+      stage.ingest(line(2, at + 20, `y${String(step)}`), 2, at, false, false);
+      stage.ingest(line(3, at + 5000, `z${String(step)}`), 3, at, false, false);
+      out.push(...release(stage, at));
+    }
+
+    out.push(...release(stage, 5 * 100 + HOLD_MS));
+    const others = out.filter((text) => !text.startsWith('z'));
+    expect(others).toEqual(['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'x4', 'y4', 'x5', 'y5']);
+    expect(out.indexOf('z0')).toBeGreaterThan(-1);
+  });
+
+  it('does not hold a lagging source back or hurry the others: its lines carry clocks before the bound and are appended as they come', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 5000, 'x1'), 1, 0, false, false);
+    stage.ingest(line(2, 5010, 'y1'), 2, 0, false, false);
+    stage.ingest(line(3, 3000, 'w1, two seconds behind'), 3, 0, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['w1, two seconds behind', 'x1', 'y1']);
+    stage.ingest(line(1, 5100, 'x2'), 1, 200, false, false);
+    stage.ingest(line(3, 3100, 'w2'), 3, 210, false, false);
+    expect(release(stage, 200 + HOLD_MS)).toEqual(['w2', 'x2']);
+  });
+});
+
+describe('the cap', () => {
+  it('holds 8,000 lines at most and releases the oldest by clock past it', () => {
+    expect(HELD_CAP).toBe(8000);
+    const stage = new OrderStage({ cap: 3 });
+    // Nothing is due, and the clocks of the second source are all after the first source's.
+    for (const ms of [100, 200, 300]) {
+      stage.ingest(line(1, ms), 1, 0, false, false);
+    }
+
+    stage.ingest(line(2, 150), 2, 0, false, false);
+    stage.ingest(line(2, 250), 2, 0, false, false);
+    expect(release(stage, 0)).toEqual(['1@100', '2@150']);
+    expect(stage.held).toBe(3);
+  });
+});
+
+describe('the whole of what is held', () => {
+  it('goes at once, in the order of the clocks, when it is flushed (a pause, the end of the feed)', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 300), 1, 0, false, false);
+    stage.ingest(line(2, 100), 2, 0, false, false);
+    stage.ingest(line(1, 400), 1, 0, false, false);
+    stage.flush();
+    expect(release(stage, 0)).toEqual(['2@100', '1@300', '1@400']);
+    expect(stage.held).toBe(0);
+    // And the flush is over: a line read after it is held as any other.
+    stage.ingest(line(2, 500), 2, 10, false, false);
+    expect(release(stage, 10)).toEqual([]);
+  });
+
+  it('is forgotten by discard, and the clocks go on from where they were', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 300), 1, 0, false, false);
+    stage.ingest(line(2, 100), 2, 0, false, false);
+    stage.discard();
+    expect(stage.held).toBe(0);
+    expect(stage.wake()).toBeUndefined();
+    expect(release(stage, 10_000)).toEqual([]);
+    stage.ingest(line(1, 10, 'older than before the discard'), 1, 20_000, false, false);
+    expect(release(stage, 20_000 + HOLD_MS)).toEqual(['older than before the discard']);
+  });
+
+  it('is kept back while the stage holds for the first screen, and goes in the order of the clocks when it stops', () => {
+    const stage = new OrderStage();
+    stage.hold(true);
+    stage.ingest(line(1, 300), 1, 0, false, false);
+    stage.ingest(line(2, 100), 2, 0, false, false);
+    expect(release(stage, 100_000)).toEqual([]);
+    expect(stage.wake()).toBeUndefined();
+    stage.hold(false);
+    stage.flush();
+    expect(release(stage, 100_000)).toEqual(['2@100', '1@300']);
+  });
+
+  it('is released in slices when it is asked to, and says when more is left', () => {
+    const stage = new OrderStage();
+    for (let ms = 0; ms < 5; ms += 1) {
+      stage.ingest(line(1, ms), 1, 0, false, false);
+    }
+
+    const sink = new Collector();
+    expect(stage.release(HOLD_MS, sink, 2)).toBe(true);
+    expect(sink.out).toEqual(['1@0', '1@1']);
+    expect(stage.release(HOLD_MS, sink, 2)).toBe(true);
+    expect(stage.release(HOLD_MS, sink, 2)).toBe(false);
+    expect(sink.out).toEqual(['1@0', '1@1', '1@2', '1@3', '1@4']);
+  });
+});
+
+describe('the replay of a source that joins after the log began', () => {
+  /** A source that came after lines were shown (`late`), and whose lines say they are its replay. */
+  const replay = (slot: number, ms: number, text: string) => line(slot, ms, text, { replay: true });
+
+  it('is held back from the merge while it comes, and goes as one block after a marker when the source says it is over', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(replay(2, 100, 'r1'), 2, 0, false, true);
+    stage.ingest(replay(2, 200, 'r2'), 2, 0, false, true);
+    expect(stage.collecting).toEqual([2]);
+    expect(release(stage, HOLD_MS)).toEqual(['a1']);
+    stage.ingest(line(1, 1100, 'a2'), 1, 200, false, false);
+    stage.settle(2);
+    expect(stage.collecting).toEqual([]);
+    // The block, as one, ahead of the lines that wait: a2 is not due yet, and the block does not wait for it.
+    expect(release(stage, 200)).toEqual(['[s2 joined, 2]', 'r1', 'r2']);
+    expect(release(stage, 200 + HOLD_MS)).toEqual(['a2']);
+  });
+
+  it('ends when a line of the source that is not flagged comes: what follows the replay is live, and merges with the others', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(replay(2, 100, 'r1'), 2, 0, false, true);
+    stage.ingest(line(2, 1050, 'live'), 2, 0, false, true);
+    expect(stage.collecting).toEqual([]);
+    expect(release(stage, HOLD_MS)).toEqual(['[s2 joined, 1]', 'r1', 'a1', 'live']);
+  });
+
+  it('ends after 3 s even when the source never says it is over, and then what it sends is not held again', () => {
+    expect(REPLAY_BLOCK_MS).toBe(3000);
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(replay(2, 100, 'r1'), 2, 0, false, true);
+    expect(release(stage, REPLAY_BLOCK_MS - 1)).toEqual(['a1']);
+    expect(stage.wake()).toBe(REPLAY_BLOCK_MS);
+    expect(release(stage, REPLAY_BLOCK_MS)).toEqual(['[s2 joined, 1]', 'r1']);
+    // The source goes on flagging its lines; it is still the replay it was, and is not collected again.
+    stage.ingest(replay(2, 3100, 'r2'), 2, 3100, false, true);
+    expect(stage.collecting).toEqual([]);
+    expect(release(stage, 3100 + HOLD_MS)).toEqual(['r2']);
+  });
+
+  it('is not held for a source that was there when the log began: its flagged lines merge with the others', () => {
+    const stage = new OrderStage();
+    stage.ingest(replay(1, 200, 'p1'), 1, 0, false, false);
+    stage.ingest(replay(2, 100, 'q1'), 2, 0, false, false);
+    expect(stage.collecting).toEqual([]);
+    expect(release(stage, HOLD_MS)).toEqual(['q1', 'p1']);
+  });
+
+  it('goes at once, block first, when the stage is flushed', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(replay(2, 100, 'r1'), 2, 0, false, true);
+    stage.flush();
+    expect(release(stage, 0)).toEqual(['[s2 joined, 1]', 'r1', 'a1']);
+  });
+
+  it('is cut at the cap: a replay that fills the stage is released as the block it has, and what the source sends after it merges with the rest', () => {
+    const stage = new OrderStage({ cap: 2 });
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    for (const ms of [100, 200, 300]) {
+      stage.ingest(replay(2, ms, `r${String(ms)}`), 2, 0, false, true);
+    }
+
+    expect(stage.collecting).toEqual([]);
+    expect(release(stage, 0)).toEqual(['[s2 joined, 2]', 'r100', 'r200']);
+    expect(stage.held).toBe(2);
+  });
+
+  it('is one block for a source: a later burst of flagged lines is a burst of lines', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(replay(2, 100, 'r1'), 2, 0, false, true);
+    stage.settle(2);
+    release(stage, 0);
+    stage.ingest(replay(2, 1200, 'again'), 2, 500, false, true);
+    expect(stage.collecting).toEqual([]);
+    expect(release(stage, 500 + HOLD_MS)).toEqual(['again']);
+  });
+});
