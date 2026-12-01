@@ -39,6 +39,10 @@ type Service interface {
 	GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
 	RefreshConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
 	ScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) ([]string, error)
+	// WatchScopeValues asks to be told when the values of a scope dimension of a connection change: the host sends EventScopeValuesChanged, with no values, and the window reads ScopeValues again. It answers the id of the
+	// window's interest, which CloseScopeValuesWatch ends; the window's own end (its realm scope retiring) ends it too. UNSUPPORTED when the plugin states no watch, or does not declare the dimension on the route.
+	WatchScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) (string, error)
+	CloseScopeValuesWatch(ctx context.Context, pluginID string, watchID string) error
 	SaveConnectionProfile(ctx context.Context, pluginID string, connection types.Connection, credentials *ConnectionProfileCredentials) (ConnectionProfileResult, error)
 	ListConnectionProfiles(ctx context.Context, pluginID string) ([]ConnectionProfile, error)
 	ImportConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
