@@ -1,0 +1,112 @@
+// The examples of the strip of sources as the parts page meets them: each is a component with no props. jsdom has no layout, so the width of the strip's box is a number the test sets, and the strip measures
+// text with an estimate; what is asserted is that each example shows the state it is named for at a width where that state is what the strip shows.
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MenuHost } from '../Menu';
+import * as examples from './SourceChips.examples';
+
+let boxWidth = 0;
+
+beforeEach(() => {
+  boxWidth = 0;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
+    return this.getAttribute('data-ov-part') === 'source-chips' ? boxWidth : 0;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute('role') === 'grid' ? 600 : 0;
+    },
+  });
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const show = (Example: () => ReactElement, width: number) => {
+  boxWidth = width;
+  const view = render(
+    <MenuHost>
+      <Example />
+    </MenuHost>,
+  );
+  act(() => {
+    vi.advanceTimersByTime(300);
+  });
+  return view;
+};
+
+const chips = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button');
+
+describe('the examples of the strip of sources', () => {
+  it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row and the log that holds it', () => {
+    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'States']);
+  });
+
+  it('FewSources: the sources are chips, the first two on', () => {
+    show(examples.FewSources, 2000);
+    expect(chips().length).toBeGreaterThanOrEqual(3);
+    expect(chips()[0]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('FewSources: a press is reported 300 ms after, and the example says what was reported', () => {
+    show(examples.FewSources, 2000);
+    fireEvent.click(chips()[2] as HTMLElement);
+    expect(screen.getByRole('status').textContent).not.toMatch(/^Reported/);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('status').textContent).toMatch(/^Reported: on /);
+  });
+
+  it('ManySources: more sources than a row holds are one summary button that says how many are on of how many there are, and opens the picker', () => {
+    show(examples.ManySources, 600);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    const summary = screen.getByRole('button', { name: /^\d+ of \d+ sources$/ });
+    fireEvent.click(summary);
+    expect(screen.getByRole('dialog', { name: 'Sources' })).toBeTruthy();
+  });
+
+  it('Narrow: a row with room for a few of its chips is the summary too', () => {
+    show(examples.Narrow, 120);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    expect(screen.getByRole('button', { name: /sources$/ })).toBeTruthy();
+  });
+
+  it('States: a chip for each state a source can be in, each with its glyph, and the words in its tooltip', () => {
+    show(examples.States, 4000);
+    const said = chips().map((chip) => chip.getAttribute('data-ov-state'));
+    for (const state of ['connecting', 'reconnecting', 'waiting', 'pending', 'streaming', 'ended', 'failed', 'removed', 'available']) {
+      expect(said).toContain(state);
+    }
+
+    for (const chip of chips()) {
+      const state = chip.getAttribute('data-ov-state');
+      const marked = state !== 'streaming' && state !== 'available';
+      expect(chip.querySelector('[data-ov-glyph]') !== null).toBe(marked);
+      expect(chip.getAttribute('data-ov-tip')).toContain('\n'.repeat(marked ? 1 : 0));
+    }
+  });
+
+  it('FailedAndWaiting: the failed source says why and offers to try it again in its menu, and the sources over the limit wait', () => {
+    show(examples.FailedAndWaiting, 4000);
+    const failed = chips().find((chip) => chip.getAttribute('data-ov-state') === 'failed');
+    expect(failed?.getAttribute('data-ov-tip')).toMatch(/Failed: /);
+    expect(chips().filter((chip) => chip.getAttribute('data-ov-state') === 'waiting').length).toBeGreaterThan(1);
+    fireEvent.contextMenu(failed as HTMLElement, { button: 2, clientX: 10, clientY: 10 });
+    expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('InLogView: the strip is in the filter row of a log that follows the same sources', () => {
+    show(examples.InLogView, 2000);
+    const filters = screen.getByRole('group', { name: 'Log filters' });
+    expect(within(filters).getByRole('group', { name: 'Sources' })).toBeTruthy();
+    expect(screen.getByRole('grid')).toBeTruthy();
+  });
+});
