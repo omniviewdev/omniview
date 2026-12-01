@@ -41,5 +41,6 @@ export {
     ResolvedTarget,
     SchemaFieldsRequest,
     SchemaFieldsResult,
+    ScopeValuesChangedPayload,
     SourcePageMetadata
 } from "./models.js";

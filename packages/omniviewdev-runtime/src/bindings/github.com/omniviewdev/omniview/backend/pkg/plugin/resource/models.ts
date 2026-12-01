@@ -1206,6 +1206,38 @@ export class SchemaFieldsResult {
     }
 }
 
+/**
+ * ScopeValuesChangedPayload is what EventScopeValuesChanged carries: which values changed, never the values.
+ */
+export class ScopeValuesChangedPayload {
+    "pluginID": string;
+    "connectionID": string;
+    "dimension": string;
+
+    /** Creates a new ScopeValuesChangedPayload instance. */
+    constructor($$source: Partial<ScopeValuesChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("dimension" in $$source)) {
+            this["dimension"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ScopeValuesChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ScopeValuesChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ScopeValuesChangedPayload($$parsedSource as Partial<ScopeValuesChangedPayload>);
+    }
+}
+
 export class SourcePageMetadata {
     "nextCursor"?: string | null;
     "count": resourcev2$0.Count;

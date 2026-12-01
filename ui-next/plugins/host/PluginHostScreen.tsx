@@ -22,7 +22,7 @@ import type { PortForwardNetwork } from './portForward';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
-import { createScopeValues, productionReader, type LoadedScopes } from './scopes';
+import { createScopeValues, productionReader, productionWatcher, type LoadedScopes } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 
 /**
@@ -143,8 +143,8 @@ export function PluginHostScreen() {
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   const [extensionSettings] = useState(() => createHostExtensionSettings());
-  // What each dimension of a connection offers to be chosen, read from the plugin's backend (`ResourceClient.ScopeValues`) when a picker opens: one store for the life of the window, which ends the reads still in flight when the screen goes.
-  const [scopeValues] = useState(() => createScopeValues(productionReader));
+  // What each dimension of a connection offers to be chosen, read from the plugin's backend (`ResourceClient.ScopeValues`) when a picker opens and again when the host says the values changed (`productionWatcher`): one store for the life of the window, which ends the reads still in flight and the watches when the screen goes.
+  const [scopeValues] = useState(() => createScopeValues(productionReader, productionWatcher));
   useEffect(
     () => () => {
       scopeValues.dispose();

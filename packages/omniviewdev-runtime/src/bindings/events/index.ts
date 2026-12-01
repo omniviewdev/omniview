@@ -214,6 +214,11 @@ export const PluginUpdateStarted = "plugin/update_started";
 export const ResourceConnectionMetadata = "resource/connection/metadata";
 
 /**
+ * Name of the custom event "resource/scope-values/changed".
+ */
+export const ResourceScopeValuesChanged = "resource/scope-values/changed";
+
+/**
  * Name of the custom event "settings/changed".
  */
 export const SettingsChanged = "settings/changed";

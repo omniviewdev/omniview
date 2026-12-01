@@ -3,7 +3,8 @@ import { compareValues } from './order';
 import { MAX_VALUE_LENGTH } from './selection';
 
 // The values of a scope dimension of a connection, as the plugin's backend lists them (SC1): what a picker offers. Framework-free, like the connection store. NO TIMER: whoever draws the picker asks for a read when it opens
-// (`refresh`), and a later slice asks again when the backend says the values changed. The backend is injected (`ScopeValuesReader`), so the rules here are tests with a table of promises and no host.
+// (`refresh`), and a window that draws the control of a dimension follows it (`follow`): the host says when the plugin's backend says the values changed (`ScopeValuesWatcher`; a plugin that does not watch the dimension never says it,
+// and then nothing is read but when a picker opens), and each change is a read again. The backend is injected (`ScopeValuesReader`), so the rules here are tests with a table of promises and no host.
 //
 // STATE. A key nobody asked for is `idle`; a read in flight is `loading`; an answer is `ready`; a read that was refused is `failed`, with the code of the host's error (`RESOURCE_LIMIT` when the list is too long to read,
 // `UNSUPPORTED` when the plugin does not list the dimension, `FORBIDDEN` and `UNAUTHORIZED` for a refusal) or none. `values` is the last list that was read, sorted and each once, and it stays through `loading` and `failed`:
@@ -19,6 +20,9 @@ export type ScopeValuesState =
 /** What the store asks of the host: the values the plugin lists for a dimension of a connection. Rejects with the host's error. The read is over when `signal` aborts: nothing it answers is taken. */
 export type ScopeValuesReader = (plugin: string, connection: string, dimension: string, signal: AbortSignal) => Promise<readonly string[]>;
 
+/** What the store asks of the host to be told that the values of a dimension of a connection changed: calls `onChanged` for each change, and answers the function that stops it. A host that does not watch the dimension never calls it. */
+export type ScopeValuesWatcher = (plugin: string, connection: string, dimension: string, onChanged: () => void) => () => void;
+
 export type ScopeValuesStore = {
   /** The state of the values of a dimension of a connection. The same object until it changes. */
   readonly get: (plugin: string, connection: string, dimension: string) => ScopeValuesState;
@@ -32,6 +36,8 @@ export type ScopeValuesStore = {
   readonly forget: (plugin: string, connection: string) => void;
   /** Ends every read in flight and forgets every listener. Nothing changes afterwards that anyone is told of. */
   readonly dispose: () => void;
+  /** Follows the values of a dimension of a connection while something shows them: each change the host tells is a read again. Answers the function that stops following. */
+  readonly follow: (plugin: string, connection: string, dimension: string) => () => void;
 };
 
 const IDLE: ScopeValuesState = Object.freeze({ status: 'idle', values: Object.freeze([]) });
@@ -41,11 +47,17 @@ type Running = { readonly controller: AbortController; done: Promise<void> };
 type Entry = {
   readonly plugin: string;
   readonly connection: string;
+  readonly dimension: string;
   /** What the last read that ended said (or `idle`). */
   settled: ScopeValuesState;
   /** What `get` answers: `settled`, or `loading` over its list while a read runs. */
   shown: ScopeValuesState;
   running: Running | undefined;
+  /** Who follows the key (`follow`), and what stops the host's watch of it while anybody does. */
+  readonly followers: Set<symbol>;
+  stopWatch: (() => void) | undefined;
+  /** A change was told while a read was in flight: that read may have started before it, so one more follows it. */
+  again: boolean;
 };
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
@@ -63,7 +75,7 @@ function listOf(answer: unknown): readonly string[] | undefined {
   return Object.freeze([...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_VALUE_LENGTH))].sort(compareValues));
 }
 
-export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
+export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWatcher): ScopeValuesStore {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
@@ -79,7 +91,19 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
     return before.status === 'failed' && before.code === code ? before : { status: 'failed', values: before.values, code };
   };
 
-  const answer = async (entry: Entry, running: Running, plugin: string, connection: string, dimension: string): Promise<void> => {
+  const entryOf = (plugin: string, connection: string, dimension: string): Entry => {
+    const key = keyOf(plugin, connection, dimension);
+    let entry = entries.get(key);
+    if (entry === undefined) {
+      entry = { plugin, connection, dimension, settled: IDLE, shown: IDLE, running: undefined, followers: new Set(), stopWatch: undefined, again: false };
+      entries.set(key, entry);
+    }
+
+    return entry;
+  };
+
+  /** Answers whether one more read is due: a change was told while this one ran and somebody still follows the key. The state of a read that is followed by another is not told (the other tells `loading`). */
+  const answer = async (entry: Entry, running: Running, plugin: string, connection: string, dimension: string): Promise<boolean> => {
     let next: ScopeValuesState;
     try {
       const list = listOf(await read(plugin, connection, dimension, running.controller.signal));
@@ -90,13 +114,59 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
 
     // A read that was aborted, or that a newer one has taken the place of, says nothing.
     if (entry.running !== running) {
-      return;
+      return false;
     }
 
     entry.running = undefined;
     entry.settled = next;
     entry.shown = next;
+    const due = entry.again && entry.followers.size > 0;
+    entry.again = false;
+    if (!due) {
+      notify();
+    }
+
+    return due;
+  };
+
+  const refresh = async (plugin: string, connection: string, dimension: string): Promise<void> => {
+    const entry = entryOf(plugin, connection, dimension);
+    if (entry.running !== undefined) {
+      return entry.running.done;
+    }
+
+    const running: Running = { controller: new AbortController(), done: Promise.resolve() };
+    entry.running = running;
+    entry.shown = { status: 'loading', values: entry.settled.values };
+    running.done = answer(entry, running, plugin, connection, dimension).then((due) => {
+      if (due) {
+        void refresh(plugin, connection, dimension);
+      }
+    });
     notify();
+    return running.done;
+  };
+
+  /** The host said the values of the key changed: a read now, or, while one is in flight (it may have started before the change), one more after it. */
+  const changed = (entry: Entry): void => {
+    if (entry.followers.size === 0) {
+      return;
+    }
+
+    if (entry.running !== undefined) {
+      entry.again = true;
+      return;
+    }
+
+    void refresh(entry.plugin, entry.connection, entry.dimension);
+  };
+
+  const stopWatching = (entry: Entry): void => {
+    entry.followers.clear();
+    entry.again = false;
+    const stop = entry.stopWatch;
+    entry.stopWatch = undefined;
+    stop?.();
   };
 
   return {
@@ -107,25 +177,7 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
         listeners.delete(listener);
       };
     },
-    refresh: async (plugin, connection, dimension) => {
-      const key = keyOf(plugin, connection, dimension);
-      let entry = entries.get(key);
-      if (entry === undefined) {
-        entry = { plugin, connection, settled: IDLE, shown: IDLE, running: undefined };
-        entries.set(key, entry);
-      }
-
-      if (entry.running !== undefined) {
-        return entry.running.done;
-      }
-
-      const running: Running = { controller: new AbortController(), done: Promise.resolve() };
-      entry.running = running;
-      entry.shown = { status: 'loading', values: entry.settled.values };
-      running.done = answer(entry, running, plugin, connection, dimension);
-      notify();
-      return running.done;
-    },
+    refresh,
     abort: (plugin, connection, dimension) => {
       const entry = entries.get(keyOf(plugin, connection, dimension));
       if (entry?.running === undefined) {
@@ -134,6 +186,7 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
 
       entry.running.controller.abort();
       entry.running = undefined;
+      entry.again = false;
       entry.shown = entry.settled;
       notify();
     },
@@ -143,6 +196,7 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
         if (entry.plugin === plugin && entry.connection === connection) {
           entry.running?.controller.abort();
           entry.running = undefined;
+          stopWatching(entry);
           entries.delete(key);
           dropped = true;
         }
@@ -152,12 +206,31 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
         notify();
       }
     },
+    follow: (plugin, connection, dimension) => {
+      if (watch === undefined) {
+        return () => undefined;
+      }
+
+      const entry = entryOf(plugin, connection, dimension);
+      const follower = Symbol('follower');
+      entry.followers.add(follower);
+      entry.stopWatch ??= watch(plugin, connection, dimension, () => {
+        changed(entry);
+      });
+      return () => {
+        // A follower that was let go of (the connection was forgotten, the store disposed) has nothing to stop, and never stops one that came after it.
+        if (entry.followers.delete(follower) && entry.followers.size === 0) {
+          stopWatching(entry);
+        }
+      };
+    },
     dispose: () => {
       listeners.clear();
       for (const entry of entries.values()) {
         entry.running?.controller.abort();
         entry.running = undefined;
         entry.shown = entry.settled;
+        stopWatching(entry);
       }
     },
   };

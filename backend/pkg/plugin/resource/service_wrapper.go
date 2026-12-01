@@ -126,6 +126,12 @@ func (s *ServiceWrapper) RefreshConnectionMetadata(ctx context.Context, pluginID
 func (s *ServiceWrapper) ScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) ([]string, error) {
 	return s.Ctrl.ScopeValues(s.realmContext(ctx), pluginID, route, dimension)
 }
+func (s *ServiceWrapper) WatchScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) (string, error) {
+	return s.Ctrl.WatchScopeValues(s.realmContext(ctx), pluginID, route, dimension)
+}
+func (s *ServiceWrapper) CloseScopeValuesWatch(ctx context.Context, pluginID string, watchID string) error {
+	return s.Ctrl.CloseScopeValuesWatch(s.realmContext(ctx), pluginID, watchID)
+}
 func (s *ServiceWrapper) SaveConnectionProfile(ctx context.Context, pluginID string, encoded string, credentials *ConnectionProfileCredentials) (ConnectionProfileResult, error) {
 	var connection types.Connection
 	if err := transportjson.Decode(encoded, &connection, pluginID); err != nil {
