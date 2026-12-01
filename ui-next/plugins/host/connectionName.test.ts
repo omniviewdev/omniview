@@ -5,7 +5,7 @@ import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
 import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopeFace, type ShellScopePicker } from '../../shell';
 import type { FrameV1, ScopeDimensionV1 } from '../contract/v1';
 import { acme } from '../testing';
-import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeFaces } from './connectionName';
+import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
@@ -820,20 +820,19 @@ describe('the lane the shell draws', () => {
   });
 });
 
-// The faces of a lane that are the control of a scope dimension (SC1): a face names a dimension its plugin declared, and the host writes the face's text from what is chosen and gives it the picker of the dimension's values. A face that names none the plugin declared is text, as the plugin wrote it.
+// The faces of a lane that are the control of a scope dimension (SC1): a face names a dimension, and when the window says it is one its plugin declared, the host writes the face's text from what is chosen and gives it the picker of the dimension's values (what the window makes of a name: `ScopeControls`).
+// A face that names no dimension the window makes a control of is text, as the plugin wrote it.
 describe('the faces that are the control of a scope dimension (SC1)', () => {
   const zones: ScopeDimensionV1 = { dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } };
   const tiers: ScopeDimensionV1 = { dimension: 'tier', label: 'Tiers', icon: 'layers', words: { all: 'All tiers', other: 'tiers', search: 'Search tiers', empty: 'No tiers' }, select: 'one' };
   const picker: ShellScopePicker = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones', icon: 'layers', options: [], current: undefined, onChoose: () => undefined };
   const connectionPicker: ShellScopePicker = { ...picker, title: 'Connections' };
-  /** What the window makes of a dimension: the face says `north`, and the picker is `picker`; `made` lists the dimensions it was asked for. */
-  const scoped = (made: string[] = [], dimensions: readonly ScopeDimensionV1[] = [zones]): ScopeFaces => ({
-    dimensions,
-    make: (dimension) => {
-      made.push(dimension.dimension);
-      return { text: dimension.dimension === 'zone' ? 'north' : 'gold', picker: dimension.dimension === 'zone' ? picker : { ...picker, title: 'Tiers' } };
-    },
-  });
+  /** What the window makes of the dimensions its plugin declared: the face of a zone says `north` and opens `picker`, the face of a tier says `gold`; a name that is none of them is made nothing of. `asked` lists the names it was asked for. */
+  const scoped = (asked: string[] = [], declared: readonly ScopeDimensionV1[] = [zones]): ScopeControls => (name) => {
+    asked.push(name);
+    const found = declared.find((each) => each.dimension === name);
+    return found === undefined ? undefined : { text: found.dimension === 'zone' ? 'north' : 'gold', picker: found.dimension === 'zone' ? picker : { ...picker, title: 'Tiers' } };
+  };
   const zoneFace = (patch: Record<string, unknown> = {}): ShellScopeFace => ({ label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes', ...patch });
 
   it('makes the face of a declared dimension a control: its text is the one the window made, its dimension and its cue are kept, and its picker is the one made for it', () => {
@@ -845,16 +844,15 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
   });
 
   it('makes a control of each declared dimension a face names, each with the text and the picker made for it, in the order of the faces', () => {
-    const made: string[] = [];
-    const lane = laneFor([zoneFace({ label: 'Tiers', dimension: 'tier', cue: undefined }), zoneFace()], undefined, undefined, scoped(made, [zones, tiers]));
+    const asked: string[] = [];
+    const lane = laneFor([zoneFace({ label: 'Tiers', dimension: 'tier', cue: undefined }), zoneFace()], undefined, undefined, scoped(asked, [zones, tiers]));
 
     expect(lane?.map((each) => [each.label, each.dimension, each.text, each.picker?.title])).toEqual([['Tiers', 'tier', 'gold', 'Tiers'], ['Zones', 'zone', 'north', 'Zones']]);
-    expect(made).toEqual(['tier', 'zone']);
+    expect(asked).toEqual(['tier', 'zone']);
   });
 
-  it('leaves a face that names a dimension the plugin did not declare as the plugin wrote it, text: no control, no dimension, no cue, and the window is asked for nothing', () => {
-    const made: string[] = [];
-    const lane = laneFor([zoneFace({ dimension: 'region' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped(made));
+  it('leaves a face that names a dimension the plugin did not declare as the plugin wrote it, text: no control, no dimension, no cue', () => {
+    const lane = laneFor([zoneFace({ dimension: 'region' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped());
 
     for (const each of lane ?? []) {
       expect(each).toEqual({ label: 'Zones', icon: 'layers', text: 'All zones' });
@@ -862,7 +860,13 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
     }
 
     expect(lane).toHaveLength(5);
-    expect(made).toEqual([]);
+  });
+
+  it('asks the window for the name of a dimension and for nothing else: a face that names none, or names what is no text, is no question', () => {
+    const asked: string[] = [];
+    laneFor([zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: null }), zoneFace({ dimension: 'zone' })], undefined, undefined, scoped(asked));
+
+    expect(asked).toEqual(['zone']);
   });
 
   it('leaves a face that names a dimension as the plugin wrote it when the window makes none: a route that names no connection, a window with no scope, a plugin that declares none', () => {
@@ -874,12 +878,12 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
   });
 
   it('never gives the connection face a dimension, though a plugin writes one on it: it is the connection, and keeps its picker exactly', () => {
-    const made: string[] = [];
-    const lane = laneFor([{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', dimension: 'zone', cue: 'Not a cue' } as unknown as ShellScopeFace, face('Connection', 'other')], (shown) => ({ ...connectionPicker, title: shown.text }), undefined, scoped(made));
+    const asked: string[] = [];
+    const lane = laneFor([{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', dimension: 'zone', cue: 'Not a cue' } as unknown as ShellScopeFace, face('Connection', 'other')], (shown) => ({ ...connectionPicker, title: shown.text }), undefined, scoped(asked));
 
     expect(lane?.[0]).toEqual({ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', picker: { ...connectionPicker, title: NAME } });
     expect(Object.keys(lane?.[0] ?? {})).toEqual(['label', 'icon', 'text', 'role', 'picker']);
-    expect(made).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
   it('bounds the cue: trimmed and clipped to 40 characters as the shell clips; a cue that is no text or says nothing is none', () => {
@@ -897,7 +901,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
   });
 
   it('clips the text the window made as it clips every face\'s text, and never hands on a member the plugin added: the picker and the text are the host\'s', () => {
-    const huge: ScopeFaces = { dimensions: [zones], make: () => ({ text: 'n'.repeat(1_000), picker }) };
+    const huge: ScopeControls = () => ({ text: 'n'.repeat(1_000), picker });
     const smuggled = zoneFace({ picker: { ...picker, title: 'Mine' }, extra: 1, onClick: () => undefined });
     const lane = laneFor([smuggled], undefined, undefined, huge);
 
@@ -907,7 +911,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
   });
 
   it('keeps the label of the face, which is the face\'s key in the lane: what the face says does not change it', () => {
-    const labels = (text: string) => laneFor([zoneFace()], undefined, undefined, { dimensions: [zones], make: () => ({ text, picker }) })?.map((each) => each.label);
+    const labels = (text: string) => laneFor([zoneFace()], undefined, undefined, () => ({ text, picker }))?.map((each) => each.label);
 
     expect(labels('north')).toEqual(['Zones']);
     expect(labels('All zones')).toEqual(['Zones']);
