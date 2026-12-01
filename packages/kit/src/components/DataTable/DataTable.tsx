@@ -78,6 +78,7 @@ export function DataTable<TRow>({
   const probeRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const scrolledRef = useRef(false);
+  const pressedRef = useRef(false);
 
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
@@ -107,11 +108,19 @@ export function DataTable<TRow>({
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
-  // WebKit counts a control inside the region as in view while a pinned column covers it, so a control the keyboard focuses is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
-  // A press is left alone: a table that moves under the pointer loses the click. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
+  // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
+  const onPress = () => {
+    pressedRef.current = true;
+    setTimeout(() => {
+      pressedRef.current = false;
+    });
+  };
+
+  // WebKit counts a control inside the region as in view while a pinned column covers it, so a control that takes the focus is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
+  // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
-    if (coverStart + coverEnd === 0 || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null || !target.matches(':focus-visible')) {
+    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
       return;
     }
 
@@ -167,6 +176,7 @@ export function DataTable<TRow>({
         }
       }}
       onFocus={onFocus}
+      onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
       <table
