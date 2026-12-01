@@ -334,6 +334,8 @@ type fakeProvider struct {
 	calls        []providerCall
 
 	// create, closeSession and the like replace the default answer of a call.
+	// sourcePage, when set, is what ListSources answers.
+	sourcePage   *sdklogs.SourcePage
 	create       func(pc *sdktypes.PluginContext, opts sdklogs.CreateSessionOptions) (*sdklogs.Session, error)
 	closeSession func(pc *sdktypes.PluginContext, id string) error
 	sessions     map[string]*sdklogs.Session
@@ -420,6 +422,12 @@ func (p *fakeProvider) UpdateSelection(
 
 func (p *fakeProvider) ListSources(pc *sdktypes.PluginContext, sessionID string, req sdklogs.ListSourcesRequest) (*sdklogs.SourcePage, error) {
 	p.record("ListSources", sessionID, pluginContext(pc), pc, req)
+	p.mu.Lock()
+	page := p.sourcePage
+	p.mu.Unlock()
+	if page != nil {
+		return page, nil
+	}
 	return &sdklogs.SourcePage{Next: "after:" + req.Cursor, Revision: 3}, nil
 }
 
