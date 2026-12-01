@@ -562,3 +562,76 @@ describe('following the values of a dimension, which the host says have changed 
     expect(asked[2]?.stopped).toBe(0);
   });
 });
+
+// The read that a change told while a read ran makes after it (S5) is asked for a tick after the read ended, and the connection can be forgotten, the store disposed or the last follower let go of in between: it must not read for a key that nobody follows any
+// more, nor bring back the entry of a connection that was forgotten. The test lets the action fall on each of the ticks that follow the answer, so that it falls between the end of the read and the tick that asks, whatever the number of ticks a read takes.
+describe('the read that follows a change told while a read ran', () => {
+  const ticks = async (count: number): Promise<void> => {
+    for (let at = 0; at < count; at += 1) {
+      await Promise.resolve();
+    }
+  };
+
+  const actions: ReadonlyArray<readonly [string, (store: ReturnType<typeof createScopeValues>, stop: () => void) => void]> = [
+    ['the connection is forgotten', (store) => { store.forget('acme', 'k1'); }],
+    ['the store is disposed', (store) => { store.dispose(); }],
+    ['the last follower lets go', (_store, stop) => { stop(); }],
+  ];
+
+  it.each(actions)('is not asked for, and brings nothing back, when %s before it is asked for', async (_name, act) => {
+    for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
+      const { read, calls } = reader();
+      const { watch, asked } = watcher();
+      const store = createScopeValues(read, watch);
+      const stop = store.follow('acme', 'k1', 'zone');
+      // A change while the first read runs: one more read is due after it.
+      asked[0]?.told();
+      asked[0]?.told();
+      expect(calls).toHaveLength(1);
+
+      calls[0]?.answer.resolve(['north']);
+      await ticks(wait);
+      const started = calls.length;
+      act(store, stop);
+      await ticks(10);
+
+      expect(calls, `the action ${String(wait)} ticks after the answer`).toHaveLength(started);
+    }
+  });
+
+  it('does not bring back the entry of a connection that was forgotten: it is idle, as it is for one never asked for', async () => {
+    for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
+      const { read, calls } = reader();
+      const { watch, asked } = watcher();
+      const store = createScopeValues(read, watch);
+      store.follow('acme', 'k1', 'zone');
+      asked[0]?.told();
+      asked[0]?.told();
+
+      calls[0]?.answer.resolve(['north']);
+      await ticks(wait);
+      store.forget('acme', 'k1');
+      await ticks(10);
+
+      expect(state(store), `forgotten ${String(wait)} ticks after the answer`).toEqual({ status: 'idle', values: [] });
+    }
+  });
+
+  it('is still made for a key that is followed: the guard is no reason to leave a change unread', async () => {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    store.follow('acme', 'k1', 'zone');
+    asked[0]?.told();
+    asked[0]?.told();
+
+    calls[0]?.answer.resolve(['north']);
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    calls[1]?.answer.resolve(['north', 'south']);
+    await vi.waitFor(() => {
+      expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
+    });
+  });
+});
