@@ -1478,6 +1478,7 @@ export type TextProps = {
     readonly as?: TextElement;
     readonly variant?: TextVariant;
     readonly tone?: TextTone;
+    readonly selectable?: boolean;
     readonly children?: ReactNode;
 } & DataAttributes;
 

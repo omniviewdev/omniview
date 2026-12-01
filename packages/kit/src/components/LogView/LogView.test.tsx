@@ -225,6 +225,15 @@ describe('what it is', () => {
     expect(within(row(rows, 2)).getByRole('img', { name: 'No level' })).toBeTruthy();
   });
 
+  it('lets a person select the message of a line and nothing else of the row (HLT-18): the attribute is on the message cell only', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: () => Date.parse('2024-01-15T10:30:00.000Z') });
+    feed.push([feed.line('first line', 'info')]);
+    const { view } = mount({ feed });
+    const cells = [...row(rowsOf(view), 0).querySelectorAll('[role="gridcell"]')];
+    expect(cells.map((cell) => cell.hasAttribute('data-ov-selectable'))).toEqual([false, false, true]);
+    expect(cells.at(-1)?.textContent).toBe('first line');
+  });
+
   it('closes its props: no className, no style, data-* passes through to the root', () => {
     const feed = new SyntheticFeed({ rate: 0 });
     const view = render(<LogView label="x" feed={feed} data-probe="log" />);

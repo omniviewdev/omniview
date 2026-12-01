@@ -36,6 +36,13 @@ describe('Notice', () => {
     expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe('Check the name.');
   });
 
+  it('makes its message selectable, and its glyph and actions not', () => {
+    const { container } = render(<Notice actions={<button type="button">Retry</button>}>Failed.</Notice>);
+    expect(container.querySelector('[data-ov-part="message"]')?.hasAttribute('data-ov-selectable')).toBe(true);
+    expect(container.querySelector('[data-ov-part="actions"]')?.hasAttribute('data-ov-selectable')).toBe(false);
+    expect(container.querySelector('svg')?.closest('[data-ov-selectable]')).toBeNull();
+  });
+
   it('puts its actions after the message, as Tab stops, and draws no group without any', () => {
     const { container, rerender } = render(<Notice actions={<button type="button">Retry</button>}>Failed.</Notice>);
     const actions = container.querySelector('[data-ov-part="actions"]')!;

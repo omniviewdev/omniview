@@ -62,7 +62,7 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
             <dt className={styles.label} data-ov-part="label">
               {row.label}
             </dt>
-            <dd className={styles.value} data-ov-part="value">
+            <dd className={styles.value} data-ov-part="value" data-ov-selectable>
               {row.value === undefined || row.value === null || row.value === '' ? (
                 <MissingValue name={`No ${row.label.toLowerCase()}`} />
               ) : row.mono === true ? (

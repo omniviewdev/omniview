@@ -50,6 +50,7 @@ import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
 import * as tabsModule from '../components/Tabs/Tabs.examples';
 import * as tagListModule from '../components/TagList/TagList.examples';
+import * as textModule from '../components/Text/Text.examples';
 import * as textInputModule from '../components/TextInput/TextInput.examples';
 import * as toggleModule from '../components/Toggle/Toggle.examples';
 import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples';
@@ -108,6 +109,7 @@ export const partExamples = {
   SwatchPicker: swatchPickerModule,
   Tabs: tabsModule,
   TagList: tagListModule,
+  Text: textModule,
   TextInput: textInputModule,
   Toggle: toggleModule,
   ToolHeader: toolHeaderModule,

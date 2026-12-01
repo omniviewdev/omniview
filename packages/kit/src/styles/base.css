@@ -2,6 +2,12 @@
  * What a theme paints on the document, and the type the document inherits. The selector is the theme's own scope
  * (:root, or any element that carries `data-ov-theme`), so a nested theme region paints itself. The kit writes no rule for
  * `html`, `body` or `*`, and no reset: box-sizing and margins are set by each part on its own element.
+ *
+ * Selection: the window is a desktop app, so text is not selectable by default and a drag never selects text. Content a person
+ * copies opts in with `data-ov-selectable` (kit parts: the `selectable` prop of `Text`); form text stays selectable. Both
+ * spellings (`-webkit-user-select` and `user-select`) are written here, once. A drag handle also cancels its press
+ * (`preventDefault` on `pointerdown`), because in WebKit a drag selects the nearest selectable text whatever the handle's own
+ * `user-select` is. This is the only stylesheet that writes the property (stylelint refuses it elsewhere).
  */
 @layer ov.base {
   :root,
@@ -15,5 +21,19 @@
     font-feature-settings: var(--ov-font-features);
     font-synthesis: none;
     letter-spacing: normal;
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :where(:root, [data-ov-theme]) :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  [data-ov-selectable] {
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
   }
 }

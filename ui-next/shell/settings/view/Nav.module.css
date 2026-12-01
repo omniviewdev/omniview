@@ -60,7 +60,6 @@
     box-sizing: border-box;
     min-block-size: 24px;
     overflow: hidden;
-    user-select: none;
   }
 
   .item[aria-level='2'] {

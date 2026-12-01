@@ -45,7 +45,7 @@ export function DetailsCard({ plugin }: { readonly plugin: Installed }) {
         {factsOf(plugin).map((fact) => (
           <div key={fact.label} className={styles.row} data-pl-part="card-row">
             <dt className={styles.term}>{fact.label}</dt>
-            <dd className={fact.mono ? styles.code : styles.value}>{fact.value}</dd>
+            <dd className={fact.mono ? styles.code : styles.value} data-ov-selectable>{fact.value}</dd>
           </div>
         ))}
       </dl>

@@ -11,7 +11,6 @@
     background-color: transparent;
     outline: 0;
     touch-action: none;
-    user-select: none;
   }
 
   .sash[data-axis='row'] {
@@ -74,15 +73,13 @@
     inset-block-start: calc(50% - 1px);
   }
 
-  /* A drag in progress: the window carries the attribute, so the line shows whatever the pointer is over, text selection is off and the cursor stays what it is. */
+  /* A drag in progress: the window carries the attribute, so the line shows whatever the pointer is over and the cursor stays what it is. Text selection is off everywhere (the kit's base rule, `packages/kit/src/styles/base.css`), so the attribute holds only the cursor and the line. */
   :global([data-shell-part='window'][data-resizing='x']) {
     cursor: col-resize;
-    user-select: none;
   }
 
   :global([data-shell-part='window'][data-resizing='y']) {
     cursor: row-resize;
-    user-select: none;
   }
 
   :global([data-shell-part='window'][data-resizing]) .sash:focus-visible::after,

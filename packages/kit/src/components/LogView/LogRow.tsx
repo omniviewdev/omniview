@@ -115,7 +115,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
           )}
         </span>
       ) : null}
-      <span role="gridcell" className={styles.text}>
+      <span role="gridcell" className={styles.text} data-ov-selectable>
         <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
       </span>
     </div>

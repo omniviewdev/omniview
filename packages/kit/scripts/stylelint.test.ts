@@ -87,3 +87,38 @@ describe('the stylelint config makes three exceptions', () => {
     expect(await lint('body { margin: 0; }', '../../ui-next/App.module.css')).toContain('selector-disallowed-list');
   });
 });
+
+describe('the stylelint config keeps text selection in one stylesheet', () => {
+  const hint = 'put data-ov-selectable on it (Text: selectable)';
+  const warnings = async (code: string, file = 'src/components/Probe/Probe.module.css') => {
+    const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
+    return (result.results[0]?.warnings ?? []).map(({ rule, text }) => ({ rule, text }));
+  };
+
+  for (const [name, css] of [
+    ['user-select: none in a component stylesheet', '.a { user-select: none; }'],
+    ['user-select: text in a component stylesheet: the opt-in is the attribute', '.a { user-select: text; }'],
+    ['-webkit-user-select in a component stylesheet', '.a { -webkit-user-select: none; }'],
+  ] as const) {
+    it(`rejects ${name}, and tells the author the attribute`, async () => {
+      const found = await warnings(css);
+      expect(found.map(({ rule }) => rule)).toEqual(['property-disallowed-list']);
+      expect(found[0]?.text).toContain(hint);
+    });
+  }
+
+  it('rejects it in the host stylesheets too', async () => {
+    expect(await lint('.a { user-select: none; }', '../../ui-next/App.module.css')).toContain('property-disallowed-list');
+  });
+
+  it('accepts it in styles/base.css, and only there, with the other refusals still in force', async () => {
+    expect(await lint('.a { -webkit-user-select: none; user-select: none; }', 'src/styles/base.css')).toEqual([]);
+    expect(await lint('.a { -webkit-user-select: none; user-select: none; }', 'src/styles/fonts.css')).toContain('property-disallowed-list');
+    expect(await warnings('.a { backdrop-filter: blur(4px); }', 'src/styles/base.css')).toEqual([expect.objectContaining({ rule: 'property-disallowed-list' })]);
+  });
+
+  it('keeps the message of each other refusal', async () => {
+    expect((await warnings('.a { --swatch: 1; }'))[0]?.text).toContain('--_name');
+    expect((await warnings('.a { backdrop-filter: blur(4px); }'))[0]?.text).not.toContain(hint);
+  });
+});

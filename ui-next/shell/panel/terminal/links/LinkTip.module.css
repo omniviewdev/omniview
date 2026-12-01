@@ -33,8 +33,6 @@
       min(0px, calc(100vw - var(--_x, 0px) - 100% - var(--ov-spacing-8)))
       min(0px, calc(100vh - var(--_y, 0px) - var(--ov-spacing-20) - 100% - var(--ov-spacing-8)));
     pointer-events: none;
-    -webkit-user-select: none;
-    user-select: none;
   }
 
   /* The words that say how to follow the link, on one line. */

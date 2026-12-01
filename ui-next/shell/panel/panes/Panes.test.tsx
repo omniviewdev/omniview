@@ -346,6 +346,16 @@ describe('the sash\'s drag', () => {
   const ratios = (h: ReturnType<typeof mount>): readonly number[] => h.store.getSnapshot().panes.terminal?.ratios ?? [];
   const EXTENT = DECK - SASH;
 
+  it('cancels an accepted press and focuses the sash by hand, so the first move selects no text; a press of another button is left alone', () => {
+    const h = mount();
+    split(h, 2);
+    const sash = sashAt(0);
+    expect(fireEvent.pointerDown(sash, { button: 2, isPrimary: true, pointerId: 1, clientX: 400 })).toBe(true);
+    expect(sash).not.toHaveFocus();
+    expect(fireEvent.pointerDown(sash, { button: 0, isPrimary: true, pointerId: 1, clientX: 400 })).toBe(false);
+    expect(sash).toHaveFocus();
+  });
+
   it('writes the two panes\' share on a frame and tells the model once, on release; the shares drawn then are the model\'s', () => {
     const h = mount();
     split(h, 2);

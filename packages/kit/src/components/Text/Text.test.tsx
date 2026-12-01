@@ -14,6 +14,19 @@ describe('Text', () => {
     expect(element).toHaveProperty('dataset.ovTone', 'default');
   });
 
+  it('is not selectable unless it is told so: the attribute is there only for `selectable`', () => {
+    render(
+      <>
+        <Text>Label</Text>
+        <Text selectable={false}>Off</Text>
+        <Text selectable>/var/lib/orders</Text>
+      </>,
+    );
+    expect(screen.getByText('Label').hasAttribute('data-ov-selectable')).toBe(false);
+    expect(screen.getByText('Off').hasAttribute('data-ov-selectable')).toBe(false);
+    expect(screen.getByText('/var/lib/orders').hasAttribute('data-ov-selectable')).toBe(true);
+  });
+
   it('renders the element it is given, which is structure and not size', () => {
     render(
       <Text as="h1" variant="heading">

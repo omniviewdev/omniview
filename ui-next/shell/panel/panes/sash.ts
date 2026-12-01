@@ -37,7 +37,15 @@ export const boundaryOf = (ratios: readonly number[], boundary: number): number 
 
 export type SashKey = { readonly key: string; readonly shiftKey: boolean; readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly isComposing?: boolean | undefined; readonly preventDefault: () => void };
 
-export type SashPointer = { readonly button: number; readonly isPrimary: boolean; readonly pointerId: number; readonly clientX: number; readonly clientY: number; readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined } };
+export type SashPointer = {
+  readonly button: number;
+  readonly isPrimary: boolean;
+  readonly pointerId: number;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly preventDefault: () => void;
+  readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined; readonly focus: (options?: FocusOptions) => void };
+};
 
 /** Where a sash is now: the tool it divides, the pane before it and the axis the panes lie on. It is asked at the start of each gesture and each key, never kept: the same sash (the one before a pane) is between other panes after a split or a close. */
 export type Place = { readonly tool: ToolId; readonly boundary: number; readonly axis: PaneAxis };
@@ -157,6 +165,9 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
       }
 
       drag = { ...here, pointerId: event.pointerId, geometry: measured, ratios: group.ratios, raw: coordinate(event, axis), applied: undefined, dirty: false, frame: 0 };
+      // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
       try {
         event.currentTarget.setPointerCapture?.(event.pointerId);
       } catch {

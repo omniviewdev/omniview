@@ -14,7 +14,6 @@
     outline: 0;
     cursor: row-resize;
     touch-action: none;
-    user-select: none;
   }
 
   .handle::before {
@@ -41,11 +40,10 @@
     background-color: var(--ov-accent);
   }
 
-  /* A drag in progress: the window carries the attribute, so the line shows whatever the pointer is over, text selection is off and the cursor stays what it is. Written on the window's element,
-     once at the start and once at the end: never on <html> (S99 writes it there; a root change restyles the page). */
+  /* A drag in progress: the window carries the attribute, so the line shows whatever the pointer is over and the cursor stays what it is. Text selection is off everywhere (the kit's base rule, `packages/kit/src/styles/base.css`), so the attribute
+     holds only the cursor and the line. Written on the window's element, once at the start and once at the end: never on <html> (S99 writes it there; a root change restyles the page). */
   :global([data-shell-part='window'][data-resizing='y']) {
     cursor: row-resize;
-    user-select: none;
   }
 
   :global([data-shell-part='window'][data-resizing='y']) .handle {
