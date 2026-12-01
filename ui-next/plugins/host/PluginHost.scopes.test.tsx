@@ -12,7 +12,7 @@ import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type PageLink } from './route';
-import { createScopeValues, loadScopes } from './scopes';
+import { createScopeValues, loadScopes, type ScopeValuesWatcher } from './scopes';
 import { deferred, zones, type Deferred } from './scopes/testing';
 import type { WindowScopes } from './windowScopes';
 
@@ -139,7 +139,7 @@ function plugin(id: string, told: Told[], patch: Partial<ContributionV1> = {}): 
 type Read = { readonly plugin: string; readonly connection: string; readonly dimension: string; readonly signal: AbortSignal; readonly answer: Deferred<readonly string[]> };
 
 /** What a window is given to know the scope: the choices over a place in memory, and values read by a backend the test answers (`reads`, each waiting for its answer). */
-async function stores(saved?: string) {
+async function stores(saved?: string, watch?: ScopeValuesWatcher) {
   const memory = memoryStorage(saved);
   const loaded = await loadScopes({ read: memory.storage.read, write: memory.storage.write }, { log: vi.fn() });
   const reads: Read[] = [];
@@ -147,7 +147,7 @@ async function stores(saved?: string) {
     const answer = deferred<readonly string[]>();
     reads.push({ plugin: name, connection, dimension, signal, answer });
     return answer.promise;
-  });
+  }, watch);
   const scopes: WindowScopes = { saved: loaded, values };
   return { memory, reads, scopes, selection: loaded.store };
 }
@@ -727,5 +727,83 @@ describe('a route that names no connection', () => {
     }
 
     expect(noControl()).toBeNull();
+  });
+});
+
+// The host's watch of the values of a dimension (SC1, S5b): the window asks to be told of a change once for each dimension whose control it draws, in the connection the page is read in, and lets go of it when the control goes. The page a tab is moved to publishes
+// its frame, which has the face, after its first draw, so the first draw of it has no lane: that is no control that went, and the stream the plugin holds for the window is not cancelled and asked for again each time a person goes from a page of a connection to another page of it.
+describe('the values the lane follows', () => {
+  /** The host's side of the watch: each watch the window asked, and how many times it let go of it. */
+  function watching() {
+    const asked: Array<{ readonly plugin: string; readonly connection: string; readonly dimension: string; stopped: number }> = [];
+    const watch: ScopeValuesWatcher = (name, connection, dimension) => {
+      const entry = { plugin: name, connection, dimension, stopped: 0 };
+      asked.push(entry);
+      return () => {
+        entry.stopped += 1;
+      };
+    };
+
+    return { watch, asked, now: () => asked.map(({ plugin: name, connection, dimension, stopped }) => `${name}/${connection}/${dimension} stopped ${String(stopped)}`) };
+  }
+
+  const north = { id: 'north', name: 'north' };
+  const south = { id: 'south', name: 'south' };
+  const places: readonly Place[] = [
+    { plugin: 'acme', page: 'widgets', connection: 'north' },
+    { plugin: 'acme', page: 'gadgets', connection: 'north' },
+    { plugin: 'acme', page: 'widgets', connection: 'south' },
+    { plugin: 'acme', page: 'notes', connection: 'north' },
+  ];
+
+  /** The window with four tabs, the first on screen, over a list of connections that is read as the real window reads it: nothing, then both connected. */
+  async function opened() {
+    const host = watching();
+    const { scopes } = await stores(undefined, host.watch);
+    const view = mount([plugin('acme', [])], { session: sessionOf(places), scopes, connections: listing([north, south]).api });
+    await waitFor(() => {
+      expect(host.asked).toHaveLength(1);
+    });
+    return { ...host, ...view };
+  }
+
+  it('is asked once for the dimension of the connection the tab is read in, when the list of connections says it is connected', async () => {
+    const { now } = await opened();
+
+    expect(now()).toEqual(['acme/north/zone stopped 0']);
+  });
+
+  it('is kept when the tab goes to another page of the connection and back: the next page has published no frame yet, and that is no control that went', async () => {
+    const { user, now } = await opened();
+
+    await user.click(tab(1));
+    expect(await screen.findByRole('button', { name: /^Zones:/ })).toBeInTheDocument();
+    await user.click(tab(0));
+    expect(await screen.findByRole('button', { name: /^Zones:/ })).toBeInTheDocument();
+
+    expect(now()).toEqual(['acme/north/zone stopped 0']);
+  });
+
+  it('is let go of, and asked for the other connection, when the tab goes to another connection', async () => {
+    const { user, now } = await opened();
+
+    await user.click(tab(2));
+    await waitFor(() => {
+      expect(now()).toEqual(['acme/north/zone stopped 1', 'acme/south/zone stopped 0']);
+    });
+  });
+
+  it('is let go of when the page that is shown places no control for the dimension, and asked for again when one that does is shown', async () => {
+    const { user, now } = await opened();
+
+    await user.click(tab(3));
+    await waitFor(() => {
+      expect(now()).toEqual(['acme/north/zone stopped 1']);
+    });
+
+    await user.click(tab(0));
+    await waitFor(() => {
+      expect(now()).toEqual(['acme/north/zone stopped 1', 'acme/north/zone stopped 0']);
+    });
   });
 });
