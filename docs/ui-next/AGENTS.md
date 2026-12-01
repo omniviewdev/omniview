@@ -54,6 +54,7 @@ OMNIVIEW_UI=next pnpm dev                   # Vite only: http://127.0.0.1:9245/ 
 OMNIVIEW_UI=next task build:server          # frontend, then bin/Omniview-server (30 s): the real Go host
 HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server   # http://localhost:34115/, state root $HOME/.omniview-feature-ui-next
 OMNIVIEW_UI=next task dev SERVER=true       # in a development workspace's host checkout (docs/development-workspaces.md, "A linked plugin in the new UI"): builds the kit, the plugins' UIs and the host, serves the window at the printed Browser address; no flag, first run or not
+task dev:native-next PLUGIN_DIRS=<plugin checkout>   # macOS: the native app with the new UI, the plugin built and installed into an isolated data directory, launched (docs/development-workspaces.md, "A native macOS app with plugins from checkouts")
 
 # test
 pnpm test ui-next                           # vitest on ui-next/**/*.{spec,test}.{ts,tsx} (5 tests); needs the kit built
