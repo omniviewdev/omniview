@@ -34,7 +34,8 @@ export type DataTableColumn<TRow> = {
   /**
    * The header names the column for assistive technology and draws nothing: a column of commands (an inspect button, a row menu's
    * trigger) has no word to show, and a word cut by a narrow column is worse than none. A column that can be sorted always shows its word:
-   * its button is the header, so this has no effect there.
+   * its button is the header, so this has no effect there. The last column, when it is `fixed` and has no word, is the row's commands: while the
+   * table scrolls sideways it stays at the end edge, so the buttons of a row stay in reach when the page is narrowed (by a quick view beside it).
    */
   readonly hideHeader?: boolean | undefined;
   readonly fit: DataTableFit;

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -31,7 +31,7 @@ function nextDirection(sort: DataTableSort | undefined, column: string): DataTab
 /** The declared columns, in the form the fit takes; the selection column leads the table when there is one. */
 function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
-  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column) => {
+  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
     return {
       id: column.id,
@@ -42,6 +42,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       width: column.width,
       lead: column.lead,
       trail: column.trail,
+      // The last column, when it is fixed and has no word to show or sort by, is the row's commands: they stay at the end edge while the table scrolls.
+      trailing: index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !sorts,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
@@ -76,6 +78,7 @@ export function DataTable<TRow>({
   const probeRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const scrolledRef = useRef(false);
+  const pressedRef = useRef(false);
 
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
@@ -98,9 +101,34 @@ export function DataTable<TRow>({
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
-  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1') }), [pinKey]);
+  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
+  // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
+  const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
+  const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
+  const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
+  // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
+  const onPress = () => {
+    pressedRef.current = true;
+    setTimeout(() => {
+      pressedRef.current = false;
+    });
+  };
+
+  // WebKit counts a control inside the region as in view while a pinned column covers it, so a control that takes the focus is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
+  // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const { currentTarget: region, target } = event;
+    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+      return;
+    }
+
+    const box = target.getBoundingClientRect();
+    const left = region.getBoundingClientRect().left;
+    const end = left + region.clientWidth - coverEnd;
+    region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
+  };
 
   const onBodyClick = (event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
@@ -136,7 +164,7 @@ export function DataTable<TRow>({
       aria-label={label}
       tabIndex={0}
       data-ov-lines={lines}
-      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px` }}
+      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
       data-ov-scrolled={scrolled ? '' : undefined}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
@@ -147,6 +175,8 @@ export function DataTable<TRow>({
           setScrolled(next);
         }
       }}
+      onFocus={onFocus}
+      onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
       <table

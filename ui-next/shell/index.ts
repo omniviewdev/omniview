@@ -1,6 +1,7 @@
 // The shell's public surface: the frame, the registration a screen hands it, and the tab model a host builds to drive it. Everything else in this directory is internal.
 export { Shell } from './Shell';
 export type { ShellProps } from './Shell';
+export { inspectorRoom } from './useInspectorRoom';
 export type {
   ShellAccent,
   ShellApproximateCount,

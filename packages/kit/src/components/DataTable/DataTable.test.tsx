@@ -40,6 +40,7 @@ const defined = <T,>(value: T | undefined, what: string): T => {
 const getRowKey = (row: Item) => row.key;
 afterEach(() => {
   VIEWPORT.height = 600;
+  VIEWPORT.width = 1117;
 });
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
@@ -380,5 +381,54 @@ describe('rowMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     rerender(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} />);
     expect(bodyRow(0).hasAttribute('data-ov-menu')).toBe(false);
+  });
+});
+
+describe('commands at the end of the row (LH7)', () => {
+  const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
+  const edit: DataTableColumn<Item> = { id: 'edit', header: 'Edit', fit: 'fixed', width: 80, cell: (row) => <input aria-label={row.name} /> };
+  const atEnd = () => [...screen.getByRole('region').querySelectorAll('[data-ov-pin="end"]')].map((cell) => cell.tagName);
+
+  it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row, with the room they cover set on the region', () => {
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual(['TH', 'TD', 'TD', 'TD']);
+    expect(screen.getByRole('region').style.getPropertyValue('--_cover-end')).toBe('80px');
+  });
+
+  it('are not pinned while the table fits, or when the column has a word to sort by', () => {
+    const { unmount } = render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual([]);
+    unmount();
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, { ...open, sortKey: (row) => row.name }]} onSortChange={() => undefined} />);
+    expect(atEnd()).toEqual([]);
+  });
+
+  it('moves a control clear of the pins when it takes the focus, but not for a press, the region itself or a control of a pinned cell', async () => {
+    VIEWPORT.width = 400;
+    render(<DataTable label="Items" rows={items(2)} getRowKey={getRowKey} columns={[...columns, edit, open]} />);
+    const region = screen.getByRole('region');
+    const field = within(bodyRow(0)).getByRole('textbox');
+    const pinned = within(bodyRow(0)).getByRole('button', { name: 'Open' });
+    // The pins cover 0 to 218 and 320 to 400 of the region; the field reaches 40 px under the end pin.
+    const place = (element: Element, left: number, right: number) => vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ left, right } as DOMRect);
+    place(region, 0, 400);
+    place(field, 300, 360);
+    place(pinned, 320, 400);
+    const scrollAfterFocusing = (element: HTMLElement) => {
+      region.scrollLeft = 90;
+      fireEvent.focusIn(element);
+      return region.scrollLeft;
+    };
+
+    expect(scrollAfterFocusing(field)).toBe(130);
+    expect(scrollAfterFocusing(region)).toBe(90);
+    expect(scrollAfterFocusing(pinned)).toBe(90);
+    fireEvent.mouseDown(field);
+    expect(scrollAfterFocusing(field)).toBe(90);
+    await vi.waitFor(() => {
+      expect(scrollAfterFocusing(field)).toBe(130);
+    });
   });
 });

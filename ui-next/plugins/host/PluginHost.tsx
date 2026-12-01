@@ -11,6 +11,7 @@ import {
   createTabsStore,
   dispositionOf,
   completeLogCard,
+  inspectorRoom,
   logCardOf,
   LOGS_EMPTY,
   LOGS_TOOL,
@@ -929,6 +930,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
 
         inspectors.drop(tabId, owner);
       },
+      hasRoom: inspectorRoom,
     }),
     [inspectors, tabId, owner, entry.id, pageId, standing],
   );
