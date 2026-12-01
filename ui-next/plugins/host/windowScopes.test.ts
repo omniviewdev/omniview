@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStorage } from '../../shell/session/testing';
-import { loadScopesWithin, scopesStorage } from './windowScopes';
+import { forgetDropped, loadScopesWithin, scopesStorage } from './windowScopes';
 import { SCOPES_SLOT } from './scopes';
 import { zones } from './scopes/testing';
 
@@ -138,5 +138,109 @@ describe('loadScopesWithin', () => {
     await loadScopesWithin({ read: memory.storage.read, write: memory.storage.write }, { ...quiet(), deadline: 2_000 });
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// What the window lets go of when its list of connections drops one (SC1): what the two stores cached for the connection. The choice saved for it stays (a connection may come back, and the window's next start has it).
+describe('forgetDropped', () => {
+  type Listed = { readonly plugin: string; readonly key: string; readonly name: string; readonly unnamed?: true };
+  const north: Listed = { plugin: 'acme', key: 'north', name: 'north' };
+  const south: Listed = { plugin: 'acme', key: 'south', name: 'south' };
+
+  /** A list of connections the test changes: another array each time, as the window's store gives one when something in it changes. */
+  function listing(first: readonly Listed[]) {
+    let connections = first;
+    const heard = new Set<() => void>();
+    return {
+      list: {
+        getSnapshot: () => ({ connections }),
+        subscribe: (listener: () => void) => {
+          heard.add(listener);
+          return () => {
+            heard.delete(listener);
+          };
+        },
+      },
+      change: (next: readonly Listed[]) => {
+        connections = next;
+        for (const listener of [...heard]) {
+          listener();
+        }
+      },
+      listeners: () => heard.size,
+    };
+  }
+
+  /** The two stores' `forget`, in the order they were asked. */
+  function forgetting() {
+    const calls: string[] = [];
+    return {
+      calls,
+      scopes: {
+        selection: { forget: (plugin: string, connection: string) => calls.push(`selection ${plugin}/${connection}`) },
+        values: { forget: (plugin: string, connection: string) => calls.push(`values ${plugin}/${connection}`) },
+      },
+    };
+  }
+
+  it('lets go of a connection that leaves the list, in both stores, and once', () => {
+    const host = listing([north, south]);
+    const { calls, scopes } = forgetting();
+    forgetDropped(host.list, scopes);
+
+    host.change([north]);
+    expect(calls).toEqual(['selection acme/south', 'values acme/south']);
+
+    host.change([north]);
+    host.change([{ ...north }]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('lets go of nothing for a connection that stays, that is renamed, that has no name yet, or that is added', () => {
+    const host = listing([north, south]);
+    const { calls, scopes } = forgetting();
+    forgetDropped(host.list, scopes);
+
+    host.change([north, south]);
+    host.change([{ ...north, name: 'North prod' }, south]);
+    host.change([{ ...north, unnamed: true }, south, { plugin: 'acme', key: 'east', name: 'east' }]);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('tells the same key of two plugins apart, and lets go of a connection each time it leaves', () => {
+    const host = listing([north, { ...north, plugin: 'other' }, south]);
+    const { calls, scopes } = forgetting();
+    forgetDropped(host.list, scopes);
+
+    host.change([north, south]);
+    expect(calls).toEqual(['selection other/north', 'values other/north']);
+
+    host.change([north]);
+    host.change([north, south]);
+    host.change([north]);
+    expect(calls.slice(2)).toEqual(['selection acme/south', 'values acme/south', 'selection acme/south', 'values acme/south']);
+  });
+
+  it('lets go of what was in the list when it began to follow it, not before: a list that was not read yet drops nothing', () => {
+    const host = listing([]);
+    const { calls, scopes } = forgetting();
+    forgetDropped(host.list, scopes);
+
+    host.change([north, south]);
+    host.change([north]);
+
+    expect(calls).toEqual(['selection acme/south', 'values acme/south']);
+  });
+
+  it('stops with the function it answers', () => {
+    const host = listing([north, south]);
+    const { calls, scopes } = forgetting();
+    const stop = forgetDropped(host.list, scopes);
+    stop();
+    host.change([]);
+
+    expect(calls).toEqual([]);
+    expect(host.listeners()).toBe(0);
   });
 });

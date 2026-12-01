@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,8 @@ import { openSession, SESSION_VERSION, type AttachOptions, type LoadedSession } 
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '../contract/v1';
 import { acme, widgetPage } from '../testing';
+import type { ConnectionsApi, StateRecord } from './connections/api';
+import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type PageLink } from './route';
@@ -621,5 +623,57 @@ describe('the identity of a tab', () => {
     expect(tabs()).toHaveLength(2);
     expect(within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
     expect(pagesTold(told).at(-1)?.instance).toBe(before.instance);
+  });
+});
+
+// A connection the host's list drops (SC1): what both stores cached for it is let go, with the plugin and key the list gave it. The choice saved for it stays.
+describe('a connection that leaves the window\'s list', () => {
+  /** The host's list of one plugin's connections, which the test changes: a plugin that stops, or a connection removed, is a list without it (`<plugin>/connection/sync`). */
+  function listing(first: ReadonlyArray<{ readonly id: string; readonly name: string }>) {
+    let current = first;
+    const heard = new Set<() => void>();
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => {
+        const listed: Record<string, StateRecord[]> = { acme: current.map((connection) => ({ connection, readiness: 'CONNECTED' })) };
+        return Promise.resolve(listed);
+      },
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: (_plugin, listener) => {
+        heard.add(listener);
+        return () => {
+          heard.delete(listener);
+        };
+      },
+    };
+    return {
+      api,
+      change: (next: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
+        current = next;
+        for (const listener of [...heard]) {
+          listener();
+        }
+      },
+    };
+  }
+
+  it('is let go of in both stores with the plugin and the key the list gave it, and not the one that stays, while the choice saved for it stays', async () => {
+    const { scopes, selection } = await stores();
+    selection.set('acme', 'south', zones, ['inner']);
+    const selectionForgot = vi.spyOn(selection, 'forget');
+    const valuesForgot = vi.spyOn(scopes.values, 'forget');
+    const host = listing([{ id: 'north', name: 'north' }, { id: 'south', name: 'south' }]);
+    mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes, connections: host.api });
+    await screen.findByRole('group', { name: 'Acme scope' });
+
+    host.change([{ id: 'north', name: 'North prod' }]);
+    await waitFor(() => {
+      expect(selectionForgot).toHaveBeenCalledTimes(1);
+    });
+
+    expect(selectionForgot.mock.calls).toEqual([['acme', 'south']]);
+    expect(valuesForgot.mock.calls).toEqual([['acme', 'south']]);
+    expect(selection.get('acme', 'south', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
   });
 });
