@@ -1,5 +1,5 @@
 import { Icon, Text, tip } from '@omniviewdev/kit';
-import { useId, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import type { ShellLaneFace, ShellScopeFace, ShellScopePicker } from './registration';
 import { ScopePicker } from './ScopePicker';
 import styles from './ScopeLane.module.css';
@@ -29,7 +29,7 @@ type Opened = { readonly anchor: HTMLButtonElement; readonly current: string | u
 
 /**
  * A face the host made a control (HM1): ONE native button, so a Tab stop, in the box of a face with a 12 px chevron after its value. Enter, Space, ArrowDown and a click open its picker; the picker is mounted only while it is
- * open. When the face's value becomes another than the one it opened on (the host chose), the picker has done its work and closes.
+ * open. When the face's value becomes another than the one it opened on (the host chose), the picker has done its work and closes; a picker of several choices (`picker.many`) stays open on a change of its choice.
  */
 function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker }) {
   const popupId = useId();
@@ -38,7 +38,8 @@ function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly p
   const pressedOpen = useRef<boolean | null>(null);
 
   // Cleared here, not by the picker, so that it does not come back when the value turns back to the one it opened on.
-  if (opened !== null && opened.current !== picker.current) {
+  // A picker of several choices does not close on a choice: it stays open while the person goes on choosing, and `current` is not read.
+  if (opened !== null && picker.many === undefined && opened.current !== picker.current) {
     setOpened(null);
   }
 
@@ -100,6 +101,15 @@ function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly p
   );
 }
 
+/** One muted line after a face, in the plugin's words: what the choice does not do on this page. Clipped, it has the whole text as its tip. It follows the face in the markup, so assistive technology reads it after the face. */
+function Cue({ text }: { readonly text: string | undefined }) {
+  return text === undefined || text === '' ? null : (
+    <span className={styles.cue} data-shell-part="scopeCue" {...tip(text)}>
+      {text}
+    </span>
+  );
+}
+
 /**
  * The scope the page is read in: each face is a glyph, what it is (read, not drawn) and its value. A face is text, unless the host made it a control and gave it a picker (HM1): then it is a button that opens the list of what it
  * can say instead, with a chevron. Kit part it should become: ScopeLane.
@@ -113,12 +123,17 @@ export function ScopeLane({ label, faces }: ScopeLaneProps) {
     <div className={styles.lane} role="group" aria-label={label} data-shell-part="lane">
       {faces.map((face) => {
         const { picker } = face;
-        return picker === undefined ? (
-          <span key={face.label} className={styles.face} data-shell-part="scopeFace" {...tip(face.text)}>
-            <Inside face={face} />
-          </span>
-        ) : (
-          <PickerFace key={face.label} face={face} picker={picker} />
+        return (
+          <Fragment key={face.label}>
+            {picker === undefined ? (
+              <span className={styles.face} data-shell-part="scopeFace" {...tip(face.text)}>
+                <Inside face={face} />
+              </span>
+            ) : (
+              <PickerFace face={face} picker={picker} />
+            )}
+            <Cue text={face.cue} />
+          </Fragment>
         );
       })}
     </div>
