@@ -108,6 +108,8 @@ export class LogSources {
   private lastId = '';
   private lastSlot = 0;
   private listed: readonly LogFeedSource[] | undefined;
+  /** The tags of all the sources that have one, as `tags()` gives them; made again when a tag changes. */
+  private tagMap: ReadonlyMap<string, SourceTag> | undefined;
   /** What the feed declared of its dimensions with the latest listing, and the keys of the declaration; undefined when it declared none. */
   private declared: readonly LogFeedDimension[] | undefined;
   private declaredKeys: readonly string[] | undefined;
@@ -205,6 +207,25 @@ export class LogSources {
   }
 
   /**
+   * The tags of every source that has one, by id, in the order the sources were heard of: what the strip of sources reads, so that a chip and a row say the same of one source. The same map until a tag changes (a source
+   * is heard of, a name or its words or its hue change), so a reader of it is drawn again for a change and not for a line.
+   */
+  tags(): ReadonlyMap<string, SourceTag> {
+    if (this.tagMap === undefined) {
+      const tags = new Map<string, SourceTag>();
+      for (const known of this.order) {
+        if (known.tag !== undefined) {
+          tags.set(known.id, known.tag);
+        }
+      }
+
+      this.tagMap = tags;
+    }
+
+    return this.tagMap;
+  }
+
+  /**
    * What the feed lists: sources it follows that may not have spoken yet, in the order it lists them, the names it gives them, the values it gives them of its dimensions, and the dimensions it declares. A listing is the
    * feed's word as it stands: the name of a source is the label the latest listing gives it, else its id, so a label that goes away is the id again, which is what the host's card says from the same listing (the rows
    * and the card never disagree); its values are the latest listing's too. A source already heard of keeps its place in the series, and one the feed no longer lists keeps its last name and values (its lines are still
@@ -281,6 +302,7 @@ export class LogSources {
       const tag = known.tag;
       if (tag?.label !== known.label || tag.text !== text || tag.hue !== hue) {
         known.tag = { id: known.id, label: known.label, text, hue };
+        this.tagMap = undefined;
         changed = true;
       }
     }
