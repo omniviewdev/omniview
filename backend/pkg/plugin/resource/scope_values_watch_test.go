@@ -32,7 +32,8 @@ func zoneKey() scopeValuesKey {
 	return scopeValuesKey{pluginID: "p1", route: zoneRoute(), dimension: "zone"}
 }
 
-// scopeWatchCall is one call of the provider's WatchScopeValues, as the plugin's side of it: what the host gave it (the context, with the revision of the catalog it pinned, and the callback to signal with) and the way to end it.
+// scopeWatchCall is one call of the provider's WatchScopeValues, as the plugin's side of it: what the host gave it (the context, with the revision of the catalog it pinned, and the callback to signal with), the way to end it, and `returned`,
+// which closes when the plugin's call has returned.
 type scopeWatchCall struct {
 	ctx       context.Context
 	route     resource.AccessRoute
@@ -40,6 +41,7 @@ type scopeWatchCall struct {
 	revision  string
 	changed   func()
 	end       chan error
+	returned  chan struct{}
 }
 
 // scopeWatchProvider is a provider that watches the values of a scope dimension. A plugin over the wire ends a watch the host cancelled with its own CANCELLED, which is no context error (`wire`).
@@ -63,7 +65,8 @@ func (p *scopeWatchProvider) cancelled(ctx context.Context) error {
 
 func (p *scopeWatchProvider) WatchScopeValues(ctx context.Context, route resource.AccessRoute, dimension string, changed func()) error {
 	revision, _ := resource.CatalogRevisionFromContext(ctx)
-	call := &scopeWatchCall{ctx: ctx, route: route, dimension: dimension, revision: revision, changed: changed, end: make(chan error, 1)}
+	call := &scopeWatchCall{ctx: ctx, route: route, dimension: dimension, revision: revision, changed: changed, end: make(chan error, 1), returned: make(chan struct{})}
+	defer close(call.returned)
 	select {
 	case p.calls <- call:
 	case <-ctx.Done():
@@ -304,6 +307,39 @@ func (e *heldEmitter) Emit(key string, data ...any) {
 		<-e.release
 	}
 	e.inner.Emit(key, data...)
+}
+
+// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending when the host sees the end, and a select that finds both ready takes either. The change is told before the end is handled: after an
+// outage that was told already nothing else tells the windows, and a window that was never told of a change reads it only when a picker opens. Which of the two the host looks at first is chance, so each pass is a throw, and every one must tell.
+func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndIsToldBeforeTheEndIsHandled(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	f.watch(t, newWindow())
+
+	// An outage that is told already: what the end of a later pass says is told to nobody.
+	f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+	assert.Equal(t, time.Second, f.waitAsked(t))
+	told := f.changes()
+	f.fire(t)
+
+	for pass := 1; pass <= 32; pass++ {
+		call := f.provider.next(t)
+		// The first signal is told, and the consumer is held in it. The plugin signals again and ends while it is held, and the end has been handed over before the consumer is let go: both are waiting when the host looks again.
+		held.holding.Store(true)
+		call.changed()
+		waitFor(t, held.entered, "the first signal in the consumer")
+		call.changed()
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		waitFor(t, call.returned, "the return of the plugin's watch")
+		held.holding.Store(false)
+		held.release <- struct{}{}
+
+		f.waitAsked(t)
+		told += 2
+		require.Equal(t, told, f.changes(), "pass %d: the change signalled just before the end is told", pass)
+		f.fire(t)
+	}
 }
 
 func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) {
