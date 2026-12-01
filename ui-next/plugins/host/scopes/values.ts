@@ -19,6 +19,9 @@ export type ScopeValuesState =
 /** What the store asks of the host: the values the plugin lists for a dimension of a connection. Rejects with the host's error. The read is over when `signal` aborts: nothing it answers is taken. */
 export type ScopeValuesReader = (plugin: string, connection: string, dimension: string, signal: AbortSignal) => Promise<readonly string[]>;
 
+/** What the store asks of the host to be told that the values of a dimension of a connection changed: calls `onChanged` for each change, and answers the function that stops it. A host that does not watch the dimension never calls it. */
+export type ScopeValuesWatcher = (plugin: string, connection: string, dimension: string, onChanged: () => void) => () => void;
+
 export type ScopeValuesStore = {
   /** The state of the values of a dimension of a connection. The same object until it changes. */
   readonly get: (plugin: string, connection: string, dimension: string) => ScopeValuesState;
@@ -32,6 +35,8 @@ export type ScopeValuesStore = {
   readonly forget: (plugin: string, connection: string) => void;
   /** Ends every read in flight and forgets every listener. Nothing changes afterwards that anyone is told of. */
   readonly dispose: () => void;
+  /** Follows the values of a dimension of a connection while something shows them: each change the host tells is a read again. Answers the function that stops following. */
+  readonly follow: (plugin: string, connection: string, dimension: string) => () => void;
 };
 
 const IDLE: ScopeValuesState = Object.freeze({ status: 'idle', values: Object.freeze([]) });
@@ -63,7 +68,8 @@ function listOf(answer: unknown): readonly string[] | undefined {
   return Object.freeze([...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_VALUE_LENGTH))].sort(compareValues));
 }
 
-export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
+export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWatcher): ScopeValuesStore {
+  void watch;
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
@@ -152,6 +158,7 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
         notify();
       }
     },
+    follow: () => () => undefined,
     dispose: () => {
       listeners.clear();
       for (const entry of entries.values()) {

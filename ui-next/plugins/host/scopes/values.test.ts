@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_VALUE_LENGTH } from './selection';
-import { createScopeValues, type ScopeValuesReader } from './values';
+import { createScopeValues, type ScopeValuesReader, type ScopeValuesWatcher } from './values';
 import { deferred, type Deferred } from './testing';
 
 // The values of a dimension of a connection (SC1), as the plugin's backend lists them: asked for when a person opens the picker, never by a timer.
@@ -367,5 +367,168 @@ describe('the values of a dimension', () => {
       await again;
       expect(state(store)).toEqual({ status: 'ready', values: ['south'] });
     });
+  });
+});
+
+/** A host that tells when a list changed, as the test says: what was asked to be told of, who is still asking, and the way to say a change. */
+function watcher() {
+  const asked: Array<{ readonly plugin: string; readonly connection: string; readonly dimension: string; readonly told: () => void; stopped: number }> = [];
+  const watch: ScopeValuesWatcher = (plugin, connection, dimension, onChanged) => {
+    const entry = { plugin, connection, dimension, told: onChanged, stopped: 0 };
+    asked.push(entry);
+    return () => {
+      entry.stopped += 1;
+    };
+  };
+
+  return { watch: vi.fn(watch), asked };
+}
+
+describe('following the values of a dimension, which the host says have changed (S5)', () => {
+  it('asks the host to tell of a change once, whoever follows, and stops asking when the last follower stops', () => {
+    const { watch, asked } = watcher();
+    const store = createScopeValues(reader().read, watch);
+
+    const first = store.follow('acme', 'k1', 'zone');
+    const second = store.follow('acme', 'k1', 'zone');
+    store.follow('acme', 'k2', 'zone');
+
+    expect(asked.map(({ plugin, connection, dimension }) => [plugin, connection, dimension])).toEqual([['acme', 'k1', 'zone'], ['acme', 'k2', 'zone']]);
+    first();
+    expect(asked[0]?.stopped).toBe(0);
+    second();
+    second();
+    expect(asked[0]?.stopped).toBe(1);
+    expect(asked[1]?.stopped).toBe(0);
+
+    store.follow('acme', 'k1', 'zone');
+    expect(watch).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads again, and tells what it read, each time the host says the values changed', async () => {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    store.follow('acme', 'k1', 'zone');
+    expect(read).not.toHaveBeenCalled();
+
+    asked[0]?.told();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ plugin: 'acme', connection: 'k1', dimension: 'zone' });
+    calls[0]?.answer.resolve(['north']);
+    await vi.waitFor(() => {
+      expect(state(store)).toEqual({ status: 'ready', values: ['north'] });
+    });
+
+    asked[0]?.told();
+    expect(calls).toHaveLength(2);
+    calls[1]?.answer.resolve(['north', 'south']);
+    await vi.waitFor(() => {
+      expect(state(store).values).toEqual(['north', 'south']);
+    });
+  });
+
+  it('reads one at a time, and once more after it for the changes told while it ran: that read may have started before them', async () => {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    store.follow('acme', 'k1', 'zone');
+
+    asked[0]?.told();
+    asked[0]?.told();
+    asked[0]?.told();
+    expect(calls).toHaveLength(1);
+
+    calls[0]?.answer.resolve(['north']);
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    asked[0]?.told();
+    calls[1]?.answer.resolve(['north', 'south']);
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(3);
+    });
+    calls[2]?.answer.resolve(['south']);
+    await vi.waitFor(() => {
+      expect(state(store)).toEqual({ status: 'ready', values: ['south'] });
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('adds the trailing read to a read a person asked for when the picker opened', async () => {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    store.follow('acme', 'k1', 'zone');
+    const opened = ask(store);
+
+    asked[0]?.told();
+    calls[0]?.answer.resolve(['north']);
+    await opened;
+
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    calls[1]?.answer.resolve(['north', 'south']);
+    await vi.waitFor(() => {
+      expect(state(store).values).toEqual(['north', 'south']);
+    });
+  });
+
+  it('drops a trailing read when its read is ended, and reads nothing for a change told after the last follower stopped', async () => {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    const stop = store.follow('acme', 'k1', 'zone');
+    asked[0]?.told();
+    asked[0]?.told();
+
+    store.abort('acme', 'k1', 'zone');
+    calls[0]?.answer.resolve(['late']);
+    await Promise.resolve();
+    expect(calls).toHaveLength(1);
+
+    stop();
+    asked[0]?.told();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('is a store that never tells when it was given no host to ask: following it does nothing', () => {
+    const { read } = reader();
+    const store = createScopeValues(read);
+
+    const stop = store.follow('acme', 'k1', 'zone');
+    stop();
+
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('stops asking about a connection it forgets, once, and a follower that stops afterwards stops nothing else', () => {
+    const { watch, asked } = watcher();
+    const store = createScopeValues(reader().read, watch);
+    const stop = store.follow('acme', 'k1', 'zone');
+    store.follow('acme', 'k2', 'zone');
+
+    store.forget('acme', 'k1');
+    expect(asked.map((entry) => entry.stopped)).toEqual([1, 0]);
+
+    store.follow('acme', 'k1', 'zone');
+    stop();
+    expect(asked.map((entry) => entry.stopped)).toEqual([1, 0, 0]);
+  });
+
+  it('stops asking about everything when it is disposed, and can be followed again', () => {
+    const { watch, asked } = watcher();
+    const store = createScopeValues(reader().read, watch);
+    const stop = store.follow('acme', 'k1', 'zone');
+    store.follow('acme', 'k2', 'zone');
+
+    store.dispose();
+    stop();
+    expect(asked.map((entry) => entry.stopped)).toEqual([1, 1]);
+
+    store.follow('acme', 'k1', 'zone');
+    expect(asked).toHaveLength(3);
+    expect(asked[2]?.stopped).toBe(0);
   });
 });
