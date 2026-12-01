@@ -22,6 +22,7 @@ import (
 	np "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	sp "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	tp "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+	lpv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
 // Which plugin protocols the host runs, and what it does with a plugin that speaks another (S4, docs/ui-next/status/S4.md).
@@ -56,6 +57,9 @@ func capabilityClients() goplugin.PluginSet {
 		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
 		"tools":     &tp.Plugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
+
+		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.
+		lpv2.PluginID: &lpv2.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
 	}
 }
 

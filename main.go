@@ -623,6 +623,7 @@ func main() {
 		execController,
 		networkerController,
 		logsController,
+		nil,
 		metricController,
 		toolsController,
 		managers,

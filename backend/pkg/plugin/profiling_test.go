@@ -21,7 +21,7 @@ import (
 
 func newProfilingManager(t *testing.T, provider pkgsettings.Provider) *pluginManager {
 	t.Helper()
-	return NewManager(testLogger(t), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, provider, nil, nil, nil).(*pluginManager)
+	return NewManager(testLogger(t), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, provider, nil, nil, nil).(*pluginManager)
 }
 
 func TestPluginProfilingDefaultsAndFrozenStartupSetting(t *testing.T) {

@@ -88,7 +88,7 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 	logs := hostlogs.NewController(log, settingsProvider, resources)
 	tools := hosttools.NewController(log, boundary)
 	managers := map[string]plugintypes.PluginManager{"ui": hostui.NewComponentManager(log)}
-	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, metrics, tools, managers, settingsProvider, nil, nil, catalog)
+	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, tools, managers, settingsProvider, nil, nil, catalog)
 	defer manager.Shutdown()
 	activities, err := hostactivity.NewService(roots.RootDir(), nil)
 	require.NoError(t, err)

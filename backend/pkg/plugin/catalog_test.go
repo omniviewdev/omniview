@@ -22,7 +22,7 @@ func catalogManager(t *testing.T, entries []CatalogEntry) *pluginManager {
 	catalog, err := NewCatalog(entries)
 	require.NoError(t, err)
 	roots := appstate.NewTestService(t)
-	return NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
+	return NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
 }
 
 func TestBuiltinOfflineDiscoveryPreferenceAndLifetime(t *testing.T) {
