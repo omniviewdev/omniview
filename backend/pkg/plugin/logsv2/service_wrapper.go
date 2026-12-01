@@ -2,73 +2,141 @@ package logsv2
 
 import (
 	"context"
+	"errors"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
-// ServiceWrapper is the Wails service of the controller: JSON in, values out.
+// ServiceWrapper is the Wails service of the controller: an explicit delegation wrapper around Controller. A request that carries structure is a string of JSON that the host decodes strictly; an answer is a
+// value. The package comment is the contract of every call.
+// Excluded: OnPluginInit, OnPluginStart, OnPluginStop, OnPluginShutdown, OnPluginDestroy.
 type ServiceWrapper struct {
 	Ctrl  Controller
 	Realm invocation.ContextScope
 }
 
-// Session is a session as the window receives it.
-type Session struct {
-	ID           string `json:"id"`
-	PluginID     string `json:"plugin_id"`
-	ConnectionID string `json:"connection_id"`
-}
-
-// Resource is what a plugin supports for one resource kind.
-type Resource struct{}
-
-// SelectionResult is what UpdateSelection applied.
-type SelectionResult struct{}
-
-// SourcePage is a page of a session's catalog.
-type SourcePage struct{}
-
-// FacetValuePage is a page of the values of one dimension.
-type FacetValuePage struct{}
-
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
-	return errNotImplemented
+	if s.Ctrl == nil {
+		return errors.New("logsv2: ServiceWrapper.Ctrl is nil")
+	}
+	return s.Ctrl.ServiceStartup(ctx, options)
 }
 
-func (s *ServiceWrapper) ServiceShutdown() error { return errNotImplemented }
-
-func (s *ServiceWrapper) GetSupportedResources(string) []Resource { return nil }
-
-func (s *ServiceWrapper) HasPlugin(string) bool { return false }
-
-func (s *ServiceWrapper) ListPlugins() ([]string, error) { return nil, errNotImplemented }
-
-func (s *ServiceWrapper) CreateSession(context.Context, string, string, string) (*Session, error) {
-	return nil, errNotImplemented
+func (s *ServiceWrapper) ServiceShutdown() error {
+	return s.Ctrl.ServiceShutdown()
 }
 
-func (s *ServiceWrapper) UpdateSelection(context.Context, string, string, string, string) (*SelectionResult, error) {
-	return nil, errNotImplemented
+// realm is the context of a call as the window that made it: the realm the host issued it.
+func (s *ServiceWrapper) realm(ctx context.Context) context.Context {
+	if s.Realm != nil {
+		return s.Realm.Context(ctx)
+	}
+	return ctx
 }
 
-func (s *ServiceWrapper) ListSources(context.Context, string, string, string, string) (*SourcePage, error) {
-	return nil, errNotImplemented
+// decode reads a request of JSON text into out. A request the host cannot read is recorded as the operation that failed, and the error says INVALID_REQUEST.
+func decode(ctx context.Context, operation, encoded string, out any, routing ...string) error {
+	err := transportjson.Decode(encoded, out, routing...)
+	if err != nil {
+		_, end := startOp(ctx, operation)
+		end(&err)
+	}
+	return err
 }
 
-func (s *ServiceWrapper) ListFacetValues(context.Context, string, string, string, string) (*FacetValuePage, error) {
-	return nil, errNotImplemented
+// GetSupportedResources lists what a plugin supports logs for. A plugin that serves no log contract v2 supports nothing.
+func (s *ServiceWrapper) GetSupportedResources(pluginID string) []Resource {
+	return resourcesOf(s.Ctrl.GetSupportedResources(pluginID))
 }
 
-func (s *ServiceWrapper) GetSession(context.Context, string, string, string) (*Session, error) {
-	return nil, errNotImplemented
+func (s *ServiceWrapper) HasPlugin(pluginID string) bool { return s.Ctrl.HasPlugin(pluginID) }
+
+func (s *ServiceWrapper) ListPlugins() ([]string, error) { return s.Ctrl.ListPlugins() }
+
+// CreateSession opens a session. The request is a string of JSON.
+func (s *ServiceWrapper) CreateSession(ctx context.Context, plugin, connectionID, encoded string) (*Session, error) {
+	var request createRequest
+	if err := decode(ctx, "logs.v2.CreateSession", encoded, &request, plugin, connectionID); err != nil {
+		return nil, err
+	}
+	session, err := s.Ctrl.CreateSession(s.realm(ctx), plugin, connectionID, request.options())
+	if err != nil {
+		return nil, err
+	}
+	return sessionOf(session, plugin, connectionID), nil
 }
 
-func (s *ServiceWrapper) ListSessions(context.Context, string, string) ([]*Session, error) {
-	return nil, errNotImplemented
+// UpdateSelection replaces the selection of a session, and its limit unless it is zero.
+func (s *ServiceWrapper) UpdateSelection(ctx context.Context, plugin, connectionID, sessionID, encoded string) (*SelectionResult, error) {
+	var request updateSelectionRequest
+	if err := decode(ctx, "logs.v2.UpdateSelection", encoded, &request, plugin, connectionID, sessionID); err != nil {
+		return nil, err
+	}
+	result, err := s.Ctrl.UpdateSelection(s.realm(ctx), plugin, connectionID, sessionID, request.Selection.selection(), request.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &SelectionResult{Revision: result.Revision, Limit: result.Limit}, nil
 }
 
-func (s *ServiceWrapper) CloseSession(context.Context, string, string, string) error {
-	return errNotImplemented
+// ListSources pages the catalog of a session.
+func (s *ServiceWrapper) ListSources(ctx context.Context, plugin, connectionID, sessionID, encoded string) (*SourcePage, error) {
+	var request listSourcesRequest
+	if err := decode(ctx, "logs.v2.ListSources", encoded, &request, plugin, connectionID, sessionID); err != nil {
+		return nil, err
+	}
+	req, err := request.request()
+	if err != nil {
+		return nil, err
+	}
+	page, err := s.Ctrl.ListSources(s.realm(ctx), plugin, connectionID, sessionID, req)
+	if err != nil {
+		return nil, err
+	}
+	return sourcePageOf(page), nil
+}
+
+// ListFacetValues pages the values of one dimension of a session's catalog.
+func (s *ServiceWrapper) ListFacetValues(ctx context.Context, plugin, connectionID, sessionID, encoded string) (*FacetValuePage, error) {
+	var request facetValuesRequest
+	if err := decode(ctx, "logs.v2.ListFacetValues", encoded, &request, plugin, connectionID, sessionID); err != nil {
+		return nil, err
+	}
+	page, err := s.Ctrl.ListFacetValues(s.realm(ctx), plugin, connectionID, sessionID,
+		sdklogs.FacetValuesRequest{Key: request.Key, Text: request.Text, Cursor: request.Cursor, Limit: request.Limit})
+	if err != nil {
+		return nil, err
+	}
+	return &FacetValuePage{Values: facetValuesOf(page.Values), Next: page.Next}, nil
+}
+
+// GetSession returns a snapshot of a session.
+func (s *ServiceWrapper) GetSession(ctx context.Context, plugin, connectionID, sessionID string) (*Session, error) {
+	session, err := s.Ctrl.GetSession(s.realm(ctx), plugin, connectionID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return sessionOf(session, plugin, connectionID), nil
+}
+
+// ListSessions returns the snapshots of the sessions of the caller's plugin and connection, without their sources.
+func (s *ServiceWrapper) ListSessions(ctx context.Context, plugin, connectionID string) ([]*Session, error) {
+	sessions, err := s.Ctrl.ListSessions(s.realm(ctx), plugin, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Session, 0, len(sessions))
+	for _, session := range sessions {
+		out = append(out, sessionOf(session, plugin, connectionID))
+	}
+	return out, nil
+}
+
+// CloseSession ends a session and forgets it.
+func (s *ServiceWrapper) CloseSession(ctx context.Context, plugin, connectionID, sessionID string) error {
+	return s.Ctrl.CloseSession(s.realm(ctx), plugin, connectionID, sessionID)
 }

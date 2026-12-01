@@ -354,6 +354,10 @@ func (c *controller) createSession(
 	defer end(&err)
 	started := time.Now()
 
+	// What the SDK would refuse never reaches the index or the plugin.
+	if err = opts.Validate(); err != nil {
+		return nil, err
+	}
 	ctx, err = c.admitOrigins(ctx, pluginID, connectionID, opts.Origins)
 	if err != nil {
 		return nil, err

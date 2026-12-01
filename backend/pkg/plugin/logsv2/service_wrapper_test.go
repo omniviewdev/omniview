@@ -3,6 +3,7 @@ package logsv2
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -41,11 +42,16 @@ func asJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
+// requireInvalidRequest asserts the class INVALID_REQUEST, whether the error is the host's (a request that was not valid JSON) or a classified error of the controller.
 func requireInvalidRequest(t *testing.T, err error) {
 	t.Helper()
+	require.Error(t, err)
 	var app *apperror.AppError
-	require.ErrorAs(t, err, &app)
-	assert.Equal(t, "INVALID_REQUEST", app.Code)
+	if errors.As(err, &app) {
+		assert.Equal(t, "INVALID_REQUEST", app.Code)
+		return
+	}
+	assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
 
 func TestCreateSessionDecodesTheRequestAndAnswersTheSession(t *testing.T) {

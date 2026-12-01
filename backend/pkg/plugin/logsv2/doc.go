@@ -1,0 +1,230 @@
+// Package logsv2 is the host's controller of log contract v2: logs for a set of sources, such as the pods that a
+// workload owns. The contract is the SDK's pkg/v2/logs, a plugin serves it as the capability "log.v2", and this
+// controller sits beside the one of contract v1 (package logs), which the old shell keeps using. A plugin registers
+// one of the two, or both, and the host starts the controller of each contract the plugin registered. For a plugin
+// that serves only v1, this package answers "logs unsupported": GetSupportedResources lists nothing and HasPlugin is
+// false.
+//
+// This comment is the contract between the host and the runtime that a window uses to show logs. The runtime is
+// written from it.
+//
+// # A session
+//
+// A window opens a session on one resource (an origin) of one plugin and connection. The plugin owns the catalog of
+// the sources of the origin, the selection that decides which of them stream, the limit on how many stream at once
+// and the state of every source. The host scopes the calls, delivers the output and tells the window how a session
+// ends.
+//
+// The window chooses the ID of its session (a UUID), and subscribes to the two topics of the session before it calls
+// CreateSession: the first lines of a source can reach the host before the reply to CreateSession does, and the
+// host sends them at once. A table entry (see Events) is sent once, so output that nobody was listening to cannot be
+// asked for again.
+//
+// Every call on an existing session takes the plugin and the connection of its caller beside the ID of the session.
+// A session is the caller's when its plugin and connection are the ones it was created with. A session of another
+// caller is answered with the error of a session that does not exist (type session-not-found, status 404), whatever
+// its ID, so the answer says nothing about who has what. ListSessions lists the sessions of the caller's plugin and
+// connection only.
+//
+// The host asks the plugin for replay markers in every session it makes: a source whose entry says replay flags the
+// lines it already held when its stream opened and sends a caught_up event after them. The window cannot set it.
+//
+// # Calls
+//
+// The Wails service is ServiceWrapper. A request that carries structure is a string of JSON, decoded strictly: a
+// field that is not listed below, and JSON that does not parse, are refused with the class INVALID_REQUEST. An
+// answer is a value that Wails sends as JSON. An error is the host's AppError, or the plugin's classified error:
+// session not found, plugin not found, INVALID_REQUEST, UNSUPPORTED, CONNECTION_ERROR, FORBIDDEN, and so on.
+//
+//	GetSupportedResources(pluginID)                                -> Resource[]
+//	HasPlugin(pluginID)                                            -> bool
+//	ListPlugins()                                                  -> string[]
+//	CreateSession(plugin, connectionID, request)                   -> Session
+//	UpdateSelection(plugin, connectionID, sessionID, request)      -> SelectionResult
+//	ListSources(plugin, connectionID, sessionID, request)          -> SourcePage
+//	ListFacetValues(plugin, connectionID, sessionID, request)      -> FacetValuePage
+//	GetSession(plugin, connectionID, sessionID)                    -> Session
+//	ListSessions(plugin, connectionID)                             -> Session[]
+//	CloseSession(plugin, connectionID, sessionID)
+//
+// Every list is a list and never null. A count that a plugin does not know is absent, never zero.
+//
+// The request of CreateSession:
+//
+//	{
+//	  "session_id": "<uuid>",
+//	  "origins": [{
+//	    "resource_key": "...", "resource_id": "...",
+//	    "resource_data": <Value>, "reference": <ResourceReference>, "route": {"connection": "..."}
+//	  }],
+//	  "selection": <Selection>,
+//	  "limit": 20,
+//	  "options": {"follow": true, "tail_budget": 200, "since_time": "2026-12-01T10:00:00Z", "previous": false}
+//	}
+//
+// The session takes exactly one origin for now. A reference needs its route, and the route must be the connection of
+// the call; the host admits the reference as it does for contract v1, with the operation logs.CreateSession.
+// Value, ResourceReference and the route are the canonical resource types that contract v1's request carries, and
+// are encoded as it encodes them. A limit of 0 is the plugin's default; a limit above the ceiling of the resource
+// is clamped. tail_budget is the lines wanted for the whole view: each source's share is max(50, budget / min(limit,
+// selected)) at its first open, and 0 means no limit is set (not that no lines are wanted). since_time is one
+// absolute time. follow, tail_budget, since_time and previous are fixed for the life of the session: to change one,
+// close the session and open another.
+//
+// A Selection says which sources of the session are selected:
+//
+//	{
+//	  "rules": [{"defaults_only": true, "text": "api", "where": [{"key": "pod", "values": ["a", "b"], "not": false}]}],
+//	  "include": [{"origin": 0, "id": "..."}],
+//	  "exclude": [{"origin": 0, "id": "..."}]
+//	}
+//
+// A source is selected when it is not excluded and is included (pinned) or matches a rule; the rules are
+// alternatives. A rule keeps the sources that satisfy every part that is set: defaults_only keeps the sources inside
+// the plugin's default rule, text is a case-insensitive substring of the source's label, id or dimension value, and
+// every filter of where holds. A filter keeps the sources whose label key is one of its values (or, with not, none
+// of them); a source without the key fails a positive filter and passes a not filter. A selection with no rule is
+// fixed: sources that join the catalog later are not selected. An absent selection, as an empty one, selects
+// nothing: a window that wants the default sources sends {"rules": [{"defaults_only": true}]}.
+//
+// The request of UpdateSelection is {"selection": <Selection>, "limit": 0}: it replaces the selection, and the
+// limit unless it is 0. The answer is {"revision": n, "limit": n}, the revision the update produced and the limit
+// after clamping; a summary event with this revision or a later one reflects the update. It never waits on output.
+//
+// The request of ListSources is
+//
+//	{"text": "", "where": [<filter>], "states": ["streaming", "waiting"], "cursor": "", "limit": 50}
+//
+// where states keeps the sources in one of those states (empty: every state but removed; a removed source is listed
+// only when "removed" is asked for), cursor is the "next" of the previous page of a call with the same text,
+// filters and states, and limit is at most 200. The answer is
+//
+//	{"sources": [<SourceInfo>], "next": "", "revision": 0, "total": 340, "matching": 12,
+//	 "facets": [{"key": "pod", "values": [{"value": "api-1", "count": 7}], "more": false}]}
+//
+// in label order, then id. next is empty on the last page and is otherwise an opaque cursor to keep whole; total,
+// matching and facets are optional and come with the first page. A facet lists the values of one dimension among
+// the sources that match every filter but its own, at most 20, the most frequent first.
+//
+// The request of ListFacetValues is {"key": "pod", "text": "", "cursor": "", "limit": 50} and the answer
+// {"values": [{"value": "", "count": 0}], "next": ""}, in value order.
+//
+// GetSupportedResources lists, for every resource kind a plugin supports logs for:
+//
+//	{"resource": "pods", "dimensions": [{"key": "pod", "label": "Pod"}], "limit_ceiling": 100,
+//	 "options": [{"kind": "since", "label": "Since"}]}
+//
+// the dimensions are the label keys the window may group and filter by, in order, and an option kind is "since",
+// "previous", "tail" or "unknown": a window offers an option only when the resource declares it, with the label the
+// plugin gave.
+//
+// A Session, as CreateSession and GetSession answer it, is
+//
+//	{"id": "", "plugin_id": "", "connection_id": "", "origins": [{"resource_key": "", "resource_id": ""}],
+//	 "options": {"follow": true, "tail_budget": 0, "since_time": "...", "previous": false},
+//	 "status": "initializing", "end_cause": "", "end_message": "", "summary": <Summary>,
+//	 "sources": [<SourceInfo>], "replay_markers": true, "created_at": "..."}
+//
+// status is "initializing" (until every source that was given a slot at the start has opened, ended, failed or
+// turned pending), "active" or "ended". end_cause and end_message are set when it has ended. sources is the whole
+// catalog while the plugin knows its size and it is at most 50 sources, and otherwise the selected sources (those
+// that hold a slot, then the rest in streaming order, at most limit + 100); ListSessions leaves them out, and
+// ListSources pages the catalog. replay_markers says that the plugin accepted the request for replay markers.
+//
+// A SourceInfo, as a snapshot, a page and a source_state event carry it, is
+//
+//	{"origin": 0, "id": "", "kind": "", "label": "", "labels": {"pod": ""}, "default": true, "state": "streaming",
+//	 "waiting_reason": "limit", "failure_code": "", "failure_message": "", "ended_message": "",
+//	 "selected": true, "pinned": false}
+//
+// id is the plugin's opaque ID of the source inside its origin; label is its full display name (tooltip, copy,
+// export); labels holds the values of the dimensions. state is "available" (in the catalog, not selected),
+// "waiting" (selected, without a slot: waiting_reason is "limit" or "breaker"), "pending" (selected, not openable
+// yet), "connecting", "streaming", "reconnecting", "ended" (it has no stream to give; ended_message says why when
+// its plugin did), "failed" (failure_code and failure_message say why) or "removed". A state or a reason this host
+// does not know is "unknown". waiting_reason, failure_code, failure_message and ended_message are absent when
+// empty.
+//
+// A Summary counts the sources of a session:
+//
+//	{"total": 340, "selected": 20, "streaming": 18, "waiting": 2, "pending": 0, "failed": 0,
+//	 "failure_class": "FORBIDDEN", "limit": 20, "ceiling": 100, "revision": 4, "catalog_stopped": false}
+//
+// total, selected, waiting, pending and failed are absent when the plugin does not know them. streaming counts the
+// sources that hold a slot. failure_class is the class of the failure that holds promotions back, or of the latest
+// failed source. revision counts the changes of the selection, the limit and the catalog (it starts at 1; a change
+// of the state of a source does not count). catalog_stopped is true once the plugin has stopped following its
+// catalog: the list is no longer live, and the sources that stream keep streaming.
+//
+// # Events
+//
+// The window listens to two topics for a session. The data of each event is one string of JSON.
+//
+//	core/logs2/lines/<sessionID>   the lines of the session, with the table of the sources they belong to
+//	core/logs2/event/<sessionID>   what happens to the session and its sources
+//
+// A payload on the lines topic is
+//
+//	{"sources": [<entry>], "lines": [<line>], "dropped": {"<n>": 0}}
+//
+// An entry of the table of sources names an n, and a line names its source by n:
+//
+//	{"n": 1, "origin": 0, "id": "", "label": "", "labels": {"pod": ""}, "replay": true}
+//	{"n": 1, "ts": 1764000000123456, "text": "", "level": 3, "origin": 1, "replay": true}
+//
+// An n is one (source, instance) of the session: it starts at 1 and is never reused, so a container that restarts
+// has a new n, with an entry of its own. The origin and the id of an entry are the source's reference. The replay of
+// an entry says that the lines of the source carry the replay flag, and that a caught_up event follows its replay.
+// ts is epoch microseconds, 0 when the line has none (it fits a JavaScript number). level is 0 (unspecified), 1
+// (trace), 2 (debug), 3 (info), 4 (warn), 5 (error) or 6 (fatal), and origin is 0 (unspecified), 1 (a line of the
+// current instance of the source), 2 (the previous instance) or 3 (a line the SDK wrote: a lifecycle marker such as
+// resumed, restarted, removed, failed, ended or a gap, which carries the n of the source it is about). A number a
+// newer plugin sends is passed on as it came. replay is absent when false. dropped is absent unless lines were
+// dropped (see Bounds).
+//
+// A payload on the event topic has a type that says which of its other members is set:
+//
+//	{"type": "source_state", "source": <SourceInfo>}   the state of a selected source changed
+//	{"type": "caught_up", "ref": {"origin": 0, "id": ""}}  the replay of a source has been delivered: its next lines are live
+//	{"type": "summary", "summary": <Summary>}          the counts changed (at most one every 250 ms)
+//	{"type": "ready"}                                  every source given a slot at the start has opened, ended, failed or turned pending
+//	{"type": "ended", "cause": "completed", "message": ""}  the session ended: nothing follows
+//
+// The cause of an end is "closed" (CloseSession was called), "completed" (a session that does not follow ran out of
+// work), "plugin-stopped", "connection-lost", "failed", or "unknown" for a cause this host does not know. message is
+// public text, absent when empty.
+//
+// # Order and bounds
+//
+// A payload of lines carries at most 100 lines and about 1 MiB of text, and a line waits at most 50 ms for company
+// before its payload is sent. The table entries of a payload are always ahead of the lines that use them: every n
+// that a line names was described in the same payload or in one before it, and is described once. The lines keep
+// the order in which the plugin sent them, and the lines of one source are never reordered; ordering the lines of
+// several sources by time is the window's.
+//
+// Before an event of a session is sent, the lines of the session that are held are sent: an event never overtakes
+// the lines that came before it.
+//
+// The host never waits for a window. What it has sealed and the window has not taken is bounded for each session,
+// at 256 payloads and 8 MiB of text. When a bound is hit the oldest lines are dropped, never an entry of the table
+// and never an event: the entries that a dropped payload carried go into the next payload, and the next payload of
+// lines says how many lines it dropped from each source, as "dropped": {"<n>": count}. A window that shows lines
+// should say, for a source, that lines are missing. Events that pile up for a window that does not take them are
+// kept as the latest state of each source and the latest summary.
+//
+// # The end of a session
+//
+// A session always ends with an ended event that carries a cause. The plugin sends it when it can: closed,
+// completed or failed. When the plugin stops or crashes, or the stream that carries its output breaks, it cannot,
+// so the host sends it: the cause is "plugin-stopped" ("The plugin stopped.") or "connection-lost" ("The connection
+// to the plugin was lost."), and it comes after the lines that were held for the window. A session that ended on
+// the plugin's side stays until the window closes it, so its sources can still be listed; a session whose plugin
+// stopped, or whose stream broke, is gone from the host, and calls on it answer session-not-found. A plugin whose
+// stream broke takes no new session until it starts again. After CloseSession, nothing more is sent for the
+// session, and what the host held for it is dropped.
+//
+// # Not the window's
+//
+// ReadResourceLogs is a finite read for the host's own consumers (the MCP relay): no window names its session. It
+// returns the output shape of contract v1's headless read, with string source IDs.
+package logsv2

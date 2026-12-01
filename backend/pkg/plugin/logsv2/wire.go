@@ -63,14 +63,14 @@ type linesPayload struct {
 	Dropped map[uint32]int `json:"dropped,omitempty"`
 }
 
-// refJSON names a source.
-type refJSON struct {
+// SourceRef names a source: the origin it belongs to and its ID inside it.
+type SourceRef struct {
 	Origin uint32 `json:"origin"`
 	ID     string `json:"id"`
 }
 
-// sourceJSON is a source as a session reports it.
-type sourceJSON struct {
+// SourceInfo is a source as a session reports it.
+type SourceInfo struct {
 	Origin         uint32            `json:"origin"`
 	ID             string            `json:"id"`
 	Kind           string            `json:"kind"`
@@ -86,12 +86,12 @@ type sourceJSON struct {
 	Pinned         bool              `json:"pinned"`
 }
 
-func sourceJSONOf(info *sdklogs.SourceInfo) sourceJSON {
+func sourceInfoOf(info *sdklogs.SourceInfo) SourceInfo {
 	labels := maps.Clone(info.Labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	return sourceJSON{
+	return SourceInfo{
 		Origin: info.Ref.Origin, ID: info.Ref.ID, Kind: info.Kind, Label: info.Label, Labels: labels, Default: info.Default,
 		State: stateName(info.State), WaitingReason: waitingReasonName(info.WaitingReason),
 		FailureCode: info.FailureCode, FailureMessage: info.FailureMessage, EndedMessage: info.EndedMessage,
@@ -99,8 +99,8 @@ func sourceJSONOf(info *sdklogs.SourceInfo) sourceJSON {
 	}
 }
 
-// summaryJSON counts the sources of a session. A count the plugin does not know is absent, never zero.
-type summaryJSON struct {
+// Summary counts the sources of a session. A count the plugin does not know is absent, never zero.
+type Summary struct {
 	Total          *int   `json:"total,omitempty"`
 	Selected       *int   `json:"selected,omitempty"`
 	Streaming      int    `json:"streaming"`
@@ -114,8 +114,8 @@ type summaryJSON struct {
 	CatalogStopped bool   `json:"catalog_stopped,omitempty"`
 }
 
-func summaryJSONOf(s *sdklogs.Summary) summaryJSON {
-	return summaryJSON{
+func summaryOf(s *sdklogs.Summary) Summary {
+	return Summary{
 		Total: s.Total, Selected: s.Selected, Streaming: s.Streaming, Waiting: s.Waiting, Pending: s.Pending, Failed: s.Failed,
 		FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling, Revision: s.Revision, CatalogStopped: s.CatalogStopped,
 	}
@@ -123,24 +123,24 @@ func summaryJSONOf(s *sdklogs.Summary) summaryJSON {
 
 // eventPayload is what the window is sent on the event topic of a session: Type says which member is set.
 type eventPayload struct {
-	Type    string       `json:"type"`
-	Source  *sourceJSON  `json:"source,omitempty"`
-	Ref     *refJSON     `json:"ref,omitempty"`
-	Summary *summaryJSON `json:"summary,omitempty"`
-	Cause   string       `json:"cause,omitempty"`
-	Message string       `json:"message,omitempty"`
+	Type    string      `json:"type"`
+	Source  *SourceInfo `json:"source,omitempty"`
+	Ref     *SourceRef  `json:"ref,omitempty"`
+	Summary *Summary    `json:"summary,omitempty"`
+	Cause   string      `json:"cause,omitempty"`
+	Message string      `json:"message,omitempty"`
 }
 
 // eventPayloadOf is an event of the plugin as the window is sent it; ok is false for a type of event this host does not know.
 func eventPayloadOf(ev *sdklogs.Event) (payload eventPayload, ok bool) {
 	switch ev.Type {
 	case sdklogs.EventSourceState:
-		source := sourceJSONOf(&ev.Source)
+		source := sourceInfoOf(&ev.Source)
 		return eventPayload{Type: eventSourceState, Source: &source}, true
 	case sdklogs.EventSourceCaughtUp:
-		return eventPayload{Type: eventCaughtUp, Ref: &refJSON{Origin: ev.Ref.Origin, ID: ev.Ref.ID}}, true
+		return eventPayload{Type: eventCaughtUp, Ref: &SourceRef{Origin: ev.Ref.Origin, ID: ev.Ref.ID}}, true
 	case sdklogs.EventSummary:
-		summary := summaryJSONOf(&ev.Summary)
+		summary := summaryOf(&ev.Summary)
 		return eventPayload{Type: eventSummary, Summary: &summary}, true
 	case sdklogs.EventSessionReady:
 		return eventPayload{Type: eventReady}, true
