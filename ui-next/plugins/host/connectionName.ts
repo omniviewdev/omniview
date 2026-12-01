@@ -296,18 +296,22 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
   const crumbs = face.path.length >= 3 && face.path[1]?.label === key ? face.path.flatMap((crumb, index) => (index !== 1 ? [crumb] : name === undefined ? [] : [Object.freeze({ ...crumb, label: name })])) : face.path;
   return Object.freeze({
     ...face,
-    scope: Object.freeze({ id: scope.id, label: name ?? '' }),
+    scope: Object.freeze({ id: scope.id, label: clip(name ?? '', LIMITS.scopeLabel) }),
     path: Object.freeze(crumbs),
     facets: Object.freeze(said(face.facets, key, name)),
   });
 }
 
-/** The face with the name its scope says the connection by said as `name`: in the scope, in the crumb after the plugin's and in the qualifier that holds it. */
+/**
+ * The face with the connection said as `name`: in the scope (clipped as the tab model clips every scope label), in the crumb after the plugin's and in the qualifier that holds it. A saved face holds a name longer than a scope's
+ * label whole in its crumb and qualifier and clipped in its scope, so a label is the connection's when it clips to the scope's.
+ */
 function renamed(face: Face, scope: NonNullable<Face['scope']>, name: string): Face {
+  const holds = (label: string): boolean => clip(label, LIMITS.scopeLabel) === scope.label;
   return Object.freeze({
     ...face,
-    scope: Object.freeze({ id: scope.id, label: name }),
-    path: Object.freeze(face.path.map((crumb, index) => (index === 1 && face.path.length >= 3 && crumb.label === scope.label ? Object.freeze({ ...crumb, label: name }) : crumb))),
-    facets: Object.freeze(face.facets.map((facet) => (facet === scope.label ? name : facet))),
+    scope: Object.freeze({ id: scope.id, label: clip(name, LIMITS.scopeLabel) }),
+    path: Object.freeze(face.path.map((crumb, index) => (index === 1 && face.path.length >= 3 && holds(crumb.label) ? Object.freeze({ ...crumb, label: name }) : crumb))),
+    facets: Object.freeze(face.facets.map((facet) => (holds(facet) ? name : facet))),
   });
 }
