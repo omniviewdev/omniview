@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // A document's runtime call must not be attributed before its events socket is

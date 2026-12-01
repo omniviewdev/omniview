@@ -192,26 +192,26 @@ func TestFrontendSessionStaysWithItsDocumentAcrossWindows(t *testing.T) {
 	}
 	uses := map[string]func(context.Context) error{
 		"heartbeat": func(ctx context.Context) error { return frontend.Heartbeat(ctx, session.ID) },
-		"attach":    func(ctx context.Context) error { _, err := frontend.Attach(ctx, session.ID); return err },
+		"attach":    func(ctx context.Context) error { _, attachErr := frontend.Attach(ctx, session.ID); return attachErr },
 		"report": func(ctx context.Context) error {
-			_, err := frontend.BeginTask(ctx, session.ID, encodeActivitySpec(t, taskSpec("report")))
-			return err
+			_, reportErr := frontend.BeginTask(ctx, session.ID, encodeActivitySpec(t, taskSpec("report")))
+			return reportErr
 		},
 	}
 	for name, use := range uses {
 		for _, window := range []uint{1, 7, 9} {
-			if err := use(document(window, "page")); err != nil {
-				t.Fatalf("%s of the document through window %d: %v", name, window, err)
+			if useErr := use(document(window, "page")); useErr != nil {
+				t.Fatalf("%s of the document through window %d: %v", name, window, useErr)
 			}
 		}
-		if err := use(document(7, "another")); err == nil {
+		if useErr := use(document(7, "another")); useErr == nil {
 			t.Fatalf("%s admitted another document", name)
 		}
-		if err := use(frontendCaller(7)); err == nil {
+		if useErr := use(frontendCaller(7)); useErr == nil {
 			t.Fatalf("%s admitted a call that names no document through the window of this one", name)
 		}
 	}
-	if err := frontend.Unsubscribe(document(9, "page"), session.ID); err != nil {
-		t.Fatalf("the document's unsubscribe through its new window: %v", err)
+	if unsubscribeErr := frontend.Unsubscribe(document(9, "page"), session.ID); unsubscribeErr != nil {
+		t.Fatalf("the document's unsubscribe through its new window: %v", unsubscribeErr)
 	}
 }
