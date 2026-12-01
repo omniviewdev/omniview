@@ -73,7 +73,7 @@ export class SyntheticFeed implements LogFeed {
   private readonly disorder: boolean;
   private readonly noise: () => number;
   /** The lines that were written and have not reached the feed: each with the instant it does. */
-  private flight: Array<{ readonly arrival: number; readonly line: LogFeedLine }> = [];
+  private readonly flight: Array<{ readonly arrival: number; readonly line: LogFeedLine }> = [];
   /** When the last line of each source reaches the feed, by its place in the list: a source's lines never overtake each other. */
   private readonly lastArrival: number[] = [];
   /** The clock when the running source started: the line `n` since is written `n` x 1,000 / rate ms after it, on the grid of the real clock. */
@@ -267,42 +267,6 @@ export class SyntheticFeed implements LogFeed {
     }
   }
 
-  /**
-   * Makes `count` lines, the first written at `first` and each `spacing` ms after the one before it, and holds those that have reached the feed at `present`. Without disorder that is every one, in the order they
-   * were made; with it, the lines go on their way, and the ones that have arrived by `present` are held in the order they arrived.
-   */
-  private write(first: number, count: number, spacing: number, present: number): void {
-    const lines: LogFeedLine[] = [];
-    for (let index = 0; index < count; index += 1) {
-      lines.push(this.makeLine(first + index * spacing));
-    }
-
-    if (!this.disorder) {
-      this.push(lines);
-      return;
-    }
-
-    for (const [index, line] of lines.entries()) {
-      const source = (line.seq - 1) % this.sourceIds.length;
-      const arrival = Math.max(first + index * spacing + this.noise() * this.jitter, this.lastArrival[source] ?? Number.NEGATIVE_INFINITY);
-      this.lastArrival[source] = arrival;
-      this.flight.push({ arrival, line });
-    }
-
-    this.push(this.landed(present));
-  }
-
-  /** Takes the lines that have reached the feed by `present` out of the flight, in the order they did (at the same instant, the one written first first). */
-  private landed(present: number): LogFeedLine[] {
-    this.flight.sort((first, second) => first.arrival - second.arrival || first.line.seq - second.line.seq);
-    let reached = 0;
-    while (reached < this.flight.length && (this.flight[reached]?.arrival ?? Number.POSITIVE_INFINITY) <= present) {
-      reached += 1;
-    }
-
-    return this.flight.splice(0, reached).map((entry) => entry.line);
-  }
-
   /** Holds lines that were made elsewhere (a test's own text), with one wake-up. */
   push(lines: readonly LogFeedLine[]): void {
     // A line that comes when the ring is full takes the place of the oldest, which is dropped and counted: the same lines are kept as if all had been held
@@ -400,6 +364,42 @@ export class SyntheticFeed implements LogFeed {
   }
 
   // ---- the lines ----
+
+  /**
+   * Makes `count` lines, the first written at `first` and each `spacing` ms after the one before it, and holds those that have reached the feed at `present`. Without disorder that is every one, in the order they
+   * were made; with it, the lines go on their way, and the ones that have arrived by `present` are held in the order they arrived.
+   */
+  private write(first: number, count: number, spacing: number, present: number): void {
+    const lines: LogFeedLine[] = [];
+    for (let index = 0; index < count; index += 1) {
+      lines.push(this.makeLine(first + index * spacing));
+    }
+
+    if (!this.disorder) {
+      this.push(lines);
+      return;
+    }
+
+    for (const [index, line] of lines.entries()) {
+      const source = (line.seq - 1) % this.sourceIds.length;
+      const arrival = Math.max(first + index * spacing + this.noise() * this.jitter, this.lastArrival[source] ?? Number.NEGATIVE_INFINITY);
+      this.lastArrival[source] = arrival;
+      this.flight.push({ arrival, line });
+    }
+
+    this.push(this.landed(present));
+  }
+
+  /** Takes the lines that have reached the feed by `present` out of the flight, in the order they did (at the same instant, the one written first first). */
+  private landed(present: number): LogFeedLine[] {
+    this.flight.sort((first, second) => first.arrival - second.arrival || first.line.seq - second.line.seq);
+    let reached = 0;
+    while (reached < this.flight.length && (this.flight[reached]?.arrival ?? Number.POSITIVE_INFINITY) <= present) {
+      reached += 1;
+    }
+
+    return this.flight.splice(0, reached).map((entry) => entry.line);
+  }
 
   /** Doubles the ring (64 slots to start, never past `maxHeld`) and lays the held lines out from its start. A packed array, never a sparse one: a large sparse array is a dictionary. */
   private grow(): void {

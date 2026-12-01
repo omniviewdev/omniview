@@ -405,6 +405,7 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
 
     return feed.read(count * 2).lines;
   };
+
   const bySeq = (lines: readonly LogFeedLine[]) => [...lines].sort((first, second) => first.seq - second.seq);
 
   it('writes a line at the instant of the clock and one ms after the line before it, in the order it accepts them, when it has neither skew nor jitter', () => {
