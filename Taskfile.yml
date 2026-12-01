@@ -239,7 +239,7 @@ tasks:
       DATA_DIR    everything the app reads and writes: its copy, its HOME, its state root. Refused when it is, or is inside, the real application data.
       KUBECONFIG  linked, read-only, as the app's ~/.kube/config (default: $KUBECONFIG, else ~/.kube/config).
       LAUNCH      false builds and installs only.
-      CLEAN       true removes DATA_DIR first (only a directory this task made).
+      CLEAN       true replaces DATA_DIR, removed only once the builds succeeded (and only a directory this task made).
     dir: "{{.ROOT_DIR}}"
     platforms: [darwin]
     vars:

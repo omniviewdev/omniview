@@ -284,7 +284,7 @@ It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then th
 | `DATA_DIR` | `~/.omniview-dev/native-next/<NAME>` | Holds `Omniview.app` (a copy), `home/` (the app's `HOME`; state root `home/.omniview-feature-ui-next`, plugins in `plugins/<id>`, `.kube/config` a link to `KUBECONFIG`) and `app.log`. Refused when it is the real home, holds it, or is inside `~/Library` or a `~/.omniview*` state root. |
 | `KUBECONFIG` | `$KUBECONFIG`, else `~/.kube/config` | Linked, never copied or written. |
 | `LAUNCH` | `true` | `false` builds and installs only. |
-| `CLEAN` | `false` | `true` removes `DATA_DIR` first; only a directory the task made (it holds `.native-next`). |
+| `CLEAN` | `false` | `true` replaces `DATA_DIR` once the builds have succeeded, so a failed build leaves the old instance; only a directory the task made (it holds `.native-next`). |
 
 To delete an instance: `rm -rf` its `DATA_DIR`. The task is macOS only.
 

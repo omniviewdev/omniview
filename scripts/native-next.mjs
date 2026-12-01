@@ -1,4 +1,4 @@
-// The steps of `task dev:native-next` that a Taskfile line does not hold (docs/development-native-next.md): the guard on the data directory, the install of
+// The steps of `task dev:native-next` that a Taskfile line does not hold (docs/development-workspaces.md): the guard on the data directory, the install of
 // plugins and of the app into it, and the launch. Its input is the environment the task sets, never the caller's own data.
 //
 //   node scripts/native-next.mjs guard|install|launch      NATIVE_NEXT_{DATA_DIR,NAME,PLUGIN_DIRS,KUBECONFIG,CLEAN} and NATIVE_NEXT_APP (the built .app)
@@ -26,11 +26,13 @@ export function refusal(dataDir, home) {
   };
   const data = resolve(dataDir);
   const real = resolve(home);
-  const rel = path.relative(real, data);
-  if (rel === '' || !rel.startsWith('..')) {
-    const first = rel.split(path.sep)[0];
-    if (rel === '' || first === 'Library' || (/^\.omniview/i.test(first) && first !== '.omniview-dev')) return `${data} is the real application data (${path.join(real, first)}): choose another DATA_DIR`;
-  } else if (path.relative(data, real).startsWith('..') === false) return `${data} holds the real home ${real}: choose another DATA_DIR`;
+  // `..cache` is a name inside the home, not its parent: only the `..` component escapes.
+  const inside = (parent, child) => { const r = path.relative(parent, child); return r === '' || !(r === '..' || r.startsWith(`..${path.sep}`) || path.isAbsolute(r)); };
+  if (inside(real, data)) {
+    const first = path.relative(real, data).split(path.sep)[0];
+    // macOS volumes fold case: `.OMNIVIEW-DEV` is `.omniview-dev`, and `LIBRARY` is `Library`; only the exact development name is allowed.
+    if (first === '' || first.toLowerCase() === 'library' || (/^\.omniview/i.test(first) && first !== '.omniview-dev')) return `${data} is the real application data (${path.join(real, first)}): choose another DATA_DIR`;
+  } else if (inside(data, real)) return `${data} holds the real home ${real}: choose another DATA_DIR`;
   return undefined;
 }
 
@@ -39,29 +41,39 @@ const run = (...argv) => execFileSync(argv[0], argv.slice(1), { stdio: 'inherit'
 const dataDir = path.resolve(env('DATA_DIR'));
 const stateRoot = path.join(dataDir, 'home', `.omniview-${CHANNEL}`);
 
-const guard = () => {
-  const why = refusal(dataDir, os.userInfo().homedir);
+// Before any build: refuses real application data, and, for a directory that exists, one this task did not make (CLEAN does not widen that). Removes nothing.
+export function guard(dir, home, clean) {
+  const why = refusal(dir, home);
   if (why) throw new Error(why);
-  if (env('CLEAN') === 'true' && existsSync(dataDir)) {
-    if (!existsSync(path.join(dataDir, MARK))) throw new Error(`${dataDir} exists and is not a native-next directory (no ${MARK}): not removing it`);
-    rmSync(dataDir, { recursive: true, force: true });
-  }
-  if (existsSync(dataDir) && readdirSync(dataDir).length > 0 && !existsSync(path.join(dataDir, MARK))) throw new Error(`${dataDir} is not empty and not a native-next directory (no ${MARK})`);
+  if (!existsSync(dir) || existsSync(path.join(dir, MARK))) return;
+  if (clean) throw new Error(`${dir} exists and is not a native-next directory (no ${MARK}): not removing it`);
+  if (readdirSync(dir).length > 0) throw new Error(`${dir} is not empty and not a native-next directory (no ${MARK})`);
+}
+
+const prepare = () => {
+  if (env('CLEAN') === 'true') rmSync(dataDir, { recursive: true, force: true });
   mkdirSync(path.join(dataDir, 'home', '.kube'), { recursive: true });
   writeFileSync(path.join(dataDir, MARK), `${env('NAME')}\n`);
 };
 
+// Everything that can fail is built first; DATA_DIR is only touched (and cleaned) once the builds, the bundle and every plugin archive exist.
 const install = () => {
   const arch = os.arch() === 'arm64' ? 'arm64' : 'amd64';
-  for (const dir of env('PLUGIN_DIRS').split(/[\s,]+/).filter(Boolean).map((p) => path.resolve(p))) {
-    const version = /^version:\s*(\S+)/m.exec(readFileSync(path.join(dir, 'plugin.yaml'), 'utf8'))?.[1];
-    const id = /^id:\s*(\S+)/m.exec(readFileSync(path.join(dir, 'plugin.yaml'), 'utf8'))?.[1];
+  const plugins = env('PLUGIN_DIRS').split(/[\s,]+/).filter(Boolean).map((p) => {
+    const dir = path.resolve(p);
+    const yaml = readFileSync(path.join(dir, 'plugin.yaml'), 'utf8');
+    const version = /^version:\s*(\S+)/m.exec(yaml)?.[1];
+    const id = /^id:\s*(\S+)/m.exec(yaml)?.[1];
     if (!version || !id) throw new Error(`${dir}/plugin.yaml has no id or version`);
     execFileSync(path.join(dir, 'hack/package.sh'), [version, `darwin_${arch}`], { cwd: dir, stdio: 'inherit' });
+    return { id, version, archive: path.join(dir, 'dist', `${id}-darwin_${arch}.tar.gz`) };
+  });
+  prepare();
+  for (const { id, version, archive } of plugins) {
     const target = path.join(stateRoot, 'plugins', id);
     rmSync(target, { recursive: true, force: true });
     mkdirSync(target, { recursive: true });
-    run('tar', '-xzf', path.join(dir, 'dist', `${id}-darwin_${arch}.tar.gz`), '-C', target);
+    run('tar', '-xzf', archive, '-C', target);
     console.log(`installed ${id} ${version} into ${target}`);
   }
   const link = path.join(dataDir, 'home', '.kube', 'config');
@@ -82,12 +94,16 @@ const launch = () => {
     stdio: ['ignore', log, log],
     env: { ...process.env, HOME: home, OMNIVIEW_CHANNEL: CHANNEL, KUBECONFIG: path.resolve(env('KUBECONFIG')) },
   });
+  child.on('error', (error) => {
+    console.error(`native-next: ${error.message}`);
+    process.exit(1);
+  });
   child.on('exit', (code) => process.exit(code ?? 1));
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    ({ guard, install, launch })[process.argv[2]]();
+    ({ guard: () => guard(dataDir, os.userInfo().homedir, env('CLEAN') === 'true'), install, launch })[process.argv[2]]();
   } catch (error) {
     console.error(`native-next: ${error.message}`);
     process.exit(1);
