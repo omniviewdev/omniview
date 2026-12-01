@@ -890,6 +890,27 @@ describe('admit: the scope dimensions (SC1, a minor addition to version 1)', () 
     expect(problemsOf(withScopes(scopes))).toContain(expected);
   });
 
+  // A list read with `forEach` skips a hole, so `scopes: Array(1)` was admitted with no dimension read at all (a plugin's bundle is data a module wrote, not JSON: it can have holes). An entry that is not there is an entry that is not an object, by its place.
+  it('refuses a hole where a dimension should be, and names its place: a missing entry is not an entry that was skipped', () => {
+    const second = new Array<unknown>(2);
+    second[0] = zones();
+    const first = new Array<unknown>(2);
+    first[1] = tiers();
+
+    expect(problemsOf(withScopes(new Array<unknown>(1)))).toEqual(['scopes[0] is not an object']);
+    expect(problemsOf(withScopes(second))).toEqual(['scopes[1] is not an object']);
+    expect(problemsOf(withScopes(first))).toEqual(['scopes[0] is not an object']);
+    expect(problemsOf(withScopes([]))).toEqual([]);
+  });
+
+  it('reads no more than the entries it can name, whatever the length of the list: a list of a billion holes is refused by its count and by its first two entries', () => {
+    expect(problemsOf(withScopes(new Array<unknown>(1_000_000_000)))).toEqual([
+      'scopes has 1000000000 dimensions: a plugin brings at most 2',
+      'scopes[0] is not an object',
+      'scopes[1] is not an object',
+    ]);
+  });
+
   it('allows a plugin two dimensions and refuses a third: the lane has two faces at most', () => {
     const third = { dimension: 'band', label: 'Bands', icon: 'layers', words: { all: 'All bands', other: 'bands', search: 'Search bands', empty: 'No bands' } };
 
