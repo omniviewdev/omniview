@@ -698,7 +698,9 @@ describe('a custom page about a connection of its plugin', () => {
     const { contributions, names } = world([withPage({ ...about, scope: 'connection' })]);
     names.follow(connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]));
 
-    expect(contributions.describe(route('acme', 'about', { connection: NORTH, id: SOUTH }))).toMatchObject({ scope: { id: NORTH, label: 'North prod' }, facets: ['North prod'], path: ['Acme', 'North prod', 'Connection settings'] });
+    const described = contributions.describe(route('acme', 'about', { connection: NORTH, id: 'gone-0123456789' }));
+    expect(described).toMatchObject({ scope: { id: NORTH, label: 'North prod' }, facets: ['North prod'], path: ['Acme', 'North prod', 'Connection settings'] });
+    expect(described?.provisional).toBeUndefined();
   });
 
   it('is the face of a tab in the tab model: two tabs of the page read differently, a tab moved to a connection the host does not hold keeps none of the old name, and a name that arrives is said', () => {
@@ -714,6 +716,7 @@ describe('a custom page about a connection of its plugin', () => {
 
       return opened.id;
     };
+
     const [first, second] = [open(NORTH), open(SOUTH)];
     const nameOf = (id: string) => tabs.selectors.identity(tabs.getSnapshot(), id)?.name;
     expect([nameOf(first), nameOf(second)]).toEqual(['Connection settings, North prod', 'Connection settings, south']);

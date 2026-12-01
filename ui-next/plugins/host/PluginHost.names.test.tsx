@@ -369,10 +369,12 @@ describe('a page about a connection of its plugin', () => {
     const route = { plugin: 'acme', contribution: 'about', params: { id: key } };
     return { id, route, key: `acme:about?id=${key}`, face: { title: 'Connection settings', icon: 'sliders-horizontal', path: [{ label: 'Acme' }, { label: name }, { label: 'Connection settings' }], facets: [name], pluginName: 'Acme', singleton: false, identity: 'key' }, pinned: false, preview: false, history: { entries: [route], index: 0 } };
   };
+
   const session = () => {
     const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [savedTab('t1', KEY, NAME), savedTab('t2', SOUTH_KEY, 'south')] }, rail: null, panel: { version: 1 } });
     return openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 });
   };
+
   const said = (north: string): Record<string, StateRecord[]> => ({ acme: [{ connection: { id: KEY, name: north }, readiness: 'CONNECTED' }, { connection: { id: SOUTH_KEY, name: 'south' }, readiness: 'CONNECTED' }] });
   const settings = (north: string) => [`Connection settings, ${north}`, 'Connection settings, south'];
 
