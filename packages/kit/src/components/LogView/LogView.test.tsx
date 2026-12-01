@@ -1544,3 +1544,96 @@ describe('the zone of the clock (L3)', () => {
     }
   });
 });
+
+describe('a log of several sources (LOGS-MS)', () => {
+  // The view tells the first screen of a log that opens with many sources, hides the sources a host says to hide, and says so when that is every line. The host owns which sources are hidden: the view takes the set
+  // and asks the host, through `onSourcesChange`, when the reader wants to choose them.
+  const PAIR = [
+    { id: 'item/orders-api/app', label: 'app' },
+    { id: 'item/orders-api/worker', label: 'worker' },
+  ] as const;
+  const sourceCells = (view: RenderResult) => rowsOf(view).map((current) => current.querySelectorAll('[role="gridcell"]')[2]?.textContent);
+  /** The lines of the feed are held for 150 ms by the stage: lets that time go by. */
+  const lapse = () => {
+    frame(12);
+  };
+  const draw = (feed: SyntheticFeed, extra: { readonly hiddenSources?: ReadonlySet<string>; readonly onSourcesChange?: () => void } = {}) => {
+    const ui = (props: typeof extra = extra): ReactElement => <LogView label="worker-0 · app" feed={feed} {...props} />;
+    const view = render(ui());
+    lapse();
+    return { view, ui };
+  };
+
+  it('draws the rows of the sources that are not hidden, keeps the column, and draws the rest again when the set changes', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const { view, ui } = draw(feed, { hiddenSources: new Set([PAIR[1].id]) });
+    expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    expect(sourceCells(view)).toEqual(Array.from({ length: 10 }, () => 'app'));
+    view.rerender(ui({ hiddenSources: new Set() }));
+    lapse();
+    expect(rowsOf(view)).toHaveLength(20);
+  });
+
+  it('says no line is from the shown sources, with a way to choose them, when the hidden sources hold every line; the button asks the host', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const onSourcesChange = vi.fn();
+    const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)), onSourcesChange });
+    expect(rowsOf(view)).toHaveLength(0);
+    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Choose sources' }));
+    expect(onSourcesChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no way to choose sources when the host gave none to ask', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)) });
+    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Choose sources' })).toBeNull();
+  });
+
+  it('says how far the first screen is while it is held, and draws the lines when the sources have caught up', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    expect(rowsOf(view)).toHaveLength(0);
+    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
+    act(() => {
+      feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
+      vi.advanceTimersByTime(32);
+    });
+    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
+    act(() => {
+      feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, { id: 'b', state: 'streaming', replay: 'live' }]);
+      vi.advanceTimersByTime(32);
+    });
+    expect(rowsOf(view)).toHaveLength(6);
+    expect(view.queryByRole('status')).toBeNull();
+  });
+
+  it('draws the marker of a source that joined after the log began as a row of its own, across the columns, before the block of its replay', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(4);
+    const { view } = draw(feed);
+    act(() => {
+      feed.setSources([...PAIR, { id: 'item/late', label: 'late', state: 'connecting', replay: 'replaying' }]);
+      feed.push([{ ...feed.line('replayed one', 'info', 'item/late'), replay: true }, { ...feed.line('replayed two', 'info', 'item/late'), replay: true }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(rowsOf(view)).toHaveLength(4);
+    act(() => {
+      feed.setSources([...PAIR, { id: 'item/late', label: 'late', state: 'streaming', replay: 'live' }]);
+      vi.advanceTimersByTime(32);
+    });
+    const rows = rowsOf(view);
+    expect(rows).toHaveLength(7);
+    const marker = row(rows, 4);
+    expect(marker.getAttribute('data-ov-kind')).toBe('marker');
+    expect(marker.textContent).toContain('late joined: its latest 2 lines follow');
+    expect(marker.querySelector('[role="gridcell"]')?.getAttribute('aria-colspan')).toBe('4');
+    expect(rows.slice(5).map((current) => current.querySelector('[role="gridcell"]:last-child')?.textContent)).toEqual(['replayed one', 'replayed two']);
+  });
+});

@@ -82,3 +82,24 @@ describe('failureWords', () => {
     expect(failureWords({ stage: 'session', message: '   ' }, true).message).toBe('The source gave no reason.');
   });
 });
+
+describe('emptyText of a log of several sources', () => {
+  it('says how far the first screen is while it is held, whatever else is true', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, opening: { ready: 12, of: 20 } })).toEqual({ text: 'Loading the latest lines of 12 of 20 sources…', clear: false });
+    expect(emptyText({ state: 'starting', filtered: true, buffered: 5, opening: { ready: 0, of: 3 } }).text).toBe('Loading the latest lines of 0 of 3 sources…');
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, opening: { ready: 1_200, of: 3_000 } }).text).toBe('Loading the latest lines of 1,200 of 3,000 sources…');
+  });
+
+  it('says the shown sources have no line, and offers to choose them, when the sources hide every line the log holds', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 40, sourcesHidden: true })).toEqual({ text: 'No lines from the shown sources', clear: false, choose: true });
+  });
+
+  it('blames the sources before the level when both are on: the way back from the level would show nothing', () => {
+    expect(emptyText({ state: 'streaming', filtered: true, buffered: 40, sourcesHidden: true })).toEqual({ text: 'No lines from the shown sources', clear: false, choose: true });
+  });
+
+  it('does not blame the sources when the log holds no line, and leaves a message that offers nothing without the choice', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, sourcesHidden: true })).toEqual({ text: 'Waiting for lines…', clear: false });
+    expect(emptyText({ state: 'streaming', filtered: true, buffered: 40 }).choose).toBeUndefined();
+  });
+});

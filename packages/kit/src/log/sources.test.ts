@@ -132,3 +132,46 @@ describe('the sources the feed lists', () => {
     expect(sources.count).toBe(2);
   });
 });
+
+describe('the sources the reader hides', () => {
+  // The host names them by id and the view asks by interned index (an entry carries it): the mask answers for the sources heard of now, and for one heard of after it was hidden.
+  it('are named by id: the mask answers by interned index, for a source heard of now and one heard of later', () => {
+    const sources = new LogSources();
+    sources.note('a');
+    sources.note('b');
+    expect(sources.setHidden(new Set(['b', 'later']))).toBe(true);
+    expect(sources.hidden.count).toBe(2);
+    expect([sources.hidden.has(0), sources.hidden.has(1)]).toEqual([false, true]);
+    sources.note('later');
+    sources.note('other');
+    expect([sources.hidden.has(2), sources.hidden.has(3)]).toEqual([true, false]);
+  });
+
+  it('hide a source the feed listed as they hide one a line named', () => {
+    const sources = new LogSources();
+    sources.setHidden(new Set(['b']));
+    sources.learn([{ id: 'a' }, { id: 'b' }]);
+    expect([sources.hidden.has(0), sources.hidden.has(1)]).toEqual([false, true]);
+  });
+
+  it('say nothing changed for the same ids again, and show every source when none is named', () => {
+    const sources = new LogSources();
+    sources.note('a');
+    sources.note('b');
+    expect(sources.setHidden(new Set(['a']))).toBe(true);
+    expect(sources.setHidden(new Set(['a']))).toBe(false);
+    expect(sources.setHidden(new Set(['b']))).toBe(true);
+    expect([sources.hidden.has(0), sources.hidden.has(1)]).toEqual([false, true]);
+    expect(sources.setHidden(new Set())).toBe(true);
+    expect(sources.hidden.count).toBe(0);
+    expect([sources.hidden.has(0), sources.hidden.has(1)]).toEqual([false, false]);
+  });
+
+  it('hide no source that names no id', () => {
+    const sources = new LogSources();
+    sources.note('');
+    sources.note('a');
+    sources.setHidden(new Set(['']));
+    expect(sources.hidden.has(0)).toBe(false);
+  });
+});
