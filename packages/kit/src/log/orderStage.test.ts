@@ -104,6 +104,38 @@ describe('the order of the lines', () => {
     expect(release(stage, HOLD_MS)).toEqual(['a1', 'a2', 'b1', 'b2']);
   });
 
+  it('keeps the order of arrival for lines that have no time of their own: their keys are alike, and they are not gathered by source', () => {
+    const stage = new OrderStage();
+    const first = ['a1', 'b1', 'a2', 'b2', 'a3', 'b3'];
+    for (const text of first) {
+      stage.ingest(line(text.startsWith('a') ? 1 : 2, undefined, text), text.startsWith('a') ? 1 : 2, 0, false, false);
+    }
+
+    expect(release(stage, HOLD_MS)).toEqual(first);
+    // The source that wrote last is not given the next lines for it.
+    const later = ['b4', 'a4', 'b5', 'a5'];
+    for (const text of later) {
+      stage.ingest(line(text.startsWith('a') ? 1 : 2, undefined, text), text.startsWith('a') ? 1 : 2, 200, false, false);
+    }
+
+    expect(release(stage, 200 + HOLD_MS)).toEqual(later);
+  });
+
+  it('follows the same rule for three sources that share a millisecond: the source of the line released last is not the source of the one released before it, and the lines of the others go by arrival', () => {
+    // The first pass releases the lines of x and q that are due, q last. In the second pass x has the earliest key; then c and q tie at 300, and the source that was released last is x, whose lines have
+    // another key: c arrived before q, so c goes first. Two more sources hold lines with later keys, so that the merge has more than three queues.
+    const stage = new OrderStage();
+    stage.ingest(line(1, 50, 'x_old'), 1, 0, false, false);
+    stage.ingest(line(2, 100, 'q_old'), 2, 0, false, false);
+    stage.ingest(line(4, 320, 'y1'), 4, 100, false, false);
+    stage.ingest(line(3, 300, 'c1'), 3, 100, false, false);
+    stage.ingest(line(5, 340, 'z1'), 5, 100, false, false);
+    stage.ingest(line(2, 300, 'q_new'), 2, 100, false, false);
+    stage.ingest(line(1, 250, 'x_new'), 1, 100, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['x_old', 'q_old']);
+    expect(release(stage, 100 + HOLD_MS)).toEqual(['x_new', 'c1', 'q_new', 'y1', 'z1']);
+  });
+
   it('merges any number of sources into one sequence in the order of the clocks', () => {
     const stage = new OrderStage();
     const clocks = [
