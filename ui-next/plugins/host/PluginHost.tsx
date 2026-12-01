@@ -104,7 +104,7 @@ import { Published } from './published';
 import { currentRail, failedOf, railOf, type RailEntry } from './rail';
 import { NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './windows';
-import { useScope, useScopeControls } from './scopeHooks';
+import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
 import { forgetDropped, type WindowScopes } from './windowScopes';
 import { extensionsPage } from './extensions-page';
@@ -1638,25 +1638,13 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     controls,
   );
   // The values of each dimension whose control the lane on screen draws are followed while it is drawn (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that is gone says, follow it with no
-  // timer. A connection that is not connected is not followed (its backend refuses a watch, and a watch is asked again when the connection is connected); a window with no list of connections follows whatever is drawn.
+  // timer. A connection that is not connected is not followed (its backend refuses a watch, and a watch is asked again when the connection is connected); a window with no list of connections follows whatever is drawn. What the page on screen draws a control of is
+  // known once it has published its frame, which is after its first draw: until then nothing is said of it (`useScopeFollow`), and a view of another plugin draws none.
   const scopePlugin = onScreen?.id;
   const scopeIn = readsNone ? undefined : readIn;
-  const scopeShown = JSON.stringify(lane?.flatMap((face) => (face.dimension !== undefined && face.picker !== undefined ? [face.dimension] : [])) ?? []);
+  const scopeDrawn = route?.kind === 'extension-view' ? [] : frame === undefined ? undefined : (lane?.flatMap((face) => (face.dimension !== undefined && face.picker !== undefined ? [face.dimension] : [])) ?? []);
   const scopeConnected = knownConnections === undefined || knownConnections.connections.some((row) => row.plugin === scopePlugin && row.key === scopeIn && row.state === 'connected');
-  useEffect(() => {
-    const values = host.scopes?.values;
-    const dimensions = JSON.parse(scopeShown) as readonly string[];
-    if (values === undefined || scopePlugin === undefined || scopeIn === undefined || !scopeConnected || dimensions.length === 0) {
-      return undefined;
-    }
-
-    const stops = dimensions.map((dimension) => values.follow(scopePlugin, scopeIn, dimension));
-    return () => {
-      for (const stop of stops) {
-        stop();
-      }
-    };
-  }, [host.scopes, scopePlugin, scopeIn, scopeConnected, scopeShown]);
+  useScopeFollow(host.scopes?.values, scopePlugin, scopeConnected ? scopeIn : undefined, scopeDrawn);
 
   const choose = (id: string, event: ModifierEvent | undefined): void => {
     if (railPlugin === undefined) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '../contract/v1';
 import type { ScopeControl, ScopeControls } from './connectionName';
 import { faceText, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from './scopes';
@@ -91,4 +91,35 @@ export function useScopeControls(scopes: HostScopes | undefined, plugin: string 
     });
     return (name: string) => controls.get(name);
   }, [scopes, plugin, connection, dimensions, chosen, listed]);
+}
+
+/**
+ * Follows the values of the dimensions whose controls the lane on screen draws, in the connection the page is read in, while it draws them (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that
+ * is gone says, follow it with no timer. `connection` is `undefined` while there is nothing to follow in: no connection, or one that is not connected (its backend refuses a watch, and a watch is asked again when the connection is connected). `dimensions` is what the page
+ * on screen places a control of, and `undefined` while the page has said nothing yet: a page a tab is moved to publishes its frame after its first draw, and that first draw is no lane that went. What was followed in the plugin's connection stays followed through it, so
+ * that going from a page of a connection to another page of it does not let go of the stream the plugin holds for the window and ask for another; a dimension is let go of when a page that has said places no control for it, and all of them when the plugin or the
+ * connection is another.
+ */
+export function useScopeFollow(values: ScopeValuesStore | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly string[] | undefined): void {
+  const said = dimensions === undefined ? undefined : JSON.stringify([...dimensions].sort());
+  // State kept from the render before, as the window keeps what it derives from what changed: what a page last said of its controls, and where it said it.
+  const [last, setLast] = useState({ plugin, connection, said: said ?? '[]' });
+  if (said !== undefined && (last.plugin !== plugin || last.connection !== connection || last.said !== said)) {
+    setLast({ plugin, connection, said });
+  }
+
+  const followed = said ?? (last.plugin === plugin && last.connection === connection ? last.said : '[]');
+  useEffect(() => {
+    const wanted = JSON.parse(followed) as readonly string[];
+    if (values === undefined || plugin === undefined || connection === undefined || wanted.length === 0) {
+      return undefined;
+    }
+
+    const stops = wanted.map((dimension) => values.follow(plugin, connection, dimension));
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [values, plugin, connection, followed]);
 }
