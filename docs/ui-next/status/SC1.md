@@ -28,3 +28,4 @@
 
 - 2026-12-01: plan agreed; S0 types written. Next: S1, S2 and S5 in parallel.
 - 2026-12-01: S1 done (branch ui-next/scope-select-s1): the picker's multi-select mode (all row, toggles, typed value, note), the lane's cue and a picker that stays open in `many` mode; picker, lane and core tests, tsc, eslint, lint:css green. Not verified: a real browser (probes), kit `verify` fails only on S0's vocabulary (`registration.ts`, `contract/v1.ts` say "namespaces").
+- 2026-12-01: S2 done on `ui-next/scope-select-s2` (worktree `~/Repos/omniviewdev/worktrees/ui-next-scope-select-s2`): `plugins/host/scopes/*` (selection, saved choices, values, picker, face), 77 tests. The kit verify guard fails on the S0 types (`contract/v1.ts`, `shell/registration.ts` say "namespaces" in comments). Next: S3 wires it.

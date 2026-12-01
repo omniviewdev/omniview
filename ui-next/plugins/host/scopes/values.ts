@@ -1,0 +1,140 @@
+import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { compareValues } from './order';
+
+// The values of a scope dimension of a connection, as the plugin's backend lists them (SC1): what a picker offers. Framework-free, like the connection store. NO TIMER: whoever draws the picker asks for a read when it opens
+// (`refresh`), and a later slice asks again when the backend says the values changed. The backend is injected (`ScopeValuesReader`), so the rules here are tests with a table of promises and no host.
+//
+// STATE. A key nobody asked for is `idle`; a read in flight is `loading`; an answer is `ready`; a read that was refused is `failed`, with the code of the host's error (`RESOURCE_LIMIT` when the list is too long to read,
+// `UNSUPPORTED` when the plugin does not list the dimension, `FORBIDDEN` and `UNAUTHORIZED` for a refusal) or none. `values` is the last list that was read, sorted and each once, and it stays through `loading` and `failed`:
+// a list that could not be read again is still the best the window knows. The state is the same object until it changes, so a hook that reads it does not draw again for a read that said the same.
+//
+// READS. A read that is asked for while another of the same key is in flight shares it. A read that is aborted is over: its signal says so, its key goes back to what it was before it, and whatever it answers later is ignored, so
+// the answer of an older read never replaces what a newer one said.
+
+export type ScopeValuesState =
+  | { readonly status: 'idle' | 'loading' | 'ready'; readonly values: readonly string[] }
+  | { readonly status: 'failed'; readonly values: readonly string[]; readonly code: string | undefined };
+
+/** What the store asks of the host: the values the plugin lists for a dimension of a connection. Rejects with the host's error. The read is over when `signal` aborts: nothing it answers is taken. */
+export type ScopeValuesReader = (plugin: string, connection: string, dimension: string, signal: AbortSignal) => Promise<readonly string[]>;
+
+export type ScopeValuesStore = {
+  /** The state of the values of a dimension of a connection. The same object until it changes. */
+  readonly get: (plugin: string, connection: string, dimension: string) => ScopeValuesState;
+  /** Called after every change of any state. Answers the function that stops it. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Reads the values again. A call while a read of the key is in flight shares it. Never rejects: a refusal is the state `failed`. */
+  readonly refresh: (plugin: string, connection: string, dimension: string) => Promise<void>;
+  /** Ends the read of the key that is in flight, if there is one: the key is what it was before the read. */
+  readonly abort: (plugin: string, connection: string, dimension: string) => void;
+  /** Ends every read in flight and forgets every listener. Nothing changes afterwards that anyone is told of. */
+  readonly dispose: () => void;
+};
+
+const IDLE: ScopeValuesState = Object.freeze({ status: 'idle', values: [] });
+
+type Running = { readonly controller: AbortController; done: Promise<void> };
+
+type Entry = {
+  /** What the last read that ended said (or `idle`). */
+  settled: ScopeValuesState;
+  /** What `get` answers: `settled`, or `loading` over its list while a read runs. */
+  shown: ScopeValuesState;
+  running: Running | undefined;
+};
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** What the backend answered, as the list the store keeps: text only, each once, A to Z. `undefined`: it is not a list. */
+function listOf(answer: unknown): readonly string[] | undefined {
+  if (!Array.isArray(answer)) {
+    return undefined;
+  }
+
+  return [...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0))].sort(compareValues);
+}
+
+export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
+  const entries = new Map<string, Entry>();
+  const listeners = new Set<() => void>();
+  const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  const failedFor = (before: ScopeValuesState, error: unknown): ScopeValuesState => {
+    const { code } = parseAppError(error);
+    return before.status === 'failed' && before.code === code ? before : { status: 'failed', values: before.values, code };
+  };
+
+  const answer = async (entry: Entry, running: Running, plugin: string, connection: string, dimension: string): Promise<void> => {
+    let next: ScopeValuesState;
+    try {
+      const list = listOf(await read(plugin, connection, dimension, running.controller.signal));
+      next = list === undefined ? failedFor(entry.settled, undefined) : entry.settled.status === 'ready' && sameList(entry.settled.values, list) ? entry.settled : { status: 'ready', values: list };
+    } catch (error) {
+      next = failedFor(entry.settled, error);
+    }
+
+    // A read that was aborted, or that a newer one has taken the place of, says nothing.
+    if (entry.running !== running) {
+      return;
+    }
+
+    entry.running = undefined;
+    entry.settled = next;
+    entry.shown = next;
+    notify();
+  };
+
+  return {
+    get: (plugin, connection, dimension) => entries.get(keyOf(plugin, connection, dimension))?.shown ?? IDLE,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    refresh: async (plugin, connection, dimension) => {
+      const key = keyOf(plugin, connection, dimension);
+      let entry = entries.get(key);
+      if (entry === undefined) {
+        entry = { settled: IDLE, shown: IDLE, running: undefined };
+        entries.set(key, entry);
+      }
+
+      if (entry.running !== undefined) {
+        return entry.running.done;
+      }
+
+      const running: Running = { controller: new AbortController(), done: Promise.resolve() };
+      entry.running = running;
+      entry.shown = { status: 'loading', values: entry.settled.values };
+      running.done = answer(entry, running, plugin, connection, dimension);
+      notify();
+      return running.done;
+    },
+    abort: (plugin, connection, dimension) => {
+      const entry = entries.get(keyOf(plugin, connection, dimension));
+      if (entry?.running === undefined) {
+        return;
+      }
+
+      entry.running.controller.abort();
+      entry.running = undefined;
+      entry.shown = entry.settled;
+      notify();
+    },
+    dispose: () => {
+      listeners.clear();
+      for (const entry of entries.values()) {
+        entry.running?.controller.abort();
+        entry.running = undefined;
+        entry.shown = entry.settled;
+      }
+    },
+  };
+}
