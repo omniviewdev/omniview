@@ -1051,8 +1051,8 @@ const RUNTIME_ALLOW = [
   },
   {
     phases: [SCOPE_GROUP],
-    reason: "scenario aa opens the picker of the Zones face of the scope fixture, whose backend implements no `ScopeValues`: the host answers that call UNSUPPORTED, and the picker says the list is not offered and takes a typed zone, which is what the scenario asserts. Only that method, only asked of the scope fixture's plugin: any other refused call stays a failure",
-    test: (failure) => failure.status === 501 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'ScopeValues'))},`) && failure.asked.includes(CONNECTIONS_ID),
+    reason: "scenario aa opens the picker of the Zones face of the scope fixture, whose plugin declares no zone in its catalog: the host answers the page's `ScopeValues` for it UNSUPPORTED (`omniview:not-implemented`, 501 in the body, 422 on the wire: measured, one answer for each read, which the page makes when the picker opens), and the picker says the list is not offered and takes a typed zone, which is what the scenario asserts. Only that method, only for the fixture's plugin and its north connection and the dimension `zone`: any other refused call, and any other answer to this one, stays a failure",
+    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.ScopeValues"`) && failure.asked.includes(`["${CONNECTIONS_ID}",{"connection":"${NORTH_KEY}"},"zone"]`) && failure.answered.includes('omniview:not-implemented') && failure.answered.includes('UNSUPPORTED'),
   },
   {
     phases: [RENAME_GROUP],
@@ -16994,7 +16994,6 @@ async function checkScope(browser, engine, binary, work) {
   const ALL_ITEMS = [...NORTH_ITEMS, 'harbor-gate', 'tide-table', 'keel-check'];
   const errors = [];
   let page;
-  let mac = false;
   const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
   const tabNamed = (target, label) => strip(target).getByRole('tab', { name: label, exact: true });
   const tabsSay = async (target) => (await strip(target).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label') ?? ''))).toSorted();
@@ -17002,11 +17001,10 @@ async function checkScope(browser, engine, binary, work) {
   /** The control the lane draws for the dimension, by what it says: `Zones: <text>`. */
   const faceSaying = (target, text) => target.getByRole('button', { name: `Zones: ${text}`, exact: true });
   const picker = (target) => target.getByRole('combobox', { name: 'Zones' });
-  const palette = (target) => target.getByRole('dialog', { name: 'Search' });
   /** The rows the list of items draws, by their names, in the order of the fixture's. */
   const itemsShown = async (target) => {
     const shown = [];
-    for (const item of ALL_ITEMS) if ((await island(target).getByText(item, { exact: true }).count()) > 0) shown.push(item);
+    for (const item of ALL_ITEMS) if ((await island(target).getByText(item, { exact: true }).filter({ visible: true }).count()) > 0) shown.push(item);
     return shown;
   };
   /** What a page draws once the host has answered, in the words of the assertion that reads it: waited for (15 s, and quietly when it does not come), so that a wrong product fails in its own assertion. */
@@ -17054,7 +17052,6 @@ async function checkScope(browser, engine, binary, work) {
     });
     await open(page, host.base, `#${CONNECTIONS_ID}/items?connection=${NORTH_KEY}`);
     await tabNamed(page, 'Items, north').waitFor({ timeout: 30_000 });
-    mac = await page.evaluate(() => navigator.platform.includes('Mac'));
 
     // 1. Nothing chosen: every row of the connection, and a face that says every zone.
     await says(`${engine}: before a choice the list has every row of north`, async () => itemsShown(page), NORTH_ITEMS);
@@ -17107,11 +17104,8 @@ async function checkScope(browser, engine, binary, work) {
     assert.deepEqual(await tabsSay(page), tabsBefore, `${engine}: a choice opens no tab and changes no tab's name`);
 
     // 5. A second tab of north, its overview: it says the choice the first tab made.
-    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+KeyK`);
-    await palette(page).waitFor();
-    await page.keyboard.type('north', { delay: 20 });
-    await palette(page).locator(`[data-palette-row$="|${CONNECTIONS_ID}:${NORTH_KEY}"]`).waitFor({ timeout: 15_000 });
-    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+Enter`);
+    // The new-tab button opens the plugin's home, its overview, in the connection the window carries: north.
+    await page.getByRole('button', { name: 'New tab', exact: true }).click();
     await tabNamed(page, 'Overview, north').waitFor({ timeout: 30_000 });
     await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
     await tabNamed(page, 'Items, north').click();
