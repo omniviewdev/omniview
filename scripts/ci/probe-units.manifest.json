@@ -365,6 +365,10 @@
     "probe": true,
     "controls": []
   },
+  "ui-next/shell/probes/selection-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/settings-probe.mjs": {
     "probe": true,
     "controls": [
