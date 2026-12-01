@@ -45,6 +45,7 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 	}
 	pm.retireConnectionSharing(id)
 	pm.retireActivities(id)
+	pm.retireCredential(id)
 }
 
 type probedCrash struct {

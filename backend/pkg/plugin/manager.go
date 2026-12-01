@@ -228,6 +228,7 @@ type pluginManager struct {
 	pluginPprofEnabled  bool // immutable startup snapshot; changes require a host restart
 	sharing             *sharingState
 	activities          *activityBinding
+	credentialBinds     credentialBinds
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -314,6 +315,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireCredential(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
