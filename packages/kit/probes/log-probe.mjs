@@ -1007,7 +1007,9 @@ async function sectionSources(page, where, size) {
     equal('sources.colcount', '4', read.colcount),
     equal('sources.head.widths', MOCK_SOURCE.heads, read.widths.slice(0, 3)),
     equal('sources.names', wantNames, read.sources.map((s) => s.full)),
-    equal('sources.hues', ['blue', 'green', 'amber'], read.sources.map((s) => s.hue)),
+    // Owner decision D9 (LOGS-MS) changed the series on purpose, a mock erratum: the hues that double as status roles come last (blue, purple, cyan, green, amber, red, gray). The fixture's three sources carry no labels, so each
+    // has a hue of its own in that order: blue, purple, cyan, where the mock's own order (SRC_COLORS: blue, green, amber, purple, cyan, red, gray) gave blue, green, amber.
+    equal('sources.hues', ['blue', 'purple', 'cyan'], read.sources.map((s) => s.hue)),
     equal('sources.cut', [false, false, true], read.sources.map((s) => s.cut)),
   ];
   for (const s of read.sources) {
