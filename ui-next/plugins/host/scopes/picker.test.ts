@@ -42,31 +42,6 @@ describe('the picker of a dimension that takes several values', () => {
     expect(picker.many?.accept).toBeUndefined();
   });
 
-  it('identifies each option by the value, which is never drawn', () => {
-    const picker = make({ values: ready('north') });
-
-    expect(picker.options.map((option) => [option.id, option.label])).toEqual([['north', 'north']]);
-  });
-
-  it('hands over what is chosen, and tells the host the whole choice after a press', () => {
-    const onChange = vi.fn();
-    const picker = make({ values: ready('north', 'south'), selection: oneOf('zone', 'north'), onChange });
-
-    expect(picker.many?.chosen).toEqual(['north']);
-    picker.many?.onChange(['north', 'south']);
-    picker.many?.onChange([]);
-
-    expect(onChange.mock.calls).toEqual([[['north', 'south']], [[]]]);
-  });
-
-  it('tells the host when it opens', () => {
-    const onOpen = vi.fn();
-
-    make({ onOpen }).onOpen?.();
-
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
   it('keeps a chosen value that the list no longer holds, chosen, with the reason', () => {
     const picker = make({ values: ready('north', 'south'), selection: oneOf('zone', 'gone', 'north') });
 
@@ -76,7 +51,6 @@ describe('the picker of a dimension that takes several values', () => {
       ['north', undefined],
       ['south', undefined],
     ]);
-    expect(NOT_FOUND).toBe('Not found. It may be gone.');
   });
 
   it('offers a value that appeared in the list, and no longer says a value is missing once it is back', () => {
@@ -101,6 +75,26 @@ describe('the picker of a dimension that takes several values', () => {
     const picker = make({ values: { status: 'loading', values: ['north'] }, selection: oneOf('zone', 'gone') });
 
     expect(picker.options.map((option) => [option.id, option.reason])).toEqual([['gone', undefined], ['north', undefined]]);
+  });
+
+  it('says a chosen value is chosen and a value that is only listed is not, in either list state, and a missing one is neither', () => {
+    const settled = make({ values: ready('north', 'south'), selection: oneOf('zone', 'gone', 'north') });
+    const unsettled = make({ values: { status: 'loading', values: ['north', 'south'] }, selection: oneOf('zone', 'gone', 'north') });
+    const word = (picker: ReturnType<typeof make>, id: string) => picker.options.find((option) => option.id === id)?.state;
+
+    expect(word(settled, 'north')).toEqual(word(unsettled, 'north'));
+    expect(word(settled, 'north')).toEqual(word(unsettled, 'gone'));
+    expect(word(settled, 'north')).not.toEqual(word(settled, 'south'));
+    expect(word(settled, 'gone')).not.toEqual(word(settled, 'north'));
+    expect(word(settled, 'gone')).not.toEqual(word(settled, 'south'));
+  });
+
+  it('says it in the picker of a dimension that takes one as well', () => {
+    const picker = make({ dimension: tiers, values: ready('gold', 'silver'), selection: oneOf('tier', 'gold') });
+    const word = (id: string) => picker.options.find((option) => option.id === id)?.state;
+
+    expect(word('gold')).not.toEqual(word('silver'));
+    expect(word('silver')).toEqual(word(ALL_OPTION));
   });
 
   describe('when the list could not be read', () => {

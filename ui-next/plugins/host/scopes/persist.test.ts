@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadScopes, restoreScopes } from './persist';
 import { MAX_CHOICES, MAX_VALUE_LENGTH, MAX_VALUES, SCOPES_VERSION } from './selection';
 import { zones } from './testing';
@@ -34,6 +34,19 @@ describe('reading what was saved', () => {
 
     expect(choices).toEqual([]);
     expect(problems).toHaveLength(1);
+  });
+
+  it.each([
+    ['text that is not JSON', 'not json', 'unreadable'],
+    ['a document with no version', JSON.stringify({ choices: [] }), 'unreadable'],
+    ['a document of a newer version', JSON.stringify({ version: SCOPES_VERSION + 1, choices: [] }), 'foreign-version'],
+  ] as const)('says why %s cannot be used', (_name, text, reason) => {
+    expect(restoreScopes(text).reason).toBe(reason);
+  });
+
+  it('gives no reason for text that was read, even with choices dropped, or for nothing saved', () => {
+    expect(restoreScopes(saved([null, choice(['north'])])).reason).toBeUndefined();
+    expect(restoreScopes(undefined).reason).toBeUndefined();
   });
 
   it('drops a choice that is damaged and keeps the others', () => {
@@ -92,11 +105,10 @@ function place(initial?: string) {
   };
 }
 
-/** Every promise the writes wait on has answered: they are microtasks, and a timer of no delay runs after all of them. */
-const drained = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+/** Every promise the writes wait on has answered. */
+const drained = async (): Promise<void> => {
+  await vi.runAllTimersAsync();
+};
 
 /** A page that goes away when `hide` is called. */
 function lifecycle() {
@@ -120,6 +132,14 @@ function lifecycle() {
 }
 
 describe('keeping the choices', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('starts from what the place held', async () => {
     const memory = place(saved([choice(['north'])]));
 
@@ -128,13 +148,40 @@ describe('keeping the choices', () => {
     expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['north'] }]);
   });
 
-  it('starts with every value, and says what it found, when the place held text it cannot read', async () => {
+  it.each([
+    ['text it cannot read', 'not json'],
+    ['a document of a newer version', JSON.stringify({ version: SCOPES_VERSION + 1, choices: [choice(['north'])] })],
+  ])('starts with every value, says what it found, and never writes over %s', async (_name, text) => {
+    const memory = place(text);
     const log = vi.fn();
+    const page = lifecycle();
 
-    const { store } = await loadScopes(place('not json').storage, { log });
-
+    const { store, attach } = await loadScopes(memory.storage, { log });
+    const stop = attach({ lifecycle: page.lifecycle });
     expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+    store.set('acme', 'k1', zones, ['south']);
+    page.hide();
+    stop();
+    await drained();
+
+    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['south'] }]);
+    expect(memory.writes).toEqual([]);
+    expect(memory.text()).toBe(text);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes over a document that was read but had damaged choices, which it repaired', async () => {
+    const memory = place(saved([null, choice(['north'])]));
+    const page = lifecycle();
+
+    const { store, attach } = await loadScopes(memory.storage, { log: () => undefined });
+    const stop = attach({ lifecycle: page.lifecycle });
+    store.set('acme', 'k1', zones, ['south']);
+    page.hide();
+    stop();
+    await drained();
+
+    expect(memory.writes).toHaveLength(1);
   });
 
   it('writes the choices when the page is hidden, and what is written is read back as the same choices', async () => {
@@ -211,9 +258,8 @@ describe('keeping the choices', () => {
 
     store.set('acme', 'k1', zones, ['north']);
     page.hide();
-    await vi.waitFor(() => {
-      expect(log).toHaveBeenCalledTimes(1);
-    });
+    await drained();
+    expect(log).toHaveBeenCalledTimes(1);
     expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['north'] }]);
     stop();
   });

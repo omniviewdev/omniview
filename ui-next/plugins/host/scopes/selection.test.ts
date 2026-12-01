@@ -45,14 +45,48 @@ describe('the choice of a connection', () => {
     expect(store.get('acme', 'k1', [zones])).toEqual([oneOf('zone', 'north', 'south')]);
   });
 
-  it('keeps no more than the limits: values of at most 253 characters, at most 256 of them', () => {
+  it('holds a choice of 256 values, and refuses one of more, leaving the choice it holds and telling nobody', () => {
     const store = createScopeSelection();
-    const values = Array.from({ length: MAX_VALUES + 5 }, (_, index) => `z${String(index).padStart(4, '0')}`);
-    store.set('acme', 'k1', zones, [...values, 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)]);
+    const values = Array.from({ length: MAX_VALUES }, (_, index) => `z${String(index).padStart(4, '0')}`);
+    store.set('acme', 'k1', zones, values);
+    const held = store.get('acme', 'k1', [zones]);
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    // The one that does not fit sorts first: a choice that was trimmed would lose the last value instead.
+    store.set('acme', 'k1', zones, ['a-one-too-many', ...values]);
+
+    expect(store.get('acme', 'k1', [zones])).toBe(held);
+    expect(listener).not.toHaveBeenCalled();
+    const [entry] = held;
+    expect(entry?.match === 'oneOf' && entry.values).toHaveLength(MAX_VALUES);
+  });
+
+  it('drops a value of more than 253 characters and keeps the rest', () => {
+    const store = createScopeSelection();
+    store.set('acme', 'k1', zones, ['north', 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)]);
+
+    expect(store.get('acme', 'k1', [zones])).toEqual([oneOf('zone', 'north', 'y'.repeat(MAX_VALUE_LENGTH))]);
+  });
+
+  it('hands out values that nobody can change', () => {
+    const store = createScopeSelection();
+    store.set('acme', 'k1', zones, ['north']);
 
     const [entry] = store.get('acme', 'k1', [zones]);
-    expect(entry?.match === 'oneOf' && entry.values).toHaveLength(MAX_VALUES);
-    expect(entry?.match === 'oneOf' && entry.values.every((value) => value.length <= MAX_VALUE_LENGTH)).toBe(true);
+    expect(entry?.match === 'oneOf' && Object.isFrozen(entry.values)).toBe(true);
+  });
+
+  it('forgets nothing of the choice when the window forgets a connection, and keeps the answers of the others', () => {
+    const store = createScopeSelection();
+    store.set('acme', 'k1', zones, ['north']);
+    store.set('acme', 'k2', zones, ['south']);
+    const other = store.get('acme', 'k2', dimensions);
+
+    store.forget('acme', 'k1');
+
+    expect(store.get('acme', 'k1', dimensions)).toEqual([oneOf('zone', 'north'), any('tier')]);
+    expect(store.get('acme', 'k2', dimensions)).toBe(other);
   });
 
   it('keeps the last value only for a dimension that takes one', () => {
