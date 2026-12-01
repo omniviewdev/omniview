@@ -4,8 +4,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { MenuHost, type MenuItem } from '../Menu';
-import { PageHeader, type PageHeaderProps } from './PageHeader';
+import type { IconName } from '../Icon';
+import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
+import { PageHeader, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -17,6 +18,26 @@ const noop = () => undefined;
 const command = (id: string, label: string, rest: Record<string, unknown> = {}) => ({ id, label, onSelect: noop, ...rest });
 const root = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 const nameOf = (element: Element) => element.getAttribute('aria-label') ?? element.textContent;
+
+// The targets of a command that acts on one of several, invented: two replicas that run, and a worker that does not yet. `Drawn` changes what one of them draws.
+type Targets = { readonly a: () => void; readonly b: () => void; readonly w: () => void };
+type Drawn = { readonly label?: string; readonly metadata?: string; readonly icon?: IconName; readonly disabled?: boolean | string; readonly extra?: true; readonly fewer?: true };
+const chosen = () => ({ a: vi.fn(), b: vi.fn(), w: vi.fn() });
+const replica = (id: string, label: string, onSelect: () => void, rest: Partial<MenuAction> = {}): MenuAction => ({ kind: 'action', id, label, icon: 'server', metadata: 'Running', onSelect, ...rest });
+const targetsOf = (on: Targets, over: Drawn = {}): readonly MenuItem[] => [
+  {
+    kind: 'group',
+    id: 'replicas',
+    label: 'Replicas',
+    items: [
+      replica('a', over.label ?? 'replica a', on.a, { metadata: over.metadata ?? 'Running', icon: over.icon ?? 'server', disabled: over.disabled ?? false }),
+      ...(over.fewer === true ? [] : [replica('b', 'replica b', on.b)]),
+      ...(over.extra === true ? [replica('c', 'replica c', on.b)] : []),
+    ],
+  },
+  { kind: 'group', id: 'workers', label: 'Workers', items: [replica('w1', 'worker 1', on.w, { metadata: 'Waiting', disabled: 'worker 1 is not running yet' })] },
+];
+const menuCommand = (on: Targets, onSelect: () => void, rest: Partial<PageHeaderCommand> = {}): PageHeaderCommand => ({ id: 'open', label: 'Open', icon: 'box', onSelect, menu: targetsOf(on), ...rest });
 
 describe('PageHeader, the title (design 12 PH1)', () => {
   it('is a header whose one h1 is the title, a tab target for a script and not a tab stop', () => {
@@ -286,6 +307,179 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
     });
   });
 
+  describe('a command that acts on one of several targets', () => {
+    const place = (on: Targets, run: () => void, rest: Partial<PageHeaderCommand> = {}) => header({ commands: { primary: menuCommand(on, run, rest) } });
+    const trigger = () => screen.getByRole('button', { name: 'Open' });
+    const glyphs = (button: HTMLElement) => [...button.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+
+    it('is a menu button, with its label and a chevron after it, and its press opens the targets instead of running the command', () => {
+      const run = vi.fn();
+      render(place(chosen(), run));
+      const button = trigger();
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      expect(button.textContent).toBe('Open');
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.querySelectorAll('svg')[1]?.getAttribute('data-ov-size')).toBe('12');
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.click(button);
+      expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('offers the targets as a menu draws them: in groups under their label, each with its glyph and its state text, and one that cannot be used with its reason', () => {
+      render(place(chosen(), noop));
+      fireEvent.click(trigger());
+      const menu = screen.getByRole('menu', { name: 'Open' });
+      expect(within(menu).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Replicas', 'Workers']);
+      const items = within(menu).getAllByRole('menuitem');
+      expect(items.map((item) => [item.getAttribute('aria-label'), item.querySelector('[data-ov-menu-metadata]')?.textContent])).toEqual([['replica a', 'Running'], ['replica b', 'Running'], ['worker 1', 'Waiting']]);
+      for (const item of items) {
+        expect(item.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      }
+
+      const waiting = within(menu).getByRole('menuitem', { name: 'worker 1' });
+      expect(waiting.getAttribute('aria-disabled')).toBe('true');
+      expect(waiting.getAttribute('data-ov-tip')).toBe('worker 1 is not running yet');
+      expect(waiting.getAttribute('aria-description')).toBe('worker 1 is not running yet; Waiting');
+    });
+
+    it('runs the target that is chosen, closes the menu with the focus back on the button, and never runs the command\'s own onSelect', () => {
+      const on = chosen();
+      const run = vi.fn();
+      render(place(on, run));
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica b' }));
+      expect(on.b).toHaveBeenCalledOnce();
+      expect(on.a).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('does not run a target that cannot be used, and the menu stays open for another', () => {
+      const on = chosen();
+      render(place(on, noop));
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'worker 1' }));
+      expect(on.w).not.toHaveBeenCalled();
+      expect(screen.getByRole('menu')).toBeTruthy();
+    });
+
+    it('opens from the keyboard as a dropdown does: ArrowDown at the first target that can be used, ArrowUp at the last, Enter and Space as the click they make, Escape back to the button', () => {
+      render(place(chosen(), noop));
+      const button = trigger();
+      button.focus();
+      fireEvent.keyDown(button, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica a' }));
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+
+      // worker 1 cannot be used, so the last one that can is replica b
+      fireEvent.keyDown(button, { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica b' }));
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+      // a native button turns Enter and Space into a click with no pointer
+      fireEvent.click(button, { detail: 0 });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica a' }));
+    });
+
+    it('does not open while it cannot be used, and keeps its chevron so the control keeps its shape', () => {
+      const run = vi.fn();
+      render(place(chosen(), run, { disabledReason: 'No replica is running' }));
+      const button = screen.getByRole('button', { name: 'Open', description: 'No replica is running' });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.hasAttribute('aria-haspopup')).toBe(false);
+      fireEvent.click(button);
+      fireEvent.keyDown(button, { key: 'ArrowDown' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('is a menu button again when the reason goes away', () => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop, { disabledReason: 'No replica is running' }));
+      const button = trigger();
+      rerender(place(on, noop));
+      expect(trigger()).toBe(button);
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(button);
+      expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
+    });
+
+    it.each([['no targets', undefined], ['an empty list of them', []]] as const)('is the plain command it always was with %s: no chevron, no popup, and its press runs onSelect', (_what, menu) => {
+      const run = vi.fn();
+      render(place(chosen(), run, { menu }));
+      const button = trigger();
+      expect(glyphs(button)).toEqual(['box']);
+      expect(button.hasAttribute('aria-haspopup')).toBe(false);
+      expect(button.hasAttribute('data-ov-menu')).toBe(false);
+      fireEvent.click(button);
+      expect(run).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('keeps its button, and the focus on it, when its targets come and go', () => {
+      const on = chosen();
+      const run = vi.fn();
+      const { rerender } = render(place(on, run, { menu: [] }));
+      const button = trigger();
+      button.focus();
+      rerender(place(on, run));
+      expect(trigger()).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      rerender(place(on, run, { menu: [] }));
+      expect(trigger()).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(glyphs(button)).toEqual(['box']);
+      fireEvent.click(button);
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it.each(['primary', 'secondary', 'danger'] as const)('is the same on the %s command', (kind) => {
+      const on = chosen();
+      const given = menuCommand(on, noop);
+      const commands: PageHeaderCommands = kind === 'primary' ? { primary: given } : kind === 'danger' ? { danger: given } : { secondary: [given] };
+      render(header({ commands }));
+      expect(trigger().getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica a' }));
+      expect(on.a).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a target\'s label', { label: 'replica z' }],
+      ['its state text', { metadata: 'Restarting' }],
+      ['its glyph', { icon: 'cpu' }],
+      ['a mark that it cannot be used', { disabled: 'replica a is restarting' }],
+      ['one target more', { extra: true }],
+      ['one target fewer', { fewer: true }],
+    ] as const)('dismisses an open menu when what it draws changes: %s', (_what, over) => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop));
+      const button = trigger();
+      fireEvent.click(button);
+      expect(screen.getByRole('menu')).toBeTruthy();
+      rerender(place(on, noop, { menu: targetsOf(on, over) }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('keeps an open menu across a redraw that changes nothing it draws', () => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop));
+      fireEvent.click(trigger());
+      const menu = screen.getByRole('menu');
+      rerender(header({ note: 'Read-only details', commands: { primary: menuCommand(on, noop) } }));
+      expect(screen.getByRole('menu')).toBe(menu);
+    });
+  });
+
   describe('the overflow menu (design 14 PX1)', () => {
     it('is the last control, a button that names its page, says it opens a menu, and has the tip of its name', () => {
       render(header({ commands: full }));
@@ -458,6 +652,90 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(screen.queryByRole('menu')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
+
+    it('draws a secondary command that moved into the menu and has targets as a submenu of them, and not as an action that runs', () => {
+      const on = chosen();
+      const run = vi.fn();
+      render(header({ commands: { secondary: [command('a', 'Alpha'), command('b', 'Beta'), menuCommand(on, run, { id: 'c', label: 'Gamma', icon: 'copy' })] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const moved = screen.getByRole('menuitem', { name: 'Gamma' });
+      expect(moved.getAttribute('aria-haspopup')).toBe('menu');
+      expect(moved.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      fireEvent.keyDown(moved, { key: 'ArrowRight' });
+      expect(screen.getByRole('menu', { name: 'Gamma' })).toBeTruthy();
+      expect(within(screen.getByRole('menu', { name: 'Gamma' })).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['replica a', 'replica b', 'worker 1']);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica a' }));
+      expect(on.a).toHaveBeenCalledOnce();
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('keeps the reason of a secondary command that moved into the menu with targets: its submenu cannot be opened', () => {
+      const on = chosen();
+      render(header({ commands: { secondary: [command('a', 'Alpha'), command('b', 'Beta'), menuCommand(on, noop, { id: 'c', label: 'Gamma', disabledReason: 'No replica is running' })] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const moved = screen.getByRole('menuitem', { name: 'Gamma' });
+      expect(moved.getAttribute('aria-disabled')).toBe('true');
+      expect(moved.getAttribute('data-ov-tip')).toBe('No replica is running');
+      fireEvent.keyDown(moved, { key: 'ArrowRight' });
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+    });
+
+    it('draws an entry with items as a submenu row whose items are the caller\'s own, and calls the one that is chosen', () => {
+      const on = chosen();
+      render(header({ commands: { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }, { id: 'send', label: 'Send to', icon: 'external-link', items: targetsOf(on) }] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Edit labels', 'Send to']);
+      const row = screen.getByRole('menuitem', { name: 'Send to' });
+      expect(row.getAttribute('aria-haspopup')).toBe('menu');
+      expect(row.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+      const submenu = screen.getByRole('menu', { name: 'Send to' });
+      expect(within(submenu).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Replicas', 'Workers']);
+      fireEvent.click(within(submenu).getByRole('menuitem', { name: 'replica b' }));
+      expect(on.b).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('does not open a submenu entry that cannot be used, and shows its reason', () => {
+      render(header({ commands: { menu: [{ id: 'send', label: 'Send to', items: targetsOf(chosen()), disabled: 'Nothing is running' }] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const row = screen.getByRole('menuitem', { name: 'Send to' });
+      expect(row.getAttribute('aria-disabled')).toBe('true');
+      expect(row.getAttribute('data-ov-tip')).toBe('Nothing is running');
+      fireEvent.click(row);
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+    });
+
+    it.each([
+      ['a target\'s label', { label: 'replica z' }],
+      ['its state text', { metadata: 'Restarting' }],
+      ['its glyph', { icon: 'cpu' }],
+      ['a mark that it cannot be used', { disabled: 'replica a is restarting' }],
+      ['one target more', { extra: true }],
+      ['one target fewer', { fewer: true }],
+    ] as const)('dismisses an open menu when what a submenu holds changes: %s', (_what, over) => {
+      const on = chosen();
+      const entry = (items: readonly MenuItem[]) => header({ commands: { menu: [{ id: 'send', label: 'Send to', items }] } });
+      const { rerender } = render(entry(targetsOf(on)));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menu')).toBeTruthy();
+      rerender(entry(targetsOf(on, over)));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('keeps an open menu across a redraw that changes nothing a submenu holds', () => {
+      const on = chosen();
+      const entry = (note?: string) => header({ note, commands: { menu: [{ id: 'send', label: 'Send to', items: targetsOf(on) }] } });
+      const { rerender } = render(entry());
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const menu = screen.getByRole('menu');
+      rerender(entry('Read-only details'));
+      expect(screen.getByRole('menu')).toBe(menu);
+    });
   });
 
   it('is in the tab order exactly once for each control, in reading order', () => {
@@ -479,6 +757,20 @@ describe('PageHeader, the lane beside or under the title', () => {
     const many = { primary: command('scale', 'Scale'), secondary: [command('edit', 'Edit'), command('restart', 'Restart')], danger: command('delete', 'Delete'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'x', label: 'X', onSelect: noop }] };
     expect(lane({ commands: many })).toBe('beside');
     expect(lane({ title: 'a-deployment-name-that-is-much-too-long-for-the-room-its-commands-leave-it', commands: many })).toBe('default');
+  });
+
+  it('counts the chevron of a menu button: a title that left the lane its room does not once a command has targets', () => {
+    const title = 'x'.repeat(24);
+    const commands = (menu?: readonly MenuItem[]) => ({
+      primary: command('scale', 'Scale', { menu }),
+      secondary: [command('edit', 'Edit'), command('restart', 'Restart')],
+      danger: command('delete', 'Delete'),
+      utility: command('refresh', 'Refresh items'),
+      menu: [{ id: 'x', label: 'X', onSelect: noop }],
+    });
+    expect(lane({ title, commands: commands() })).toBe('beside');
+    expect(lane({ title, commands: commands(targetsOf(chosen())) })).toBe('default');
+    expect(lane({ title, commands: { ...commands(targetsOf(chosen())), primary: command('scale', 'Scale', { menu: targetsOf(chosen()), disabledReason: 'Busy' }) } })).toBe('default');
   });
 });
 
@@ -542,7 +834,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'TargetMenu'].sort(),
     );
   });
 

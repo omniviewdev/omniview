@@ -60,6 +60,12 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(declarationsOf(css, `:where(:root:not([data-ov-motion='normal'])) ${loader}`, 'prefers-reduced-motion: reduce').animation).toBe('none');
   });
 
+  it('paints the chevron of a command that opens a menu in the text colour on the filled command and in the disabled icon role on an unavailable one; a neutral command keeps the artwork\'s own chevron role', () => {
+    const chevron = '> svg[data-ov-chevron] path[data-ov-stroke=\'chevron\']';
+    expect(declarationsOf(css, `.root:where([data-ov-variant='primary']) ${chevron}`).stroke).toBe('var(--_icon)');
+    expect(declarationsOf(css, `.root[aria-disabled='true'] ${chevron}`).stroke).toBe('var(--_icon)');
+  });
+
   it('keeps the label whole and the text off a native button face', () => {
     expect(css).toMatch(/white-space:\s*nowrap/);
     expect(css).toMatch(/font-feature-settings:\s*var\(--ov-font-features\)/);

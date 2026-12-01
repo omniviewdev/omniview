@@ -39,4 +39,18 @@ describe('laneMode', () => {
     expect(lane({ ...edge, titleLength: 25 })).toBe('beside');
     expect(lane({ ...edge, titleLength: 26 })).toBe('default');
   });
+
+  it('counts the chevron of each menu button: 12 px of glyph and the 4 px before it, so a lane gives way two characters of title sooner', () => {
+    // The lane of the edge above is 433 px. One chevron makes it 449: 449 + 10 x n + 12 <= 700 gives n <= 23. Two make it 465: n <= 22.
+    const edge = { labels: ['Scale', 'Edit', 'Restart', 'Delete'], icons: 2, hasTile: false };
+    expect(lane({ ...edge, titleLength: 23, chevrons: 1 })).toBe('beside');
+    expect(lane({ ...edge, titleLength: 24, chevrons: 1 })).toBe('default');
+    expect(lane({ ...edge, titleLength: 22, chevrons: 2 })).toBe('beside');
+    expect(lane({ ...edge, titleLength: 23, chevrons: 2 })).toBe('default');
+    expect(lane({ ...edge, titleLength: 25, chevrons: 0 })).toBe('beside');
+  });
+
+  it('does not make a lane of three controls or fewer anything but short, whatever its chevrons', () => {
+    expect(lane({ labels: ['Logs', 'Shell'], icons: 1, titleLength: 60, hasTile: true, chevrons: 2 })).toBe('short');
+  });
 });
