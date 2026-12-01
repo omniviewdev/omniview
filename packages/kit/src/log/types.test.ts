@@ -1,7 +1,7 @@
 // What a feed may say of a set of sources (LOGS-MS 4.1): every member is optional, so a feed written before them is still a feed. The proof is the compiler's (`tsc`, the kit's `typecheck`): vitest does not
 // check types, so the bodies only name what the compiler checked.
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { LogFeedLine, LogFeedSnapshot, LogFeedSource } from './types';
+import type { LogFeedBatch, LogFeedLine, LogFeedSnapshot, LogFeedSource } from './types';
 
 describe('a source a feed lists', () => {
   it('may say what it is doing, why, what it is labelled with and where its replay stands, and none of it is required', () => {
@@ -47,5 +47,14 @@ describe('a line a feed gives', () => {
 describe('the snapshot of a feed', () => {
   it('lists sources that carry the new members as they are', () => {
     expectTypeOf<LogFeedSnapshot['sources']>().toEqualTypeOf<readonly LogFeedSource[] | undefined>();
+  });
+});
+
+describe('what a read gives', () => {
+  it('may say whose lines were dropped, and a batch that says nothing of it is still a batch', () => {
+    const old: LogFeedBatch = { lines: [], dropped: 3, held: 0 };
+    const split: LogFeedBatch = { ...old, droppedBySource: { a: 2, b: 1 } };
+    expectTypeOf<LogFeedBatch['droppedBySource']>().toEqualTypeOf<Readonly<Record<string, number>> | undefined>();
+    expect([old.droppedBySource, split.droppedBySource]).toEqual([undefined, { a: 2, b: 1 }]);
   });
 });

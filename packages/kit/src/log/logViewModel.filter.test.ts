@@ -3,7 +3,7 @@
 // evicted, lines dropped) are arrays the model keeps for whoever shows them. The feed and the clock are the test's, as in the ordering tests.
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
-import { LogViewModel, type ViewModelOptions } from './logViewModel';
+import { LogViewModel, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
 import type { LogFeedLevel, LogFeedLine, LogFeedSource } from './types';
 
 const FRAME_MS = 16;
@@ -333,43 +333,111 @@ describe('what an entry says of its source', () => {
 });
 
 describe('the counters of each source', () => {
+  // What a picker and the strip read: held, evicted and dropped before they were read, as of the strip's last tell (at most every STATS_INTERVAL_MS), and whether the dropped count is the feed's word or an estimate.
   it('count the lines held for each source, and none evicted or dropped', () => {
     const { model } = shownLog(10);
-    expect(model.sourceCounts('a')).toEqual({ retained: 5, evicted: 0, dropped: 0 });
-    expect(model.sourceCounts('b')).toEqual({ retained: 5, evicted: 0, dropped: 0 });
+    expect(model.sourceCounts('a')).toEqual({ retained: 5, evicted: 0, dropped: 0, exact: true });
+    expect(model.sourceCounts('b')).toEqual({ retained: 5, evicted: 0, dropped: 0, exact: true });
     expect(model.sourceCounts('nobody')).toBeUndefined();
   });
 
   it('count the lines the buffer evicts, by source: what is held and what went', () => {
     const { model } = shownLog(10, { maxLines: 4 });
     // The buffer holds a6, b7, a8, b9.
-    expect(model.sourceCounts('a')).toEqual({ retained: 2, evicted: 3, dropped: 0 });
-    expect(model.sourceCounts('b')).toEqual({ retained: 2, evicted: 3, dropped: 0 });
+    expect(model.sourceCounts('a')).toEqual({ retained: 2, evicted: 3, dropped: 0, exact: true });
+    expect(model.sourceCounts('b')).toEqual({ retained: 2, evicted: 3, dropped: 0, exact: true });
   });
 
   it('count the lines a smaller cap gives up, and go back to nothing when the view is cleared', () => {
     const { clock, model } = shownLog(10);
     model.setMaxLines(4);
-    expect(model.sourceCounts('a')).toEqual({ retained: 2, evicted: 3, dropped: 0 });
+    clock.advance(FRAME_MS);
+    expect(model.sourceCounts('a')).toEqual({ retained: 2, evicted: 3, dropped: 0, exact: true });
     model.clear();
     clock.advance(FRAME_MS);
-    expect(model.sourceCounts('a')).toEqual({ retained: 0, evicted: 0, dropped: 0 });
-    expect(model.sourceCounts('b')).toEqual({ retained: 0, evicted: 0, dropped: 0 });
+    expect(model.sourceCounts('a')).toEqual({ retained: 0, evicted: 0, dropped: 0, exact: true });
+    expect(model.sourceCounts('b')).toEqual({ retained: 0, evicted: 0, dropped: 0, exact: true });
   });
 
   it('keep the lines of a hidden source: hiding is a view of the lines, and nothing is lost', () => {
     const { clock, model } = shownLog(10);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
-    expect(model.sourceCounts('b')).toEqual({ retained: 5, evicted: 0, dropped: 0 });
+    expect(model.sourceCounts('b')).toEqual({ retained: 5, evicted: 0, dropped: 0, exact: true });
+  });
+
+  it('move at the pace of the strip: told at most every 250 ms while lines come every frame, and what a reader reads changes only when it is told', () => {
+    const { clock, feed, model } = shownLog(10);
+    const told: number[] = [];
+    model.subscribeCounts(() => {
+      told.push(clock.now);
+    });
+    let read = model.sourceCounts('a');
+    let moves = 0;
+    for (let step = 0; step < 100; step += 1) {
+      feed.push([line('a', 5000 + step, `more ${String(step)}`)]);
+      clock.advance(FRAME_MS);
+      const next = model.sourceCounts('a');
+      if (next !== read) {
+        moves += 1;
+        // It moved in the frame that told it, and in no other.
+        expect(told.at(-1)).toBe(clock.now);
+        read = next;
+      }
+    }
+
+    expect(moves).toBe(told.length);
+    expect(told.length).toBeGreaterThan(3);
+    told.slice(1).forEach((at, index) => {
+      expect(at - (told[index] ?? 0)).toBeGreaterThanOrEqual(STATS_INTERVAL_MS);
+    });
+  });
+
+  it('give the same object for a source until one of its counts moves: a store can read it', () => {
+    const { clock, feed, model } = shownLog(10);
+    const first = model.sourceCounts('b');
+    feed.push([line('a', 5000, 'only a')]);
+    clock.advance(600);
+    expect(model.sourceCounts('b')).toBe(first);
+    expect(model.sourceCounts('a')?.retained).toBe(6);
   });
 
   it('tell the lines the feed dropped before the first line of the batch that follows to that line\'s source: an estimate, because the feed does not say whose lines it dropped', () => {
     const { clock, feed, model } = shownLog(4);
     feed.drop(3);
     feed.push([line('b', 100, 'after the drop')]);
-    clock.advance(300);
-    expect(model.sourceCounts('b')?.dropped).toBe(3);
-    expect(model.sourceCounts('a')?.dropped).toBe(0);
+    clock.advance(600);
+    expect(model.sourceCounts('b')).toMatchObject({ dropped: 3, exact: false });
+    expect(model.sourceCounts('a')).toMatchObject({ dropped: 0, exact: false });
+  });
+
+  it('tell the lines the feed dropped to the sources it names when it says whose they were: the count is exact, and is what the strip counts as unread', () => {
+    const { clock, feed, model } = shownLog(4);
+    feed.drop(5, { a: 3, b: 2 });
+    feed.push([line('a', 100, 'after the drop')]);
+    clock.advance(600);
+    expect(model.sourceCounts('a')).toMatchObject({ dropped: 3, exact: true });
+    expect(model.sourceCounts('b')).toMatchObject({ dropped: 2, exact: true });
+    expect(model.getStats().unread).toBe(5);
+  });
+
+  it('tell what a feed that names some of the lines it dropped did not account for to the source of the line that follows, and say the count is an estimate', () => {
+    const { clock, feed, model } = shownLog(4);
+    feed.drop(7, { a: 3, b: 2 });
+    feed.push([line('b', 100, 'after the drop')]);
+    clock.advance(600);
+    expect(model.sourceCounts('a')).toMatchObject({ dropped: 3, exact: false });
+    expect(model.sourceCounts('b')).toMatchObject({ dropped: 4, exact: false });
+  });
+
+  it('are exact again when the view is cleared: what was estimated is forgotten with the counts', () => {
+    const { clock, feed, model } = shownLog(4);
+    feed.drop(3);
+    feed.push([line('b', 100, 'after the drop')]);
+    clock.advance(600);
+    expect(model.sourceCounts('b')?.exact).toBe(false);
+    model.clear();
+    clock.advance(FRAME_MS);
+    expect(model.sourceCounts('b')).toEqual({ retained: 0, evicted: 0, dropped: 0, exact: true });
   });
 });
