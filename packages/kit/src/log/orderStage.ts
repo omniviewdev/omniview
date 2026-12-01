@@ -90,6 +90,9 @@ class Queue {
 
 const ascending = (a: number, b: number): number => a - b;
 
+/** What `collecting` says when no replay is being collected: asked every frame, so it is not made every frame. */
+const NONE: readonly number[] = [];
+
 export class OrderStage {
   private readonly holdMs: number;
   private readonly skew: number;
@@ -126,12 +129,14 @@ export class OrderStage {
 
   /** The sources whose replay is being collected. */
   get collecting(): readonly number[] {
+    if (this.collectingCount === 0) {
+      return NONE;
+    }
+
     const slots: number[] = [];
-    if (this.collectingCount > 0) {
-      for (const queue of this.active) {
-        if (queue.block === 'collecting') {
-          slots.push(queue.slot);
-        }
+    for (const queue of this.active) {
+      if (queue.block === 'collecting') {
+        slots.push(queue.slot);
       }
     }
 

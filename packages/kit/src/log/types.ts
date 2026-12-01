@@ -170,6 +170,8 @@ export type LineEntry = {
   readonly level: LogLevel | undefined;
   /** The painted runs of a line that had colour or bold escapes; undefined for every other line (the common case: a plain string renders). */
   readonly runs: readonly PaintedRun[] | undefined;
+  /** The interned index of the line's source in this view (the order the view heard of its sources in, from 0): what a filter by source and the per-source counters are keyed by. Undefined for a line that names none. */
+  readonly sourceIndex?: number | undefined;
 };
 
 /** Lines the feed dropped between two batches: a marker where they would have been. */
@@ -179,4 +181,13 @@ export type GapEntry = {
   readonly dropped: number;
 };
 
-export type LogEntry = LineEntry | GapEntry;
+/** A row that says something of the log and is no line of it: a source joined after the log began, and its replay follows as one block. It goes with its source when the source is hidden. */
+export type MarkerEntry = {
+  readonly kind: 'marker';
+  readonly n: number;
+  readonly text: string;
+  /** The interned index of the source the marker is about, as on a line. */
+  readonly sourceIndex?: number | undefined;
+};
+
+export type LogEntry = LineEntry | GapEntry | MarkerEntry;

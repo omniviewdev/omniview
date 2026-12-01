@@ -2,6 +2,9 @@
 // `chipOf`, `badgesOn`): a name that is text, and a hue from a series of seven that makes two sources tell apart at a glance. A source is heard of from a line that names it or from the
 // feed's own list of what it follows, whichever comes first; the view shows the column when it has heard of more than one, and never takes it back, so the shape of the log does not change under
 // a reader who is scrolled somewhere in it.
+//
+// A source is also a NUMBER: the order the view heard of it in, from 0, which never changes. The entries of the log carry it, so that a filter by source and the per-source counters are arrays indexed by it and
+// no row is compared by the text of an id. Its SLOT is one more: slot 0 is the lines that name no source.
 import type { LogFeedSource, LogHue } from './types';
 
 /** The hues of the series, in the mock's order (`SRC_COLORS`, shell-panel.js 332). The eighth source takes the first again, as the mock's `i % 7` does: the name is what tells them apart. */
@@ -22,9 +25,16 @@ function makeTag(id: string, label: string, place: number): SourceTag {
 
 export class LogSources {
   private readonly tags = new Map<string, SourceTag>();
-  /** The id the last line named: lines of one source come in runs, so most lines are answered by a comparison and not by a lookup. `''` names none. */
+  /** The slot of each source, by id. */
+  private readonly slots = new Map<string, number>();
+  /** The id of each source, by index. */
+  private readonly ids: string[] = [];
+  /** The id the last line named, and its slot: lines of one source come in runs, so most lines are answered by a comparison and not by a lookup. `''` names none. */
   private lastId = '';
+  private lastSlot = 0;
   private listed: readonly LogFeedSource[] | undefined;
+  /** What the latest listing says of each source it lists. */
+  private readonly listing_ = new Map<string, LogFeedSource>();
 
   /** How many sources the view has heard of. */
   get count(): number {
@@ -33,14 +43,33 @@ export class LogSources {
 
   /** A line named `id`. A line that names none (`''`) is no source. */
   note(id: string): void {
-    if (id === this.lastId || id === '') {
-      return;
+    this.slotOf(id);
+  }
+
+  /** The slot of a source, which is one more than its index; 0 for a line that names none. A source the view had not heard of is heard of now. */
+  slotOf(id: string): number {
+    if (id === this.lastId) {
+      return this.lastSlot;
     }
 
-    this.lastId = id;
-    if (!this.tags.has(id)) {
-      this.tags.set(id, makeTag(id, id, this.tags.size));
+    if (id === '') {
+      return 0;
     }
+
+    const slot = this.slots.get(id) ?? this.add(id, id);
+    this.lastId = id;
+    this.lastSlot = slot;
+    return slot;
+  }
+
+  /** The id of the source in a slot; '' for slot 0, the lines that name none. */
+  idOfSlot(slot: number): string {
+    return this.ids[slot - 1] ?? '';
+  }
+
+  /** What the latest listing says of a source, when it lists it. */
+  listing(id: string): LogFeedSource | undefined {
+    return this.listing_.get(id);
   }
 
   /** The tag of a source the view has heard of. */
@@ -59,16 +88,18 @@ export class LogSources {
     }
 
     this.listed = list;
+    this.listing_.clear();
     let changed = false;
     for (const source of list) {
       if (source.id === '') {
         continue;
       }
 
+      this.listing_.set(source.id, source);
       const label = source.label === undefined || source.label === '' ? source.id : source.label;
       const known = this.tags.get(source.id);
       if (known === undefined) {
-        this.tags.set(source.id, makeTag(source.id, label, this.tags.size));
+        this.add(source.id, label);
         changed = true;
       } else if (label !== known.label) {
         this.tags.set(source.id, { ...known, label });
@@ -77,5 +108,14 @@ export class LogSources {
     }
 
     return changed;
+  }
+
+  /** Hears of a source: its place in the series is the number of sources heard of before it. Returns its slot. */
+  private add(id: string, label: string): number {
+    this.tags.set(id, makeTag(id, label, this.ids.length));
+    this.ids.push(id);
+    const slot = this.ids.length;
+    this.slots.set(id, slot);
+    return slot;
   }
 }

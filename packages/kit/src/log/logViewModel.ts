@@ -21,6 +21,8 @@ import { makeLineEntry } from './entry';
 import { LineBuffer } from './lineBuffer';
 import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch';
 import { LineView } from './lineView';
+import { OpeningHold, type OpeningProgress } from './openingHold';
+import { OrderStage, type StageSink } from './orderStage';
 import { LogSources, type SourceTag } from './sources';
 import { formatStamp } from './time';
 import type { LogEntry, LogFeed, LogFeedState, LogTimestamps } from './types';
@@ -44,6 +46,8 @@ export const STATS_INTERVAL_MS = 250;
 const RATE_WINDOW_MS = 3000;
 /** A scroll event this close to the place the list was asked to go is the list's own (sub-pixel layout and rounding), in px. */
 const OWN_SCROLL_TOLERANCE = 3;
+/** Lines the model lets the stage release between two readings of the clock, so that the work of a merge is counted against the budget of a frame (FEED_BUDGET_MS). */
+const RELEASE_CHUNK_LINES = 500;
 
 export type ViewModelOptions = {
   /** The most entries the view keeps; older ones are dropped and counted (HLT-4: 100,000). */
@@ -112,6 +116,11 @@ export type ViewSnapshot = {
   readonly minRank: number;
   /** The view has heard of more than one source (a line named it, or the feed lists it): every row draws its source. Once true it stays true, so the shape of the log never changes under a reader. */
   readonly sourceColumn: boolean;
+  /**
+   * The first screen is held until the sources that were started at open have caught up (LOGS-MS 4.2): how many have, of how many. Undefined once it is shown, and for a log that holds nothing for it. While
+   * it is set the list has no row, and says "Loading the latest lines of N of M sources".
+   */
+  readonly opening: OpeningProgress | undefined;
 };
 
 /** What the strip says. A new object only when a number changed. */
@@ -205,6 +214,10 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
     return `-- ${entry.dropped.toLocaleString('en-US')} ${entry.dropped === 1 ? 'line' : 'lines'} dropped --`;
   }
 
+  if (entry.kind === 'marker') {
+    return `-- ${entry.text} --`;
+  }
+
   const clock = formatStamp(entry.timestamp, timestamps);
   if (label !== undefined && label !== '') {
     return `${clock === '' ? '' : `${clock} `}${(entry.level?.toUpperCase() ?? '').padEnd(5)} ${label}  ${entry.text}`;
@@ -213,12 +226,29 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
   return [clock, entry.level?.toUpperCase() ?? '', entry.text].filter((part, index) => part !== '' || index === 2).join(' ');
 }
 
+/** What a marker row says when the replay of a source that joined after the log began goes: the source, and how many lines follow it as one block. */
+function joinedText(label: string, lines: number): string {
+  return `${label} joined: its latest ${lines.toLocaleString('en-US')} ${lines === 1 ? 'line follows' : 'lines follow'}`;
+}
+
 export class LogViewModel {
   private readonly stream: LogFeed;
   private readonly buffer: LineBuffer;
   private readonly view: LineView;
   private readonly search: LineSearch;
   private readonly sources = new LogSources();
+  private readonly stage = new OrderStage();
+  private readonly opening = new OpeningHold();
+  /** Where the stage hands the lines it lets go: the entry is made now, so the ordinals follow the order the lines go in (LOGS-MS 4.2). */
+  private readonly sink: StageSink = {
+    line: (line, slot) => {
+      this.shifted += this.append(makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1));
+    },
+    joined: (slot, lines) => {
+      this.shifted += this.append({ kind: 'marker', n: this.buffer.next, text: joinedText(this.sources.tag(this.sources.idOfSlot(slot))?.label ?? '', lines), sourceIndex: slot - 1 });
+    },
+  };
+
   private readonly now: () => number;
   private readonly schedule: (callback: () => void) => () => void;
   private readonly timer: (callback: () => void, ms: number) => () => void;
@@ -239,6 +269,17 @@ export class LogViewModel {
   private statsDue = false;
   /** When the strip was last told. */
   private statsAt = Number.NEGATIVE_INFINITY;
+  /** What cancels the timer that wakes the view for a line the stage holds, a first screen that has waited long enough or a replay that has: one at most. */
+  private cancelHold: (() => void) | undefined;
+  /** When that timer fires, on the clock of `now`. */
+  private holdAt = Number.POSITIVE_INFINITY;
+  /** A second source is known: what the view reads passes through the ordering stage. It stays so for the life of the view, as the source column does. */
+  private ordering = false;
+  /** The first screen has been decided (held and shown, or not needed): the listing is not looked at for it again. */
+  private openingOver = false;
+  /** What the stage's sink did in this frame: the rows that left the head of the list, and the lines added. */
+  private shifted = 0;
+  private added = 0;
 
   private rowHeight = 24;
   private viewport = 0;
@@ -275,6 +316,11 @@ export class LogViewModel {
     this.searchSnapshot = this.makeSearchSnapshot();
     this.sample(true);
     this.sources.learn(this.stream.getSnapshot().sources);
+    this.ordering = this.sources.count > 1;
+    if (this.ordering) {
+      this.watch(this.now());
+    }
+
     this.stats = this.computeStats();
     this.snapshot = this.makeSnapshot();
     this.controls = this.readControls();
@@ -352,6 +398,7 @@ export class LogViewModel {
     this.cancelFrame = undefined;
     this.cancelStats?.();
     this.cancelStats = undefined;
+    this.disarmHold();
     this.statsDue = false;
   }
 
@@ -470,7 +517,7 @@ export class LogViewModel {
    */
   clear(): void {
     const held = this.stream.stats().held;
-    if (this.buffer.length === 0 && this.view.length === 0 && this.unread === 0 && this.buffer.evictedLines === 0 && held === 0) {
+    if (this.buffer.length === 0 && this.view.length === 0 && this.unread === 0 && this.buffer.evictedLines === 0 && held === 0 && this.stage.held === 0) {
       return;
     }
 
@@ -478,6 +525,10 @@ export class LogViewModel {
       this.discardHeld();
     }
 
+    // What the stage holds was made before the clear too, and the first screen it waited for is the one the reader just cleared.
+    this.stage.discard();
+    this.openUp();
+    this.disarmHold();
     this.buffer.clear();
     this.view.reset();
     this.search.restart();
@@ -702,6 +753,10 @@ export class LogViewModel {
     // the frame is the one place the view changes.
     let changed = this.sources.learn(this.stream.getSnapshot().sources);
     let again = false;
+    this.shifted = 0;
+    this.added = 0;
+    const nextBefore = this.buffer.next;
+    const evictedBefore = this.buffer.evicted;
 
     // A feed that is over while it is paused still holds lines (`paused` stays true "whatever `state` says"), and they are the last the reader will get: the error before a
     // failure, the shutdown before an end. Nothing can resume a finished log, so the view leaves the pause for the reader: the held lines are read below, to the same cap as any
@@ -711,26 +766,73 @@ export class LogViewModel {
       this.stream.resume();
     }
 
-    if (!this.stream.getSnapshot().paused) {
-      const evictedBefore = this.buffer.evicted;
-      let shift = 0;
-      let lines = 0;
+    if (this.watch(started)) {
+      changed = true;
+    }
+
+    if (this.stream.getSnapshot().paused) {
+      // A pause: what the stage holds goes first, in the order of the clocks, and nothing after it. The lines the feed holds are read when the pause is lifted.
+      if (this.ordering) {
+        if (this.openUp()) {
+          changed = true;
+        }
+
+        this.stage.flush();
+        again = this.release(started, false);
+      }
+    } else {
+      let held = 1;
       for (;;) {
         const batch = this.stream.read(READ_SLICE_LINES);
+        held = batch.held;
         if (batch.dropped > 0) {
           this.unread += batch.dropped;
-          shift += this.append({ kind: 'gap', n: this.buffer.next, dropped: batch.dropped });
+          // What the stage holds was read before the gap: it goes first, so the marker stands where the lines were lost.
+          if (this.ordering) {
+            if (this.openUp()) {
+              changed = true;
+            }
+
+            this.stage.flush();
+            this.release(started, true);
+          }
+
+          this.shifted += this.append({ kind: 'gap', n: this.buffer.next, dropped: batch.dropped });
           changed = true;
         }
 
         for (const line of batch.lines) {
           this.sources.note(line.source);
-          shift += this.append(makeLineEntry(line, this.buffer.next));
         }
 
-        lines += batch.lines.length;
-        if (batch.lines.length > 0) {
+        // The second source is known: from here what is read is ordered, and the first screen is decided.
+        if (!this.ordering && this.sources.count > 1 && this.watch(started)) {
           changed = true;
+        }
+
+        if (this.ordering) {
+          // The feed holds more than this slice: the view is catching up, and a hold is for a stream that is going.
+          const catchUp = batch.held > 0;
+          // A source whose first line comes after the log began has its replay shown as one block, and the lines that name no source are never that.
+          const begun = this.buffer.next > 1;
+          for (const line of batch.lines) {
+            const slot = this.sources.slotOf(line.source);
+            this.stage.ingest(line, slot, started, catchUp, begun && slot !== 0);
+          }
+
+          if (this.opening.holding && this.watch(started)) {
+            changed = true;
+          }
+
+          if (this.release(started, false)) {
+            again = true;
+            break;
+          }
+        } else {
+          for (const line of batch.lines) {
+            const slot = this.sources.slotOf(line.source);
+            this.shifted += this.append(makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1));
+          }
         }
 
         if (batch.lines.length === 0 || batch.held === 0) {
@@ -743,23 +845,35 @@ export class LogViewModel {
         }
       }
 
-      if (lines > 0) {
-        if (!this.following) {
-          this.unseen += lines;
-        }
+      // A feed that is over has no line left to wait for: what the stage holds goes, in the order of the clocks.
+      if (this.ordering && !again && held === 0) {
+        const state = this.stream.getSnapshot().state;
+        if (state === 'ended' || state === 'failed') {
+          if (this.openUp()) {
+            changed = true;
+          }
 
-        // The first lines the strip could tell of are told at once: it was told (empty) when the view started, and its clock would leave it saying `0 lines` over lines that are drawn.
-        if (!this.toldLines) {
-          this.toldLines = true;
-          this.statsDue = true;
+          this.stage.flush();
+          again = this.release(started, false);
         }
       }
+    }
 
-      // The buffer lost entries whether or not the list showed them: a level filter hides lines, and an ordinal that names a line the buffer no longer holds
-      // must not outlive it. `shift` is only what the LIST lost.
-      if (this.buffer.evicted > evictedBefore) {
-        this.afterEviction(shift);
-      }
+    // The first lines the strip could tell of are told at once: it was told (empty) when the view started, and its clock would leave it saying `0 lines` over lines that are drawn.
+    if (this.added > 0 && !this.toldLines) {
+      this.toldLines = true;
+      this.statsDue = true;
+    }
+
+    // A second source is heard of when its line is READ, and the column comes in that frame, though the line may be held by the stage and come after it: the shape of the log changes once, and not under a reader later.
+    if (this.buffer.next > nextBefore || (this.sources.count > 1) !== this.snapshot.sourceColumn) {
+      changed = true;
+    }
+
+    // The buffer lost entries whether or not the list showed them: a level filter hides lines, and an ordinal that names a line the buffer no longer holds
+    // must not outlive it. `shifted` is only what the LIST lost.
+    if (this.buffer.evicted > evictedBefore) {
+      this.afterEviction(this.shifted);
     }
 
     if (this.search.step(SEARCH_SLICE_MS)) {
@@ -779,6 +893,8 @@ export class LogViewModel {
       this.requestFrame();
     }
 
+    this.armHold();
+
     // The strip is told HERE, in the frame, so its commit is the list's own (MNR-L2); the first frame tells at once and then at most every interval. The clock
     // below only asks for a frame when none is coming (a rate that decays, a paused feed's held lines).
     const at = this.now();
@@ -793,9 +909,108 @@ export class LogViewModel {
     }
   }
 
+  /**
+   * What the listing and the clock say to the stage. A second source starts it. The first screen is held or shown (a log that has shown a line needs none). A replay that was being collected is over when its
+   * source says so: it has caught up, will say nothing, or has ended. Returns whether the first screen's progress changed or it ended, so the snapshot is published.
+   */
+  private watch(now: number): boolean {
+    if (this.sources.count > 1) {
+      this.ordering = true;
+    }
+
+    if (!this.ordering) {
+      return false;
+    }
+
+    let changed = false;
+    if (!this.openingOver) {
+      const was = this.opening.progress;
+      const ended = this.buffer.next > 1 ? this.opening.end() : this.opening.look(this.stream.getSnapshot().sources, now, this.stage.held);
+      this.openingOver = !this.opening.holding;
+      this.stage.hold(this.opening.holding);
+      if (ended) {
+        this.stage.flush();
+      }
+
+      changed = ended || this.opening.progress !== was;
+    }
+
+    for (const slot of this.stage.collecting) {
+      const listed = this.sources.listing(this.sources.idOfSlot(slot));
+      if (listed !== undefined && (listed.replay === 'live' || listed.replay === 'unknown' || listed.state === 'ended' || listed.state === 'failed' || listed.state === 'removed')) {
+        this.stage.settle(slot);
+      }
+    }
+
+    return changed;
+  }
+
+  /** The first screen needs no more waiting: a pause, the end of the feed, a gap, a Clear. Says whether it was holding lines. */
+  private openUp(): boolean {
+    this.openingOver = true;
+    this.stage.hold(false);
+    return this.opening.end();
+  }
+
+  /**
+   * Lets the stage give up what goes now, a chunk at a time, and stops when the frame has spent its budget: the work of a merge is counted against it as the work of a read is (FEED_BUDGET_MS). Says whether
+   * more is left to go and the budget stopped it. With `force` there is no budget: what the stage holds must go before the marker that follows it.
+   */
+  private release(started: number, force: boolean): boolean {
+    for (;;) {
+      if (!this.stage.release(started, this.sink, RELEASE_CHUNK_LINES)) {
+        return false;
+      }
+
+      if (!force && this.now() - started >= FEED_BUDGET_MS) {
+        return true;
+      }
+    }
+  }
+
+  /**
+   * Arms the one timer that wakes the view when the stage holds a line that will be due, a first screen that will have waited long enough or a replay that will have: a quiet feed sends no line and no frame comes,
+   * and what is held would stay. Nothing is armed while a frame is coming (it looks again), and a timer that is armed for a time that is early enough stays.
+   */
+  private armHold(): void {
+    const at = Math.min(this.stage.wake() ?? Number.POSITIVE_INFINITY, this.opening.deadline ?? Number.POSITIVE_INFINITY);
+    if (at === Number.POSITIVE_INFINITY) {
+      this.disarmHold();
+      return;
+    }
+
+    if (this.cancelFrame !== undefined || (this.cancelHold !== undefined && this.holdAt <= at)) {
+      return;
+    }
+
+    this.cancelHold?.();
+    this.holdAt = at;
+    this.cancelHold = this.timer(
+      () => {
+        this.cancelHold = undefined;
+        this.holdAt = Number.POSITIVE_INFINITY;
+        this.requestFrame();
+      },
+      Math.max(0, at - this.now()),
+    );
+  }
+
+  private disarmHold(): void {
+    this.cancelHold?.();
+    this.cancelHold = undefined;
+    this.holdAt = Number.POSITIVE_INFINITY;
+  }
+
   /** Puts an entry at the end of the buffer and in the view; returns how many entries left the head of the view. */
   private append(entry: LogEntry): number {
     const evicted = this.buffer.push(entry);
+    if (entry.kind === 'line') {
+      this.added += 1;
+      if (!this.following) {
+        this.unseen += 1;
+      }
+    }
+
     return this.view.pushed(entry, evicted);
   }
 
@@ -947,6 +1162,7 @@ export class LogViewModel {
       scroll: this.command,
       minRank: this.view.rank,
       sourceColumn,
+      opening: this.opening.progress,
     };
   }
 

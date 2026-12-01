@@ -69,12 +69,12 @@ function Text({ text, runs, current, pattern }: { readonly text: string; readonl
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
 export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, source, timestamps }: LogRowProps) {
-  if (entry.kind === 'gap') {
+  if (entry.kind !== 'line') {
     return (
-      <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind="gap">
+      <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
         <span role="gridcell" aria-colspan={sourceColumn ? 4 : 3} className={styles.markerCell}>
           <Icon name="status-info" />
-          {`${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped`}
+          {entry.kind === 'gap' ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped` : entry.text}
         </span>
       </div>
     );

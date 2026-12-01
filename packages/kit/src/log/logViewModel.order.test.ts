@@ -90,6 +90,7 @@ function setup(over: Partial<ViewModelOptions> = {}, sources?: readonly LogFeedS
     spent += cost;
     return clock.now + spent;
   };
+
   const model = new LogViewModel(feed, { maxLines: 100_000, now, schedule: clock.schedule, timer: clock.timer, ...over });
   model.setRowHeight(24);
   model.setViewport(600);

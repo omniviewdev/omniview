@@ -1225,6 +1225,10 @@ describe('the source of a line (L2)', () => {
     { id: 'item/orders-api/worker', label: 'worker' },
   ] as const;
   const pair = () => new SyntheticFeed({ rate: 0, sources: PAIR });
+  /** A view of several sources shows a line 150 ms after the frame that read it (LOGS-MS 4.2): lets that time go by. */
+  const lapse = () => {
+    frame(12);
+  };
 
   it('draws nothing for one source: three column heads, three cells in a row, no chip, the same elements a row had before the column existed', () => {
     const { view } = mount({ lines: 30 });
@@ -1243,6 +1247,7 @@ describe('the source of a line (L2)', () => {
   it('draws a Source column for two sources: a head, four columns in the grid, a cell in every row that says the source by name', () => {
     const feed = pair();
     const { view } = mount({ feed, lines: 30 });
+    lapse();
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
     expect(view.getByRole('grid').getAttribute('aria-colcount')).toBe('4');
     const rows = rowsOf(view);
@@ -1261,6 +1266,7 @@ describe('the source of a line (L2)', () => {
 
   it('gives each source the hue of its place in the series, the same on every row of it, and two sources two hues; the hue is never all the cell says', () => {
     const { view } = mount({ feed: pair(), lines: 30 });
+    lapse();
     const hues = new Map<string, Set<string | null>>();
     for (const row of rowsOf(view)) {
       const cell = sourceOf(row);
@@ -1277,6 +1283,7 @@ describe('the source of a line (L2)', () => {
     const long = 'checkout-7d8c6f49b-f8q4m/sidecar';
     const feed = new SyntheticFeed({ rate: 0, sources: [{ id: 'one', label: long }, { id: 'two' }] });
     const { view } = mount({ feed, lines: 4 });
+    lapse();
     const clipped = view.container.querySelector(`[role="gridcell"] [data-ov-clip][data-ov-full="${long}"]`);
     expect(clipped).not.toBeNull();
     // The name is real text once, whole: what a reader of the screen and a copy of the page meet.
@@ -1290,6 +1297,7 @@ describe('the source of a line (L2)', () => {
     const feed = new SyntheticFeed({ rate: 0 });
     feed.push([feed.line('from a', 'info', 'a'), feed.line('from b', 'info', 'b'), feed.line('from nobody', 'info', '')]);
     const { view } = mount({ feed });
+    lapse();
     const rows = rowsOf(view);
     expect(rows.map((row) => cellsOf(row).length)).toEqual([4, 4, 4]);
     expect(rows.map((row) => sourceOf(row)?.textContent)).toEqual(['a', 'b', '']);
@@ -1309,8 +1317,12 @@ describe('the source of a line (L2)', () => {
     run(() => {
       feed.push([feed.line('the sidecar speaks', 'info', 'item/sidecar')]);
     });
+    // The column is in the commit that carries the second source's first line, on every row that is on screen; the line itself is held for the stage's 150 ms and follows it.
     expect(commits).toBe(1);
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    expect(rowsOf(view)).toHaveLength(30);
+    expect(rowsOf(view).every((row) => cellsOf(row).length === 4)).toBe(true);
+    lapse();
     const rows = rowsOf(view);
     expect(rows).toHaveLength(31);
     expect(rows.every((row) => cellsOf(row).length === 4)).toBe(true);
@@ -1372,6 +1384,7 @@ describe('the source of a line (L2)', () => {
       feed.push([feed.line('the sidecar speaks', 'info', 'item/sidecar')]);
     });
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    lapse();
     expect(rowsOf(view).at(-1)?.getAttribute('data-n')).toBe('201');
     expect(list.scrollTop).toBeGreaterThan(0);
   });
@@ -1406,6 +1419,7 @@ describe('the source of a line (L2)', () => {
   it('copies the selected lines with their source named after the level, a log of one source included (the mock copies the label of any line that has one)', () => {
     const feed = pair();
     const { view, list } = mount({ feed, lines: 6 });
+    lapse();
     fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
     const setData = vi.fn();
     fireEvent.copy(list, { clipboardData: { setData } });

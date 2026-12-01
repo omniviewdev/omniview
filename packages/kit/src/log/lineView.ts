@@ -20,7 +20,7 @@ export const LEVEL_RANK: Readonly<Record<LogLevel, number>> = { trace: 0, debug:
 const COMPACT_AFTER = 4096;
 
 function rankOf(entry: LogEntry): number {
-  return entry.kind === 'gap' ? Number.POSITIVE_INFINITY : LEVEL_RANK[entry.level ?? 'info'];
+  return entry.kind === 'line' ? LEVEL_RANK[entry.level ?? 'info'] : Number.POSITIVE_INFINITY;
 }
 
 export class LineView {

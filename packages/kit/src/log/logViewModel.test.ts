@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEARCH_CHUNK_LINES } from './lineSearch';
 import { LogViewModel, READ_SLICE_LINES, SEARCH_SLICE_MS, type ViewModelOptions } from './logViewModel';
+import { HOLD_MS } from './orderStage';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
 import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState } from './types';
 import { countText } from './words';
@@ -215,6 +216,8 @@ class FakeFeed implements LogFeed {
 
 /** The instant the lines of the harness's feed are stamped with unless a test says otherwise. */
 const OPENED = Date.parse('2024-01-15T10:30:00.000Z');
+/** The clock a line is written at, `ms` after the instant the harness opened. */
+const at = (ms: number): string => new Date(OPENED + ms).toISOString();
 
 function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { readonly silent?: boolean } = {}) {
   const frames = new Frames();
@@ -253,7 +256,19 @@ function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { reado
     return model.getStats();
   };
 
-  return { frames, feed, model, published, strip, timers };
+  /**
+   * A log of several sources shows a line 150 ms after the frame that read it (LOGS-MS 4.2): lets that time go by, with the timers that were armed, and runs the frames it asks for. What a test of lines that
+   * are shown (and not of the hold) does after `frames.settle()`.
+   */
+  const lapse = () => {
+    frames.now += HOLD_MS + 16;
+    timers.splice(0).forEach((fire) => {
+      fire();
+    });
+    frames.settle();
+  };
+
+  return { frames, feed, model, published, strip, timers, lapse };
 }
 
 const numbered = (count: number, from = 1, text = 'line') => Array.from({ length: count }, (_, index) => `${text} ${from + index}`);
@@ -1452,7 +1467,7 @@ describe('detaching', () => {
 });
 
 describe('the sources of the log (L2)', () => {
-  const texts = (model: LogViewModel) => model.getSnapshot().rows.map((row) => (row.entry.kind === 'line' ? row.entry.text : `-- ${String(row.entry.dropped)} --`));
+  const texts = (model: LogViewModel) => model.getSnapshot().rows.map((row) => (row.entry.kind === 'line' ? row.entry.text : row.entry.kind === 'gap' ? `-- ${String(row.entry.dropped)} --` : row.entry.text));
   const labels = (model: LogViewModel) => model.getSnapshot().rows.map((row) => row.source?.label);
 
   it('has no source column while one source speaks or the lines name none: the snapshot says so, and no row carries a source', () => {
@@ -1469,35 +1484,41 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('shows the column in the very snapshot that carries the second source\'s first line: one frame, one snapshot, and every row of the window already has its tag', () => {
-    const { frames, feed, model, published } = setup();
+    const { frames, feed, model, published, lapse } = setup();
     feed.pushFrom('svc/app', numbered(5));
     frames.settle();
     const before = published.length;
     feed.pushFrom('svc/sidecar', ['hello']);
     frames.frame();
+    // The column comes in the frame that READ the second source's first line, one snapshot, and every row of the window has its tag; the line itself is held for 150 ms and follows.
     expect(published.length).toBe(before + 1);
     expect(model.getSnapshot().sourceColumn).toBe(true);
+    expect(labels(model)).toEqual(['svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/app']);
+    lapse();
     expect(labels(model)).toEqual(['svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/sidecar']);
   });
 
   it('has the column from the first snapshot when two sources speak in the first frame', () => {
-    const { frames, feed, model, published } = setup();
+    const { frames, feed, model, published, lapse } = setup();
     feed.pushFrom('a', ['one']);
     feed.pushFrom('b', ['two']);
     frames.frame();
+    // The column comes in the first snapshot, when the lines of the two sources are read; the lines themselves are held for 150 ms and come in the order of their clocks.
     expect(published.length).toBe(1);
     expect(model.getSnapshot().sourceColumn).toBe(true);
+    lapse();
     expect(labels(model)).toEqual(['a', 'b']);
   });
 
   it('keeps the column once it shows: the lines of the second source may leave the buffer, and the log does not change shape under the reader', () => {
-    const { frames, feed, model } = setup({ maxLines: 10 });
-    feed.pushFrom('a', numbered(3));
-    feed.pushFrom('b', ['only b line']);
+    const { frames, feed, model, lapse } = setup({ maxLines: 10 });
+    feed.pushFrom('a', numbered(3), undefined, at(1));
+    feed.pushFrom('b', ['only b line'], undefined, at(2));
     frames.settle();
     expect(model.getSnapshot().sourceColumn).toBe(true);
-    feed.pushFrom('a', numbered(40, 4));
+    feed.pushFrom('a', numbered(40, 4), undefined, at(3));
     frames.settle();
+    lapse();
     expect(texts(model)).not.toContain('only b line');
     expect(new Set(labels(model))).toEqual(new Set(['a']));
     expect(model.getSnapshot().sourceColumn).toBe(true);
@@ -1528,14 +1549,16 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('gives every row of a source the same tag in every snapshot, so a flush that appends lines changes no existing row\'s props (HLT-2)', () => {
-    const { frames, feed, model } = setup();
+    const { frames, feed, model, lapse } = setup();
     feed.pushFrom('a', numbered(3));
     feed.pushFrom('b', numbered(3, 4));
     frames.settle();
+    lapse();
     const first = model.getSnapshot().rows;
     feed.pushFrom('a', numbered(2, 7));
     feed.pushFrom('b', numbered(2, 9));
     frames.settle();
+    lapse();
     const later = model.getSnapshot().rows;
     let shared = 0;
     for (const row of later) {
@@ -1552,10 +1575,11 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('names a source by the label the feed lists for it, and a label that comes later changes the tags of that source only, in one snapshot', () => {
-    const { frames, feed, model, published } = setup();
+    const { frames, feed, model, published, lapse } = setup();
     feed.pushFrom('a', ['one']);
     feed.pushFrom('b', ['two']);
     frames.settle();
+    lapse();
     expect(labels(model)).toEqual(['a', 'b']);
     const [a, b] = model.getSnapshot().rows.map((row) => row.source);
     const before = published.length;
@@ -1569,24 +1593,26 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('says the name the latest listing gives: a label that goes away is the id again in the rows, as it is on the host\'s card, which reads the same listing', () => {
-    const { frames, feed, model } = setup();
+    const { frames, feed, model, lapse } = setup();
     feed.list([{ id: 'a', label: 'app' }, { id: 'b', label: 'worker' }]);
     feed.pushFrom('a', ['x']);
     feed.pushFrom('b', ['y']);
     frames.settle();
+    lapse();
     expect(labels(model)).toEqual(['app', 'worker']);
     feed.list([{ id: 'a' }, { id: 'b', label: 'worker' }]);
     frames.settle();
     expect(labels(model)).toEqual(['a', 'worker']);
   });
 
-  it('does not sort: lines come out in the order they arrived, whatever their clocks say', () => {
-    const { frames, feed, model } = setup();
+  it('puts the lines in the order of their clocks, whatever the order they arrived in, and numbers them in the order they go (LOGS-MS 4.2: it did not sort before the stage, and a view of several sources does now)', () => {
+    const { frames, feed, model, lapse } = setup();
     feed.pushFrom('a', ['arrived first, clock later'], 'info', '2024-01-15T10:30:05.000Z');
     feed.pushFrom('b', ['arrived second, clock earlier'], 'info', '2024-01-15T10:30:01.000Z');
     feed.pushFrom('a', ['arrived third'], 'info', '2024-01-15T10:30:06.000Z');
     frames.settle();
-    expect(texts(model)).toEqual(['arrived first, clock later', 'arrived second, clock earlier', 'arrived third']);
+    lapse();
+    expect(texts(model)).toEqual(['arrived second, clock earlier', 'arrived first, clock later', 'arrived third']);
     expect(model.getSnapshot().rows.map((row) => row.entry.n)).toEqual([1, 2, 3]);
   });
 
@@ -1631,11 +1657,12 @@ describe('the sources of the log (L2)', () => {
     one.model.selectAll();
     expect(one.model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm INFO  svc/app  second']);
 
-    const { frames, feed, model } = setup();
-    feed.pushFrom('svc/app', ['first'], 'info');
-    feed.pushFrom('svc/sidecar', ['second'], 'error');
-    feed.pushFrom('svc/app', ['third']);
+    const { frames, feed, model, lapse } = setup();
+    feed.pushFrom('svc/app', ['first'], 'info', at(1));
+    feed.pushFrom('svc/sidecar', ['second'], 'error', at(2));
+    feed.pushFrom('svc/app', ['third'], undefined, at(3));
     frames.settle();
+    lapse();
     model.selectAll();
     expect(model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm ERROR svc/sidecar  second', 'HH:MM:SS.mmm       svc/app  third']);
   });
@@ -1668,13 +1695,14 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('copies the label the feed gave, and a marker as its own sentence', () => {
-    const { frames, feed, model } = setup();
+    const { frames, feed, model, lapse } = setup();
     feed.list([{ id: 'a', label: 'app' }, { id: 'b', label: 'worker' }]);
     feed.pushFrom('b', ['x'], 'warn');
     frames.settle();
     feed.drop(2);
     feed.pushFrom('a', ['y'], 'warn');
     frames.settle();
+    lapse();
     model.selectAll();
     const lines = model.copyText()?.split('\n') ?? [];
     expect(lines[0]).toMatch(/^\d\d:\d\d:\d\d\.\d{3} WARN  worker {2}x$/);
@@ -1683,11 +1711,12 @@ describe('the sources of the log (L2)', () => {
   });
 
   it('does not search the source, as the mock does not (shell-panel.js 1668 and 1953 test the message only): a query that is in a label and in no text finds nothing', () => {
-    const { frames, feed, model } = setup();
+    const { frames, feed, model, lapse } = setup();
     feed.list([{ id: 'a', label: 'sidecar' }, { id: 'b', label: 'app' }]);
     feed.pushFrom('a', ['one', 'two']);
     feed.pushFrom('b', ['the sidecar said so']);
     frames.settle();
+    lapse();
     model.setSearch({ query: 'sidecar', regex: false, caseSensitive: false });
     frames.settle();
     const search = model.getSnapshot().search;
@@ -1820,6 +1849,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
     h.feed.pushFrom('a', numbered(30));
     h.feed.pushFrom('b', numbered(30, 31));
     h.frames.settle();
+    h.lapse();
     expect(h.model.getSnapshot().count).toBe(60);
     expect(h.model.getSnapshot().sourceColumn).toBe(true);
     expect(h.model.getSnapshot().following).toBe(true);
@@ -1829,6 +1859,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
     expect(h.model.getStats().held).toBe(10);
     h.model.setPaused(false);
     h.frames.settle();
+    h.lapse();
     expect(h.model.getSnapshot().count).toBe(70);
     expect(h.model.getStats().rate).toBeUndefined();
   });
@@ -2478,10 +2509,11 @@ describe('the lines a Copy control copies (copyLines)', () => {
   });
 
   it('is every line of the list, a line each, in the order they are drawn, with their clock, level and source, when no range is selected', () => {
-    const { frames, feed, model } = setup();
+    const { frames, feed, model, lapse } = setup();
     feed.pushFrom('svc/app', ['first', 'second'], 'info');
     feed.pushFrom('svc/job', ['third'], 'error');
     frames.settle();
+    lapse();
     const copied = model.copyLines();
     expect(copied?.lines).toBe(3);
     expect(copied?.text.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm INFO  svc/app  second', 'HH:MM:SS.mmm ERROR svc/job  third']);
