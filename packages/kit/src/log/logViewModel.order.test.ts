@@ -579,6 +579,16 @@ describe('a source that joins after the log began', () => {
     expect(shown(model).slice(3)).toEqual(['c replay 1']);
   });
 
+  it('counts its block from its first flagged line: what the source says of itself before its replay, and that is not flagged, is an ordinary row ahead of the marker', () => {
+    const { clock, feed, model } = begun();
+    feed.setSources(joining('replaying'));
+    feed.push([line('c', 900, 'c started', { origin: 'system' }), replay(100, 'c r1'), replay(200, 'c r2'), replay(300, 'c r3')]);
+    clock.advance(FRAME_MS);
+    feed.setSources(joining('live'));
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a before', 'b before', 'c started', '[c joined: its latest 3 lines follow]', 'c r1', 'c r2', 'c r3']);
+  });
+
   describe('that is on the screen already', () => {
     // The source that streams with the log is not one that joined: another source being listed after its first lines are shown does not make its replay a block, and each source that is new has its block and its marker.
     const replaying = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'replaying' });
@@ -614,5 +624,29 @@ describe('a source that joins after the log began', () => {
       clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
       expect(shown(model)).toEqual(['b2', 'a3']);
     });
+  });
+});
+
+describe('the words the log engine says of a source (origin system)', () => {
+  // The view writes the marker of a source that joined late itself, and a feed sends no line for it. What the engine says of a source otherwise (it restarted, it failed) is a line of that source, as any other.
+  const system = (source: string, ms: number | undefined, text: string) => line(source, ms, text, { origin: 'system' });
+
+  it('is an ordinary row: placed by its time among the lines of the other sources, and by the previous time of its source when it has none', () => {
+    const { clock, feed, model } = setup({}, two);
+    feed.push([line('a', 100, 'a1'), system('b', 250, 'b restarted'), line('b', 300, 'b1'), system('b', undefined, 'b note, no time'), line('a', 400, 'a2')]);
+    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    expect(shown(model)).toEqual(['a1', 'b restarted', 'b1', 'b note, no time', 'a2']);
+  });
+
+  it('is hidden with its source and shown with it', () => {
+    const { clock, feed, model } = setup({}, two);
+    feed.push([line('a', 100, 'a1'), system('b', 250, 'b restarted'), line('b', 300, 'b1'), line('a', 400, 'a2')]);
+    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a1', 'a2']);
+    model.setHiddenSources(new Set());
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a1', 'b restarted', 'b1', 'a2']);
   });
 });

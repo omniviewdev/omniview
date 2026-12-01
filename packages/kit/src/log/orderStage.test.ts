@@ -340,4 +340,36 @@ describe('the replay of a source that joins after the log began', () => {
     // a1 was not due before: it goes now, ahead of the burst by its clock, and the burst is no block.
     expect(release(stage, 500 + HOLD_MS)).toEqual(['a1', 'again']);
   });
+
+  it('counts the block from its first flagged line: a line of the source before it that is not flagged is an ordinary line, and goes ahead of the marker', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'a1'), 1, 0, false, true);
+    stage.ingest(line(2, 90, 'its own word, not flagged'), 2, 0, false, true);
+    for (const ms of [100, 110, 120]) {
+      stage.ingest(replay(2, ms, `r${String(ms)}`), 2, 0, false, true);
+    }
+
+    stage.settle(2);
+    // The block is the three flagged lines, all of them: the marker says three and three follow it.
+    expect(release(stage, 0)).toEqual(['its own word, not flagged', '[s2 joined, 3]', 'r100', 'r110', 'r120']);
+    expect(stage.held).toBe(1);
+  });
+
+  it('keeps the lines of the source in the order it wrote them when the release stops inside the lines before the block and inside the block', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(2, 80, 'w1'), 2, 0, false, true);
+    stage.ingest(line(2, 85, 'w2'), 2, 0, false, true);
+    for (const ms of [100, 110, 120]) {
+      stage.ingest(replay(2, ms, `r${String(ms)}`), 2, 0, false, true);
+    }
+
+    stage.settle(2);
+    const sink = new Collector();
+    expect(stage.release(0, sink, 2)).toBe(true);
+    expect(sink.out).toEqual(['w1', 'w2']);
+    expect(stage.release(0, sink, 2)).toBe(true);
+    expect(sink.out).toEqual(['w1', 'w2', '[s2 joined, 3]', 'r100', 'r110']);
+    expect(stage.release(0, sink, 2)).toBe(false);
+    expect(sink.out).toEqual(['w1', 'w2', '[s2 joined, 3]', 'r100', 'r110', 'r120']);
+  });
 });
