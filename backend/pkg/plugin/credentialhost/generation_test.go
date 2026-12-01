@@ -323,6 +323,41 @@ func TestAGenerationWithoutALeaseSourceBindsNothing(t *testing.T) {
 	requireDenied(t, err, "Prompt")
 }
 
+// A set of no slots binds nothing, so it needs no lease source: it is what a connection that is bound to nothing is
+// attached, which a host that has no lease source must still be able to do.
+func TestAGenerationWithoutALeaseSourcePreparesTheEmptySetAndNothingElse(t *testing.T) {
+	gen := NewGeneration(testPlugin, nil)
+
+	empty, err := gen.Prepare("conn", nil)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), empty.Revision())
+	require.Empty(t, empty.Sources())
+	require.NoError(t, gen.Commit(empty))
+	require.Empty(t, gen.refs, "the empty set refers to nothing")
+	again, err := gen.Prepare("conn", map[string]CredentialID{})
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), again.Revision(), "the revision of the connection goes on")
+	gen.Abandon(again)
+	_, err = gen.Prepare("conn", map[string]CredentialID{"api": "cred"})
+	require.ErrorIs(t, err, ErrNoLeaseSource)
+	_, err = gen.Prepare("", nil)
+	require.ErrorIs(t, err, ErrInvalidBinding, "and the connection is still checked")
+}
+
+// There is nothing to commit or abandon of no set: a caller that holds none cannot panic the generation, and what was
+// prepared is untouched by either.
+func TestNoSetIsNeitherCommittedNorAbandoned(t *testing.T) {
+	b := bindOne(t)
+	live := prepare(t, b.gen, "other", map[string]CredentialID{"api": "cred"})
+
+	require.ErrorIs(t, b.gen.Commit(nil), ErrStaleAttachment)
+	b.gen.Abandon(nil)
+
+	require.NoError(t, b.gen.Commit(live))
+	b.gen.Close()
+	require.ErrorIs(t, b.gen.Commit(nil), ErrClosed)
+}
+
 func TestClosingAGenerationFencesItCompletely(t *testing.T) {
 	b := bindOne(t)
 	other := prepareAndCommit(t, b.gen, "second", map[string]CredentialID{"api": "cred"})

@@ -189,6 +189,7 @@ func NewManager(
 		lifecycle.SetLogger(logger.Named("lifecycle"))
 	}
 	pm.configureConnectionSharing(resourceController, toolsController)
+	pm.configureCredentialSources(resourceController)
 	return pm
 }
 

@@ -63,7 +63,8 @@ const (
 var (
 	// ErrClosed: the Generation has been closed, which is what retiring its bind does.
 	ErrClosed = errors.New("the credential bind is retired")
-	// ErrNoLeaseSource: the host gave the Generation no lease source, so no credential can be bound.
+	// ErrNoLeaseSource: the host gave the Generation no lease source, so no credential can be bound. A set of no slots
+	// binds none, and is prepared all the same.
 	ErrNoLeaseSource = errors.New("no lease source is configured")
 	// ErrInvalidBinding: the connection ID, a slot name or a credential ID is empty, or the connection ID is too long
 	// or not text.
@@ -163,9 +164,10 @@ func NewGeneration(plugin string, source LeaseSource) *Generation {
 // Prepare mints the source set of a connection: one fresh reference for each slot, and the revision to attach them under.
 // The connection's previous set is revoked before Prepare returns, and the new references refer to nothing until Commit:
 // a connection has no usable reference from here until its set is committed. An empty set prepares the connection's
-// revision for a clear. Only one set of a connection can be prepared at a time.
+// revision for a clear, and is the only set a Generation with no lease source prepares. Only one set of a connection can
+// be prepared at a time.
 func (g *Generation) Prepare(id string, slots map[string]CredentialID) (*Attachment, error) {
-	if g.source == nil {
+	if g.source == nil && len(slots) != 0 {
 		return nil, ErrNoLeaseSource
 	}
 	if !validConnection(id) || !validSlots(slots) {
@@ -232,12 +234,16 @@ func (g *Generation) Prepare(id string, slots map[string]CredentialID) (*Attachm
 
 // Commit makes the references of a prepared set usable, once the plugin has acknowledged the set. It fails with
 // ErrStaleAttachment when the set is no longer the connection's pending one (it was committed already, abandoned, or its
-// connection was removed), and with ErrClosed when the Generation is closed. A failed Commit makes no reference usable.
+// connection was removed, or there is no set), and with ErrClosed when the Generation is closed. A failed Commit makes no
+// reference usable.
 func (g *Generation) Commit(set *Attachment) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
 		return ErrClosed
+	}
+	if set == nil {
+		return ErrStaleAttachment
 	}
 	c := g.connections[set.connection]
 	if c == nil || c.pending != set {
@@ -253,8 +259,11 @@ func (g *Generation) Commit(set *Attachment) error {
 // Abandon revokes the references of a prepared set that was not committed: the attach failed, or its outcome is unknown
 // and the plugin may have applied it. The set's revision stays spent, so that the next Prepare for the connection uses a
 // greater one. Abandoning a set that is not the connection's pending one does nothing: a committed set is removed with
-// Remove.
+// Remove. There is nothing to abandon of no set.
 func (g *Generation) Abandon(set *Attachment) {
+	if set == nil {
+		return
+	}
 	g.mu.Lock()
 	c := g.connections[set.connection]
 	if g.closed || c == nil || c.pending != set {

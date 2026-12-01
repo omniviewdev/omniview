@@ -152,6 +152,9 @@ type controller struct {
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
 	connectionRetireHook func(pluginID, connectionID string)
+	// credentialSources is the manager's credential hook (credential_hook.go). It is nil unless a manager installs one, is
+	// guarded by profilesMu like connectionChangeHook, and is read only under it.
+	credentialSources CredentialSources
 
 	// startFailures holds, for each connection in a plugin's list, why its last start failed, in
 	// public form and without the raw error, until a later start answers, the connection is stopped
@@ -611,11 +614,24 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 		return types.ConnectionStatus{}, err
 	}
+	// The hook field is read here, under profilesMu (see credentialSources).
+	credentials := c.credentialSources
 	// Both plugin calls, the start below and the catalog admission after it, run
 	// without profilesMu. A profile transaction of this plugin waits for call.end.
 	// ctx is marked with this call, so a provider that issues such a transaction
 	// with it gets an error instead of a wait for the very call it is inside.
 	call.releaseProfiles()
+
+	// The plugin holds the credential sources of the connection, and has acknowledged them, before it is asked to start
+	// the connection, when it holds any and the connection is one that this controller lists. The step runs under this
+	// call's registration with no lock held (credential_hook.go).
+	if credentials != nil {
+		if attachErr := c.attachCredentialSources(ctx, credentials, pluginID, connectionID, startEpoch); attachErr != nil {
+			telemetryutil.RecordError(span, attachErr)
+			c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, attachErr)
+			return types.ConnectionStatus{}, attachErr
+		}
+	}
 
 	conn, err := provider.StartConnection(ctx, connectionID)
 	if err != nil {

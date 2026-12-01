@@ -45,8 +45,8 @@ const credentialConsumerCallTimeout = 30 * time.Second
 
 func credentialConsumerConnections() []string { return []string{"conn-1", "conn-2", "conn-3"} }
 
-// credentialConsumerClient is the native client of the consumer: it holds nothing, the source is what the test is about.
-type credentialConsumerClient struct{}
+// credentialConsumerClient is the native client of the consumer: it holds the source of the slot, which is what the test is about.
+type credentialConsumerClient struct{ source credential.Source }
 
 type credentialConsumer struct {
 	token      string
@@ -79,8 +79,11 @@ func serveCredentialSources(t *testing.T, id string) {
 		Slots: []credential.Slot{{Name: "api", Accepts: []string{token}}},
 	}))
 	controller, err := resourcev2.NewController(resourcev2.Config[credentialConsumerClient]{
+		// An empty catalog, which the host's admission of a started connection accepts: the host starts the connections of this plugin.
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			return resourcev2.Catalog{}, errors.New("the consumer has no catalog")
+			return resourcev2.Catalog{
+				Provider: id, Revision: "r1", Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}, Types: []resourcev2.ResourceType{},
+			}, nil
 		},
 		Lifecycle: &resourcev2.Lifecycle[credentialConsumerClient]{
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
@@ -90,7 +93,8 @@ func serveCredentialSources(t *testing.T, id string) {
 				}
 				return connections, nil
 			},
-			CreateClient: consumer.create,
+			CreateClient:    consumer.create,
+			CheckConnection: consumer.check,
 			DestroyClient: func(context.Context, *credentialConsumerClient) error {
 				return nil
 			},
@@ -107,16 +111,43 @@ func serveCredentialSources(t *testing.T, id string) {
 	plugin.Serve()
 }
 
-// create is the managed client's start: it takes the source of the slot, and fails the start when the slot has none.
+// create is the managed client's start: it takes the source of the slot, and fails the start when the slot has none. When the
+// host names a file (credentialChildCreatedEnv) it is written down, a line for each client, as the plugin sees the start.
 func (c *credentialConsumer) create(ctx context.Context, connection types.Connection) (*credentialConsumerClient, error) {
 	source, err := credential.SourceFor(ctx, "api")
+	if file := os.Getenv(credentialChildCreatedEnv); file != "" {
+		if handle, openErr := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); openErr == nil {
+			_, _ = fmt.Fprintf(handle, "%s=%s\n", connection.ID, credentialConsumerClass(err))
+			_ = handle.Close()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
 	c.sources[connection.ID] = source
 	c.mu.Unlock()
-	return &credentialConsumerClient{}, nil
+	return &credentialConsumerClient{source: source}, nil
+}
+
+// credentialCloseBindConnection is the connection whose check closes the plugin's side of the bind, as a plugin that loses
+// its callback connection does (credential_attach_child_test.go: the host has no channel for it but its own calls).
+const credentialCloseBindConnection = "conn-3"
+
+// check is the managed client's check, which the host asks for through the resource provider (it needs no role the host does
+// not negotiate): it takes the lease of the client's source and says what that came to in the details of the status, as the
+// commands of Describe do ("ok", the revision and a digest of the material, or "err:" and the class).
+func (c *credentialConsumer) check(ctx context.Context, connection types.Connection, client *credentialConsumerClient) (types.ConnectionStatus, error) {
+	if connection.ID == credentialCloseBindConnection {
+		_ = c.closer.Close()
+		return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+	}
+	outcome, _ := c.useSource(ctx, "get", connection.ID, client.source, credential.Lease{})
+	status := types.ConnectionStatusConnected
+	if !strings.HasPrefix(outcome, "ok") {
+		status = types.ConnectionStatusFailed
+	}
+	return types.ConnectionStatus{Connection: &connection, Status: status, Details: outcome}, nil
 }
 
 // run is Describe: it runs the commands of the material, and answers with a label that says nothing of them. For a call

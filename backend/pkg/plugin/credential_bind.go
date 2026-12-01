@@ -23,10 +23,11 @@ import (
 // A plugin whose installed manifest declares the credential capability is bound to the host before any controller
 // starts: the host negotiates the capability, pins the plugin's declarations to the installed plugin and serves the
 // SDK's authenticated callback service from its credential registry (package credentialhost), one generation of the
-// registry for each bind. Nothing creates a binding in the registry yet and no lease source is wired, so every call of a
-// bound plugin is refused with the permission-denied class, and a plugin that cannot be bound is not run. Nothing the
-// plugin says in this exchange (its declarations, the text of an error) is logged or stored: a failure carries a fixed
-// reason code and nothing else.
+// registry for each bind. Before a connection of a bound plugin is started the host attaches the set of its credential
+// sources to the plugin (credential_attach.go). Nothing creates a binding yet and no lease source is wired, so that set
+// is empty, every call of a bound plugin is refused with the permission-denied class, and a plugin that cannot be bound
+// is not run. Nothing the plugin says in this exchange (its declarations, the text of an error) is logged or stored: a
+// failure carries a fixed reason code and nothing else.
 //
 // The manifest is the source of truth, and the only one. It is the host's own installed data, so what a process
 // advertises when it runs cannot widen what the installed plugin was declared to do, and the host does nothing of this
@@ -70,15 +71,17 @@ type credentialClient interface {
 	Negotiate(ctx context.Context, supported []protocol.Feature) ([]protocol.Feature, error)
 	Declarations(ctx context.Context, owner string) (credential.Inventory, error)
 	ServeCredentials(ctx context.Context, service credential.HostService) (func(), error)
+	AttachSources(ctx context.Context, connection string, revision uint64, sources []credential.SourceRef) error
 }
 
 var _ credentialClient = (*credential.PluginClient)(nil)
 
 // credentialOffer is what the host offers a plugin: the material and the host callback, which the SDK requires of both
-// peers before it binds, and nothing else. No role is offered because the host issues, imports and attaches nothing yet,
-// and no prompt is offered because the host has no surface to present one.
+// peers before it binds, and the slots, whose sources the host attaches before it starts a connection. No other role is
+// offered because the host issues and imports nothing yet, and no prompt is offered because the host has no surface to
+// present one.
 func credentialOffer() []protocol.Feature {
-	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback}
+	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots}
 }
 
 // credentialReason is why a credential bind failed, or why the stop of a retired one did. It is one of the codes below
@@ -132,12 +135,15 @@ func credentialRefusal(id string, step credentialReason, err error) error {
 
 // credentialProcess is the bind of one plugin process: the generation of the bind, the client it was made with (the
 // process's only one: the SDK keeps the negotiation, the pin and the bind in it), the credential registry that serves
-// the bind's callbacks and the stop of its callback service.
+// the bind's callbacks, the stop of its callback service, the names of the slots the plugin declared (the declarations
+// the bind pinned) and what the host has attached to its connections. attached is guarded by credentialBinds.mu.
 type credentialProcess struct {
 	generation  string
 	client      credentialClient
 	credentials *credentialhost.Generation
 	stop        func()
+	slots       map[string]struct{}
+	attached    map[string]credentialAttachment
 }
 
 // credentialBinds holds the bind of every plugin process that has one. Its mutex guards the map and is never held
@@ -152,6 +158,10 @@ type credentialBinds struct {
 	// source is where the registry of each bind gets its leases. It is nil: nothing creates a binding yet, so the
 	// registry refuses every call, as the callback service of a bind did before it had one. Only a test sets it.
 	source credentialhost.LeaseSource
+	// desired is what each connection of each plugin is to be bound to: plugin, connection, slot, credential. It is what the
+	// attach of a start reads (credential_attach.go). Nothing writes it yet, so that in production every connection of a
+	// plugin that declares slots is attached the empty set; only a test writes it. It is guarded by mu.
+	desired map[string]map[string]map[string]credentialhost.CredentialID
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {
@@ -187,7 +197,8 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 		return credentialRefusal(id, bindNegotiationRefused, err)
 	}
 	// The owner is the plugin the host installed, never an identity the plugin states.
-	if _, err = client.Declarations(ctx, id); err != nil {
+	inventory, err := client.Declarations(ctx, id)
+	if err != nil {
 		return credentialRefusal(id, bindDeclarationsRefused, err)
 	}
 	credentials := credentialhost.NewGeneration(id, pm.credentialBinds.source)
@@ -203,6 +214,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	}
 	pm.credentialBinds.processes[id] = credentialProcess{
 		generation: uuid.NewString(), client: client, credentials: credentials, stop: stop,
+		slots: declaredCredentialSlots(inventory), attached: make(map[string]credentialAttachment),
 	}
 	pm.credentialBinds.mu.Unlock()
 	return nil

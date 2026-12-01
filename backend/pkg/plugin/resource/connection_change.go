@@ -87,6 +87,10 @@ func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID str
 		}
 	}
 	c.pluginsMu.Unlock()
+	// The caller applies the change to the plugin next, and a replaced or removed profile retires the sources the plugin
+	// holds for it. Their references are revoked in the host first (credential_hook.go): both kinds of transaction, a
+	// profile change and the replay of the overlay, begin here. profilesMu is held; pluginsMu is not.
+	c.revokeCredentialSources(pluginID, retire)
 	if len(fresh) == 0 {
 		return nil, nil
 	}
@@ -224,6 +228,9 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	}
 	_, retire := profileConnectionChanges(before, loaded, emptyDesiredConnections())
 	if len(retire) != 0 {
+		// The plugin discovered these changes itself, so this is as early as the host can know of them, before it
+		// publishes anything or starts a connection under them.
+		c.revokeCredentialSources(pluginID, retire)
 		if err := c.invalidateProfileRoutes(pluginID, retire); err != nil {
 			return nil, err
 		}
