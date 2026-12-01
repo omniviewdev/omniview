@@ -466,6 +466,32 @@ describe('the first screen', () => {
     expect(shown(model)).toEqual(['a1']);
   });
 
+  it('is decided by the lines and not before: sources that were listed with no word of their replay are waited for when the listing says it before their first line comes', () => {
+    const started = (id: string): LogFeedSource => ({ id, state: 'connecting' });
+    const { clock, feed, model } = setup({}, [started('a'), started('b')]);
+    expect(model.getSnapshot().opening).toBeUndefined();
+    feed.setSources([connecting('a'), connecting('b')]);
+    feed.push([line('a', 200, 'a1'), line('b', 100, 'b1')]);
+    clock.advance(FRAME_MS + HOLD_MS + 2 * FRAME_MS);
+    // Both are replaying: after the 150 ms of the hold nothing is drawn, and the list says how far the first screen is.
+    expect(shown(model)).toEqual([]);
+    expect(model.getSnapshot().opening).toEqual({ ready: 0, of: 2 });
+    feed.setSources([caughtUp('a'), caughtUp('b')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['b1', 'a1']);
+  });
+
+  it('is decided once the first lines are taken in: a source that says it replays after them is not waited for', () => {
+    const started = (id: string): LogFeedSource => ({ id, state: 'connecting' });
+    const { clock, feed, model } = setup({}, [started('a'), started('b')]);
+    feed.push([line('a', 200, 'a1'), line('b', 100, 'b1')]);
+    clock.advance(FRAME_MS);
+    feed.setSources([connecting('a'), connecting('b')]);
+    clock.advance(HOLD_MS + FRAME_MS);
+    expect(model.getSnapshot().opening).toBeUndefined();
+    expect(shown(model)).toEqual(['b1', 'a1']);
+  });
+
   it('ends when the feed is paused, and what it held is shown', () => {
     const { clock, feed, model } = setup({}, [connecting('a'), connecting('b')]);
     feed.push([line('a', 200, 'a1'), line('b', 100, 'b1')]);
@@ -551,5 +577,42 @@ describe('a source that joins after the log began', () => {
     feed.setSources([{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'ended', replay: 'replaying' }]);
     clock.advance(FRAME_MS);
     expect(shown(model).slice(3)).toEqual(['c replay 1']);
+  });
+
+  describe('that is on the screen already', () => {
+    // The source that streams with the log is not one that joined: another source being listed after its first lines are shown does not make its replay a block, and each source that is new has its block and its marker.
+    const replaying = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'replaying' });
+    const live = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
+    const flagged = (source: string, ms: number, text: string) => line(source, ms, text, { replay: true });
+
+    it('is no joined source: its replay goes on as lines, and the sources the listing adds one frame after its first line have each a marker and a block', () => {
+      const { clock, feed, model } = setup({}, [replaying('a')]);
+      feed.push([flagged('a', 100, 'a1')]);
+      clock.advance(FRAME_MS);
+      expect(shown(model)).toEqual(['a1']);
+      feed.setSources([replaying('a'), replaying('b'), replaying('c')]);
+      feed.push([flagged('a', 150, 'a2')]);
+      clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+      expect(shown(model)).toEqual(['a1', 'a2']);
+      feed.push([flagged('b', 60, 'b1'), flagged('c', 70, 'c1')]);
+      clock.advance(FRAME_MS);
+      expect(shown(model)).toEqual(['a1', 'a2']);
+      feed.setSources([live('a'), live('b'), live('c')]);
+      clock.advance(FRAME_MS);
+      expect(shown(model)).toEqual(['a1', 'a2', '[b joined: its latest 1 line follows]', 'b1', '[c joined: its latest 1 line follows]', 'c1']);
+    });
+
+    it('is no joined source when the other sources lines have pushed all of its own out of the buffer: it has had lines in the log', () => {
+      const { clock, feed, model } = setup({ maxLines: 2 }, [replaying('a')]);
+      feed.push([flagged('a', 100, 'a1'), flagged('a', 110, 'a2')]);
+      clock.advance(FRAME_MS);
+      feed.setSources([replaying('a'), live('b')]);
+      feed.push([line('b', 200, 'b1'), line('b', 210, 'b2')]);
+      clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+      expect(shown(model)).toEqual(['b1', 'b2']);
+      feed.push([flagged('a', 120, 'a3')]);
+      clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+      expect(shown(model)).toEqual(['b2', 'a3']);
+    });
   });
 });

@@ -8,21 +8,42 @@ const replaying = (id: string, over: Partial<LogFeedSource> = {}): LogFeedSource
 const live = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
 
 describe('the decision', () => {
-  it('is that there is nothing to wait for when no source that was started is replaying, and it is made once', () => {
+  it('is that there is nothing to wait for when lines were taken in and no source that was started is replaying, and it is made once', () => {
     const hold = new OpeningHold();
-    expect(hold.look([{ id: 'a' }, { id: 'b' }], 0, 0)).toBe(false);
+    expect(hold.look([{ id: 'a' }, { id: 'b' }], 0, 0, true)).toBe(false);
     expect(hold.holding).toBe(false);
+    expect(hold.over).toBe(true);
     expect(hold.progress).toBeUndefined();
     expect(hold.deadline).toBeUndefined();
     // A source that replays after the decision is not the first screen's to wait for.
-    expect(hold.look([replaying('a'), replaying('b')], 10, 0)).toBe(false);
+    expect(hold.look([replaying('a'), replaying('b')], 10, 0, true)).toBe(false);
     expect(hold.holding).toBe(false);
   });
 
-  it('is that there is nothing to wait for when the feed lists nothing', () => {
+  it('is not made before a line has been taken in: sources that say nothing of their replay yet are waited for when they say it before their first line', () => {
     const hold = new OpeningHold();
-    expect(hold.look(undefined, 0, 0)).toBe(false);
+    expect(hold.look([{ id: 'a', state: 'connecting' }, { id: 'b', state: 'connecting' }], 0, 0, false)).toBe(false);
+    expect(hold.over).toBe(false);
     expect(hold.holding).toBe(false);
+    expect(hold.look([replaying('a'), replaying('b')], 10, 0, false)).toBe(false);
+    expect(hold.holding).toBe(true);
+    expect(hold.progress).toEqual({ ready: 0, of: 2 });
+  });
+
+  it('is made by the first lines taken in: what the sources say after them is not the first screen\'s', () => {
+    const hold = new OpeningHold();
+    hold.look([{ id: 'a', state: 'connecting' }], 0, 0, false);
+    expect(hold.look([{ id: 'a', state: 'connecting' }], 5, 0, true)).toBe(false);
+    expect(hold.over).toBe(true);
+    expect(hold.look([replaying('a')], 10, 0, true)).toBe(false);
+    expect(hold.holding).toBe(false);
+  });
+
+  it('is that there is nothing to wait for when the feed lists nothing and lines were taken in', () => {
+    const hold = new OpeningHold();
+    expect(hold.look(undefined, 0, 0, true)).toBe(false);
+    expect(hold.holding).toBe(false);
+    expect(hold.over).toBe(true);
   });
 
   it('is to hold while a source that was started is replaying: connecting and streaming count, a source that waits, is not openable yet, is known only, or reconnects does not', () => {
