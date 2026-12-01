@@ -467,6 +467,78 @@ function checkPalette(palette: unknown, problems: Problems): void {
   }
 }
 
+/** A plugin brings at most two scope dimensions (SC1): each is a face of the scope lane, which has two at most (ch16 S10). */
+const MAX_SCOPES = 2;
+
+/**
+ * What the texts of a scope dimension may hold, in characters (SC1). The words that the face says are bounded by the face: it holds 24 characters (`ShellScopeFace.text`), the word for every value is the face's text whole, and the word for several follows a
+ * count of up to three digits and a space. The name is what the host keeps a choice by and saves it under (at most 512 characters there), and the others are drawn in the control's picker.
+ */
+export const SCOPE_LIMITS = Object.freeze({ name: 64, label: 40, icon: 64, all: 24, other: 20, search: 40, empty: 40 });
+
+/** A text of a dimension: not empty, and at most `size` characters. */
+const isBounded = (value: unknown, size: number): value is string => isText(value) && value.length <= size;
+
+/**
+ * What a plugin brings as the dimensions a person narrows a connection by (SC1): the shape the host draws the control, writes its text and keeps the choice from. Absent is fine: most plugins narrow by nothing. A dimension's name is its identity (a choice is kept
+ * for it by name), so a name that is used twice is refused. Only the first `MAX_SCOPES` entries are read: a list longer than that is refused whatever it holds.
+ */
+function checkScopes(scopes: unknown, problems: Problems): void {
+  if (scopes === undefined) {
+    return;
+  }
+
+  if (!Array.isArray(scopes)) {
+    problems.push('scopes is not a list');
+    return;
+  }
+
+  if (scopes.length > MAX_SCOPES) {
+    problems.push(`scopes has ${String(scopes.length)} dimensions: a plugin brings at most ${String(MAX_SCOPES)}`);
+  }
+
+  const named = new Set<string>();
+  (scopes as readonly unknown[]).slice(0, MAX_SCOPES).forEach((dimension, index) => {
+    const at = `scopes[${String(index)}]`;
+    if (!isRecord(dimension)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+
+    const name = dimension.dimension;
+    if (!isBounded(name, SCOPE_LIMITS.name)) {
+      problems.push(`${at}.dimension is not a non-empty string of at most ${String(SCOPE_LIMITS.name)} characters`);
+    } else if (named.has(name)) {
+      problems.push(`${at}.dimension "${name}" is used twice`);
+    } else {
+      named.add(name);
+    }
+
+    if (!isBounded(dimension.label, SCOPE_LIMITS.label)) {
+      problems.push(`${at}.label is not a non-empty string of at most ${String(SCOPE_LIMITS.label)} characters`);
+    }
+
+    if (!isBounded(dimension.icon, SCOPE_LIMITS.icon)) {
+      problems.push(`${at}.icon is not a glyph name of at most ${String(SCOPE_LIMITS.icon)} characters`);
+    }
+
+    const { words } = dimension;
+    if (!isRecord(words)) {
+      problems.push(`${at}.words is not an object`);
+    } else {
+      for (const word of ['all', 'other', 'search', 'empty'] as const) {
+        if (!isBounded(words[word], SCOPE_LIMITS[word])) {
+          problems.push(`${at}.words.${word} is not a non-empty string of at most ${String(SCOPE_LIMITS[word])} characters`);
+        }
+      }
+    }
+
+    if (dimension.select !== undefined && dimension.select !== 'one' && dimension.select !== 'many') {
+      problems.push(`${at}.select is neither "one" nor "many"`);
+    }
+  });
+}
+
 function checkContribution(value: Readonly<Record<string, unknown>>): Problems {
   const problems: Problems = [];
   const plugin = value.plugin;
@@ -497,6 +569,7 @@ function checkContribution(value: Readonly<Record<string, unknown>>): Problems {
 
   checkPanel(value.panel, problems);
   checkPalette(value.palette, problems);
+  checkScopes(value.scopes, problems);
 
   const leaves: Leaf[] = [];
   const sidebar = value.sidebar;
