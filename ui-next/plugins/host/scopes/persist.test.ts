@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadScopes, restoreScopes, SCOPES_VERSION } from './persist';
-import { MAX_CHOICES, MAX_VALUE_LENGTH, MAX_VALUES } from './selection';
+import { loadScopes, restoreScopes } from './persist';
+import { MAX_CHOICES, MAX_VALUE_LENGTH, MAX_VALUES, SCOPES_VERSION } from './selection';
 import { zones } from './testing';
 
 // What a window keeps of the choices of its connections, and what it believes of what it finds: the place is the host's and is not trusted.
@@ -83,11 +83,10 @@ function place(initial?: string) {
     text: () => text,
     writes,
     storage: {
-      read: vi.fn(() => Promise.resolve(text)),
-      write: vi.fn((next: string) => {
+      read: vi.fn(async () => text),
+      write: vi.fn(async (next: string) => {
         text = next;
         writes.push(next);
-        return Promise.resolve();
       }),
     },
   };

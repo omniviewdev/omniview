@@ -27,3 +27,4 @@
 ## Log
 
 - 2026-12-01: plan agreed; S0 types written. Next: S1, S2 and S5 in parallel.
+- 2026-12-01: S2 done on `ui-next/scope-select-s2` (worktree `~/Repos/omniviewdev/worktrees/ui-next-scope-select-s2`): `plugins/host/scopes/*` (selection, saved choices, values, picker, face), 77 tests. The kit verify guard fails on the S0 types (`contract/v1.ts`, `shell/registration.ts` say "namespaces" in comments). Next: S3 wires it.

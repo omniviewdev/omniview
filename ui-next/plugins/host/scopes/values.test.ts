@@ -7,7 +7,7 @@ import { deferred, type Deferred } from './testing';
 /** A reader whose every call waits for the test to answer it, and which remembers what it was asked. */
 function reader() {
   const calls: Array<{ readonly plugin: string; readonly connection: string; readonly dimension: string; readonly signal: AbortSignal; readonly answer: Deferred<readonly string[]> }> = [];
-  const read: ScopeValuesReader = (plugin, connection, dimension, signal) => {
+  const read: ScopeValuesReader = async (plugin, connection, dimension, signal) => {
     const answer = deferred<readonly string[]>();
     calls.push({ plugin, connection, dimension, signal, answer });
     return answer.promise;
@@ -16,7 +16,7 @@ function reader() {
   return { read: vi.fn(read), calls };
 }
 
-const ask = (store: ReturnType<typeof createScopeValues>, connection = 'k1') => store.refresh('acme', connection, 'zone');
+const ask = async (store: ReturnType<typeof createScopeValues>, connection = 'k1') => store.refresh('acme', connection, 'zone');
 const state = (store: ReturnType<typeof createScopeValues>, connection = 'k1') => store.get('acme', connection, 'zone');
 
 describe('the values of a dimension', () => {
