@@ -998,17 +998,6 @@ let currentPhaseStartedAt = 0;
 /** What a scenario calls a page it opens, for the line that names a failed request of it (a scenario that opens several says which of them the host refused). */
 const PAGE_LABELS = new WeakMap();
 /**
- * The pages whose events socket a scenario cut (scenario r5's blips and outages). The host serves a server-mode page with a window it makes anew at every connection of the page's events socket (Wails numbers each connection) and binds an activity session to the window
- * it was issued to: after a reconnect, even one at once, the page's activity session is one the host no longer knows. What the scenario did to a page's socket is part of what it staged, and this is where its consequence for the activity provider is allowed.
- */
-const STAGED_PAGES = new WeakSet();
-/** When the events socket of a staged page was first cut (a wall clock time): a refused activity call counts only from then on. */
-const EVENTS_CUT_AT = new WeakMap();
-function noteEventsCut(page) {
-  if (!EVENTS_CUT_AT.has(page)) EVENTS_CUT_AT.set(page, Date.now());
-}
-
-/**
  * The calls that a scenario makes the host refuse on purpose, by the id the runtime gives each call (scenario w: the request of the ports fixture's second button for a local port that is in use). An allowance names a refusal by the call it answers, so that the same refusal of any
  * other call, which the phase never meant to cause, stays a failure.
  */
@@ -1062,16 +1051,6 @@ const RUNTIME_ALLOW = [
       [...REFUSED_ON_PURPOSE].some((callId) => failure.asked.includes(`"call-id":"${callId}"`)) &&
       (failure.asked.includes(`"methodName":"${NETWORKER_SERVICE}.StartResourcePortForwardingSession"`) || failure.asked.includes(`"methodID":${String(methodIdOf(NETWORKER_SERVICE, 'StartResourcePortForwardingSession'))},`)) &&
       failure.answered.includes('"cause":{"code":"PROVIDER_ERROR"'),
-  },
-  {
-    phases: ['terminal-followups', 'terminal-reconnect'],
-    reason: "scenarios r5 and r6 cut the events socket of some of their pages (r5: the first tab of a missed release; r6: the page whose events socket is cut for 1 s and for 5 s): the host serves a page with a window it makes anew at every connection of its events socket and binds an activity session to the window it was issued to (measured on both engines: a Heartbeat answers 200 before a cut and 422 after the page reconnected, however short the cut), so the page's activity provider goes on with a session the host no longer knows, a Heartbeat every 10 s and an Unsubscribe when the page goes, and is answered `activity session unavailable`: a defect of the host's window identity or of the provider, which does not start a session again when the events socket comes back (told in the T2d report, not a terminal's). Only those two calls, only that answer, and only for a page the scenario cut the socket of: a Subscribe refused the same way at load, or a Heartbeat of a page whose socket was never cut, stays a failure. Delete this entry when a page keeps its activity session across a reconnect",
-    test: (failure) =>
-      failure.status === 422 &&
-      STAGED_PAGES.has(failure.page) &&
-      failure.at >= (EVENTS_CUT_AT.get(failure.page) ?? Number.POSITIVE_INFINITY) &&
-      ['Heartbeat', 'Unsubscribe'].some((method) => failure.asked.includes(`"methodName":"${ACTIVITY_SERVICE}.${method}"`) || failure.asked.includes(`"methodID":${String(methodIdOf(ACTIVITY_SERVICE, method))},`)) &&
-      failure.answered.includes('activity session unavailable'),
   },
   {
     phases: [ISOLATION_GROUP],
@@ -7964,21 +7943,6 @@ function evidenceOf(page) {
 }
 
 /**
- * What the allowance for the activity provider's refused calls covers and what it does not, asked of the entry itself with failures made for the purpose, before anything runs: a Heartbeat or an Unsubscribe of a page this scenario cut the events socket of, answered
- * 422 `activity session unavailable`, and nothing else (RUNTIME_ALLOW).
- */
-function assertActivityAllowance(engine, phaseName) {
-  const activityEntry = RUNTIME_ALLOW.find((entry) => entry.phases?.includes(phaseName) && entry.reason.includes('activity session'));
-  assert.ok(activityEntry !== undefined, `${engine}: RUNTIME_ALLOW has the entry for the activity provider's refused calls in the phase ${phaseName}`);
-  const stagedProbe = {};
-  STAGED_PAGES.add(stagedProbe);
-  EVENTS_CUT_AT.set(stagedProbe, 0);
-  const refusedCall = (page, method) => ({ page, at: Date.now(), status: 422, asked: JSON.stringify({ object: 0, method: 0, args: { 'call-id': 'probe', methodName: `${ACTIVITY_SERVICE}.${method}`, args: ['session'] } }), answered: '{"message":"activity session unavailable","cause":{},"kind":"RuntimeError"}' });
-  assert.deepEqual(['Heartbeat', 'Unsubscribe'].map((method) => activityEntry.test(refusedCall(stagedProbe, method))), [true, true], `${engine}: the allowance covers a Heartbeat and an Unsubscribe of a page whose events socket was cut, answered activity session unavailable`);
-  assert.deepEqual([activityEntry.test(refusedCall({}, 'Heartbeat')), activityEntry.test(refusedCall(stagedProbe, 'Subscribe')), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), answered: '{"message":"another answer"}' }), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), status: 500 }), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), at: -1 })], [false, false, false, false, false], `${engine}: the allowance does not cover a Heartbeat of a page whose events socket was never cut, a Subscribe refused the same way, another answer, another status, or a refusal from before the socket was cut`);
-}
-
-/**
  * A transcript as a person reads it: the control sequences a shell writes around its output are taken out, and so are the carriage returns, so that a line of output starts after a line feed whichever shell wrote it. Bash ends
  * bracketed paste with `ESC [ ? 2004 l CR` right before the output of a command and zsh with a line feed, so a pattern that wants the output at the start of a line sees it in zsh and not in bash: the first CI run of scenario r
  * timed out on the runner's bash for that reason, where it had passed on a Mac's zsh (the bytes were captured in the CI image: `echo SEAM_$((6*7))` CR LF ESC[?2004l CR SEAM_42 CR LF). The marks of the shell integration (OSC 7, 133
@@ -10244,10 +10208,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
   };
   const listedAs = async (terminal) => (await listedTerminals(base(), { ended: true })).find((entry) => entry.id === terminal);
 
-  // The allowance for the activity provider's refused calls is narrow (RUNTIME_ALLOW): a Heartbeat or an Unsubscribe of a page this scenario cut the events socket of, answered 422 `activity session unavailable`, and nothing else. What it covers and what it does not is asked of the
-  // entry itself, with failures made for the purpose, before anything runs.
-  assertActivityAllowance(engine, 'terminal-followups');
-
   // The proxy classifies a connection by its request line, read whole, and the check asks it about what it will meet: a line that is not whole waits, a line that arrives in two pieces is the socket once it is whole, a socket is a GET of exactly its path with a
   // query or without, and a path that only starts like it, another method, or 4 KiB with no line end is not one.
   const classified = [
@@ -10471,7 +10431,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
     watchRequests(away);
     PAGE_LABELS.set(away, 'the first tab of the missed release');
     const awaySeen = await watched(away);
-    STAGED_PAGES.add(away);
     const awayTerminal = await withTerminal(away, proxy.base);
     const missTaker = await missContext.newPage();
     watchRequests(missTaker);
@@ -10486,7 +10445,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
     const staged = async (what) => {
       const cutAt = Date.now();
       const cutSockets = proxy.events.cut();
-      if (cutSockets > 0) noteEventsCut(away);
       const refusedAt = proxy.events.counts.refused;
       proxy.events.refuse(Number.POSITIVE_INFINITY);
       assert.ok(cutSockets > 0, `${engine}: the outage of the first tab was staged (${what}): the proxy cut its events socket (it cut ${String(cutSockets)})`);
@@ -10632,8 +10590,6 @@ async function checkTerminalReconnect(browser, getHost, engine) {
   const page = await browser.newPage({ viewport });
   try {
     PAGE_LABELS.set(page, 'the page of the reconnect scenario');
-    // Its events socket is cut: the activity provider's session is the one the host no longer knows after it (RUNTIME_ALLOW).
-    STAGED_PAGES.add(page);
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
     const seen = evidenceOf(page);
     await spoofPlatform(page);
@@ -10662,7 +10618,6 @@ async function checkTerminalReconnect(browser, getHost, engine) {
       const sinceCut = Date.now();
       // The staging of the cut (no control: a cut that cuts nothing leaves nothing to wait for, and the steps below fail by their own words).
       const cut = target.cut();
-      if (kind === 'events') noteEventsCut(page);
       // A cut stream stays refused until the outage line is typed, so that the line is typed with no stream to take it; the refusal is then let go of when the cut has lasted `ms`.
       target.refuse(Number.POSITIVE_INFINITY);
       assert.ok(cut > 0, `${engine}: ${label}: the cut was real: the proxy cut ${kind === 'events' ? "the page's events socket" : "the terminal's stream"} (it cut ${String(cut)})`);
