@@ -238,11 +238,11 @@ export function describeOverview(pluginName: string, route: Route, definition: O
 /**
  * What a custom page's route says about its tab (KL2): the page's title and glyph, the path `Plugin › connection › title` (the plugin and the title alone for a page read in no connection, and the plugin alone when the page is called as the plugin is), the scope for a page of a
  * connection, and the connection's name as the qualifier that tells two of its tabs apart. The Body draws the whole page, so the face is the definition's, the plugin's and the connection's NAME alone, the same before the Body has run (a tab restored in the background) and after it. A page
- * read in no connection has no scope, whatever its route carries: the lane never claims a connection for it.
+ * read in no connection has no scope, whatever its route carries: the lane never claims a connection for it. One that declares its `subject` (LH8) is about a connection of its plugin, and `connectionName` is that connection's name: said in the path and the qualifier as a page's own connection is, and in no scope.
  */
 export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string): Description {
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
-  const named = connection === undefined ? undefined : connectionName;
+  const named = connection === undefined && page.scope !== 'plugin' ? undefined : connectionName;
   return {
     title: page.title,
     icon: page.icon,
@@ -330,8 +330,11 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       }
 
       if (found?.kind === 'custom') {
-        // The plugin draws the whole page, so its face is the definition's, the plugin's and the connection's name alone, as a scope's is.
-        return describeCustom(contribution.plugin.name, route, found, name);
+        // The plugin draws the whole page, so its face is the definition's, the plugin's and the connection's name alone, as a scope's is. A page about a connection of its plugin (LH8) says the name the host's list gives that connection, and is a stand-in while the host holds none: a tab keeps the face it was saved with, and never says the key.
+        const key = found.scope === 'plugin' && typeof found.subject === 'string' ? route.params[found.subject] : undefined;
+        const about = typeof key === 'string' ? names.named(route.plugin, key) : undefined;
+        const face = describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name);
+        return typeof key === 'string' && about === undefined ? { ...face, provisional: true } : face;
       }
 
       const title = frame?.tab.title ?? found?.definition.title ?? entry.name;

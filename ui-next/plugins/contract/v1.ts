@@ -230,6 +230,10 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // The source's name (LH8) is minor, on the terms of the rename verb: `ConnectionV1` gains ONE NEW optional member, `sourceName`, the name the connection's source gave it, present only while a person's own name is `name`. (1) Nothing that exists is removed, renamed or given another meaning: `name` is still what a person reads. (2) Every bundle written before it is admitted and drawn as before.
 // (3) Rule (3) cannot be kept by the letter, as for `rename`: a host that predates it leaves `sourceName` absent, which a name field tests for. It is absent for a connection nobody named and once the name is given back (`rename(key, '')`), is cut as a name is (200 characters) and follows the source. The host tells it to the page of the connection's own plugin and to no other, and to no contributor, the MCP relay, the console or a log.
 //
+// The subject of a page (LH8) is minor, on the same terms: `CustomPageV1` gains ONE NEW optional member, `subject`, the name of the route parameter that holds the key of the one connection of THIS plugin that a page of scope `plugin` is about (a connection's settings, opened with `openPage({ page, params: { id: key } })`). (1) A page that declares none is described as it was. (2) Every bundle written before it is admitted and drawn as before.
+// (3) Admission refuses a `subject` that is not a non-empty string, by name; a host that predates it draws every tab of the page alike, as the page was. The host says the connection by its NAME (never the key) in the tab (the qualifier of tabs that read alike), the status bar's path and the palette's tab row, from its own live list: a rename changes them with no reload and no call of the page, a saved tab shows its last name until the list has the connection, and a route
+// that names no connection of this plugin says none. The name goes to the window's tabs and to no one else: not another plugin, a contributor, the console or a log.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -586,6 +590,8 @@ export type CustomPageV1 = {
   /** The tab's glyph, a name from the kit's registry. A name the host's kit does not have draws the host's own glyph, as a tab's glyph does. */
   readonly icon: IconName;
   readonly layout?: 'document' | 'pane' | undefined;
+  /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
+  readonly subject?: string | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
 };
 

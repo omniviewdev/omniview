@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Route } from '../../shell';
+import { createTabsStore, type Route } from '../../shell';
 import type { CustomPageV1, FrameV1, OverviewPageV1 } from '../contract/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
@@ -630,6 +630,100 @@ describe('a plugin with a landing', () => {
 
     expect(complete?.(route('slow', HOME_PAGE), nowhere)).toEqual(route('slow', HOME_PAGE));
     expect(complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(HOME_ROUTE);
+  });
+});
+
+// A page of scope plugin that says which parameter of its route holds the key of a connection of its plugin (LH8, `CustomPageV1.subject`): its tabs are told apart by the connection's NAME, from the host's list, which the page never has to repeat.
+describe('a custom page about a connection of its plugin', () => {
+  const Body = (): null => null;
+  const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings-2', subject: 'id', Body };
+  const NORTH = 'north-0123456789';
+  const SOUTH = 'south-9876543210';
+  const withPage = (page: CustomPageV1 = about): PluginEntry => ready('acme', 'Acme plugin', { pages: { ...acme().pages, about: page } });
+  const at = (key: string, params: Route['params'] = {}) => route('acme', 'about', { id: key, ...params });
+
+  it('says the connection by the name the host\'s list gives it in the path and the qualifier, never in a scope and never by the key: two tabs of the page differ', () => {
+    const { contributions, names } = world([withPage()]);
+    names.follow(connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]));
+
+    expect(contributions.describe(at(NORTH))).toEqual({ title: 'Connection settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'North prod', 'Connection settings'], scope: undefined, facets: ['North prod'] });
+    expect(contributions.describe(at(SOUTH))).toMatchObject({ path: ['Acme', 'south', 'Connection settings'], facets: ['south'] });
+    expect(JSON.stringify([contributions.describe(at(NORTH)), contributions.describe(at(SOUTH))])).not.toMatch(/north-0123|south-9876/);
+  });
+
+  it('follows the list with no call of the page: a rename tells the tab model, which describes the tab again with the new name', () => {
+    const { contributions, names } = world([withPage()]);
+    const store = connectionStore([connection('acme', NORTH, 'north')]);
+    names.follow(store);
+    const told = vi.fn();
+    contributions.subscribe?.(told);
+
+    store.set({ connections: [connection('acme', NORTH, 'North prod')] });
+
+    expect(told).toHaveBeenCalled();
+    expect(contributions.describe(at(NORTH))?.facets).toEqual(['North prod']);
+  });
+
+  it('is a stand-in while the host does not hold the connection (a list not read, one that does not list it): the key is no name, and a tab that has a face keeps it; the page\'s own words are all it has', () => {
+    const { contributions, names } = world([withPage()]);
+
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, path: ['Acme', 'Connection settings'], facets: [], scope: undefined });
+
+    names.follow(connectionStore([connection('acme', SOUTH, 'south')]));
+    expect(contributions.describe(at(NORTH))?.provisional).toBe(true);
+    expect(contributions.describe(at(SOUTH))).toMatchObject({ facets: ['south'] });
+    expect(contributions.describe(at(SOUTH))?.provisional).toBeUndefined();
+  });
+
+  it('names a connection of its own plugin and of no other: a key another plugin lists says nothing here', () => {
+    const { contributions, names } = world([withPage(), ready('other', 'Other plugin', { pages: { ...acme().pages, about } })]);
+    names.follow(connectionStore([connection('other', NORTH, 'Their north')]));
+
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, facets: [] });
+    expect(contributions.describe(route('other', 'about', { id: NORTH }))).toMatchObject({ facets: ['Their north'] });
+  });
+
+  it('says no connection for a page that declares no subject, a route that has no such parameter, and a parameter that is not text or names another parameter', () => {
+    const { contributions, names } = world([withPage(), ready('plain', 'Plain', { pages: { ...acme().pages, about: { ...about, subject: undefined } } }), ready('odd', 'Odd', { pages: { ...acme().pages, about: { ...about, subject: 'toString' } } })]);
+    names.follow(connectionStore([connection('acme', NORTH, 'North prod'), connection('plain', NORTH, 'North prod'), connection('odd', NORTH, 'North prod')]));
+
+    expect(contributions.describe(route('plain', 'about', { id: NORTH }))).toMatchObject({ facets: [], path: ['Acme', 'Connection settings'] });
+    expect(contributions.describe(route('plain', 'about', { id: NORTH }))?.provisional).toBeUndefined();
+    expect(contributions.describe(route('acme', 'about', { other: NORTH }))).toMatchObject({ facets: [], path: ['Acme', 'Connection settings'] });
+    expect(contributions.describe(route('acme', 'about', { other: NORTH }))?.provisional).toBeUndefined();
+    expect(contributions.describe(route('odd', 'about', { id: NORTH }))).toMatchObject({ facets: [], path: ['Acme', 'Connection settings'] });
+  });
+
+  it('does not read a page of a connection that way: its route names the connection, and `subject` is for the page that is read in none', () => {
+    const { contributions, names } = world([withPage({ ...about, scope: 'connection' })]);
+    names.follow(connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]));
+
+    expect(contributions.describe(route('acme', 'about', { connection: NORTH, id: SOUTH }))).toMatchObject({ scope: { id: NORTH, label: 'North prod' }, facets: ['North prod'], path: ['Acme', 'North prod', 'Connection settings'] });
+  });
+
+  it('is the face of a tab in the tab model: two tabs of the page read differently, a tab moved to a connection the host does not hold keeps none of the old name, and a name that arrives is said', () => {
+    const { contributions, names } = world([withPage()]);
+    const store = connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]);
+    names.follow(store);
+    const tabs = createTabsStore({ contributions });
+    const open = (key: string) => {
+      const opened = tabs.open({ route: at(key) }, { how: 'new', source: 'test' });
+      if (opened.status !== 'done') {
+        throw new Error(`the tab did not open: ${opened.status}`);
+      }
+
+      return opened.id;
+    };
+    const [first, second] = [open(NORTH), open(SOUTH)];
+    const nameOf = (id: string) => tabs.selectors.identity(tabs.getSnapshot(), id)?.name;
+    expect([nameOf(first), nameOf(second)]).toEqual(['Connection settings, North prod', 'Connection settings, south']);
+
+    tabs.replace(first, at('gone-0123456789'));
+    expect(tabs.selectors.tab(tabs.getSnapshot(), first)?.face.facets).toEqual([]);
+    expect(nameOf(first)).not.toContain('North prod');
+
+    store.set({ connections: [connection('acme', 'gone-0123456789', 'Gone'), connection('acme', SOUTH, 'south')] });
+    expect(nameOf(first)).toBe('Connection settings, Gone');
   });
 });
 

@@ -180,6 +180,10 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
     problems.push(`${at}.layout is neither "document" nor "pane"`);
   }
 
+  if (page.subject !== undefined && !isText(page.subject)) {
+    problems.push(`${at}.subject is not a non-empty string`);
+  }
+
   if (!isComponent(page.Body)) {
     problems.push(`${at}.Body is not a component`);
   }

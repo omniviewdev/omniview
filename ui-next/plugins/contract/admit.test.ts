@@ -431,7 +431,7 @@ const customPage = (patch: Loose = {}): Loose => ({ kind: 'custom', scope: 'plug
 
 describe('admit: the custom page and the landing (a minor addition to version 1)', () => {
   it('admits a contribution with a custom page of each scope and a landing, and hands back the plugin\'s own object: the problems first, since a host that lacks the kind says them', () => {
-    const value = contribution({ pages: { widgets: page(), landing: customPage(), settings: customPage({ scope: 'connection', title: 'Settings', layout: 'pane' }) }, landing: 'landing' });
+    const value = contribution({ pages: { widgets: page(), landing: customPage(), about: customPage({ title: 'Connection settings', subject: 'id' }), settings: customPage({ scope: 'connection', title: 'Settings', layout: 'pane' }) }, landing: 'landing' });
     expect(problemsOf(value)).toEqual([]);
 
     const admission = admit(exportsOf(value));
@@ -463,6 +463,8 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
     ['a custom page without a glyph', customPage({ icon: undefined }), 'pages.landing.icon is not a glyph name'],
     ['a custom page without a body', customPage({ Body: undefined }), 'pages.landing.Body is not a component'],
     ['a custom page whose layout is not one the shell has', customPage({ layout: 'grid' }), 'pages.landing.layout is neither "document" nor "pane"'],
+    ['a custom page whose subject is empty', customPage({ subject: '' }), 'pages.landing.subject is not a non-empty string'],
+    ['a custom page whose subject is not the name of a parameter', customPage({ subject: 7 }), 'pages.landing.subject is not a non-empty string'],
   ])('refuses %s, in the words of its own member', (_name, landing, expected) => {
     expect(problemsOf(contribution({ pages: { widgets: page(), landing } }))).toEqual([expected]);
   });
