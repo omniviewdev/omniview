@@ -224,10 +224,11 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
     wait(1000);
     expect(rowKinds(view)).toEqual([]);
     expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    // The host's answer is a state change that React renders when the act ends, and the view applies it in the frame that follows.
     act(() => {
       view.getByRole('button', { name: 'Choose sources' }).click();
-      vi.advanceTimersByTime(100);
     });
+    wait(100);
     expect(view.queryByRole('status')).toBeNull();
     expect(rowKinds(view).length).toBeGreaterThan(20);
   });
