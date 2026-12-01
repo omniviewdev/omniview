@@ -7,6 +7,9 @@
 /** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
+/** Where a line says it comes from: the source's current output, the output of an instance that has gone (`previous`), or the log engine's own words about a source (`system`). */
+export type LogFeedOrigin = 'current' | 'previous' | 'system';
+
 /** One line of a feed. Immutable: the view keeps the object and compares it by identity. */
 export type LogFeedLine = {
   /** The line's number in its stream, from 1, in arrival order. A jump is a gap: the feed dropped the lines between. */
@@ -22,14 +25,21 @@ export type LogFeedLine = {
   readonly text: string;
   /** The level the source gave the line; undefined when it gave none. */
   readonly level: LogFeedLevel | undefined;
+  /**
+   * True when the line is part of the replay of its source: one of the lines it already held when its stream opened. The view shows the replay of a source that joins after the log began as one block, after
+   * a marker row. Absent or false: a line that is not flagged, which is every line of a feed that does not say.
+   */
+  readonly replay?: boolean | undefined;
+  /** Where the line comes from. Absent: `current`. */
+  readonly origin?: LogFeedOrigin | undefined;
 };
 
 /** What one `read` returns. */
 export type LogFeedBatch = {
   /**
    * At most the `max` asked for, oldest first: in the order the feed ACCEPTED them, which is arrival order. With several sources that is not clock order (a line may carry an earlier timestamp than the
-   * one before it, as a command-line tool prints the output of several streams followed at once), and the view never sorts: a live tail cannot wait for a line that may not come. Empty while the feed
-   * is paused or closed, or when nothing is held.
+   * one before it, as a command-line tool prints the output of several streams followed at once). A view that follows more than one source puts what it reads in the order of the lines' timestamps inside a
+   * short hold, and appends a line that comes later than that: a live tail cannot wait for a line that may not come. Empty while the feed is paused or closed, or when nothing is held.
    */
   readonly lines: readonly LogFeedLine[];
   /** How many lines the feed dropped for want of room, between the previous batch and `lines[0]`. */
@@ -50,12 +60,35 @@ export type LogFeedCause = {
   readonly message: string;
 };
 
+/** What a source is doing, as a feed says it. `waiting` is selected and held back by a limit, `pending` is not openable yet, `available` is known and not selected. */
+export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+
+/**
+ * Where a source stands in the replay of the lines it already held when its stream opened, as its producer says it: `replaying` until it says the replay is over, `live` from then on, `unknown` when it
+ * will say nothing about it.
+ */
+export type LogFeedSourceReplay = 'replaying' | 'live' | 'unknown';
+
 /** A source a feed follows, as the feed lists it. */
 export type LogFeedSource = {
   /** What a line's `source` says. */
   readonly id: string;
-  /** What the view says for the source: a name that is text and is cut from its start when it does not fit (`app`, `sidecar`). The id when the feed gives none. */
+  /**
+   * What the view says for the source when it has nothing better, and what a tooltip and a copy say: a name that is text and is cut from its start when it does not fit (`app`, `sidecar`). The id when the feed
+   * gives none.
+   */
   readonly label?: string | undefined;
+  /** What the source is doing now. Absent: the feed does not say. */
+  readonly state?: LogFeedSourceState | undefined;
+  /** The producer's last word about the source: why it waits, the attempt to reconnect, the failure. */
+  readonly message?: string | undefined;
+  /**
+   * The values the source has for the dimensions a set of sources varies by (a group and a part of it, a host), keyed by dimension, the keys in the order of the dimensions: the order decides which dimension
+   * the view tells sources apart by first, and which values its column says. Absent or empty: the source has none, and the view says its label.
+   */
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+  /** Where the source stands in its replay. Absent: the feed does not say. */
+  readonly replay?: LogFeedSourceReplay | undefined;
 };
 
 /** The status of a feed. The SAME object until something in it changes: it is what `useSyncExternalStore` compares. */
