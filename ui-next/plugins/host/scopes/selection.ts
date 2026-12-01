@@ -38,13 +38,17 @@ export type ScopesDocument = {
  * Nothing left: the choice is every value.
  */
 export function valuesOf(ids: readonly unknown[], one: boolean): readonly string[] {
-  const valid = ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_VALUE_LENGTH);
+  const valid = validIn(ids);
   if (one) {
     const last = valid.at(-1);
-    return last === undefined ? [] : [last];
+    return Object.freeze(last === undefined ? [] : [last]);
   }
 
-  return [...new Set(valid)].sort(rawOrder).slice(0, MAX_VALUES);
+  return Object.freeze([...new Set(valid)].sort(rawOrder).slice(0, MAX_VALUES));
+}
+
+function validIn(ids: readonly unknown[]): string[] {
+  return ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_VALUE_LENGTH);
 }
 
 // Code units, not the locale: the order of what is stored must be the same in every window, for every person.
@@ -58,8 +62,10 @@ export type ScopeSelectionStore = {
    * whichever array of dimensions asks; an entry is the same object until its choice changes. A dimension that takes one answers one value, whatever was saved for it.
    */
   readonly get: (plugin: string, connection: string, dimensions: readonly ScopeDimensionV1[]) => readonly ScopeSelectionV1[];
-  /** Chooses `ids` of a dimension of a connection. `[]` is every value. A dimension that takes one keeps the last id. Nothing changes, and nobody is told, for a choice that is the one held. */
+  /** Chooses `ids` of a dimension of a connection. `[]` is every value. A dimension that takes one keeps the last id. A choice of more than 256 different values is refused: the choice held stays. Nothing changes, and nobody is told, for a choice that is the one held or refused. */
   readonly set: (plugin: string, connection: string, dimension: ScopeDimensionV1, ids: readonly string[]) => void;
+  /** Lets go of what is cached for a connection that is gone (the answers `get` gave). The choice itself stays: it is saved, and the connection may come back. */
+  readonly forget: (plugin: string, connection: string) => void;
   /** Called after every change of a choice. Answers the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
   /** What is chosen, as it is saved. */
@@ -67,6 +73,8 @@ export type ScopeSelectionStore = {
 };
 
 type Held = SavedChoice & { readonly selection: ScopeSelectionV1 };
+
+const connectionKey = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
 
 const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
 
@@ -77,7 +85,7 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
   // The entries nothing was chosen of, one for each dimension; the one entry that a several-valued choice is for a dimension that takes one, for each choice; and the answers `get` gave, by what they were for.
   const anys = new Map<string, ScopeSelectionV1>();
   const narrowed = new WeakMap<Held, ScopeSelectionV1>();
-  const answers = new Map<string, readonly ScopeSelectionV1[]>();
+  const answers = new Map<string, Map<string, readonly ScopeSelectionV1[]>>();
 
   for (const choice of initial) {
     const values = valuesOf(choice.values, false);
@@ -118,19 +126,29 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
   return {
     get: (plugin, connection, dimensions) => {
       const entries = dimensions.map((dimension) => entryOf(plugin, connection, dimension));
-      const asked = JSON.stringify([plugin, connection, ...dimensions.map((dimension) => dimension.dimension)]);
-      const before = answers.get(asked);
+      const asked = JSON.stringify(dimensions.map((dimension) => dimension.dimension));
+      const mine = answers.get(connectionKey(plugin, connection)) ?? new Map<string, readonly ScopeSelectionV1[]>();
+      answers.set(connectionKey(plugin, connection), mine);
+      const before = mine.get(asked);
       if (before?.length === entries.length && before.every((entry, index) => entry === entries[index])) {
         return before;
       }
 
       Object.freeze(entries);
-      answers.set(asked, entries);
+      mine.set(asked, entries);
       return entries;
+    },
+    forget: (plugin, connection) => {
+      answers.delete(connectionKey(plugin, connection));
     },
     set: (plugin, connection, dimension, ids) => {
       const key = keyOf(plugin, connection, dimension.dimension);
-      const values = valuesOf(ids, dimension.select === 'one');
+      const one = dimension.select === 'one';
+      if (!one && new Set(validIn(ids)).size > MAX_VALUES) {
+        return;
+      }
+
+      const values = valuesOf(ids, one);
       const before = held.get(key);
       if (values.length === 0) {
         if (before === undefined) {

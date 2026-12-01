@@ -1,5 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { compareValues } from './order';
+import { MAX_VALUE_LENGTH } from './selection';
 
 // The values of a scope dimension of a connection, as the plugin's backend lists them (SC1): what a picker offers. Framework-free, like the connection store. NO TIMER: whoever draws the picker asks for a read when it opens
 // (`refresh`), and a later slice asks again when the backend says the values changed. The backend is injected (`ScopeValuesReader`), so the rules here are tests with a table of promises and no host.
@@ -27,15 +28,19 @@ export type ScopeValuesStore = {
   readonly refresh: (plugin: string, connection: string, dimension: string) => Promise<void>;
   /** Ends the read of the key that is in flight, if there is one: the key is what it was before the read. */
   readonly abort: (plugin: string, connection: string, dimension: string) => void;
+  /** Lets go of a connection that is gone: its lists, its reads in flight (aborted) and what is cached for it. Listeners are told when something was dropped. */
+  readonly forget: (plugin: string, connection: string) => void;
   /** Ends every read in flight and forgets every listener. Nothing changes afterwards that anyone is told of. */
   readonly dispose: () => void;
 };
 
-const IDLE: ScopeValuesState = Object.freeze({ status: 'idle', values: [] });
+const IDLE: ScopeValuesState = Object.freeze({ status: 'idle', values: Object.freeze([]) });
 
 type Running = { readonly controller: AbortController; done: Promise<void> };
 
 type Entry = {
+  readonly plugin: string;
+  readonly connection: string;
   /** What the last read that ended said (or `idle`). */
   settled: ScopeValuesState;
   /** What `get` answers: `settled`, or `loading` over its list while a read runs. */
@@ -45,13 +50,17 @@ type Entry = {
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
 
-/** What the backend answered, as the list the store keeps: text only, each once, A to Z. `undefined`: it is not a list. */
+/** What the backend answered, as the list the store keeps: text of at most 253 characters, each once, A to Z. A list with no entry arrives as `null` (a Go nil slice): it is a list with no value. `undefined`: it is not a list. */
 function listOf(answer: unknown): readonly string[] | undefined {
+  if (answer === null) {
+    return IDLE.values;
+  }
+
   if (!Array.isArray(answer)) {
     return undefined;
   }
 
-  return [...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0))].sort(compareValues);
+  return Object.freeze([...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_VALUE_LENGTH))].sort(compareValues));
 }
 
 export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
@@ -102,7 +111,7 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
       const key = keyOf(plugin, connection, dimension);
       let entry = entries.get(key);
       if (entry === undefined) {
-        entry = { settled: IDLE, shown: IDLE, running: undefined };
+        entry = { plugin, connection, settled: IDLE, shown: IDLE, running: undefined };
         entries.set(key, entry);
       }
 
@@ -127,6 +136,21 @@ export function createScopeValues(read: ScopeValuesReader): ScopeValuesStore {
       entry.running = undefined;
       entry.shown = entry.settled;
       notify();
+    },
+    forget: (plugin, connection) => {
+      let dropped = false;
+      for (const [key, entry] of entries) {
+        if (entry.plugin === plugin && entry.connection === connection) {
+          entry.running?.controller.abort();
+          entry.running = undefined;
+          entries.delete(key);
+          dropped = true;
+        }
+      }
+
+      if (dropped) {
+        notify();
+      }
     },
     dispose: () => {
       listeners.clear();
