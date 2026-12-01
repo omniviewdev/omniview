@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,6 +145,14 @@ func TestEventsSocketNamesADocumentByItsClientIDWhateverWindowWailsResolvesItTo(
 		"names its window": {socketUp: true, mutate: func(r *http.Request) {
 			r.Header.Set("Origin", "http://example.test")
 			r.Header.Set("x-wails-window-id", "3")
+		}, document: false},
+		"the longest client id kept": {socketUp: false, mutate: func(r *http.Request) {
+			r.Header.Set("Origin", "http://example.test")
+			r.Header.Set("x-wails-client-id", strings.Repeat("a", maxClientIDBytes))
+		}, document: true},
+		"a client id past the bound": {socketUp: false, mutate: func(r *http.Request) {
+			r.Header.Set("Origin", "http://example.test")
+			r.Header.Set("x-wails-client-id", strings.Repeat("a", maxClientIDBytes+1))
 		}, document: false},
 	} {
 		t.Run(name, func(t *testing.T) {

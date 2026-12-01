@@ -8,12 +8,9 @@ import (
 
 type pageKey struct{}
 
-// WithPage records, in the context of a call, the runtime client id of the browser document that made it. Only the server build's middleware
-// does, for a call it knows came from a document, and a call with none of the page's own is a call of a window.
+// WithPage records, in the context of a call, the runtime client id of the browser document that made it. The id is never empty: only the server build's
+// middleware calls it, for a call it knows came from a document.
 func WithPage(ctx context.Context, client string) context.Context {
-	if client == "" {
-		return ctx
-	}
 	return context.WithValue(ctx, pageKey{}, client)
 }
 

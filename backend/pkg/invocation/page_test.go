@@ -23,7 +23,6 @@ func TestCallerOfIsTheWindowForACallThatNamesNoDocument(t *testing.T) {
 	first, second := &realmWindow{Window: nil, id: 1, onClose: nil}, &realmWindow{Window: nil, id: 2, onClose: nil}
 	require.Equal(t, IdentityOf(first), CallerOf(context.Background(), first))
 	require.NotEqual(t, CallerOf(context.Background(), first), CallerOf(context.Background(), second))
-	require.Equal(t, IdentityOf(first), CallerOf(WithPage(context.Background(), ""), first), "an empty client id names no document")
 	// A script that sends a document's client id is a caller of the window Wails gave that id, never the document.
 	scripted := &pageWindow{realmWindow: realmWindow{Window: nil, id: 3, onClose: nil}, client: "page"}
 	require.NotEqual(t, CallerOf(WithPage(context.Background(), "page"), first), CallerOf(context.Background(), scripted))
