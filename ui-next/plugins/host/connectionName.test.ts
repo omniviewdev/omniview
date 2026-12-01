@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
-import { createTabsStore, type Face, type Route, type ShellScopeFace } from '../../shell';
+import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopeFace } from '../../shell';
 import type { FrameV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said } from './connectionName';
@@ -18,6 +18,9 @@ import { Published } from './published';
 const KEY = 'kind-kind-57a082bd74';
 const NAME = 'kind-kind';
 const OTHER_KEY = 'other-0123456789';
+// Names longer than a scope's label (`LIMITS.scopeLabel`): a saved face holds such a name whole in its crumb and qualifier and clipped in its scope.
+const LONG_OLD = 'North harbour, the long quay';
+const LONG_NEW = 'South harbour, the short quay';
 
 const face = (label: string, text: string, role?: 'connection'): ShellScopeFace => ({ label, icon: 'server', text, ...(role === undefined ? {} : { role }) });
 
@@ -376,6 +379,41 @@ describe('a face a saved tab comes back with', () => {
     expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
     expect(names.named('acme', KEY)).toBe('North prod');
     expect(restoredFace(restored, at(KEY), names)).toBe(restored);
+  });
+
+  it('says the name the list gives in the crumb and the qualifier that hold a long name whole while the scope holds it clipped, clips it in the scope as the tab model does, and leaves the other labels', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, LONG_NEW)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze(['eu-west-1', LONG_OLD]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: clip(LONG_NEW, LIMITS.scopeLabel) });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', LONG_NEW, 'Widgets']);
+    expect(restored.facets).toEqual(['eu-west-1', LONG_NEW]);
+    expect(restoredFace(restored, at(KEY), names)).toEqual(restored);
+  });
+
+  it('is the face as it was saved when the list gives the long name it already says, and clips in the scope the long name a window has learned where the face says the key', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, LONG_OLD)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([LONG_OLD]),
+    });
+    expect(restoredFace(saved, at(KEY), names)).toEqual(saved);
+
+    const learned = new ConnectionNames();
+    learned.learn('acme', KEY, LONG_OLD);
+    const restored = restoredFace(keyed(), at(KEY), learned);
+    expect(restored.scope).toEqual({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', LONG_OLD, 'Widgets']);
+    expect(restored.facets).toEqual([LONG_OLD]);
   });
 
   it('is the same face when the route names no connection or the face holds no key', () => {
