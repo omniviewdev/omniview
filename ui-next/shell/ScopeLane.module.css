@@ -105,4 +105,16 @@
     block-size: 12px;
     color: var(--ov-icon);
   }
+
+  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  .cue {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

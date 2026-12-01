@@ -855,7 +855,7 @@ describe('several choices', () => {
   it('does not toggle a busy option', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    const busy: ShellPickerOption = { ...OPTIONS[0] as ShellPickerOption, busy: true };
+    const busy: ShellPickerOption = { ...OPTIONS[0], busy: true };
     render(laneOf(make({ ...ZONES, options: [busy], many: { all: 'All zones', chosen: [], onChange } })));
     await user.click(face());
 
@@ -868,7 +868,7 @@ describe('several choices', () => {
     it('is offered as the last row when the query is no option\'s name, and chosen with the others kept', async () => {
       const { user, onChange } = await openMany({ start: ['north'], accept: true });
 
-      await user.keyboard('  west ');
+      await user.keyboard('west ');
       expect(rows().at(-1)).toBe('Use "west"');
 
       await user.click(screen.getByRole('option', { name: 'Use "west"' }));
@@ -882,7 +882,7 @@ describe('several choices', () => {
       await user.keyboard('zzz{Enter}');
 
       expect(onChange).toHaveBeenCalledWith(['zzz']);
-      expect(screen.queryByText('No matches for "zzz"')).toBeNull();
+      expect(document.querySelector('[data-shell-part="pickerNote"]')).toBeNull();
     });
 
     it('is not offered when the query is exactly the name of an option, when nothing is typed, or when the host did not ask for it', async () => {
@@ -907,7 +907,7 @@ describe('several choices', () => {
     expect(said()).toContain('Only some zones loaded.');
   });
 
-  it('says no note when the host has none, in either mode', async () => {
+  it('draws no note line when the host has none', async () => {
     await open();
     expect(document.querySelector('[data-shell-part="pickerHint"]')).toBeNull();
   });

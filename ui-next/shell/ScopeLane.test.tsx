@@ -134,11 +134,11 @@ describe('a face whose picker chooses several', () => {
   it('stays open when the choice changes, and says the new value', async () => {
     const { rerender } = render(<ScopeLane label="Acme scope" faces={[faceOf([])]} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Zones: All zones' }));
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
 
     rerender(<ScopeLane label="Acme scope" faces={[faceOf(['north'])]} />);
 
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Zones: north' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

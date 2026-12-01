@@ -27,3 +27,4 @@
 ## Log
 
 - 2026-12-01: plan agreed; S0 types written. Next: S1, S2 and S5 in parallel.
+- 2026-12-01: S1 done (branch ui-next/scope-select-s1): the picker's multi-select mode (all row, toggles, typed value, note), the lane's cue and a picker that stays open in `many` mode; picker, lane and core tests, tsc, eslint, lint:css green. Not verified: a real browser (probes), kit `verify` fails only on S0's vocabulary (`registration.ts`, `contract/v1.ts` say "namespaces").

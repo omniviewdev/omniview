@@ -127,8 +127,8 @@ describe('the picker core', () => {
     .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
   const specifiersOf = (text: string): string[] => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
 
-  it('has the two pure files it is made of', () => {
-    expect(sources.map((source) => source.name).sort()).toEqual(['filter.ts', 'place.ts']);
+  it('has the three pure files it is made of', () => {
+    expect(sources.map((source) => source.name).sort()).toEqual(['filter.ts', 'many.ts', 'place.ts']);
   });
 
   it('imports only the palette matcher and the palette types', () => {
