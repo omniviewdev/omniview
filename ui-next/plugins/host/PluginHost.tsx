@@ -106,7 +106,7 @@ import { NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './windows';
 import { useScope, useScopeControls } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
-import type { WindowScopes } from './windowScopes';
+import { forgetDropped, type WindowScopes } from './windowScopes';
 import { extensionsPage } from './extensions-page';
 import { SlotOverlay } from './SlotOverlay';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
@@ -1477,6 +1477,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // The window says its connections by the host's own list while it is on screen: a rename describes every tab again, with no reload.
   useEffect(() => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)), [host]);
+
+  // What the window's stores cached for a connection the same list drops is let go (SC1); the choice saved for it stays.
+  useEffect(() => (host.connections === undefined || host.scopes === undefined ? undefined : forgetDropped(host.connections.store, host.scopes)), [host]);
 
   // The toasts follow the window: a modal (the palette) holds them back, and a plugin that leaves or a tab that moves makes every notice ask again what its actions can do. Nothing runs while nothing changes.
   // The toasts' timers are held while a modal dialog is open: the palette, and the question a close of a running terminal asks.

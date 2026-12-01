@@ -1,5 +1,6 @@
 import { READ_DEADLINE_MS, type WindowState } from '../../shell/session';
-import { createScopeSelection, loadScopes, SCOPES_SLOT, type LoadedScopes, type ScopesStorage, type ScopeValuesStore } from './scopes';
+import type { ListedConnection, ListedConnections } from './connectionName';
+import { createScopeSelection, loadScopes, SCOPES_SLOT, type LoadedScopes, type ScopesStorage, type ScopeSelectionStore, type ScopeValuesStore } from './scopes';
 
 // What a window is given to know the scope a person chose in each connection of its plugins (SC1), and where it keeps the choice. The window's choices are saved in the host's window service in a slot of their own, as the session's and the notifications' are
 // (`shell/session/window.ts`, `shell/notices/storage.ts`), so they come back with the window after a reload and a restart. They are read before the window draws, and the read is bounded as the session's is: a host that has hung must not hold the first frame back.
@@ -69,4 +70,33 @@ export async function loadScopesWithin(storage: ScopesStorage, { deadline = READ
 
   log(`The saved scope choices could not be read (it did not answer in ${String(deadline)} ms), so this window starts with every value and does not save any: a write would replace what is there.`);
   return { store: createScopeSelection(), attach: () => () => undefined };
+}
+
+const idOf = ({ plugin, key }: ListedConnection): string => JSON.stringify([plugin, key]);
+
+/**
+ * Lets go of what the stores cached for a connection that leaves the window's list of connections (a plugin that stops, a connection removed): the answers the selection gave, and the values the picker read, with the reads still in flight. A connection is the one of its plugin and its key, so a
+ * rename (the name changes, the key does not) and a connection that has no name yet are no departure. The choice saved for it stays: the connection may come back, and the window's next start has it. Told by the list itself, once for each time a connection leaves.
+ * Answers the function that stops it.
+ */
+export function forgetDropped(list: ListedConnections, scopes: { readonly selection: Pick<ScopeSelectionStore, 'forget'>; readonly values: Pick<ScopeValuesStore, 'forget'> }): () => void {
+  let held = list.getSnapshot().connections;
+  let known = new Map(held.map((connection) => [idOf(connection), connection]));
+  return list.subscribe(() => {
+    const { connections } = list.getSnapshot();
+    if (connections === held) {
+      return;
+    }
+
+    held = connections;
+    const now = new Set(connections.map(idOf));
+    for (const [id, gone] of known) {
+      if (!now.has(id)) {
+        scopes.selection.forget(gone.plugin, gone.key);
+        scopes.values.forget(gone.plugin, gone.key);
+      }
+    }
+
+    known = new Map(connections.map((connection) => [idOf(connection), connection]));
+  });
 }
