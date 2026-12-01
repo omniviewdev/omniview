@@ -291,6 +291,8 @@ export class LogViewModel {
   private expectedTop: number | undefined;
   private following = true;
   private unseen = 0;
+  /** The ordinal of the first line that came since the reader left the end of the log: the lines that show from it on are the ones they have not seen. */
+  private unseenFrom = 0;
   private selection: Selection | undefined;
   private command: ScrollCommand | undefined;
   private commandId = 0;
@@ -469,7 +471,7 @@ export class LogViewModel {
     const atEnd = geometry === undefined ? top >= this.maxTop() - 1 : geometry.scrollHeight - top - geometry.clientHeight <= 1;
     if (!own) {
       if (this.following && !atEnd) {
-        this.following = false;
+        this.leaveEnd();
         moved = true;
       } else if (!this.following && atEnd && !this.stream.getSnapshot().paused) {
         this.following = true;
@@ -498,7 +500,7 @@ export class LogViewModel {
   /** The reader scrolled away (the wheel went up, a key moved the list): stop following at once. */
   followOff(): void {
     if (this.following) {
-      this.following = false;
+      this.leaveEnd();
       this.publish(undefined);
     }
   }
@@ -548,6 +550,7 @@ export class LogViewModel {
     this.autoCurrent = true;
     this.selection = undefined;
     this.unseen = 0;
+    this.unseenFrom = this.buffer.next;
     this.unread = 0;
     this.scrollTop = 0;
     this.expectedTop = undefined;
@@ -596,6 +599,7 @@ export class LogViewModel {
 
   setMinRank(rank: number): void {
     this.view.setMinRank(rank);
+    this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;
     this.autoCurrent = true;
@@ -633,7 +637,7 @@ export class LogViewModel {
 
     this.currentMatch = next;
     this.autoCurrent = false;
-    this.following = false;
+    this.leaveEnd();
     const index = this.view.lowerBound(next);
     this.scrollTop = this.clampTop(index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2);
     this.publish(this.scrollTop);
@@ -1055,6 +1059,7 @@ export class LogViewModel {
     const count = this.view.length;
     const anchor = count === 0 ? undefined : this.view.ordinalAt(Math.min(count - 1, Math.floor(this.effectiveTop() / this.rowHeight)));
     this.view.setHidden(this.sources.hidden);
+    this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;
     this.autoCurrent = true;
@@ -1064,6 +1069,32 @@ export class LogViewModel {
     }
 
     this.tellSoon();
+  }
+
+  /** The reader is not at the end of the log any more: the lines that come from here are ones they have not seen. */
+  private leaveEnd(): void {
+    if (this.following) {
+      this.following = false;
+      this.unseenFrom = this.buffer.next;
+    }
+  }
+
+  /**
+   * What shows changed (the level, the sources): the lines that came since the reader left the end are counted again among the rows that show, and not as they were when they came. A reader who follows the end has none.
+   */
+  private recountUnseen(): void {
+    if (this.following) {
+      return;
+    }
+
+    let lines = 0;
+    for (let index = this.view.lowerBound(this.unseenFrom); index < this.view.length; index += 1) {
+      if (this.view.at(index).kind === 'line') {
+        lines += 1;
+      }
+    }
+
+    this.unseen = lines;
   }
 
   /** Whether the sources the reader hides hold every line the view has: asked when the list has no row, so the sum over the sources that show is rare. */
@@ -1166,10 +1197,12 @@ export class LogViewModel {
     }
 
     this.scrollTop = this.clampTop(next);
-    this.following = this.scrollTop >= this.maxTop() - 1;
-    if (this.following) {
+    if (this.scrollTop >= this.maxTop() - 1) {
+      this.following = true;
       this.unseen = 0;
       this.tellSoon();
+    } else {
+      this.leaveEnd();
     }
 
     this.publish(this.scrollTop);
