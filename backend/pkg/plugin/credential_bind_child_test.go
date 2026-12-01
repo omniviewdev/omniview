@@ -38,6 +38,9 @@ const (
 	// credentialChildHeardEnv names the file the child that speaks the wire by hand appends the requests it receives to,
 	// a line each.
 	credentialChildHeardEnv = "OMNIVIEW_CREDENTIAL_TEST_HEARD_FILE"
+	// credentialChildResultEnv names the file the consumer child appends what each command it was given came to, a line
+	// each (credential_registry_child_test.go).
+	credentialChildResultEnv = "OMNIVIEW_CREDENTIAL_TEST_RESULT_FILE"
 
 	// credentialCanary is what a plugin that wants it known writes into the error of a credential call. Nothing of it
 	// may reach the host's record of the failure, its events or its logs.
@@ -66,6 +69,9 @@ const (
 	credentialModePlain = "plain"
 	// credentialModeNoLifecycle serves no lifecycle either, and writes down every call the host makes to it all the same.
 	credentialModeNoLifecycle = "no-lifecycle"
+	// credentialModeSources is a consumer: it declares a slot and a managed client that takes the slot's source when it
+	// starts, and it runs the commands the host gives it through that source, as a plugin does.
+	credentialModeSources = "sources"
 )
 
 // TestCredentialBindChildProcess is the plugin of this file. It does nothing unless the parent test started it.
@@ -85,6 +91,8 @@ func TestCredentialBindChildProcess(t *testing.T) {
 	switch mode {
 	case credentialModeSDK, credentialModeClosed:
 		serveCredentialThroughTheSDK(t, id, mode == credentialModeClosed)
+	case credentialModeSources:
+		serveCredentialSources(t, id)
 	default:
 		serveCredentialByHand(id, mode)
 	}
