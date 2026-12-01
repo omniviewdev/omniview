@@ -645,10 +645,12 @@ type ListProps = {
   readonly entries: readonly PluginEntry[];
   /** What the person chose in each connection (SC1): the page's hook is told what was chosen in the connection it is read in, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
+  /** The connection the page is read in (`panelConnectionOf`): the route's, else the plugin's only connection. What is chosen is read for it. */
+  readonly readIn: string | undefined;
 };
 
 /** The page's own component: its data hook runs here, in its tab's own subtree, and what the hook says about the frame is published for the frame and the tab to read. */
-function ListContribution({ entry, route, page: pageId, frames, panelHost, memory, tabs, tabId, connections, entries, selection }: ListProps) {
+function ListContribution({ entry, route, page: pageId, frames, panelHost, memory, tabs, tabId, connections, entries, selection, readIn }: ListProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'list') {
     throw new Error(`The plugin has no list page "${pageId}"`);
@@ -656,7 +658,7 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
 
   const connection = connectionOf(route);
   // What the person chose in the connection the page is read in (SC1): the same list until that choice changes, which is the one change of it that draws this page again.
-  const chosen = useScope(selection, entry.id, connection, entry.contribution.scopes);
+  const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   // A list page's route has no parameters of its own (`RouteV1.params`): what an address adds to one is not an identity the page reads, so its hook is told none.
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, panelHost, chosen]);
   const view = page.usePage(context);
@@ -693,6 +695,8 @@ type OwnerPageProps = {
   readonly entries: readonly PluginEntry[];
   /** What the person chose in each connection (SC1): the page's hook is told what was chosen in the connection it is read in, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
+  /** The connection the page is read in (`panelConnectionOf`): the route's, else the plugin's only connection. What is chosen is read for it. */
+  readonly readIn: string | undefined;
 };
 
 /** The name a page says its connection by in its heading and path: the host's list first (LH3b), else `connectionNameOf`. It is drawn again when the list renames the connection, also while the page is kept alive and hidden. */
@@ -706,14 +710,14 @@ function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory, selection }: OwnerPageProps) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory, selection, readIn }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
   }
 
   const connection = connectionOf(route);
-  const chosen = useScope(selection, entry.id, connection, entry.contribution.scopes);
+  const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, params, panelHost, chosen]);
   const { scope, source } = page.usePage(context);
@@ -747,14 +751,14 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
  * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one the host's list gives it,
  * else the one this page's lane says, else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
-function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory, selection }: OwnerPageProps) {
+function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory, selection, readIn }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'overview') {
     throw new Error(`The plugin has no overview page "${pageId}"`);
   }
 
   const connection = connectionOf(route);
-  const chosen = useScope(selection, entry.id, connection, entry.contribution.scopes);
+  const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   // The page of a scope has no parameters of its own (`RouteV1.params`): what an address adds to a route to it is not an identity the page reads, so its hook is told none.
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, panelHost, chosen]);
   const { scope, source } = page.usePage(context);
@@ -826,6 +830,8 @@ type CustomProps = {
   readonly inspectors: Inspectors;
   /** What the person chose in each connection (SC1): a page read in a connection is told what was chosen in it, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
+  /** The connection the page is read in (`panelConnectionOf`), none for a page that is read in no connection. What is chosen is read for it. */
+  readonly readIn: string | undefined;
 };
 
 /**
@@ -837,14 +843,14 @@ type CustomProps = {
  * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`), and the cleanup of the instance below drops it. Its lifecycle is written once, at the head of `contract/v1.ts`.
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
-function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl, inspectors, selection }: CustomProps) {
+function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl, inspectors, selection, readIn }: CustomProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'custom') {
     throw new Error(`The plugin has no custom page "${pageId}"`);
   }
 
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
-  const chosen = useScope(selection, entry.id, connection, entry.contribution.scopes);
+  const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
   const { contribution } = entry;
   // The connection the route names, which this page was drawn for: the page is another page when it changes (`pageKeyOf`), and a call that finds the tab in another is not this page's.
@@ -1080,7 +1086,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
-        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} provide={provide} clear={clear} />
+        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
     <div hidden={entry?.phase !== 'ready'}>
       {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
@@ -1129,14 +1135,14 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
     <LinkProvider handler={handler}>
       <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page} fallback={(retry) => <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'overview' ? (
-          <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} />
+          <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} />
+          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
         ) : (
-          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} selection={selection} />
+          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} selection={selection} readIn={panelConnection} />
         )}
       </ContributionBoundary>
     </LinkProvider>
@@ -1199,6 +1205,8 @@ type SidebarHookProps = {
   readonly connections: ConnectionsHostV1;
   /** What the person chose in each connection, and the dimensions the plugin declared to narrow one by (SC1): the hook is told what was chosen in the connection of the route it is called for (`SidebarContextV1.scope`). Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
+  /** The connection the sidebar is read in (`panelConnectionOf`), none for a page that is read in no connection. What is chosen is read for it. */
+  readonly readIn: string | undefined;
   readonly dimensions: readonly ScopeDimensionV1[] | undefined;
 };
 
@@ -1220,22 +1228,22 @@ const NONE_OPEN: readonly string[] = [];
  * Its route is the route of the page it is called for, with that route's own parameters as text (KL7: they were none, so a navigator could not tell which of the places of a page was on screen, nor carry what the page keeps in its route to the place an entry opens). The context is the same
  * object for as long as the plugin, the page, the connection, the parameters (by their text), the connections handle, the open groups and what is chosen in the connection (SC1) are the same, and the open groups are the same list until the set of them changes, so a hook may use either as a dependency.
  */
-function useSidebarContext(plugin: string, route: Route, open: Published<readonly string[]>, panelHost: PanelHostV1, connections: ConnectionsHostV1, selection: ScopeSelectionStore | undefined, dimensions: readonly ScopeDimensionV1[] | undefined): SidebarContextV1 {
+function useSidebarContext(plugin: string, route: Route, open: Published<readonly string[]>, panelHost: PanelHostV1, connections: ConnectionsHostV1, selection: ScopeSelectionStore | undefined, dimensions: readonly ScopeDimensionV1[] | undefined, readIn: string | undefined): SidebarContextV1 {
   const page = route.contribution;
   const connection = connectionOf(route);
   // The route a hook is called for is the tab's, or the one the plugin was last shown at, or its first page made anew on every render: the parameters are the same object while their text is, so none of them runs the hook again.
   const paramsText = JSON.stringify(textParamsOf(route));
   const params = useMemo(() => (paramsText === '{}' ? NO_PARAMS : (JSON.parse(paramsText) as Readonly<Record<string, string>>)), [paramsText]);
   const expanded = useSyncExternalStore(open.subscribe, () => open.get(plugin) ?? NONE_OPEN);
-  const chosen = useScope(selection, plugin, connection, dimensions);
+  const chosen = useScope(selection, plugin, readIn, dimensions);
   return useMemo<SidebarContextV1>(() => ({ plugin, route: { page, connection, params }, panel: panelHost, open: expanded, connections, ...(chosen === undefined ? {} : { scope: chosen }) }), [plugin, page, connection, params, panelHost, expanded, connections, chosen]);
 }
 
 /**
  * Runs the sidebar's data hook for the plugin on the rail, and publishes what it answers: nothing until it answers, and the skeleton stands (a page read in no connection has none). It draws nothing.
  */
-function NodesSource({ plugin, route, useNodes, nodes, open, panelHost, connections, selection, dimensions }: NodesProps) {
-  const answer = useNodes(useSidebarContext(plugin, route, open, panelHost, connections, selection, dimensions));
+function NodesSource({ plugin, route, useNodes, nodes, open, panelHost, connections, selection, dimensions, readIn }: NodesProps) {
+  const answer = useNodes(useSidebarContext(plugin, route, open, panelHost, connections, selection, dimensions, readIn));
   useLayoutEffect(() => {
     nodes.publish(plugin, answer ?? null);
   }, [nodes, plugin, answer]);
@@ -1247,8 +1255,8 @@ function NodesSource({ plugin, route, useNodes, nodes, open, panelHost, connecti
  * Runs the sidebar's `useOutletContext` for one mount of the owner's extension point and hands what it answers to the mount: the facts that the conditions of the contributors' entries are tested against. It draws nothing. Both mounts of the point have one, the rail's and the tab's, each with its
  * own lease. The hook is told what the plugin's `useNodes` is told, and runs in a component of its own inside the plugin's boundary, so that the hooks it calls are the plugin's and not the window's. It is called on every render and what it answers is told apart by identity, never read here.
  */
-function OutletContextSource({ plugin, route, useOutletContext, open, panelHost, connections, selection, dimensions, provide }: FactsProps) {
-  const facts = useOutletContext(useSidebarContext(plugin, route, open, panelHost, connections, selection, dimensions));
+function OutletContextSource({ plugin, route, useOutletContext, open, panelHost, connections, selection, dimensions, readIn, provide }: FactsProps) {
+  const facts = useOutletContext(useSidebarContext(plugin, route, open, panelHost, connections, selection, dimensions, readIn));
   useLayoutEffect(() => {
     provide(facts);
   }, [provide, facts]);
@@ -1596,7 +1604,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The face a plugin placed for a dimension it declared is the control of the connection the page on screen is read in (SC1): its text is what is chosen, its picker lists what the plugin's backend says the dimension has, and a choice is the connection's in this window. A page that is read in no
   // connection, a plugin that declares no dimension and a window that keeps no choice make none, and the face stays the text the plugin wrote.
   const onScreen = route === undefined || route.kind === 'extension-view' ? undefined : entries.find((candidate) => candidate.id === route.plugin);
-  const controls = useScopeControls(host.scopes, onScreen?.id, connectionKey, onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined);
+  // The connection the page on screen is read in, for what is chosen in it: the route's, else the plugin's only connection (`panelConnectionOf`), and none for a page that is read in no connection.
+  const onScreenRoute = route === undefined || route.kind === 'extension-view' ? undefined : route;
+  const readIn = usePanelConnection(hostConnections, onScreenRoute);
+  const readsNone = onScreen?.phase === 'ready' && onScreenRoute !== undefined && readsNoConnection(onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]);
+  const controls = useScopeControls(host.scopes, onScreen?.id, readsNone ? undefined : readIn, onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined);
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
@@ -1871,12 +1883,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     <ExtensionMenuNavigationContext.Provider value={menuNavigation}>
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
         <ContributionBoundary key={shown.id} name={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
-          <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} />
+          <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
         </ContributionBoundary>
       ) : null}
       {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
         <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
-          panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} provide={mount.provide} clear={mount.clear} />
+          panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
       ) : null}
       <Shell
         registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}

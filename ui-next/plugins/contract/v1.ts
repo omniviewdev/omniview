@@ -235,7 +235,7 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // that names no connection of this plugin says none. The name goes to the window's tabs and to no one else: not another plugin, a contributor, the console or a log.
 //
 // The scope a person chooses (SC1) is minor, on the terms of the connection marker: the contribution gains ONE NEW optional member, `scopes` (the dimensions of the plugin's resources that a person narrows a connection by, in the plugin's words), `ContextV1` ONE that the HOST fills in, `scope` (what is chosen
-// in the connection the route names), and a FACE of the scope lane TWO, `dimension` (the face is the control of that dimension: the host writes its text and gives it a picker) and `cue`. (1) Nothing that exists is removed, renamed or given another meaning: a face with no `dimension` is drawn as the plugin says
+// in the connection the page is read in: the one its route names, else the plugin's only connection), and a FACE of the scope lane TWO, `dimension` (the face is the control of that dimension: the host writes its text and gives it a picker) and `cue`. (1) Nothing that exists is removed, renamed or given another meaning: a face with no `dimension` is drawn as the plugin says
 // it. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it draws the face's own `text` and fills in no `scope`: a plugin that reads an absent `scope` as every value is what it was. The host holds the choice for a connection, in every tab of the window, and reads the
 // values of a dimension from the plugin's backend itself (the SDK's scope values), so a plugin draws no picker and keeps no choice. The host never tells an empty `oneOf`: nothing chosen is `any`.
 //
@@ -323,7 +323,7 @@ export type ContextV1 = {
   readonly route: RouteV1;
   /** What the plugin asks of the bottom panel (P1b-3a). Absent on a host that predates it: a plugin that needs it tests for it. A hook and a command's callback both close over the context, so both reach it. */
   readonly panel?: PanelHostV1 | undefined;
-  /** What the person chose in the connection the route names (SC1), one entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a route that names no connection; read it as every value. */
+  /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */
   readonly scope?: readonly ScopeSelectionV1[] | undefined;
 };
 
