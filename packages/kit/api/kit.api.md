@@ -761,7 +761,12 @@ export type LogFeedLine = {
     readonly timestamp: string;
     readonly text: string;
     readonly level: LogFeedLevel | undefined;
+    readonly replay?: boolean | undefined;
+    readonly origin?: LogFeedOrigin | undefined;
 };
+
+// @public
+export type LogFeedOrigin = 'current' | 'previous' | 'system';
 
 // @public
 export type LogFeedSnapshot = {
@@ -775,7 +780,17 @@ export type LogFeedSnapshot = {
 export type LogFeedSource = {
     readonly id: string;
     readonly label?: string | undefined;
+    readonly state?: LogFeedSourceState | undefined;
+    readonly message?: string | undefined;
+    readonly labels?: Readonly<Record<string, string>> | undefined;
+    readonly replay?: LogFeedSourceReplay | undefined;
 };
+
+// @public
+export type LogFeedSourceReplay = 'replaying' | 'live' | 'unknown';
+
+// @public
+export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
 
 // @public
 export type LogFeedState = 'starting' | 'streaming' | 'paused' | 'ended' | 'failed';
@@ -818,6 +833,8 @@ export type LogViewProps = {
     readonly defaultQuery?: string | undefined;
     readonly timestamps?: LogTimestamps | undefined;
     readonly controls?: LogViewControls | undefined;
+    readonly hiddenSources?: ReadonlySet<string> | undefined;
+    readonly onSourcesChange?: (() => void) | undefined;
 } & DataAttributes;
 
 // @public
