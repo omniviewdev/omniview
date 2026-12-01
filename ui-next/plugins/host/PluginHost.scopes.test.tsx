@@ -1,0 +1,593 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TabsState } from '../../shell';
+import { openSession, SESSION_VERSION, type AttachOptions, type LoadedSession } from '../../shell/session';
+import { memoryStorage } from '../../shell/session/testing';
+import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '../contract/v1';
+import { acme, widgetPage } from '../testing';
+import { PluginHost, type PluginHostProps } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
+import { NO_ROUTE, type PageLink } from './route';
+import { createScopeValues, loadScopes } from './scopes';
+import { deferred, zones, type Deferred } from './scopes/testing';
+import type { WindowScopes } from './windowScopes';
+
+// The scope a person chooses in a connection (SC1), through the real window and an invented plugin (Acme, widgets) that declares one dimension, zones: the host keeps the choice for the connection in the window, tells it to every page and the sidebar of that plugin in
+// that connection (`ContextV1.scope`), draws the face the plugin placed for the dimension as a control, and keeps what was chosen through the storage it was given. The stores are the real ones over a place in memory and a reader the test answers; what the plugin's
+// backend lists is the test's. The picker itself is the shell's (`ScopePicker.test.tsx`), and the values and the choice are the stores' (`scopes/`).
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
+// jsdom hides a `[popover]` that no rule shows (its Popover API is the setup's stand-in, which marks an element and shows nothing), and a hidden element is inaccessible to the queries: this is the rule that shows it.
+let shown: HTMLStyleElement | undefined;
+
+beforeEach(() => {
+  shown = document.createElement('style');
+  shown.textContent = '[popover] { display: block !important; }';
+  document.head.append(shown);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  shown?.remove();
+  window.location.hash = '';
+});
+
+/** What the pages and the sidebar were told, in the order they were called: the call of a hook is a render of the page or the sidebar it belongs to. */
+type Told = { readonly where: 'page' | 'sidebar'; readonly context: ContextV1; readonly instance: Record<string, unknown> };
+
+/** What a page says of the scope it was told: its one row is made from it, so what the host tells a page is what a person reads. */
+function said(scope: ContextV1['scope']): string {
+  const zone = scope?.find((each) => each.dimension === 'zone');
+  if (zone === undefined) {
+    return 'told no scope';
+  }
+
+  return zone.match === 'any' ? 'every zone' : `zones ${zone.values.join(' and ')}`;
+}
+
+/** The lane a plugin publishes: the connection it is read in, and the face of the dimension, with the plugin's own text (which a host that has no control for it draws). */
+const laneOf = (context: ContextV1): readonly ShellScopeFace[] => [
+  context.route.connection === undefined ? { label: 'Scope', icon: 'server', text: 'none' } : { label: 'Connection', icon: 'server', text: context.route.connection, role: 'connection' },
+  { label: 'Zones', icon: 'layers', text: 'plugin says all', dimension: 'zone', cue: 'Does not filter Gadgets' },
+];
+
+const detailSource = (text: string): DetailSource => ({
+  refreshing: false,
+  refresh: async () => undefined,
+  state: { kind: 'ready' },
+  view: { state: { role: 'running', label: 'Running' }, facts: [{ text }], commands: {}, counts: {}, tabs: { overview: { kind: 'overview', summary: [], sections: [] } } },
+});
+
+/** A plugin that declares the dimension `zone`, whose pages of every kind say what they were told and record it in `told`. */
+function plugin(id: string, told: Told[], patch: Partial<ContributionV1> = {}): PluginEntry {
+  const record = (where: Told['where'], context: ContextV1, instance: Record<string, unknown>): void => {
+    told.push({ where, context, instance });
+  };
+
+  /** One instance of a page is drawn once: what it keeps in state is the instance's, and another instance is the page drawn again from scratch. */
+  const useInstance = (): Record<string, unknown> => {
+    const [instance] = useState(() => ({}));
+    return instance;
+  };
+
+  const listed = (title: string) =>
+    widgetPage(title, (context) => {
+      record('page', context, useInstance());
+      return {
+        frame: { tab: { title, icon: 'box' }, path: ['Acme', title], scope: laneOf(context) },
+        source: { state: { kind: 'ready' }, rows: [{ key: 'scope', name: said(context.scope) }], complete: true, refreshing: false, refresh: async () => undefined },
+      };
+    });
+  const detail: DetailPageV1 = {
+    kind: 'detail',
+    definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+    usePage: (context) => {
+      record('page', context, useInstance());
+      return { scope: laneOf(context), source: detailSource(said(context.scope)) };
+    },
+  };
+  const overview: OverviewPageV1 = {
+    kind: 'overview',
+    definition: { title: 'Overview', tile: { icon: 'server' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+    usePage: (context) => {
+      record('page', context, useInstance());
+      return { scope: laneOf(context), source: detailSource(said(context.scope)) };
+    },
+  };
+  const custom = (where: 'connection' | 'plugin'): CustomPageV1 => ({
+    kind: 'custom',
+    scope: where,
+    title: 'Notes',
+    icon: 'box',
+    Body: ({ context }) => {
+      record('page', context, useInstance());
+      return <p>{`Notes: ${said(context.scope)}`}</p>;
+    },
+  });
+  const base = acme();
+  return {
+    id,
+    name: `${id} plugin`,
+    phase: 'ready',
+    contribution: acme({
+      scopes: [zones],
+      pages: { widgets: listed('Widgets'), gadgets: listed('Gadgets'), sprocket: detail, overview, notes: custom('connection'), lobby: custom('plugin') },
+      sidebar: {
+        ...base.sidebar,
+        useNodes: (context: SidebarContextV1) => {
+          record('sidebar', context, {});
+          return undefined;
+        },
+      },
+      ...patch,
+    }),
+  };
+}
+
+type Read = { readonly plugin: string; readonly connection: string; readonly dimension: string; readonly signal: AbortSignal; readonly answer: Deferred<readonly string[]> };
+
+/** What a window is given to know the scope: the choices over a place in memory, and values read by a backend the test answers (`reads`, each waiting for its answer). */
+async function stores(saved?: string) {
+  const memory = memoryStorage(saved);
+  const loaded = await loadScopes({ read: memory.storage.read, write: memory.storage.write }, { log: vi.fn() });
+  const reads: Read[] = [];
+  const values = createScopeValues(async (name, connection, dimension, signal) => {
+    const answer = deferred<readonly string[]>();
+    reads.push({ plugin: name, connection, dimension, signal, answer });
+    return answer.promise;
+  });
+  const scopes: WindowScopes = { saved: loaded, values };
+  return { memory, reads, scopes, selection: loaded.store };
+}
+
+type Place = { readonly plugin: string; readonly page: string; readonly connection?: string };
+
+/** A window as a previous run left it: one tab for each place, the first on screen. */
+function sessionOf(places: readonly Place[]): LoadedSession {
+  const tabs = places.map((place, index) => ({
+    id: `t${String(index + 1)}`,
+    route: { plugin: place.plugin, contribution: place.page, params: place.connection === undefined ? {} : { connection: place.connection } },
+    key: `${place.plugin}:${place.page}:${place.connection ?? ''}`,
+    pinned: false,
+    preview: false,
+  }));
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: tabs[0]?.id, tabs }, rail: null, panel: { version: 1 } });
+  return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
+}
+
+/** A session that hands the test the window's tab model as the window gives it to the session that saves it: the tabs as they are now. */
+function watched(session: LoadedSession) {
+  const held: { options?: AttachOptions } = {};
+  const through: LoadedSession = {
+    restore: session.restore,
+    attach: (options) => {
+      held.options = options;
+      return session.attach(options);
+    },
+  };
+  return {
+    session: through,
+    state: (): TabsState => {
+      if (held.options === undefined) {
+        throw new Error('the window gave its tabs to no session');
+      }
+
+      return held.options.tabs.getSnapshot();
+    },
+  };
+}
+
+const link = (plugin: string, page: string, connection?: string, params: Record<string, string> = {}): PageLink => ({ plugin, page, connection, params });
+
+function mount(initial: readonly PluginEntry[], over: Partial<PluginHostProps> = {}) {
+  const plugins = { getSnapshot: () => initial, subscribe: () => () => undefined };
+  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), ...over };
+  const view = render(<PluginHost {...props} />);
+  return {
+    ...view,
+    user: userEvent.setup(),
+    again: (next: Partial<PluginHostProps>) => {
+      view.rerender(<PluginHost {...props} {...next} />);
+    },
+  };
+}
+
+const lane = () => within(screen.getByRole('group', { name: 'Acme scope' }));
+/** The control the lane draws for the dimension: the button that says what is chosen. */
+const control = (text?: string) => screen.getByRole('button', { name: text === undefined ? /^Zones:/ : `Zones: ${text}` });
+const noControl = () => screen.queryByRole('button', { name: /^Zones:/ });
+const tabs = () => screen.queryAllByRole('tab');
+const tab = (at: number): HTMLElement => {
+  const found = tabs()[at];
+  if (found === undefined) {
+    throw new Error(`the strip has no tab ${String(at)}`);
+  }
+
+  return found;
+};
+
+const pagesTold = (told: readonly Told[]) => told.filter((each) => each.where === 'page');
+const lastPage = (told: readonly Told[]): ContextV1 | undefined => pagesTold(told).at(-1)?.context;
+/** Who was told, once each: the kind of the call, the plugin, the page and the connection its route names. */
+const whoWasTold = (told: readonly Told[]): string[] => [...new Set(told.map(({ where, context }) => `${where} ${context.plugin} ${context.route.page} ${context.route.connection ?? ''}`.trim()))].sort();
+
+describe('the scope a person chose, told to the pages of a connection', () => {
+  it('is every value while nothing is chosen, and the values chosen once something is: the page says it', async () => {
+    const { selection, scopes } = await stores();
+    const told: Told[] = [];
+    mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'any' }]);
+    expect(screen.getByText('every zone')).toBeInTheDocument();
+
+    act(() => {
+      selection.set('acme', 'north', zones, ['outer', 'inner']);
+    });
+
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner', 'outer'] }]);
+    expect(screen.getByText('zones inner and outer')).toBeInTheDocument();
+    expect(screen.queryByText('every zone')).toBeNull();
+  });
+
+  it.each([
+    ['a list page', 'widgets', {}],
+    ['a detail page', 'sprocket', { name: 'alpha' }],
+    ['an overview page', 'overview', {}],
+    ['a custom page read in a connection', 'notes', {}],
+  ])('tells %s of the connection what is chosen, before it is chosen and after', async (_kind, page, params) => {
+    const { selection, scopes } = await stores();
+    const told: Told[] = [];
+    mount([plugin('acme', told)], { link: link('acme', page, 'north', params), scopes });
+
+    expect(lastPage(told)?.route.connection).toBe('north');
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'any' }]);
+
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+    });
+
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+  });
+
+  it('tells a page the choice made for its own connection and no other: the same plugin in another connection, and another plugin in the same one, are other choices', async () => {
+    const { selection, scopes } = await stores();
+    selection.set('acme', 'south', zones, ['outer']);
+    selection.set('beta', 'north', zones, ['middle']);
+    const told: Told[] = [];
+    mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'any' }]);
+  });
+
+  it('tells the same list, in the same context, until the choice changes: a render of the window, and a choice of another connection, are not a change', async () => {
+    const { selection, scopes } = await stores();
+    const told: Told[] = [];
+    const { again } = mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+    const settled = lastPage(told);
+
+    again({});
+    again({});
+    act(() => {
+      selection.set('acme', 'south', zones, ['outer']);
+    });
+    expect(lastPage(told)).toBe(settled);
+    expect(lastPage(told)?.scope).toBe(settled?.scope);
+
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+    });
+    const changed = lastPage(told);
+    expect(changed).not.toBe(settled);
+    expect(changed?.scope).not.toBe(settled?.scope);
+
+    again({});
+    expect(lastPage(told)).toBe(changed);
+    expect(lastPage(told)?.scope).toBe(changed?.scope);
+  });
+
+  it('tells nothing, the member is absent, of a route that names no connection, of a plugin that declares no dimension, and in a window that keeps no choice', async () => {
+    const { scopes } = await stores();
+    const without: Told[] = [];
+    const declared: Told[] = [];
+    const empty: Told[] = [];
+    const kept: Told[] = [];
+    const alone: Told[] = [];
+    mount([plugin('acme', without)], { link: link('acme', 'widgets'), scopes });
+    cleanup();
+    mount([plugin('acme', declared, { scopes: undefined })], { link: link('acme', 'widgets', 'north'), scopes });
+    cleanup();
+    mount([plugin('acme', empty, { scopes: [] })], { link: link('acme', 'widgets', 'north'), scopes });
+    cleanup();
+    mount([plugin('acme', kept)], { link: link('acme', 'widgets', 'north') });
+    cleanup();
+    mount([plugin('acme', alone)], { link: link('acme', 'lobby', 'north'), scopes });
+
+    for (const [name, told] of [['a route with no connection', without], ['a plugin with no dimension', declared], ['no dimension at all', empty], ['a window with no choices', kept], ['a custom page read in no connection', alone]] as const) {
+      expect(pagesTold(told).length, name).toBeGreaterThan(0);
+      for (const { context } of told) {
+        expect('scope' in context, name).toBe(false);
+      }
+    }
+  });
+});
+
+describe('the scope a person chose, told to the sidebar', () => {
+  it('is told to the sidebar\'s hook for the connection of the page it is called for: every value, then what is chosen', async () => {
+    const { selection, scopes } = await stores();
+    const told: Told[] = [];
+    mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+
+    const sidebar = () => told.filter((each) => each.where === 'sidebar').at(-1)?.context;
+    expect(sidebar()?.route.connection).toBe('north');
+    expect(sidebar()?.scope).toEqual([{ dimension: 'zone', match: 'any' }]);
+
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+    });
+
+    expect(sidebar()?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+  });
+
+  it('tells none for a page read in no connection, and keeps the sidebar\'s context the same for as long as the choice is', async () => {
+    const { scopes } = await stores();
+    const bare: Told[] = [];
+    mount([plugin('acme', bare)], { link: link('acme', 'lobby'), scopes });
+    expect(bare.filter((each) => each.where === 'sidebar').length).toBeGreaterThan(0);
+    for (const { context } of bare.filter((each) => each.where === 'sidebar')) {
+      expect('scope' in context).toBe(false);
+    }
+
+    cleanup();
+    const told: Told[] = [];
+    const { again } = mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+    const settled = told.filter((each) => each.where === 'sidebar').at(-1)?.context;
+    again({});
+    again({});
+
+    expect(told.filter((each) => each.where === 'sidebar').at(-1)?.context).toBe(settled);
+  });
+});
+
+describe('the scope a person chose, when the window has several tabs', () => {
+  const places: readonly Place[] = [
+    { plugin: 'acme', page: 'widgets', connection: 'north' },
+    { plugin: 'acme', page: 'gadgets', connection: 'north' },
+    { plugin: 'acme', page: 'widgets', connection: 'south' },
+    { plugin: 'beta', page: 'widgets', connection: 'north' },
+  ];
+
+  /** The four tabs, each drawn once so that each is kept mounted in the background, and the first on screen again. */
+  async function drawnAll() {
+    const world = await stores();
+    const told: Told[] = [];
+    const view = mount([plugin('acme', told), plugin('beta', told)], { session: sessionOf(places), scopes: world.scopes });
+    for (const at of [1, 2, 3, 0]) {
+      await view.user.click(tab(at));
+    }
+
+    told.length = 0;
+    return { ...world, told, ...view };
+  }
+
+  it('draws again the pages and the sidebar of that plugin in that connection, in every tab, and nothing else', async () => {
+    const { selection, told } = await drawnAll();
+
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+    });
+
+    // The page on screen and the page of the same connection that is kept in the background, and the sidebar they share; not the other connection's page, nor the other plugin's.
+    expect(whoWasTold(told)).toEqual(['page acme gadgets north', 'page acme widgets north', 'sidebar acme widgets north']);
+    expect(told.every(({ context }) => context.scope?.[0]?.match === 'oneOf')).toBe(true);
+  });
+
+  it('draws again nothing that is on screen for a choice made in a connection that is not: only the pages of that connection', async () => {
+    const { selection, told } = await drawnAll();
+
+    act(() => {
+      selection.set('acme', 'south', zones, ['outer']);
+    });
+    expect(whoWasTold(told)).toEqual(['page acme widgets south']);
+
+    told.length = 0;
+    act(() => {
+      selection.set('beta', 'north', zones, ['middle']);
+    });
+    expect(whoWasTold(told)).toEqual(['page beta widgets north']);
+  });
+});
+
+describe('the face of a dimension, in the lane', () => {
+  it('is a control, with the plugin\'s words for it and what is chosen as its text, in place of the text the plugin wrote; the cue is drawn beside it', async () => {
+    const { scopes } = await stores();
+    mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+
+    expect(lane().getByRole('button', { name: 'Zones: All zones' })).toBeInTheDocument();
+    expect(screen.queryByText('plugin says all')).toBeNull();
+    expect(lane().getByText('Does not filter Gadgets')).toBeInTheDocument();
+  });
+
+  it('is text, as the plugin wrote it, for a dimension the plugin did not declare, and on a page read in no connection: the window makes no control of it', async () => {
+    const { scopes } = await stores();
+    mount([plugin('acme', [], { scopes: [{ ...zones, dimension: 'region' }] })], { link: link('acme', 'widgets', 'north'), scopes });
+
+    expect(noControl()).toBeNull();
+    expect(lane().getByText('plugin says all')).toBeInTheDocument();
+    expect(lane().queryByText('Does not filter Gadgets')).toBeNull();
+    cleanup();
+
+    mount([plugin('acme', [])], { link: link('acme', 'widgets'), scopes });
+    expect(noControl()).toBeNull();
+    expect(lane().getByText('none')).toBeInTheDocument();
+  });
+
+  it('is text, as the plugin wrote it, in a window that keeps no choice, and the connection\'s face is as it was', async () => {
+    mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north') });
+
+    expect(noControl()).toBeNull();
+    expect(lane().getByText('plugin says all')).toBeInTheDocument();
+    expect(lane().getByText('north')).toBeInTheDocument();
+  });
+
+  it('reads the values from the plugin\'s backend when the picker opens, for the connection of the page, and offers them in the plugin\'s words', async () => {
+    const { reads, scopes } = await stores();
+    const { user } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+    expect(reads).toHaveLength(0);
+
+    await user.click(control('All zones'));
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ plugin: 'acme', connection: 'north', dimension: 'zone' });
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveAttribute('placeholder', 'Search zones');
+
+    reads[0]?.answer.resolve(['outer', 'inner', 'middle']);
+    for (const value of ['inner', 'middle', 'outer']) {
+      expect(await screen.findByRole('option', { name: new RegExp(`^${value}`) })).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the choice a person makes in it for the connection: the face says it, the page is told it, the picker stays open and the face is the same element', async () => {
+    const { reads, scopes, selection } = await stores();
+    const told: Told[] = [];
+    const { user } = mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes });
+    const face = control('All zones');
+    await user.click(face);
+    reads[0]?.answer.resolve(['outer', 'inner', 'middle']);
+
+    await user.click(await screen.findByRole('option', { name: /^inner/ }));
+    expect(control('inner')).toBe(face);
+    expect(screen.getByRole('listbox', { name: 'Zones' })).toBeInTheDocument();
+    expect(screen.getByText('zones inner')).toBeInTheDocument();
+    expect(selection.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+
+    await user.click(screen.getByRole('option', { name: /^outer/ }));
+    expect(control('inner, outer')).toBe(face);
+    expect(screen.getByRole('listbox', { name: 'Zones' })).toBeInTheDocument();
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner', 'outer'] }]);
+
+    await user.click(screen.getByRole('option', { name: /^middle/ }));
+    expect(control('3 zones')).toBe(face);
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+    expect(control('All zones')).toBe(face);
+    expect(screen.getByText('every zone')).toBeInTheDocument();
+    expect(selection.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+  });
+
+  it('takes a typed value when the backend does not list the dimension, and says so', async () => {
+    const { reads, scopes } = await stores();
+    const { user } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+    await user.click(control('All zones'));
+
+    reads[0]?.answer.reject({ code: 'UNSUPPORTED', title: 'Unsupported', message: 'No.' });
+    expect(await screen.findByText('The list is not offered here. Type a name to choose it.')).toBeInTheDocument();
+
+    await user.keyboard('outer{Enter}');
+
+    expect(control('outer')).toBeInTheDocument();
+    expect(screen.getByText('zones outer')).toBeInTheDocument();
+  });
+
+  it('ends the read of a connection the tab on screen leaves: the picker was opened on it, and its answer is of no use now', async () => {
+    const { reads, scopes } = await stores();
+    const places: readonly Place[] = [
+      { plugin: 'acme', page: 'widgets', connection: 'north' },
+      { plugin: 'acme', page: 'widgets', connection: 'south' },
+    ];
+    const { user } = mount([plugin('acme', [])], { session: sessionOf(places), scopes });
+    await user.click(control('All zones'));
+    expect(reads[0]?.connection).toBe('north');
+    expect(reads[0]?.signal.aborted).toBe(false);
+
+    await user.click(tab(1));
+
+    expect(reads[0]?.signal.aborted).toBe(true);
+  });
+
+  it('leaves a read alone while the tab stays in its connection, whatever else the window does', async () => {
+    const { reads, scopes } = await stores();
+    const { user, again } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+    await user.click(control('All zones'));
+
+    again({});
+
+    expect(reads[0]?.signal.aborted).toBe(false);
+  });
+});
+
+describe('the choice, through the storage the window was given', () => {
+  it('is kept when the window goes, and is there when the next window reads the same place: the face, the page and the choice itself', async () => {
+    const first = await stores();
+    const { user, unmount } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes: first.scopes });
+    await user.click(control('All zones'));
+    await user.keyboard('outer{Enter}');
+    expect(control('outer')).toBeInTheDocument();
+
+    unmount();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(first.memory.writes).toHaveLength(1);
+    expect(JSON.parse(first.memory.writes[0] ?? '{}')).toEqual({ version: 1, choices: [{ plugin: 'acme', connection: 'north', dimension: 'zone', values: ['outer'] }] });
+
+    const second = await stores(first.memory.text());
+    const told: Told[] = [];
+    mount([plugin('acme', told)], { link: link('acme', 'widgets', 'north'), scopes: second.scopes });
+
+    expect(control('outer')).toBeInTheDocument();
+    expect(screen.getByText('zones outer')).toBeInTheDocument();
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['outer'] }]);
+  });
+
+  it('is the window\'s and the connection\'s: another connection of the same window starts from every value', async () => {
+    const first = await stores();
+    first.selection.set('acme', 'north', zones, ['outer']);
+
+    mount([plugin('acme', [])], { link: link('acme', 'widgets', 'south'), scopes: first.scopes });
+
+    expect(control('All zones')).toBeInTheDocument();
+    expect(screen.getByText('every zone')).toBeInTheDocument();
+  });
+});
+
+describe('the identity of a tab', () => {
+  it('does not change with the choice: the choice opens no tab, changes no tab\'s key or place, makes no entry for Back, and the page is not drawn again from scratch', async () => {
+    const { scopes, selection } = await stores();
+    const told: Told[] = [];
+    const places: readonly Place[] = [
+      { plugin: 'acme', page: 'widgets', connection: 'north' },
+      { plugin: 'acme', page: 'widgets', connection: 'south' },
+    ];
+    const held = watched(sessionOf(places));
+    const { user } = mount([plugin('acme', told)], { session: held.session, scopes });
+    const keysOf = (state: TabsState) => state.order.map((id) => [id, state.tabs[id]?.location.key, state.tabs[id]?.location.route]);
+    const names = () => tabs().map((tab) => tab.getAttribute('aria-label'));
+    const before = { keys: keysOf(held.state()), names: names(), active: held.state().active, instance: pagesTold(told).at(-1)?.instance };
+    expect(before.keys).toHaveLength(2);
+
+    await user.click(control('All zones'));
+    await user.keyboard('outer{Enter}');
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+      selection.set('acme', 'south', zones, ['middle']);
+    });
+
+    expect(control('inner')).toBeInTheDocument();
+    expect(keysOf(held.state())).toEqual(before.keys);
+    expect(held.state().active).toBe(before.active);
+    expect(names()).toEqual(before.names);
+    expect(tabs()).toHaveLength(2);
+    expect(within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(pagesTold(told).at(-1)?.instance).toBe(before.instance);
+  });
+});
