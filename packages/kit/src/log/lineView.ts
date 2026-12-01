@@ -23,7 +23,15 @@ function rankOf(entry: LogEntry): number {
   return entry.kind === 'line' ? LEVEL_RANK[entry.level ?? 'info'] : Number.POSITIVE_INFINITY;
 }
 
+/** The sources a reader hides, as the view asks about them: by interned index. */
+export type SourceMask = {
+  /** How many sources it hides. */
+  readonly count: number;
+  readonly has: (index: number) => boolean;
+};
+
 export class LineView {
+  private mask: SourceMask | undefined;
   private minRank = 0;
   /** The ordinals that pass, ascending; live from `start`. Unused (empty) while the view shows everything. */
   private ordinals: number[] = [];
@@ -47,12 +55,12 @@ export class LineView {
 
   /** How many entries the view shows, the lead included. */
   get length(): number {
-    return this.lead + (this.minRank === 0 ? this.source.length : this.ordinals.length - this.start);
+    return this.lead + (!this.filtering ? this.source.length : this.ordinals.length - this.start);
   }
 
   /** How many of the entries are lines, markers left out: what the strip counts. */
   get lineCount(): number {
-    return this.minRank === 0 ? this.source.lines : this.shownLines;
+    return !this.filtering ? this.source.lines : this.shownLines;
   }
 
   /** The size of the index behind a filtered view, for tests: 0 while the view shows everything. */
@@ -70,7 +78,7 @@ export class LineView {
       index -= 1;
     }
 
-    return this.minRank === 0 ? this.source.at(index) : this.source.at((this.ordinals[this.start + index] ?? 0) - this.source.first);
+    return !this.filtering ? this.source.at(index) : this.source.at((this.ordinals[this.start + index] ?? 0) - this.source.first);
   }
 
   ordinalAt(index: number): number {
@@ -82,7 +90,7 @@ export class LineView {
       index -= 1;
     }
 
-    return this.minRank === 0 ? this.source.first + index : (this.ordinals[this.start + index] ?? 0);
+    return !this.filtering ? this.source.first + index : (this.ordinals[this.start + index] ?? 0);
   }
 
   /** The index of the first entry of the view whose ordinal is at least `n`; the length when there is none. */
@@ -101,20 +109,29 @@ export class LineView {
     }
 
     this.minRank = rank;
-    this.start = 0;
-    this.ordinals = [];
-    this.shownLines = 0;
-    if (rank === 0) {
-      return;
+    this.rebuild();
+  }
+
+  /**
+   * Hides the entries of the sources the mask names (a source is its interned index, the one an entry carries; a line that names none, and the marker of dropped lines, are nobody's to hide). Undefined, or a
+   * mask that hides none, shows every source. Rebuilds the index from the buffer once, in one pass. The mask is read when an entry is asked about, so it is the caller's to keep as it is until it calls again.
+   */
+  setHidden(mask: SourceMask | undefined): void {
+    this.mask = mask !== undefined && mask.count > 0 ? mask : undefined;
+    this.rebuild();
+  }
+
+  /** Whether the view shows `entry`: it is at or above the minimum level, and its source is not hidden. A marker of dropped lines names no source and always shows. */
+  shows(entry: LogEntry): boolean {
+    if (rankOf(entry) < this.minRank) {
+      return false;
     }
 
-    for (let index = 0; index < this.source.length; index += 1) {
-      const entry = this.source.at(index);
-      if (rankOf(entry) >= rank) {
-        this.ordinals.push(entry.n);
-        this.shownLines += entry.kind === 'line' ? 1 : 0;
-      }
+    if (this.mask === undefined || entry.kind === 'gap' || entry.sourceIndex === undefined) {
+      return true;
     }
+
+    return !this.mask.has(entry.sourceIndex);
   }
 
   /**
@@ -124,16 +141,16 @@ export class LineView {
    */
   pushed(entry: LogEntry, evicted?: LogEntry): number {
     const replaced = evicted?.kind === 'gap' ? this.keep([evicted]) : 0;
-    if (this.minRank === 0) {
+    if (!this.filtering) {
       return evicted === undefined ? 0 : 1 - replaced;
     }
 
-    if (rankOf(entry) >= this.minRank) {
+    if (this.shows(entry)) {
       this.ordinals.push(entry.n);
       this.shownLines += entry.kind === 'line' ? 1 : 0;
     }
 
-    if (evicted?.kind === 'line' && rankOf(evicted) >= this.minRank) {
+    if (evicted?.kind === 'line' && this.shows(evicted)) {
       this.shownLines -= 1;
     }
 
@@ -146,12 +163,12 @@ export class LineView {
    */
   shrunk(evicted: readonly LogEntry[]): number {
     const replaced = this.keep(evicted);
-    if (this.minRank === 0) {
+    if (!this.filtering) {
       return evicted.length - replaced;
     }
 
     for (const entry of evicted) {
-      if (entry.kind === 'line' && rankOf(entry) >= this.minRank) {
+      if (entry.kind === 'line' && this.shows(entry)) {
         this.shownLines -= 1;
       }
     }
@@ -176,6 +193,29 @@ export class LineView {
     return this.headDropped > 0 ? 1 : 0;
   }
 
+  /** The view shows less than the whole buffer: a minimum level, or a source that is hidden. Only then does it keep an index. */
+  private get filtering(): boolean {
+    return this.minRank > 0 || this.mask !== undefined;
+  }
+
+  /** Builds the index again from the buffer, once, in one pass over it. */
+  private rebuild(): void {
+    this.start = 0;
+    this.ordinals = [];
+    this.shownLines = 0;
+    if (!this.filtering) {
+      return;
+    }
+
+    for (let index = 0; index < this.source.length; index += 1) {
+      const entry = this.source.at(index);
+      if (this.shows(entry)) {
+        this.ordinals.push(entry.n);
+        this.shownLines += entry.kind === 'line' ? 1 : 0;
+      }
+    }
+  }
+
   /** The row of the lead: the ordinal moves with the buffer's head, the count with the markers that reach it. */
   private head(): GapEntry {
     const n = this.source.first - 1;
@@ -188,7 +228,7 @@ export class LineView {
 
   /** `lowerBound` over the entries of the buffer alone: the lead is not among them. */
   private entriesFrom(n: number): number {
-    if (this.minRank === 0) {
+    if (!this.filtering) {
       return Math.min(Math.max(n - this.source.first, 0), this.source.length);
     }
 
