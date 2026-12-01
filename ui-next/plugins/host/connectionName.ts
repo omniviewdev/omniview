@@ -67,11 +67,14 @@ export function laneNameOf(lane: unknown): string | null | undefined {
 /** The most characters of a face's cue, the one line the host draws beside a control of a scope dimension (`ShellScopeFace.cue`). */
 export const CUE_MAX = 40;
 
+/** What the face of a scope dimension says and opens (SC1): its text, which is what is chosen in the dimension's words, and its picker, which lists the dimension's values and says what choosing one does. */
+export type ScopeControl = { readonly text: string; readonly picker: ShellScopePicker };
+
 /**
- * What the window makes of a face that names a scope dimension (SC1), by the dimension's name: the text its face says (what is chosen, in the dimension's words) and the picker it opens (its values, and what choosing does), or `undefined` for a name that is not a dimension the page's
- * plugin declared. The window decides what is a control of its own (it knows the plugin's dimensions and the connection the page is read in); the lane copies the face from what it answers.
+ * What the window makes of a face that names a scope dimension (SC1), by the dimension's name: its control, or `undefined` for a name that is not a dimension the page's plugin declared. The window decides what is a control of its own (it knows the plugin's dimensions and the
+ * connection the page is read in); the lane copies the face from what it answers.
  */
-export type ScopeControls = (dimension: string) => { readonly text: string; readonly picker: ShellScopePicker } | undefined;
+export type ScopeControls = (dimension: string) => ScopeControl | undefined;
 
 /** What a plugin's cue says, as the shell draws it: trimmed and clipped to `CUE_MAX`. `undefined` when it is no text or says nothing. */
 function cueText(value: unknown): string | undefined {

@@ -54,8 +54,10 @@ const defaultLog = (message: string, detail?: unknown): void => {
  * the place holds, and says so. What the place answers after that is not taken.
  */
 export async function loadScopesWithin(storage: ScopesStorage, { deadline = READ_DEADLINE_MS, log = defaultLog }: LoadWithinOptions = {}): Promise<LoadedScopes> {
-  const { promise: late, resolve } = Promise.withResolvers<undefined>();
-  const timer = setTimeout(resolve, deadline, undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, deadline, undefined);
+  });
   try {
     const loaded = await Promise.race([loadScopes(storage, { log }), late]);
     if (loaded !== undefined) {
