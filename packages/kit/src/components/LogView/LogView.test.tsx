@@ -1605,7 +1605,7 @@ describe('a log of several sources (LOGS-MS)', () => {
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
     act(() => {
       feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
-      vi.advanceTimersByTime(32);
+      vi.advanceTimersByTime(1032);
     });
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
     act(() => {
@@ -1614,6 +1614,46 @@ describe('a log of several sources (LOGS-MS)', () => {
     });
     expect(rowsOf(view)).toHaveLength(6);
     expect(view.queryByRole('status')).toBeNull();
+  });
+
+  it('says how far the first screen is at most once a second, whatever the number of sources that catch up: a screen reader hears one sentence a second, and the last of them', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b'), connecting('c')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    const said = () => view.getByRole('status').textContent;
+    // The first thing it says is said at once.
+    expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
+    act(() => {
+      feed.setSources([caught('a'), connecting('b'), connecting('c')]);
+      vi.advanceTimersByTime(32);
+    });
+    act(() => {
+      feed.setSources([caught('a'), caught('b'), connecting('c')]);
+      vi.advanceTimersByTime(32);
+    });
+    // Two sources have caught up inside the second: what the list says has not changed for either.
+    expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(said()).toBe('Loading the latest lines of 2 of 3 sources…');
+  });
+
+  it('stops saying how far it is at once when the first screen is shown, whatever the second has not gone', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    expect(view.getByRole('status').textContent).toBe('Loading the latest lines of 0 of 2 sources…');
+    act(() => {
+      feed.setSources([caught('a'), caught('b')]);
+      vi.advanceTimersByTime(32);
+    });
+    expect(view.queryByRole('status')).toBeNull();
+    expect(rowsOf(view)).toHaveLength(6);
   });
 
   it('draws the marker of a source that joined after the log began as a row of its own, across the columns, before the block of its replay', () => {
