@@ -105,8 +105,8 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
         heartbeating = false;
       }
     };
-    // The host's events reach the page on a socket that nothing is replayed to: what the host told while the socket was down, or before
-    // the first one opened, is lost to the page. Read the records again when one opens. Whether the host is there is the heartbeat's to say.
+    // Nothing is replayed to a socket that opens again: what the host told while the page's events socket was down is lost to the page, so the records are read again each time one
+    // opens (the runtime hears the sockets made after its first subscriber: the first read of the page is connect()'s). Whether the host is there is the heartbeat's to say.
     const stopReconnect = onEventsReconnect(() => {
       void activityClient.snapshot().then(store.applySnapshot, () => undefined);
     });

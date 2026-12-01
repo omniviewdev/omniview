@@ -158,7 +158,9 @@ async function runHangUp() {
   const sent = [];
   globalThis.fetch = (_url, init) => {
     const { object, args } = JSON.parse(init.body);
-    const request = { object, id: args['call-id'], signal: init.signal, answer: () => undefined };
+    const request = { object, id: args['call-id'], signal: init.signal, answer: () => undefined, callAbortedWhenSent: undefined };
+    // The host cancels a call only on its CancelCall, so what it is sent first matters: a CancelCall records whether the call's own request had been hung up on by then.
+    if (object === objectNames.CancelCall) request.callAbortedWhenSent = sent.find((earlier) => earlier.object === objectNames.Call && earlier.id === request.id)?.signal.aborted;
     sent.push(request);
     return new Promise((resolve, reject) => {
       request.answer = () => resolve(new Response(JSON.stringify(object === objectNames.Call ? { value: 'answered' } : null), { headers: { 'Content-Type': 'application/json' } }));
@@ -175,6 +177,7 @@ async function runHangUp() {
   await cancelled.cancel();
   await rejected;
   assert.deepEqual(requests(objectNames.CancelCall).map((request) => request.id), [inFlight.id], 'the host is told to cancel it');
+  assert.equal(requests(objectNames.CancelCall)[0].callAbortedWhenSent, false, 'the CancelCall is sent before the call\'s request is hung up on');
   assert.equal(inFlight.signal.aborted, true, 'and its request is hung up on');
 
   const answered = Call.ByID(2);

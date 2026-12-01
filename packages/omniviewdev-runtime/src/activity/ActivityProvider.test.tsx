@@ -30,7 +30,7 @@ const native = vi.hoisted(() => ({
   requestCancellation: vi.fn(),
 }));
 vi.mock('./client', () => ({ activityClient: native }));
-// The page's events socket: a listener is told each time one opens (the first too), as the runtime's signal tells it.
+// The page's events socket: a listener is told each time one opens, as the runtime's signal tells it.
 const reconnects = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
 vi.mock('../eventsReconnect', () => ({
   onEventsReconnect: (listener: () => void) => {
