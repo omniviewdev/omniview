@@ -853,7 +853,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
   });
 
   it('leaves a face that names a dimension the plugin did not declare as the plugin wrote it, text: no control, no dimension, no cue', () => {
-    const lane = laneFor([zoneFace({ dimension: 'region' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped());
+    const lane = laneFor([zoneFace({ dimension: 'band' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped());
 
     for (const each of lane ?? []) {
       expect(each).toEqual({ label: 'Zones', icon: 'layers', text: 'All zones' });

@@ -449,7 +449,7 @@ describe('the face of a dimension, in the lane', () => {
 
   it('is text, as the plugin wrote it, for a dimension the plugin did not declare, and on a page read in no connection: the window makes no control of it', async () => {
     const { scopes } = await stores();
-    mount([plugin('acme', [], { scopes: [{ ...zones, dimension: 'region' }] })], { link: link('acme', 'widgets', 'north'), scopes });
+    mount([plugin('acme', [], { scopes: [{ ...zones, dimension: 'band' }] })], { link: link('acme', 'widgets', 'north'), scopes });
 
     expect(noControl()).toBeNull();
     expect(lane().getByText('plugin says all')).toBeInTheDocument();
