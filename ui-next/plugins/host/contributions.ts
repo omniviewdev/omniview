@@ -303,8 +303,8 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         names.give(route.plugin, connection, listed);
       }
 
-      // `null`: the page's lane says it has no name for the connection (a face marked as it, with no text), and a name learned before is not put in its place.
-      const name = connection === undefined ? undefined : (listed ?? (lane === null ? undefined : names.get(route.plugin, connection, lane)));
+      // `null`: the page's lane says it has no name for the connection (a face marked as it, with no text): a name learned before is not put in its place, and the host's name is not taken back.
+      const name = connection === undefined ? undefined : (names.named(route.plugin, connection) ?? (lane === null ? undefined : names.get(route.plugin, connection, lane)));
       const scope = connection === undefined ? undefined : { id: connection, label: name ?? '' };
       const facets = name === undefined ? [] : [name];
       if (entry.phase !== 'ready') {
@@ -339,7 +339,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         title,
         icon: frame?.tab.icon ?? glyphOf(contribution.sidebar.nodes, page) ?? 'box',
         pluginName: contribution.plugin.name,
-        path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name),
+        path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined),
         scope,
         facets,
       };

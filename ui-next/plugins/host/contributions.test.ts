@@ -180,8 +180,8 @@ describe('describe', () => {
 
     expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Pods', 'north'] });
 
-    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'Pods'], scope: lane });
-    expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'Pods']);
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'north'], scope: lane });
+    expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'north']);
   });
 
   it('puts the name where a path a page published has the key as a crumb, and leaves the crumb out when no name is known', () => {

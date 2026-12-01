@@ -231,12 +231,13 @@ export class ConnectionNames {
 
 /**
  * The NAME a page says its connection by when the host's list does not say it (the host's `useConnectionName` asks the list first): the one the host last gave the connection, else the one the page's lane says (`laneNameOf`), else the one learned before. A lane that says it has no name
- * (`null`) leaves the page with none. `undefined`: no name is known, and the page says no connection.
+ * (`null`) leaves the page with none of its own, never without the host's. `undefined`: no name is known, and the page says no connection.
  */
 export function connectionNameOf(lane: unknown, names: ConnectionNames, plugin: string, connection: string | undefined): string | undefined {
+  const named = connection === undefined ? undefined : names.named(plugin, connection);
   const said = laneNameOf(lane);
-  if (said === null) {
-    return undefined;
+  if (named !== undefined || said === null) {
+    return named;
   }
 
   return connection === undefined ? said : names.get(plugin, connection, said);
@@ -258,8 +259,8 @@ export function said(labels: readonly string[], key: string | undefined, name: s
 }
 
 /**
- * The labels of a path with the connection said by its name. The host puts the connection right after the plugin (`describe`, `describeDetail`): the second crumb, when it is the key and is not the page itself, becomes the
- * name, or is left out when none is known. No other crumb is read, because a list or a page may be called like the key. With no key, the labels as they are.
+ * The labels of a path with the connection said by its name. The host puts the connection right after the plugin (`describe`, `describeDetail`): the second crumb, when it is the key, or the name the page itself says the connection by (`own`: its lane's, in the frame the path was published
+ * in) and is not the page itself, becomes the name, or is left out when none is known. No other crumb is read, because a list or a page may be called like the key or like that name. With no key, the labels as they are.
  */
 export function pathSaid(labels: readonly string[], key: string | undefined, name: string | undefined): string[] {
   if (key === undefined || labels.length < 3 || labels[1] !== key) {
@@ -282,11 +283,11 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
   }
 
   if (!isScopeKey(scope.label, key)) {
-    if (scope.label === '') {
+    const held = names.named(route.plugin, key) ?? (scope.label === '' ? undefined : scope.label);
+    if (held === undefined) {
       return face;
     }
 
-    const held = names.listed(route.plugin, key) ?? scope.label;
     names.give(route.plugin, key, held);
     return held === scope.label ? face : renamed(face, scope, held);
   }
