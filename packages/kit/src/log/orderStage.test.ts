@@ -535,3 +535,25 @@ describe('whatever the sources write', () => {
     expect(out).toHaveLength([...read.values()].reduce((sum, texts) => sum + texts.length, 0));
   });
 });
+
+describe('what the stage keeps to its own rules (LOGS-MS review finding 7)', () => {
+  it('keeps the key of a source level or rising: a line it writes older than the one before takes that line\'s place, and does not go ahead of the lines of the others that come with it', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 300, 'a1'), 1, 0, false, false);
+    expect(release(stage, HOLD_MS)).toEqual(['a1']);
+    stage.ingest(line(1, 100, 'a2, older than a1'), 1, 200, false, false);
+    stage.ingest(line(2, 200, 'b1'), 2, 200, false, false);
+    expect(release(stage, 200 + HOLD_MS)).toEqual(['b1', 'a2, older than a1']);
+  });
+
+  it('is done with a flush when the lines it asked for have gone: a line read after it, with a key the flush covered, is held as any other', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 300), 1, 0, false, false);
+    stage.ingest(line(2, 400), 2, 0, false, false);
+    stage.flush();
+    expect(release(stage, 0)).toEqual(['1@300', '2@400']);
+    stage.ingest(line(2, 350, 'after the flush, with a key below its bound'), 2, 10, false, false);
+    expect(release(stage, 10)).toEqual([]);
+    expect(release(stage, 10 + HOLD_MS)).toEqual(['after the flush, with a key below its bound']);
+  });
+});

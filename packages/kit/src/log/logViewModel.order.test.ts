@@ -722,3 +722,67 @@ describe('the words the log engine says of a source (origin system)', () => {
     expect(shown(model)).toEqual(['a1', 'b restarted', 'b1', 'a2']);
   });
 });
+
+describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () => {
+  const connecting = (id: string): LogFeedSource => ({ id, state: 'connecting', replay: 'replaying' });
+  const caughtUp = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
+  const joining = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay }];
+  const flagged = (source: string, ms: number, text: string) => line(source, ms, text, { replay: true });
+
+  /** The log has begun: `a` and `b` have shown a line each. */
+  function begun() {
+    const world = setup({}, [{ id: 'a' }, { id: 'b' }]);
+    world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
+    world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    expect(shown(world.model)).toEqual(['a before', 'b before']);
+    return world;
+  }
+
+  it('shows the lines the sources that were there at the start flag as their replay as lines, in the order of their clocks and with no marker: they are not sources that joined', () => {
+    const { clock, feed, model } = setup({}, [connecting('a'), connecting('b')]);
+    feed.push([flagged('a', 300, 'a1'), flagged('b', 100, 'b1'), flagged('a', 400, 'a2'), flagged('b', 200, 'b2')]);
+    clock.advance(FRAME_MS);
+    feed.setSources([caughtUp('a'), caughtUp('b')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['b1', 'b2', 'a1', 'a2']);
+  });
+
+  it('does not start a first screen for a source that is listed as replaying after lines were shown: its lines go with the others\'', () => {
+    const { clock, feed, model } = setup({}, [{ id: 'a', state: 'streaming', replay: 'live' }]);
+    feed.push([line('a', 100, 'a1')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a1']);
+    feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
+    feed.push([line('a', 200, 'a2')]);
+    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    expect(model.getSnapshot().opening).toBeUndefined();
+    expect(shown(model)).toEqual(['a1', 'a2']);
+  });
+
+  it('hides the marker of a source that joined with the source, and shows it with it', () => {
+    const { clock, feed, model } = begun();
+    feed.setSources(joining('replaying'));
+    feed.push([flagged('c', 100, 'c replay 1'), flagged('c', 200, 'c replay 2')]);
+    clock.advance(FRAME_MS);
+    feed.setSources(joining('live'));
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a before', 'b before', '[c joined: its latest 2 lines follow]', 'c replay 1', 'c replay 2']);
+    model.setHiddenSources(new Set(['c']));
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a before', 'b before']);
+    model.setHiddenSources(new Set());
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toHaveLength(5);
+  });
+
+  it('shows the block of a source that joined when it says it will say nothing of its replay', () => {
+    const { clock, feed, model } = begun();
+    feed.setSources(joining('replaying'));
+    feed.push([flagged('c', 100, 'c replay 1')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['a before', 'b before']);
+    feed.setSources(joining('unknown'));
+    clock.advance(FRAME_MS);
+    expect(shown(model).slice(2)).toEqual(['[c joined: its latest 1 line follows]', 'c replay 1']);
+  });
+});

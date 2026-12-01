@@ -441,3 +441,26 @@ describe('the counters of each source', () => {
     expect(model.sourceCounts('b')).toEqual({ retained: 0, evicted: 0, dropped: 0, exact: true });
   });
 });
+
+describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () => {
+  it('says the sources hide every line only when the sources that show hold none: a level that hides the lines of a source that shows is the level\'s doing', () => {
+    const { clock, feed, model } = setup();
+    feed.push([line('a', 0, 'a0', 'debug'), line('b', 1, 'b1', 'debug')]);
+    clock.advance(300);
+    model.setMinRank(3);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    expect(model.getSnapshot().count).toBe(0);
+    expect(model.getSnapshot().sourcesHidden).toBe(false);
+  });
+
+  it('keeps the line the reader sees first when the scroll stops inside a row: the row they are in, and not the one after it', () => {
+    const { clock, model } = shownLog(200);
+    model.followOff();
+    model.onScroll(24 * 100 + 10);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    // The row they are in is the 101st line, `a100`: the 51st line of `a`, row 50. The row after it is `b101`, which is hidden, and the next that shows is row 51.
+    expect(model.getSnapshot().scroll).toMatchObject({ top: 24 * 50 });
+  });
+});
