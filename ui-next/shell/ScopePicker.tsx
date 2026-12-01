@@ -93,6 +93,12 @@ function changeText(before: readonly ShellPickerOption[], after: readonly ShellP
   return said;
 }
 
+/**
+ * What the live line says. `counts` is true while it says how many options there are, or how many a query left of them: that is said again when the options change. What changed (a choice, a state, a reason) is said once and stays until
+ * something else is said, so a count never takes its place.
+ */
+type Told = { readonly text: string; readonly counts: boolean };
+
 /** A label as the filter cut it: the matched runs in weight 600 and the rest plain. The runs never move, so the place of a run in the text is its key. */
 function Label({ text, ranges }: { readonly text: string; readonly ranges: readonly Range[] }) {
   return (
@@ -136,19 +142,25 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   /** The row the list opens on, and comes back to when the field is empty again: the current option of one choice; of several, the first row (every value). */
   const resting = many === undefined ? picker.current : undefined;
   const [activeId, setActiveId] = useState<string | undefined>(resting);
-  // What the picker says about itself, once, when it opens: its note, then how many options there are.
-  const [said, setSaid] = useState(() => {
+  // What the picker says about itself when it opens: its note, then how many options there are.
+  const [said, setSaid] = useState<Told>(() => {
     const count = countText(picker.title, picker.options.length, picker.options.length, '');
-    return picker.note === undefined || picker.note === '' ? count : `${picker.note} ${count}`;
+    return { text: picker.note === undefined || picker.note === '' ? count : `${picker.note} ${count}`, counts: true };
   });
   const [seen, setSeen] = useState(picker.options);
 
-  // The options the host hands over change while the popup is open: it marks one busy, then gives it a reason. What changed is said once, when it changed.
+  // The options the host hands over change while the popup is open. It marks one busy, then gives it a reason: what changed is said once, when it changed. It also reads the values after the popup opened, so the count said at the open is of a list
+  // that is drawn a moment later: where the line says a count, a change in how many there are, or in how many the query leaves, says it again. A change that is no change in that text (the host answers with the same options) says nothing.
   if (seen !== picker.options) {
     setSeen(picker.options);
     const told = changeText(seen, picker.options);
     if (told !== undefined) {
-      setSaid(told);
+      setSaid({ text: told, counts: false });
+    } else if (said.counts) {
+      const now = typedText(picker, query);
+      if (now !== typedText({ ...picker, options: seen }, query)) {
+        setSaid({ text: now, counts: true });
+      }
     }
   }
 
@@ -254,16 +266,16 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   const toggle = (row: Row | undefined, choice: ShellPickerMany): void => {
     if (row?.kind === 'all') {
       choice.onChange([]);
-      setSaid(choice.all);
+      setSaid({ text: choice.all, counts: false });
     } else if (row?.kind === 'use') {
       choice.onChange([...choice.chosen, row.value]);
-      setSaid(`${row.value} chosen`);
+      setSaid({ text: `${row.value} chosen`, counts: false });
       setQuery('');
       setActiveId(undefined);
     } else if (row !== undefined && row.option.busy !== true) {
       const next = toggled(choice.chosen, row.option.id);
       choice.onChange(next);
-      setSaid(`${row.option.label} ${next.includes(row.option.id) ? 'chosen' : 'removed'}${next.length === 0 ? `. ${choice.all}` : ''}`);
+      setSaid({ text: `${row.option.label} ${next.includes(row.option.id) ? 'chosen' : 'removed'}${next.length === 0 ? `. ${choice.all}` : ''}`, counts: false });
     }
   };
 
@@ -424,7 +436,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
             setQuery(typed);
             // Narrowed, the first match is active; with nothing typed any more the list is whole again and the row it opened on is the active one.
             setActiveId(typed.trim() === '' ? resting : undefined);
-            setSaid(typedText(picker, typed));
+            setSaid({ text: typedText(picker, typed), counts: true });
           }}
           onKeyDown={onKeyDown}
         />
@@ -522,7 +534,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
         </div>
       </div>
       <div className={styles.hidden} role="status" aria-live="polite" aria-atomic="true" data-shell-part="pickerLive">
-        {said}
+        {said.text}
       </div>
     </div>
   );
