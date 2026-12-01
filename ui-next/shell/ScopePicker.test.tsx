@@ -912,3 +912,72 @@ describe('several choices', () => {
     expect(document.querySelector('[data-shell-part="pickerHint"]')).toBeNull();
   });
 });
+
+describe('several choices: what is read, and what keeps it open', () => {
+  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
+  const manyOf = (over: Partial<ShellScopePicker> = {}, accept = false): ShellScopePicker => make({ ...ZONES, current: undefined, many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
+  const lane = (): HTMLElement => screen.getByRole('group', { name: 'Acme scope' });
+
+  /** jsdom has no layout: the lane's scrollable extent is what the test says it is. */
+  const extent = (element: HTMLElement, scrollWidth: number): void => {
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: scrollWidth });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: 100 });
+  };
+
+  it('says the row that takes a typed value, never "No matches", when nothing matches and the value is offered', async () => {
+    const { user } = await open(manyOf({}, true));
+
+    await user.keyboard('zzz');
+
+    expect(options().map((option) => option.textContent)).toEqual(['Use "zzz"']);
+    expect(said()).toBe('Use "zzz"');
+  });
+
+  it('says No matches when nothing matches and no value is offered', async () => {
+    const { user } = await open(manyOf());
+
+    await user.keyboard('zzz');
+
+    expect(said()).toBe('No matches for "zzz"');
+  });
+
+  it('is described by its note: the field names the line, which a live region filled at mount is not read as', async () => {
+    await open(manyOf({ note: 'Only some zones loaded.' }));
+    const hint = screen.getByText('Only some zones loaded.');
+
+    expect(hint.id).not.toBe('');
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveAttribute('aria-describedby', hint.id);
+  });
+
+  it('has no description when the host has no note', async () => {
+    await open(manyOf());
+
+    expect(screen.getByRole('combobox', { name: 'Zones' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('stays open when the scope group scrolls only because its content got narrower (the browser clamped its offset)', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400);
+    await userEvent.setup().click(face());
+
+    // A choice made the face's text shorter, so the group's extent shrank and the browser moved its offset back.
+    extent(lane(), 250);
+    fireEvent.scroll(lane());
+
+    expect(popup()).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveFocus();
+  });
+
+  it('closes on a scroll the person made, the extent of the group being the same, after such a clamp too', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400);
+    await userEvent.setup().click(face());
+    extent(lane(), 250);
+    fireEvent.scroll(lane());
+    expect(popup()).not.toBeNull();
+
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
+  });
+});

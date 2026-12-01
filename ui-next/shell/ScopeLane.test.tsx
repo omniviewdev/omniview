@@ -93,15 +93,15 @@ describe('a face with a picker', () => {
 });
 
 describe('a face with a cue', () => {
-  const dimension: ShellLaneFace = { label: 'Zones', icon: 'folder-tree', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes' };
+  const dimension: ShellLaneFace = { label: 'Zones', icon: 'folder-tree', text: 'All zones', dimension: 'zone', cue: 'Does not filter Items' };
 
   it('draws the cue as one muted line after the face, and has assistive technology read it after the face', () => {
     render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
-    const cue = screen.getByText('Does not filter Nodes');
+    const cue = screen.getByText('Does not filter Items');
     const button = screen.getByRole('button', { name: 'Zones: All zones' });
 
     expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
-    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Nodes');
+    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Items');
     expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button).not.toContainElement(cue);
   });
@@ -112,7 +112,21 @@ describe('a face with a cue', () => {
 
     expect(within(lane).queryAllByRole('button')).toHaveLength(0);
     expect(lane).toHaveTextContent('Zones: All zones');
-    expect(screen.getByText('Does not filter Nodes')).toBeInTheDocument();
+    expect(screen.getByText('Does not filter Items')).toBeInTheDocument();
+  });
+
+  it('is read with the face when it takes the focus: the button is described by the cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Items');
+
+    expect(cue.id).not.toBe('');
+    expect(screen.getByRole('button', { name: 'Zones: All zones' })).toHaveAccessibleDescription('Does not filter Items');
+  });
+
+  it('has no description on a button whose face has no cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[control]} />);
+
+    expect(screen.getByRole('button', { name: 'Connection: north' })).not.toHaveAttribute('aria-describedby');
   });
 
   it('draws no cue line for a face without one', () => {
