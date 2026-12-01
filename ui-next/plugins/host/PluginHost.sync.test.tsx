@@ -1,5 +1,5 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { unusedVerbs } from './homeTesting';
@@ -65,14 +65,7 @@ function mount(first: readonly PluginEntry[]) {
   };
 }
 
-beforeEach(() => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+afterEach(cleanup);
 
 describe('the connections a window follows', () => {
   it('follow a plugin whose page is still loading: what the host tells of it is read', async () => {
