@@ -499,7 +499,9 @@ function checkScopes(scopes: unknown, problems: Problems): void {
   }
 
   const named = new Set<string>();
-  (scopes as readonly unknown[]).slice(0, MAX_SCOPES).forEach((dimension, index) => {
+  // Read by place: `forEach` skips a hole, so a list with an entry missing would be admitted with that entry unread (a plugin's bundle is data a module wrote: it can have holes). Only the first `MAX_SCOPES` places are looked at, so a list of a billion holes is not walked.
+  const list: readonly unknown[] = scopes;
+  Array.from({ length: Math.min(list.length, MAX_SCOPES) }, (_, place) => list[place]).forEach((dimension, index) => {
     const at = `scopes[${String(index)}]`;
     if (!isRecord(dimension)) {
       problems.push(`${at} is not an object`);
