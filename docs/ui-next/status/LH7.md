@@ -2,7 +2,7 @@
 
 Goal: with the quick view's lane open, a page's data table looked broken (LK15's Connections: Status cut behind the pinned first column, the Actions column out of sight, nothing saying the table scrolls). Host and kit only, generic.
 
-- Worktree: `~/Repos/omniviewdev/worktrees/lh7-inspector-room`, branch `fix/lh7-inspector-room`, cut from `origin/main` `8280a0d67`, which was still the tip when the branch was pushed (no rebase).
+- Worktree: `~/Repos/omniviewdev/worktrees/lh7-inspector-room`, branch `fix/lh7-inspector-room`, cut from `origin/main` `8280a0d67` and rebased onto `65fb46801` (#886, backend credential code: no file in common with this change) before the final gates.
 - Evidence: `~/Notes/omniview/landing-shots/2026-12-01_LK15_quick-view-for-a-cluster-that-cannot-connect-…-chromium.png`.
 
 ## The cause (reproduced on the real host, Chromium and WebKit, 1440 x 900, 1280 x 800, 1100 x 800)
@@ -29,7 +29,7 @@ Measured in the mock (`k8s-connections.js` `preview`, Chromium): its inspector d
 
 ## Verification
 
-- Red first (`c8df5328a5`): planner, table and host tests failed for the right reason, then the product.
+- Red first (`41dee5a0f`): planner, table and host tests failed for the right reason, then the product.
 - Real host, both engines, lane open (identical numbers in Chromium and WebKit; the scratch five-column page, not committed): the Actions column is pinned with its right edge equal to the region's (1058 / 898 / 718 at 1440 / 1280 / 1100), 1440 and 1280 keep the identity pinned too, 1100 drops the start pin and keeps the commands; with the lane closed the table is as before (no pin, no overflow). Dark and light themes looked at.
 - Permanent reproduction: the kit example `DataTable/CommandsInReach`: four columns (the identity pinned at the start, State 160, Group 160 with a button, Actions 96 with no header word, pinned at the end), in a figure of two parts-page cells, so a region of 430 to 460 px holds a table of 598. The probe section `commands` runs it at 1440, 1280 and 1024 wide in both engines: both pins present, the table overflows, the commands whole inside the region, the edge line, the scroll padding equal to what the pins cover (182 px and 96 px), and a Group-column button, blurred, scrolled back to the start and focused again at each width, left clear of both pins. `ONLY=commands` runs the section alone (12 s).
 
@@ -49,7 +49,7 @@ Measured in the mock (`k8s-connections.js` `preview`, Chromium): its inspector d
 
 Applied with the edit tool, two at a time when their tests do not overlap, and restored each time; the three probe mutants were stacked and peeled off one by one, so each failure above is the first assertion that mutant reaches. The unit mutants ran before two last proof trims (the width reset moved into the file's `afterEach`, the host page's button shortened), which change nothing a test asserts.
 
-| Gate (once, after the last edit of the code) | Result |
+| Gate (once, after the last edit of the code and the rebase onto `65fb46801`) | Result |
 |---|---|
 | kit `verify` (generate:check, tsc, stylelint, tests, build, API report) | exit 0: 131 files, 3,219 tests; dist check passed; no report change |
 | `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json` | exit 0, exit 0 |
@@ -58,7 +58,7 @@ Applied with the edit tool, two at a time when their tests do not overlap, and r
 | `node scripts/ci/seam-shards.mjs check` | ok: 34 phases, 358 controls, 31 units |
 | kit probe, both engines, 1440 x 900, `FONT_DELAY_MS=40` | exit 0, no failure (parity, themes, lane, applied and `commands`) |
 | `OMNIVIEW_UI=next task build:server` | exit 0 |
-| seam phases `connections` and `extensions`, once per engine | Chromium 29.3 s and 18.8 s, WebKit 29.7 s and 18.8 s, exit 0 |
+| seam phases `connections` and `extensions`, once per engine | Chromium 29.3 s and 24.8 s, WebKit 31.9 s and 20.2 s, exit 0 |
 | shell probe `ONLY=inspector`, both engines, 1440 x 900 and 1280 x 800 | exit 0, no failures |
 
 ## The WebKit `extensions` failure (step 6b, the "alpha" link not visible)
@@ -90,5 +90,5 @@ Scratch only, `/tmp/lh7/`: `host.mjs` (the real host with the landing variant, p
 
 ## Log
 
-- 2026-12-01: worktree, reproduction on the real host (numbers above), the mock measured; red tests (`c8df5328a5`); planner, table, stylesheet, scroll padding, `hasRoom`; example and probe section; gates; the seam `extensions` WebKit run failed twice and passed on the third.
-- 2026-12-02: the focus handler (WebKit), the example widened to two cells so both pins show, the probe asserts pins, edge line, padding and focus in both engines; nine mutants, all killed; proof trimmed to about 1.5 times the product; the `extensions` failure rerun 25 times without a repeat; final gates; pushed.
+- 2026-12-01: worktree, reproduction on the real host (numbers above), the mock measured; red tests (`41dee5a0f`); planner, table, stylesheet, scroll padding, `hasRoom`; example and probe section; gates; the seam `extensions` WebKit run failed twice and passed on the third.
+- 2026-12-02: the focus handler (WebKit), the example widened to two cells so both pins show, the probe asserts pins, edge line, padding and focus in both engines; nine mutants, all killed; proof trimmed to about 1.5 times the product; the `extensions` failure rerun 25 times without a repeat; rebased onto `65fb46801`; final gates; pushed.
