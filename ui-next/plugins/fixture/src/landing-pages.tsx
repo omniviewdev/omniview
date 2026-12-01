@@ -107,10 +107,12 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       return;
     }
 
-    void rename(renaming.key, renaming.draft).then((result) => {
+    const sent = renaming;
+    void rename(sent.key, sent.draft).then((result) => {
       setAnswer(answerOf('rename', result));
       if (result.ok) {
-        setRenaming(undefined);
+        // What was typed since is the person's: only the draft that was sent is closed.
+        setRenaming((current) => (current === sent ? undefined : current));
       }
     });
   };
