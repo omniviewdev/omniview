@@ -28,7 +28,7 @@ const NAMES = ['worker-1 · app', 'worker-1 · proxy', 'worker-2 · app'];
 
 /** The width of a text: seven pixels a character, which is what the canvas of these tests says. */
 const textWidth = (text: string) => text.length * 7;
-const widthOfNames = (names: readonly string[], marked: readonly boolean[] = []) => names.map((name, index) => chipWidth(textWidth(name), marked[index] === true));
+const widthOfNames = (names: readonly string[], marked: readonly boolean[] = []) => names.map((name, index) => chipWidth(textWidth(name), marked[index] ?? false));
 const total = (names: readonly string[], marked: readonly boolean[] = []) => rowWidth(widthOfNames(names, marked));
 
 let boxWidth = 0;
@@ -138,6 +138,16 @@ function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/
 const group = () => screen.getByRole('group', { name: 'Sources' });
 const chips = () => within(group()).getAllByRole('button');
 const chip = (name: string) => within(group()).getByRole('button', { name });
+/** The chip at a place, which the test says is there. */
+const chipAt = (index: number): HTMLElement => {
+  const found = chips().at(index);
+  if (found === undefined) {
+    throw new Error(`No chip at ${String(index)}`);
+  }
+
+  return found;
+};
+
 const summary = () => screen.getByRole('button', { name: '3 of 40 sources' });
 const box = () => document.querySelector<HTMLElement>('[data-ov-part="source-chips"]');
 
@@ -177,11 +187,11 @@ describe('SourceChips: the chips', () => {
     act(() => {
       chips()[0]?.focus();
     });
-    fireEvent.keyDown(chips()[0] as HTMLElement, { key: 'ArrowRight' });
+    fireEvent.keyDown(chipAt(0), { key: 'ArrowRight' });
     expect(document.activeElement).toBe(chips()[1]);
-    fireEvent.keyDown(chips()[1] as HTMLElement, { key: 'End' });
+    fireEvent.keyDown(chipAt(1), { key: 'End' });
     expect(document.activeElement).toBe(chips()[2]);
-    fireEvent.keyDown(chips()[2] as HTMLElement, { key: 'Home' });
+    fireEvent.keyDown(chipAt(2), { key: 'Home' });
     expect(document.activeElement).toBe(chips()[0]);
     expect(chips().filter((button) => button.getAttribute('tabindex') === '0')).toHaveLength(1);
   });
@@ -200,8 +210,8 @@ describe('SourceChips: the state of a source', () => {
 
   it.each(cases)('says %s with a glyph on the chip and, in words, in its tooltip and its description: it is never colour alone', (state, word, message, glyph) => {
     boxWidth = 10_000;
-    render(<Harness sources={[source('worker-1', 'app', { state, message }), source('worker-2', 'app')]} />);
-    const marked = chips()[0] as HTMLElement;
+    render(<Harness sources={[source('worker-1', 'app', { state, message }), source('worker-1', 'proxy'), source('worker-2', 'app')]} />);
+    const marked = chipAt(0);
     expect(marked.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(glyph);
     const said = message === undefined ? word : `${word}: ${message}`;
     expect(marked.getAttribute('data-ov-tip')).toBe(`worker-1/app\n${said}`);
@@ -215,10 +225,12 @@ describe('SourceChips: the state of a source', () => {
   it('draws no mark for a source that streams or is only available, and no description', () => {
     boxWidth = 10_000;
     render(<Harness sources={[source('worker-1', 'app'), source('worker-2', 'app', { state: 'available' })]} shown={['worker-1/app']} />);
+    // A source that is only in the catalog is not one the log has heard of: its words are its name.
+    expect(chips().map((button) => button.textContent)).toEqual(['worker-1/app', 'worker-2/app']);
     for (const button of chips()) {
       expect(button.querySelector('[data-ov-glyph]')).toBeNull();
       expect(button.getAttribute('aria-describedby')).toBeNull();
-      expect(button.getAttribute('data-ov-tip')).toBe(button.textContent === 'worker-1 · app' ? 'worker-1/app' : 'worker-2/app');
+      expect(button.getAttribute('data-ov-tip')).toBe(button.textContent);
     }
   });
 });
@@ -441,11 +453,11 @@ describe('SourceChips: the menu of a chip', () => {
     boxWidth = 10_000;
     const retry = vi.fn();
     const opened = vi.fn();
-    const sources = [source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }), source('worker-2', 'app')];
+    const sources = [source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }), source('worker-1', 'proxy'), source('worker-2', 'app')];
     render(
       <Harness
         sources={sources}
-        shown={['worker-1/app', 'worker-2/app']}
+        shown={['worker-1/app', 'worker-1/proxy', 'worker-2/app']}
         menuItems={(entryOf) => [
           ...(entryOf.state === 'failed' ? [{ kind: 'action' as const, id: 'retry', label: 'Retry', onSelect: retry }] : []),
           { kind: 'action', id: 'open', label: `Open ${entryOf.id}`, onSelect: opened },

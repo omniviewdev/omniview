@@ -1,0 +1,148 @@
+/* The strip of sources, for the filter row of a log (the mock's `.plog__sources`, shell-panel.css 88 to 91, and its source chips, base.css 1365 to 1372 and 1655 to 1665): a box that never sizes from its content,
+   and in it either one chip for each source or one summary button. The box is a flex item that takes the room the row leaves (`flex: 1 1 0`), is allowed to be narrower than anything it holds (`min-width: 0`), and
+   cuts what does not fit, so the row's other controls never move for a chip; the strip decides what to show from the box's width. A chip is the mock's toggle chip: 28 px high, 12/16 type, a 1 px control edge, an
+   8 px swatch in the hue the source has in the log's Source column (a hollow swatch for a source that has none), and, for a source with a state worth a mark, a 16 px glyph after the text. The numbers the strip
+   measures with (fit.ts) are this file's: a 1 px edge and an 8 px inset on both sides, the swatch and the 4 px after it (30 px), the glyph and the 4 px before it (20 px), 240 px at most. */
+@layer ov.components {
+  .box {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* The paint of a chip is three private properties that its state sets and the rules below read, so a state never repeats a colour: the edge, the fill and the text. */
+  .chip {
+    --_border: var(--ov-border-control);
+    --_bg: transparent;
+    --_fg: var(--ov-fg-muted);
+    --_swatch: transparent;
+
+    display: inline-flex;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 240px;
+    min-height: var(--ov-control-height);
+    margin: 0;
+    padding: 0 var(--ov-spacing-8);
+    overflow: clip;
+    border: 1px solid var(--_border);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_bg);
+    color: var(--_fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  /* The swatch: the hue the source has in the log's Source column. It is never what says which source it is: the text is. A source that has no hue yet has a hollow one. */
+  .chip::before {
+    content: '';
+    flex: 0 0 8px;
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--_swatch);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_swatch);
+  }
+
+  .chip:not([data-ov-hue])::before {
+    border-color: var(--ov-fg-muted);
+    background-color: transparent;
+  }
+
+  .chip[data-ov-hue='blue'] {
+    --_swatch: var(--ov-link);
+  }
+
+  .chip[data-ov-hue='green'] {
+    --_swatch: var(--ov-success-fg);
+  }
+
+  .chip[data-ov-hue='amber'] {
+    --_swatch: var(--ov-warning-fg);
+  }
+
+  .chip[data-ov-hue='purple'] {
+    --_swatch: var(--ov-chart-purple);
+  }
+
+  .chip[data-ov-hue='cyan'] {
+    --_swatch: var(--ov-chart-teal);
+  }
+
+  .chip[data-ov-hue='red'] {
+    --_swatch: var(--ov-error-fg);
+  }
+
+  .chip[data-ov-hue='gray'] {
+    --_swatch: var(--ov-fg-muted);
+  }
+
+  /* On: the selection fill and the raised edge, in the plain text colour. */
+  .chip[aria-pressed='true'] {
+    --_border: var(--ov-border-raised);
+    --_bg: var(--ov-selection-inactive);
+    --_fg: var(--ov-fg);
+  }
+
+  /* A source that waits for a slot or is not ready is dimmed; one that is gone is struck through. The glyph and the words say the state: the paint only agrees. */
+  .chip[data-ov-state='waiting'],
+  .chip[data-ov-state='pending'] {
+    --_fg: var(--ov-fg-disabled);
+  }
+
+  .chip[data-ov-state='removed'] .text {
+    text-decoration: line-through;
+  }
+
+  /* The hover is layered over the fill as a gradient, so a fill stays under it. */
+  .chip:hover {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  /* The ring is inside the chip: the box cuts what is outside it. */
+  .chip:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mark {
+    display: inline-flex;
+    flex: 0 0 16px;
+  }
+
+  /* The probe has the text rules of a chip, so that the strip reads the font the chips are drawn in from the stylesheet and never assumes it. It takes no room. */
+  .probe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}

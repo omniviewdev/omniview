@@ -1,0 +1,280 @@
+import { Fragment, cloneElement, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { LogFeedDimension, LogFeedSource } from '../../log/types';
+import { Icon } from '../Icon';
+import { menuTrigger, useMenu, type MenuItem } from '../Menu';
+import type { PagedPicker, PagedPickerProps } from '../PagedPicker';
+import { RovingGroup } from '../RovingGroup';
+import { tip } from '../TooltipHost';
+import { chipWidth, nextMode, rowWidth, type Mode } from './fit';
+import { markOf } from './marks';
+import { canvasContext, measureText } from './measure';
+import { SourceTagsContext, tagsOf } from './tags';
+import styles from './SourceChips.module.css';
+
+/** How long after the last press the strip reports what the reader turned on and off, in ms. */
+const DEBOUNCE = 300;
+const NO_PRESSES: ReadonlyMap<string, boolean> = new Map();
+
+/** What the reader turned on and what the reader turned off, by the id of the source: the sources whose state is not what the caller said it was. */
+export type SourceChipsChange = {
+  readonly on: readonly string[];
+  readonly off: readonly string[];
+};
+
+export type SourceChipsProps = {
+  /** What the group of chips is called ("Sources"): its accessible name. */
+  readonly label: string;
+  /** The sources the strip shows, as the feed lists them: the name, the values of the dimensions, the state and the producer's last word about it (why it waits, why it failed). */
+  readonly sources: readonly LogFeedSource[];
+  /** The keys the sources vary by, in order, as the feed declares them. */
+  readonly dimensions?: readonly LogFeedDimension[] | undefined;
+  /** The ids of the sources that are on: their chips are pressed. The caller owns it. */
+  readonly shown: ReadonlySet<string>;
+  /**
+   * The reader turned sources on or off. A press is on the screen at once and is reported 300 ms after the last press, as the net change of the burst (a source pressed twice is as it was and is not reported); "Show
+   * only this" and "Show all" report at once, and take back the presses that were waiting. The caller answers by changing `shown`; until it does, the chips show what the reader asked.
+   */
+  readonly onShownChange: (change: SourceChipsChange) => void;
+  /**
+   * The picker that the summary button opens when the chips do not fit, and says what that is ("20 of 340 sources"): a `PagedPicker`, whose `trigger` is the summary's text. While it is open the strip does not
+   * go back to the chips.
+   */
+  readonly picker: ReactElement<PagedPickerProps, typeof PagedPicker>;
+  /** What a chip's menu has after "Show only this" and "Show all": the entries for this source (retry it, open what it is of). */
+  readonly menuItems?: ((source: LogFeedSource) => readonly MenuItem[]) | undefined;
+} & DataAttributes;
+
+/** What a source is called when the view has no words for it: its name, else its id. */
+const nameOf = (source: LogFeedSource): string => (source.label === undefined || source.label === '' ? source.id : source.label);
+
+/**
+ * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not.
+ *
+ * The box never sizes from its content (`flex: 1 1 0; min-width: 0; overflow: hidden`): the row's other controls never move for a chip. One ResizeObserver watches it; the width of each chip is its text, measured
+ * once from a canvas in the font the chips are drawn in, plus what the chip draws round it, and at most 240 px. The chips show while they fit and the summary when they do not, and come back only when they fit with 24 px to
+ * spare; the focus stays on the strip across the switch. The chips are one roving group (one Tab stop, the arrows, Home and End) of toggle buttons (`aria-pressed`); each has the hue and the words its source has in the
+ * Source column of the log (the view's own registry, so a chip and a row agree), a glyph for a state worth one with the words in its tooltip and its description (never colour alone), and a menu (a right press, or Shift+F10).
+ * Props are closed: no `className`, no `style`; `data-*` passes through.
+ */
+export function SourceChips({ label, sources, dimensions, shown, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  const viewTags = useContext(SourceTagsContext);
+  const tags = viewTags ?? tagsOf(sources, dimensions);
+  const [canvas] = useState(() => canvasContext(document));
+
+  const [mode, setMode] = useState<Mode>('chips');
+  /** The mode the focus was handed to: the strip had the focus when it changed to it, and the control that is drawn now takes it. */
+  const [handedTo, setHandedTo] = useState<Mode>();
+  /** What was read of the page: the box's width, and the font the chips are drawn in (the probe has the chips' text rules). Nothing is read in a render. */
+  const [look, setLook] = useState({ width: 0, font: '' });
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pending, setPending] = useState<ReadonlyMap<string, boolean>>(NO_PRESSES);
+  /** What the strip needs of the latest render when a timer or a menu asks: the sources shown, who to tell, and what the reader pressed since the last report. */
+  const latest = useRef({ shown, onShownChange, sources, pending: NO_PRESSES });
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const present = sources.length > 0;
+  const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? nameOf(source)), [sources, tags]);
+
+  // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it.
+  const total = look.width === 0 ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined)));
+
+  // The chips while they fit, the summary when they do not, and the chips back with 24 px to spare. A picker that is open stays: it is the summary's. The focus is told before the change, and handed on after it.
+  const next = pickerOpen ? mode : nextMode(mode, total, look.width);
+  if (next !== mode) {
+    setMode(next);
+    setHandedTo(document.activeElement?.closest(`[data-ov-chips="${id}"]`) == null ? undefined : next);
+  }
+
+  const read = useEffectEvent(() => {
+    const element = box.current;
+    const sample = probe.current;
+    const view = element?.ownerDocument.defaultView;
+    if (element === null || sample === null || view === null || view === undefined) {
+      return;
+    }
+
+    const face = view.getComputedStyle(sample);
+    const font = `${face.fontWeight} ${face.fontSize} ${face.fontFamily}`;
+    const width = element.clientWidth;
+    setLook((previous) => (previous.width === width && previous.font === font ? previous : { width, font }));
+  });
+
+  // What the page says is read when the strip is drawn and whenever the sources are what it draws; one observer watches the box, for a change of its width is the one thing that moves the line between the chips and the
+  // summary that no render tells.
+  useLayoutEffect(() => {
+    read();
+  }, [sources, tags]);
+
+  useEffect(() => {
+    const element = box.current;
+    if (!present || element === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      read();
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [present]);
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (handedTo !== mode || element === null) {
+      return;
+    }
+
+    const control =
+      mode === 'summary' ? element.querySelector<HTMLElement>('button[aria-haspopup="dialog"]') : (element.querySelector<HTMLElement>('[data-ov-roving] [tabindex="0"]') ?? element.querySelector<HTMLElement>('[data-ov-roving] button'));
+    control?.focus({ preventScroll: true });
+  }, [mode, handedTo]);
+
+  useLayoutEffect(() => {
+    latest.current.shown = shown;
+    latest.current.onShownChange = onShownChange;
+    latest.current.sources = sources;
+  });
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const settle = () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    latest.current.pending = NO_PRESSES;
+    setPending(NO_PRESSES);
+  };
+
+  const report = (change: SourceChipsChange) => {
+    if (change.on.length > 0 || change.off.length > 0) {
+      latest.current.onShownChange(change);
+    }
+  };
+
+  const flush = () => {
+    const { shown: base, pending: pressed } = latest.current;
+    const on: string[] = [];
+    const off: string[] = [];
+    for (const [id, want] of pressed) {
+      if (want && !base.has(id)) {
+        on.push(id);
+      } else if (!want && base.has(id)) {
+        off.push(id);
+      }
+    }
+
+    settle();
+    report({ on, off });
+  };
+
+  const press = (id: string) => {
+    const was = latest.current.pending.get(id) ?? latest.current.shown.has(id);
+    const next = new Map(latest.current.pending).set(id, !was);
+    latest.current.pending = next;
+    setPending(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, DEBOUNCE);
+  };
+
+  const showOnly = (id: string) => {
+    const { shown: base } = latest.current;
+    settle();
+    report({ on: base.has(id) ? [] : [id], off: [...base].filter((other) => other !== id) });
+  };
+
+  const showAll = () => {
+    const { shown: base, sources: listed } = latest.current;
+    settle();
+    report({ on: listed.filter((source) => source.state !== 'removed' && !base.has(source.id)).map((source) => source.id), off: [] });
+  };
+
+  const menu = useMenu((key) => {
+    const found = sources.find((source) => source.id === key);
+    if (found === undefined) {
+      return null;
+    }
+
+    const only = shown.size === 1 && shown.has(found.id);
+    const all = sources.every((source) => source.state === 'removed' || shown.has(source.id));
+    const own: readonly MenuItem[] = [
+      {
+        kind: 'action',
+        id: 'only',
+        label: 'Show only this',
+        disabled: only ? 'It is the only source shown' : undefined,
+        onSelect: () => {
+          showOnly(found.id);
+        },
+      },
+      { kind: 'action', id: 'all', label: 'Show all', disabled: all ? 'Every source is shown' : undefined, onSelect: showAll },
+    ];
+    const more = menuItems?.(found) ?? [];
+    return more.length === 0 ? own : [...own, { kind: 'separator', id: 'more' }, ...more];
+  });
+
+  if (!present) {
+    return null;
+  }
+
+  return (
+    <div {...dataAttributes(rest)} ref={box} className={styles.box} data-ov-part="source-chips" data-ov-chips={id} data-ov-mode={mode}>
+      {mode === 'chips' ? (
+        <RovingGroup label={label} kind="row" gap={4} align="center">
+          {sources.map((source, index) => {
+            const mark = markOf(source.state);
+            const said = mark === undefined ? undefined : source.message === undefined || source.message === '' ? mark.word : `${mark.word}: ${source.message}`;
+            const name = nameOf(source);
+            const describedBy = `${id}-${String(index)}`;
+            return (
+              <Fragment key={source.id}>
+                <button
+                  {...menuTrigger(menu, source.id, 'context')}
+                  {...dataAttributes(tip(said === undefined ? name : `${name}\n${said}`))}
+                  type="button"
+                  className={styles.chip}
+                  data-ov-hue={tags.get(source.id)?.hue}
+                  data-ov-state={source.state}
+                  aria-pressed={pending.get(source.id) ?? shown.has(source.id)}
+                  aria-describedby={said === undefined ? undefined : describedBy}
+                  onClick={() => {
+                    press(source.id);
+                  }}
+                >
+                  <span className={styles.text}>{texts[index]}</span>
+                  {mark === undefined ? null : (
+                    <span className={styles.mark} aria-hidden="true">
+                      <Icon name={mark.glyph} />
+                    </span>
+                  )}
+                </button>
+                {said === undefined ? null : (
+                  <span id={describedBy} hidden>
+                    {said}
+                  </span>
+                )}
+              </Fragment>
+            );
+          })}
+        </RovingGroup>
+      ) : (
+        cloneElement(picker, {
+          onOpenChange: (open: boolean) => {
+            setPickerOpen(open);
+            picker.props.onOpenChange?.(open);
+          },
+        })
+      )}
+      <span ref={probe} className={styles.probe} aria-hidden="true" />
+    </div>
+  );
+}
