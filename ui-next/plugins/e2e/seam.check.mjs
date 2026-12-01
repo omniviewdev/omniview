@@ -16561,6 +16561,11 @@ async function checkRename(browser, engine, binary, work) {
   const statesOf = (says) => Object.fromEntries(Object.entries(says).map(([key, [, state]]) => [key, state]));
   const statesNamed = (north, south) => Object.fromEntries([[NORTH_KEY, north], [SOUTH_KEY, south]].toSorted(byKey));
   const until = async (what, read, wanted) => waitUntil(what, async () => JSON.stringify(await read()) === JSON.stringify(wanted), 30_000);
+  /** What a page draws once the host has answered, in the words of the assertion that reads it: it is waited for (5 s, and quietly when it does not come), so that a wrong product fails in the assertion a control is named for and not in a wait before it. */
+  const says = async (words, read, wanted) => {
+    await waitUntil(words, async () => JSON.stringify(await read()) === JSON.stringify(wanted), 5_000).catch(() => undefined);
+    assert.deepEqual(await read(), wanted, words);
+  };
   /** The text of an element of the page put to another, through the text node the page owns (a text put in its place would leave the page's own node out of the document, and the page would go on drawing into a node nobody sees), and its undo, which gives back the text the control FOUND. */
   const retexting = (locator, to) => {
     let element;
@@ -16635,8 +16640,8 @@ async function checkRename(browser, engine, binary, work) {
     await waitUntil('the page to ask the host to rename the connection', async () => calls.length === asked + 1, 15_000);
     return calls[asked];
   };
-  /** What a refused name must leave as it was: the page's list, the tabs, and what the host says. */
-  const look = async (target) => ({ cards: await cardsOf(target), tabs: await tabsSay(target), host: await hostSays() });
+  /** What a refused name must leave as it was: the page's list, its tabs, what the host says, and the second window's Home and tabs. */
+  const look = async () => ({ cards: await cardsOf(page), tabs: await tabsSay(page), host: await hostSays(), second: { home: await homeOf(second), tabs: await tabsSay(second) } });
 
   try {
     // The allowance for the refused names is narrow (RUNTIME_ALLOW): the answer to the calls that this scenario records as refused on purpose, a 422 of the host's validation, and nothing else. What it covers and what it does not is asked of the entry itself, with failures made for the purpose, before anything runs.
@@ -16698,6 +16703,9 @@ async function checkRename(browser, engine, binary, work) {
     await open(second, host.base);
     await tabNamed(second, 'Home').click();
     await until('the second window to list the connections on Home', async () => homeOf(second), [[SOURCE, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    await second.evaluate(() => {
+      window.__renameSameDocument = true;
+    });
     // The third window: opened with its plugin's bundle held, so that the plugin is loading in it and stays so, and left on Home. It has read the host's connections once the bundle is asked for; it is told of the rename while the plugin is still loading.
     third = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     watching(third, 'the third window of scenario y, whose plugin is still loading when north is renamed');
@@ -16716,6 +16724,9 @@ async function checkRename(browser, engine, binary, work) {
     await waitUntil("the third window to ask for its plugin's bundle, which is held", async () => withheld.length > 0, 30_000);
     await waitUntil("the third window to read the host's connections", async () => reads > 0, 30_000);
     await tabNamed(third, 'Home').click();
+    await third.evaluate(() => {
+      window.__renameSameDocument = true;
+    });
 
     // 3. THE RENAME, from the landing's card: the field has the name the connection has, and the host keeps what is typed.
     await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
@@ -16725,29 +16736,44 @@ async function checkRename(browser, engine, binary, work) {
     assert.equal(renamed.name, PERSON, `${engine}: the page asks the host to rename north to what was typed, as it was typed`);
     await field(page).waitFor({ state: 'detached', timeout: 30_000 });
     assert.deepEqual(await answerOf(page), ['rename: done.'], `${engine}: the page says that the host kept the name`);
-    await until('the page to say the name', async () => cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']]);
-    await until('every tab of the connection to say the name', async () => tabsSay(page), tabsSaying(PERSON));
+    // 3b. THE THIRD WINDOW, whose plugin is still loading: the host told it of the rename while the plugin loaded, so its tabs say the name before the plugin has loaded, and its Home says it once the plugin has.
+    await waitUntil('the third window to be told that north was renamed', async () => heard.some((list) => list.some((connection) => connection.id === NORTH_KEY && connection.name === PERSON)), 30_000);
+    assert.deepEqual(await homeOf(third), [], `${engine}: the plugin of the third window is still loading when it is told of the rename, so its Home draws none of the plugin's connections`);
+    const loadingTab = marking(strip(third).getByRole('tab', { name: /^Overview, / }), 'aria-label', `Overview, ${SOURCE}`);
+    await asserting(
+      'rename-loading',
+      loadingTab.perturb,
+      loadingTab.undo,
+      async () => says(`${engine}: a window whose plugin is still loading when the connection is renamed says the name the person gave it in its tabs, told by the host while the plugin loads`, async () => tabsSay(third), tabsSaying(PERSON)),
+    );
+    released = true;
+    for (const route of withheld.splice(0)) await route.continue();
+    await until('Home of the third window to say the name once its plugin has loaded', async () => homeOf(third), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    assert.equal(await third.evaluate(() => window.__renameSameDocument === true), true, `${engine}: the third window was never reloaded: it was told live, while its plugin loaded`);
+    await third.close();
+    third = undefined;
+
     const cardTitle = retexting(cardOf(page, NORTH_KEY).locator('[data-ov-part="title"]'), SOURCE);
     await asserting(
       'rename-list',
       cardTitle.perturb,
       cardTitle.undo,
-      async () => assert.deepEqual(await cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']], `${engine}: the page's own list names the renamed connection by the name the person gave it, and the other by its own`),
+      async () => says(`${engine}: the page's own list names the renamed connection by the name the person gave it, and the other by its own`, async () => cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']]),
     );
-    const openTab = marking(tabNamed(page, `Overview, ${PERSON}`), 'aria-label', `Overview, ${SOURCE}`);
+    const openTab = marking(strip(page).getByRole('tab', { name: /^Overview, / }), 'aria-label', `Overview, ${SOURCE}`);
     await asserting(
       'rename-tab-title',
       openTab.perturb,
       openTab.undo,
-      async () => assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: each tab of the connection, on screen and in the background, says the name the person gave it, and the tabs of no connection are as they were`),
+      async () => says(`${engine}: each tab of the connection, on screen and in the background, says the name the person gave it, and the tabs of no connection are as they were`, async () => tabsSay(page), tabsSaying(PERSON)),
     );
-    const said = await paletteFor(page, 'prod');
+    const said = await paletteFor(page, 'north');
     const connectionRow = marking(rowOf(page, NORTH_KEY), 'aria-label', `Connection: ${SOURCE}, Seam Connections · Connected`);
     await asserting(
       'rename-palette',
       connectionRow.perturb,
       connectionRow.undo,
-      async () => assert.equal(await rowOf(page, NORTH_KEY).getAttribute('aria-label'), `Connection: ${PERSON}, Seam Connections · Connected`, `${engine}: the palette's row of the connection says the name the person gave it, with the plugin and the state it is in`),
+      async () => says(`${engine}: the palette's row of the connection says the name the person gave it, with the plugin and the state it is in`, async () => rowOf(page, NORTH_KEY).getAttribute('aria-label'), `Connection: ${PERSON}, Seam Connections · Connected`),
     );
     assert.deepEqual(said, [`Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
     await closePalette(page);
@@ -16779,28 +16805,13 @@ async function checkRename(browser, engine, binary, work) {
     // The second window follows with no reload.
     await until('the second window to say the name on Home', async () => homeOf(second), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
     assert.deepEqual(await tabsSay(second), tabsSaying(PERSON), `${engine}: the second window says the name in its tabs with no reload`);
-
-    // 3b. THE THIRD WINDOW, whose plugin is still loading: the host told it of the rename while the plugin loaded, so its tabs say the name before the plugin has loaded, and its Home says it once the plugin has.
-    await waitUntil('the third window to be told that north was renamed', async () => heard.some((list) => list.some((connection) => connection.id === NORTH_KEY && connection.name === PERSON)), 30_000);
-    assert.deepEqual(await homeOf(third), [], `${engine}: the plugin of the third window is still loading when it is told of the rename, so its Home draws none of the plugin's connections`);
-    await until('the tabs of the third window to say the name while its plugin loads', async () => tabsSay(third), tabsSaying(PERSON));
-    const loadingTab = marking(tabNamed(third, `Overview, ${PERSON}`), 'aria-label', `Overview, ${SOURCE}`);
-    await asserting(
-      'rename-loading',
-      loadingTab.perturb,
-      loadingTab.undo,
-      async () => assert.deepEqual(await tabsSay(third), tabsSaying(PERSON), `${engine}: a window whose plugin is still loading when the connection is renamed says the name the person gave it in its tabs, told by the host while the plugin loads`),
-    );
-    released = true;
-    for (const route of withheld.splice(0)) await route.continue();
-    await until('Home of the third window to say the name once its plugin has loaded', async () => homeOf(third), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
-    await third.close();
-    third = undefined;
+    assert.equal(await second.evaluate(() => window.__renameSameDocument === true), true, `${engine}: the second window was never reloaded: it followed the rename live`);
 
     // 4. A name the host does not accept: the host's own sentence in the page, and nothing anywhere says anything else.
     await tabNamed(page, 'Landing').click();
-    const before = await look(page);
-    const refuse = async (text, sentence) => {
+    const before = await look();
+    const refuse = async (text) => {
+      const was = await answerOf(page);
       const refused = await pressRename(page, text);
       REFUSED_ON_PURPOSE.add(refused.callId);
       await waitUntil(`the host to answer the call that asked for ${JSON.stringify(text.slice(0, 12))}`, async () => answers.has(refused.callId), 15_000);
@@ -16813,22 +16824,24 @@ async function checkRename(browser, engine, binary, work) {
       }
 
       assert.deepEqual([status, cause?.type, cause?.code], [422, 'omniview:validation', 'INVALID_REQUEST'], `${engine}: the host refuses ${JSON.stringify(text.slice(0, 12))} with its validation (a 422 whose cause is of type omniview:validation and code INVALID_REQUEST), not with another answer (${answered})`);
-      await until(`the page to say the host's sentence for ${JSON.stringify(text.slice(0, 12))}`, async () => answerOf(page), [`rename: ${sentence}`]);
+      // The page has drawn what the host answered when its notice is another than it was; the sentence is what the assertions below read.
+      await waitUntil('the page to draw the answer of the host', async () => JSON.stringify(await answerOf(page)) !== JSON.stringify(was), 10_000).catch(() => undefined);
     };
-    await refuse(BIDI, BIDI_SENTENCE);
+    await refuse(BIDI);
     const notice = retexting(island(page).locator('[data-landing-part="answer"]'), 'rename: done.');
     await asserting(
       'rename-refusal',
       notice.perturb,
       notice.undo,
       async () => {
-        assert.deepEqual(await answerOf(page), [`rename: ${BIDI_SENTENCE}`], `${engine}: a name the host does not accept is answered with the host's own sentence, in one plain line`);
-        assert.deepEqual(await look(page), before, `${engine}: a name the host does not accept is answered with the host's own sentence, and nothing anywhere says anything else: the page's list, the tabs, the host's list`);
+        await says(`${engine}: a name the host does not accept is answered with the host's own sentence, in one plain line`, async () => answerOf(page), [`rename: ${BIDI_SENTENCE}`]);
+        assert.deepEqual(await look(), before, `${engine}: a name the host does not accept is answered with the host's own sentence, and nothing anywhere says anything else: the page's list, the tabs, the host's list, and the second window's Home and tabs`);
       },
     );
     assert.equal(await field(page).inputValue(), BIDI, `${engine}: the field keeps what was typed, so that the person can correct it`);
-    await refuse(LONG, LONG_SENTENCE);
-    assert.deepEqual(await look(page), before, `${engine}: a name of 121 characters changes nothing anywhere either`);
+    await refuse(LONG);
+    assert.deepEqual(await answerOf(page), [`rename: ${LONG_SENTENCE}`], `${engine}: a name of 121 characters is answered with the host's own sentence`);
+    assert.deepEqual(await look(), before, `${engine}: a name of 121 characters changes nothing anywhere either`);
     assert.deepEqual(calls.map(({ name }) => name), [PERSON, BIDI, LONG], `${engine}: the page asked the host three times and no more: for the name, and for the two it does not accept`);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await field(page).waitFor({ state: 'detached', timeout: 15_000 });
@@ -16899,7 +16912,8 @@ async function checkRename(browser, engine, binary, work) {
     );
     await tabNamed(page, 'Home').click();
     await until('Home to say the name after the restart', async () => homeOf(page), [[PERSON, MOVED], ['south', SOUTH_DESCRIPTION]]);
-    assert.deepEqual(await paletteFor(page, 'prod'), [`Connection: ${PERSON}, Seam Connections · Disconnected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: after the restart the palette's rows of the connection and of its two tabs say the name, and the connection is Disconnected`);
+    // The pages the palette offers or remembers come and go with the time the plugin takes to load (a window under load lists them for 'prod'): the rows this check is about are the connection's and its tabs'.
+    assert.deepEqual((await paletteFor(page, 'prod')).filter((row) => !row.startsWith('Page: ')), [`Connection: ${PERSON}, Seam Connections · Disconnected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: after the restart the palette's rows of the connection and of its two tabs say the name, and the connection is Disconnected`);
     await closePalette(page);
     await tabNamed(page, 'Landing').click();
     await until('the landing to say the name after the restart', async () => cardsOf(page), [[NORTH_KEY, PERSON], [SOUTH_KEY, 'south']]);
@@ -16907,15 +16921,14 @@ async function checkRename(browser, engine, binary, work) {
     // 8. An empty name gives the source's own name back, everywhere.
     await pressRename(page, '');
     await field(page).waitFor({ state: 'detached', timeout: 30_000 });
-    await until('every tab of the connection to say the name the source gave', async () => tabsSay(page), tabsSaying(SOURCE));
     const reset = retexting(cardOf(page, NORTH_KEY).locator('[data-ov-part="title"]'), PERSON);
     await asserting(
       'rename-reset',
       reset.perturb,
       reset.undo,
       async () => {
-        assert.deepEqual(await cardsOf(page), [[NORTH_KEY, SOURCE], [SOUTH_KEY, 'south']], `${engine}: an empty name gives the connection's own name back: the page's list says it`);
-        assert.deepEqual(await tabsSay(page), tabsSaying(SOURCE), `${engine}: an empty name gives the connection's own name back: each tab says it`);
+        await says(`${engine}: an empty name gives the connection's own name back: the page's list says it`, async () => cardsOf(page), [[NORTH_KEY, SOURCE], [SOUTH_KEY, 'south']]);
+        await says(`${engine}: an empty name gives the connection's own name back: each tab says it`, async () => tabsSay(page), tabsSaying(SOURCE));
         assert.deepEqual(await hostSays(), hostNames(SOURCE, 'DISCONNECTED', 'DISCONNECTED'), `${engine}: an empty name gives the connection's own name back: the host says it`);
       },
     );
@@ -16923,7 +16936,7 @@ async function checkRename(browser, engine, binary, work) {
     console.log(`${engine}: north was named "${PERSON}" while it was connected: the page's list, each tab of the connection (on screen, in the background and never drawn), the palette, the lane and its picker, the status bar, Home in two windows with no reload, the tabs of a third window whose plugin was still loading, the plugin's own pages and the host's list said it, and it stayed connected; two names the host does not accept were answered with its sentences and changed nothing; a reload, another description and other data of the source, and a stop and start of the host kept the name; an empty name gave the source's own back`);
     verdict(engine);
   } finally {
-    for (const opened of [page, second, third]) if (opened !== undefined && !opened.isClosed()) await opened.close();
+    await Promise.allSettled([page, second, third].filter((opened) => opened !== undefined && !opened.isClosed()).map((opened) => opened.close()));
     host.child.kill();
     await untilExited(new Promise((resolve) => {
       if (host.child.exitCode !== null) resolve();
