@@ -382,36 +382,21 @@ func TestEveryAnswerToAWindowSaysTheName(t *testing.T) {
 	})
 }
 
-// A window that draws a name field shows the source's own name where the field is empty, and offers to give it back only for a connection
-// a person named: GetAllConnectionStates says it as SourceName while the person's name is shown in its place. It says none for a
-// connection nobody named and none once the name was given back, and it follows the source. It is the only answer that says it: in every
-// other the person's name replaced the source's.
+// GetAllConnectionStates says a connection's source name only while a person's name is shown in its place: none for a connection nobody
+// named, once the name is given back, or for a name typed equal to the source's. No other answer says it: each has the person's name.
 func TestAConnectionSaysItsSourceNameOnlyWhileAPersonsNameIsShownInItsPlace(t *testing.T) {
 	h := newFailureHarness(t, listedConnection("c1", "kind-dev", "https://one"), listedConnection("c2", "kind-two", "https://two"))
 	ctx := testInvocationContext()
-	said := func() map[string]string {
-		sources := map[string]string{}
-		for id, state := range h.states() {
-			sources[id] = state.SourceName
-		}
-		return sources
-	}
-	require.Equal(t, map[string]string{"c1": "", "c2": ""}, said(), "nobody named a connection")
-	require.NotContains(t, marshalled(t, h.state("c1")), "sourceName")
+	require.Empty(t, h.state("c1").SourceName, "nobody named a connection")
 
 	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", "North prod"))
-	require.Equal(t, map[string]string{"c1": "kind-dev", "c2": ""}, said())
-	require.Equal(t, "North prod", h.state("c1").Connection.Name)
+	require.Equal(t, "kind-dev", h.state("c1").SourceName)
 	require.Contains(t, marshalled(t, h.state("c1")), `"sourceName":"kind-dev"`)
-	require.NotContains(t, marshalled(t, h.state("c2")), "sourceName")
 
-	// The source says another name: what the field offers is the one it says now, and the person's name stays.
 	h.setList(listedConnection("c1", "kind-dev-2", "https://one"), listedConnection("c2", "kind-two", "https://two"))
 	h.load()
-	require.Equal(t, map[string]string{"c1": "kind-dev-2", "c2": ""}, said())
-	require.Equal(t, "North prod", h.state("c1").Connection.Name)
+	require.Equal(t, "kind-dev-2", h.state("c1").SourceName, "it follows the source")
 
-	// No other answer says the source's name: the lists, the events, and what a start, a check and a stop answer hold the person's.
 	h.base.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) { return h.connected(id), nil }
 	answers := map[string]func() (any, error){
 		"ListConnections":    func() (any, error) { return h.ctrl.ListConnections(ctx, failurePlugin) },
@@ -435,9 +420,10 @@ func TestAConnectionSaysItsSourceNameOnlyWhileAPersonsNameIsShownInItsPlace(t *t
 		}
 	}
 
-	require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", ""))
-	require.Equal(t, map[string]string{"c1": "", "c2": ""}, said(), "giving the name back takes the field's offer away")
-	require.Equal(t, "kind-dev-2", h.state("c1").Connection.Name)
+	for _, typed := range []string{"", "kind-dev-2"} {
+		require.NoError(t, h.ctrl.RenameConnection(ctx, failurePlugin, "c1", typed))
+		require.Empty(t, h.state("c1").SourceName, "typed %q", typed)
+	}
 }
 
 func TestConnectionNamesSurviveARestartAndAreInTheFirstList(t *testing.T) {

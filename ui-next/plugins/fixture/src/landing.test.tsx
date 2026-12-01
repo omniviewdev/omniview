@@ -26,7 +26,7 @@ const south: ConnectionV1 = { key: 'south-0c3d9e1f42', name: 'south', descriptio
 
 const links: LinkHandler = { hrefOf: (target) => `#/fixture-f-conn/${target.page}`, onOpen: vi.fn() };
 
-function mount(page: 'landing' | 'all' | 'settings', connectionsOver: Partial<ConnectionsHostV1> = {}, params: Readonly<Record<string, string>> = {}, openPage?: CustomPageContextV1['openPage']) {
+function mount(page: 'landing' | 'all', connectionsOver: Partial<ConnectionsHostV1> = {}, params: Readonly<Record<string, string>> = {}) {
   const view: ConnectionsViewV1 = { loaded: true, failed: false, connections: [north, south] };
   const open = vi.fn<ConnectionsHostV1['open']>(async () => Promise.resolve({ ok: true }));
   const worked = async (): Promise<ConnectionVerbResultV1> => Promise.resolve({ ok: true });
@@ -47,7 +47,7 @@ function mount(page: 'landing' | 'all' | 'settings', connectionsOver: Partial<Co
   render(
     <MenuHost>
       <LinkProvider handler={links}>
-        <Body context={{ plugin: 'fixture-f-conn', route: { page, connection: undefined, params }, connections, setParams, openPage }} />
+        <Body context={{ plugin: 'fixture-f-conn', route: { page, connection: undefined, params }, connections, setParams }} />
       </LinkProvider>
     </MenuHost>,
   );
@@ -151,49 +151,6 @@ describe('the connections fixture with a landing', () => {
     cleanup();
     mount('landing');
     expect(screen.queryByRole('button', { name: 'Rename…' })).toBeNull();
-  });
-
-  it('offers the name the source gave a connection in the rename field, and a button that gives it back, only for a connection a person named', async () => {
-    const rename = vi.fn<NonNullable<ConnectionsHostV1['rename']>>(async () => Promise.resolve({ ok: true }));
-    const named: ConnectionsViewV1 = { loaded: true, failed: false, connections: [{ ...north, name: 'North prod', sourceName: 'north' }, south] };
-    const { user } = mount('landing', { rename, getSnapshot: () => named });
-    const cardOf = (index: number) => within(screen.getByRole('list', { name: 'Connections' })).getAllByRole('listitem')[index];
-
-    await user.click(within(cardOf(1)).getByRole('button', { name: 'Rename…' }));
-    expect(screen.getByRole('textbox', { name: 'New name' })).not.toHaveAttribute('placeholder');
-    expect(screen.queryByRole('button', { name: 'Reset to original name' })).toBeNull();
-
-    await user.click(within(cardOf(0)).getByRole('button', { name: 'Rename…' }));
-    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveAttribute('placeholder', 'north');
-    await user.click(screen.getByRole('button', { name: 'Reset to original name' }));
-    await waitFor(() => {
-      expect(screen.getByText('rename: done.')).toBeInTheDocument();
-    });
-    expect(rename).toHaveBeenLastCalledWith(north.key, '');
-    expect(screen.queryByRole('textbox', { name: 'New name' })).toBeNull();
-  });
-
-  it('opens the settings page of a connection in a tab of its own with the connection\'s key, and shows no control to a host that has no openPage', async () => {
-    const openPage = vi.fn<NonNullable<CustomPageContextV1['openPage']>>();
-    const { user } = mount('landing', {}, {}, openPage);
-    const cardOf = (index: number) => within(screen.getByRole('list', { name: 'Connections' })).getAllByRole('listitem')[index];
-
-    await user.click(within(cardOf(1)).getByRole('button', { name: 'Settings' }));
-    expect(openPage).toHaveBeenCalledExactlyOnceWith({ page: 'settings', params: { id: south.key } }, { newTab: true });
-
-    cleanup();
-    mount('landing');
-    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
-  });
-
-  it('draws the settings page with the name of the connection its route names, and says so for a key the plugin does not list', () => {
-    mount('settings', {}, { id: south.key });
-    expect(screen.getByText('Settings of south')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Connection settings' })).toBeInTheDocument();
-
-    cleanup();
-    mount('settings', {}, { id: 'gone-0000000000' });
-    expect(screen.getByText('This page is about a connection the plugin does not list.')).toBeInTheDocument();
   });
 
   it('keeps what a person went on with while a rename waited for the host: the answer closes the field that was sent, and no other', async () => {

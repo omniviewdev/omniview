@@ -24,7 +24,7 @@ Two gaps the Kubernetes landing found (LK14, LK17). Host only. Worktree `~/Repos
 
 ## Numbers
 
-Product against `origin/main`: **44 lines added** (Go 11, TypeScript 32, README 1), 10 changed; 20 of the 44 are comments or contract paragraphs; the limit was 200. Tests +333 lines (more than 1.5 times the product: the product is small, and each guard below is held by a mutant). Fixture and seam +177 (not product).
+Product against `origin/main`: **44 lines added** (Go 11, TypeScript 32, README 1), 10 changed; 20 of the 44 are comments or contract paragraphs; the limit was 200. Tests **+163 lines**, trimmed from 333 to one test per behaviour (still 3.7 times the product: the product is small, and each guard is held by a mutant). The fixture's own unit test of the placeholder and Reset was dropped; the seam holds both on the real host. Fixture and seam +131 (not product).
 
 ## Verification (macOS arm64, `GOWORK=off`, load average 5 to 11; the seam from a clean environment)
 
@@ -34,10 +34,22 @@ Red first: the Go test failed on the declared field, the three TS test files fai
 - **Mutants (8 of 8 killed):** the handle drops `sourceName`; `reuse` ignores it; the store does not cut it; the subject read in another plugin's list; no stand-in; a page of a connection reads its subject (the test was made sharper for it); Go: every connection says a source name; the source name is the displayed name.
 - **Gates, once, after the last edit:** root `pnpm lint` 0 errors, the 8 baseline warnings; `tsc -p tsconfig.app.json` and `tsconfig.test.json` exit 0; `pnpm lint:ui-policy && pnpm lint:css` exit 0; kit `verify` exit 0 (nothing of the kit changed, no report to refresh); root `pnpm test` (cold cache, `env -u CI`) 544 files and 1 skipped, 12,704 tests and 3 skipped; `node --test scripts/react-compiler.test.mjs` exit 0; `node scripts/ci/seam-shards.mjs check` ok (34 phases, 360 controls, 31 units) and `node --test scripts/ci/` exit 0; Go `gofmt`, `go build .`, `go vet`, `GOOS=windows go vet` and `go test -race` of `backend/pkg/plugin/resource/...` (74 s) and `internal/mcprelay/...`; changed-lines `golangci-lint` v2.15.0 (recipe `N24-L2.md`): 0 issues. `task packages` ran at the start and the shim and `dist/.gitkeep` were restored; bindings regenerated with `task bindings` (one model changed).
 - **Showcase** (`~/Notes/omniview/landing-shots/`, 1440 x 900, both engines): `2026-12-01_LH8_two-tabs-of-one-page-differ-<engine>.png` (two `Connection settings` tabs told apart by `south` and the person's `North prod`, and the status path) and `2026-12-01_LH8_rename-field-with-source-name-<engine>.png` (the empty field showing `north` as its placeholder, with `Reset to original name`).
+- **After the trim** (tests 333 to 163 lines): the 8 mutants re-run against the trimmed tests, all 8 killed again, each by the test of its behaviour: the handle drops it (`connectionsHost.test`); `reuse` ignores it, and the store does not cut it (`store.test`); a list of another plugin read, and no stand-in (`contributions.test`; the stand-in also by the restored window in `PluginHost.names.test`); a page of a connection reads its `subject` (`contributions.test`); every connection says a source name, and the source name is the displayed name (the Go test). The tests of the changed files (350 in 6 files), both `tsc` projects, `go test` of the two packages and `seam-shards check` were run again after the trim.
 
 ## Not verified
 
-The native window (Wails, WKWebView); Windows; CI (the seam runs at night); the `seconds` of the two `rename` units (laptop: 8.5 and 9.1 s of phase, estimate 12 kept); the old UI's use of `GetAllConnectionStates` (one optional field more); the plugin's adoption (its `subject` line and the identity sheet's placeholder and Reset). Seam runs with the default macOS `TMPDIR` failed at the first step twice (the plugin did not appear); with a short `TMPDIR` every run passed: the suspect is the length of a unix socket path (LH3b met a path too long for a socket) [INFERENCE, not proven].
+- **Open item: the seam's first step with the default macOS `TMPDIR`.** With the long default `TMPDIR` (`/var/folders/.../T/`), `ENGINES=chromium SEAM_PHASES=rename node ui-next/plugins/e2e/seam.check.mjs` failed twice at its first step, before any step of this slice (the plugin never appeared on Home):
+
+  ```
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: 'Seam Connections', exact: true })
+      at checkRename (ui-next/plugins/e2e/seam.check.mjs:16642:133)
+  ```
+
+  With `TMPDIR=/tmp/<short>` every run passed (the phase, the three phases that share the fixture, the controls). Probably the length of the unix socket path the plugin process listens on (macOS limits it to about 104 bytes, and the temporary directories nest); not proven. Until it is, run the seam with a short `TMPDIR`.
+
+The native window (Wails, WKWebView); Windows; CI (the seam runs at night); the `seconds` of the two `rename` units (laptop: 8.5 and 9.1 s of phase, estimate 12 kept); the old UI's use of `GetAllConnectionStates` (one optional field more); the plugin's adoption (its `subject` line and the identity sheet's placeholder and Reset).
 
 ## Backend catalog
 

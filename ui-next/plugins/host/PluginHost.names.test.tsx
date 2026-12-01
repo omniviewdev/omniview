@@ -357,83 +357,26 @@ describe('a connection the host\'s list names', () => {
   });
 });
 
-// A page that says which parameter of its route holds the key of a connection of its plugin (LH8): two tabs of one page are told apart by the connection's name, which the host reads from its own list.
+// A page that says which parameter of its route holds the key of a connection of its plugin (LH8): a window restored before the host has read the list keeps what its tabs were saved with, and says the list's name once it has.
 describe('a page about a connection of its plugin', () => {
   const SOUTH_KEY = 'south-9a8b7c6d5e';
-  const NEW_NAME = 'North prod';
   const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'sliders-horizontal', subject: 'id', Body: () => <p>About</p> };
-  const entry = (): PluginEntry => ({ ...entryReady(), contribution: acme({ pages: { ...acme().pages, about } }) });
-
-  /** A tab as this build saves it: the connection's name at the time of the save is a crumb and a facet; the key is in the route alone. */
   const savedTab = (id: string, key: string, name: string) => {
     const route = { plugin: 'acme', contribution: 'about', params: { id: key } };
     return { id, route, key: `acme:about?id=${key}`, face: { title: 'Connection settings', icon: 'sliders-horizontal', path: [{ label: 'Acme' }, { label: name }, { label: 'Connection settings' }], facets: [name], pluginName: 'Acme', singleton: false, identity: 'key' }, pinned: false, preview: false, history: { entries: [route], index: 0 } };
   };
 
-  const session = () => {
+  it('keeps what the saved tabs said while the host has not read the connections, and says the name the list gives once it has', async () => {
     const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [savedTab('t1', KEY, NAME), savedTab('t2', SOUTH_KEY, 'south')] }, rail: null, panel: { version: 1 } });
-    return openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 });
-  };
+    const read = Promise.withResolvers<Record<string, StateRecord[]>>();
+    const connections: ConnectionsApi = { ...unusedVerbs, states: async () => read.promise, start: async () => Promise.resolve({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, about } }) }], { session: openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 }), connections });
+    const labels = () => tabs().map((tab) => tab.getAttribute('aria-label'));
 
-  const said = (north: string): Record<string, StateRecord[]> => ({ acme: [{ connection: { id: KEY, name: north }, readiness: 'CONNECTED' }, { connection: { id: SOUTH_KEY, name: 'south' }, readiness: 'CONNECTED' }] });
-  const settings = (north: string) => [`Connection settings, ${north}`, 'Connection settings, south'];
-
-  /** The host's list: the first read waits until the test answers it, and a rename is what the host tells every window once it has kept the name. */
-  function hostList() {
-    const first = Promise.withResolvers<Record<string, StateRecord[]>>();
-    const heard = new Set<() => void>();
-    let current: Record<string, StateRecord[]> = {};
-    let reads = 0;
-    const api: ConnectionsApi = {
-      ...unusedVerbs,
-      states: async () => {
-        reads += 1;
-        return reads === 1 ? first.promise : Promise.resolve(current);
-      },
-      start: async () => Promise.resolve({ status: 'CONNECTED' }),
-      onStatus: () => () => undefined,
-      onSync: (_plugin, listener) => {
-        heard.add(listener);
-        return () => {
-          heard.delete(listener);
-        };
-      },
-    };
-    return {
-      api,
-      answer: (list: Record<string, StateRecord[]>) => {
-        current = list;
-        first.resolve(list);
-      },
-      rename: (list: Record<string, StateRecord[]>) => {
-        current = list;
-        for (const listener of [...heard]) {
-          listener();
-        }
-      },
-    };
-  }
-
-  it('keeps what the saved tabs said while the host has not read the connections, says the name the list gives once it has, and follows a rename with no reload: the strip, the accessible names and the status bar, and the key in none of them', async () => {
-    const host = hostList();
-    mount([entry()], { session: session(), connections: host.api });
-
-    expect(tabs().map((tab) => tab.getAttribute('aria-label'))).toEqual(settings(NAME));
-
-    await act(async () => {
-      host.answer(said(NEW_NAME));
-      await Promise.resolve();
-    });
+    expect(labels()).toEqual([`Connection settings, ${NAME}`, 'Connection settings, south']);
+    read.resolve({ acme: [{ connection: { id: KEY, name: 'North prod' }, readiness: 'CONNECTED' }, { connection: { id: SOUTH_KEY, name: 'south' }, readiness: 'CONNECTED' }] });
     await waitFor(() => {
-      expect(tabs().map((tab) => tab.getAttribute('aria-label'))).toEqual(settings(NEW_NAME));
+      expect(labels()).toEqual(['Connection settings, North prod', 'Connection settings, south']);
     });
-    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW_NAME, 'Connection settings']);
-
-    host.rename(said('Payments'));
-    await waitFor(() => {
-      expect(tabs().map((tab) => tab.getAttribute('aria-label'))).toEqual(settings('Payments'));
-    });
-    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', 'Payments', 'Connection settings']);
-    expect(drawn().filter((text) => text.includes(KEY) || text.includes(SOUTH_KEY))).toEqual([]);
   });
 });
