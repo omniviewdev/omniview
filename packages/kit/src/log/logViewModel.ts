@@ -284,6 +284,8 @@ export class LogViewModel {
   private added = 0;
   /** The reader changed which sources show: the next frame builds the view again. */
   private filterDirty = false;
+  /** A batch the feed gave with a drop in it, while the stage gives up what it held before the gap: the work counts against the budget of a frame, so what is left of it goes in the next frames, and the gap and the lines of the batch wait for it. */
+  private parked: LogFeedBatch | undefined;
   /** What the counts of each source said when they were last read, by slot, and the tell they were read at: a reader is given the same object until the strip's next tell. */
   private readonly countsKept: Array<LogSourceCounts | undefined> = [];
   private readonly countsKeptAt: number[] = [];
@@ -549,7 +551,7 @@ export class LogViewModel {
    */
   clear(): void {
     const held = this.stream.stats().held;
-    if (this.buffer.length === 0 && this.view.length === 0 && this.unread === 0 && this.buffer.evictedLines === 0 && held === 0 && this.stage.held === 0) {
+    if (this.buffer.length === 0 && this.view.length === 0 && this.unread === 0 && this.buffer.evictedLines === 0 && held === 0 && this.stage.held === 0 && this.parked === undefined) {
       return;
     }
 
@@ -559,6 +561,7 @@ export class LogViewModel {
 
     // What the stage holds was made before the clear too, and the first screen it waited for is the one the reader just cleared.
     this.stage.discard();
+    this.parked = undefined;
     this.openUp();
     this.disarmHold();
     this.buffer.clear();
@@ -858,24 +861,34 @@ export class LogViewModel {
         }
 
         this.stage.flush();
-        again = this.release(started, false);
+        again = this.release(started);
       }
     } else {
       let held = 1;
       for (;;) {
-        const batch = this.stream.read(READ_SLICE_LINES);
+        // A batch that was parked is taken up where it stopped: what it said of the drop was counted when it was read.
+        const fresh = this.parked === undefined;
+        const batch = this.parked ?? this.stream.read(READ_SLICE_LINES);
+        this.parked = undefined;
         held = batch.held;
         if (batch.dropped > 0) {
-          this.unread += batch.dropped;
-          this.countDropped(batch);
-          // What the stage holds was read before the gap: it goes first, so the marker stands where the lines were lost.
+          if (fresh) {
+            this.unread += batch.dropped;
+            this.countDropped(batch);
+          }
+
+          // What the stage holds was read before the gap: it goes first, so the marker stands where the lines were lost. It goes within the budget of the frame, and what is left waits with the batch.
           if (this.ordering) {
             if (this.openUp()) {
               changed = true;
             }
 
             this.stage.flush();
-            this.release(started, true);
+            if (this.release(started)) {
+              this.parked = batch;
+              again = true;
+              break;
+            }
           }
 
           this.shifted += this.append({ kind: 'gap', n: this.buffer.next, dropped: batch.dropped });
@@ -906,7 +919,7 @@ export class LogViewModel {
             changed = true;
           }
 
-          if (this.release(started, false)) {
+          if (this.release(started)) {
             again = true;
             break;
           }
@@ -936,7 +949,7 @@ export class LogViewModel {
           }
 
           this.stage.flush();
-          again = this.release(started, false);
+          again = this.release(started);
         }
       }
     }
@@ -1036,15 +1049,15 @@ export class LogViewModel {
 
   /**
    * Lets the stage give up what goes now, a chunk at a time, and stops when the frame has spent its budget: the work of a merge is counted against it as the work of a read is (FEED_BUDGET_MS). Says whether
-   * more is left to go and the budget stopped it. With `force` there is no budget: what the stage holds must go before the marker that follows it.
+   * more is left to go and the budget stopped it.
    */
-  private release(started: number, force: boolean): boolean {
+  private release(started: number): boolean {
     for (;;) {
       if (!this.stage.release(started, this.sink, RELEASE_CHUNK_LINES)) {
         return false;
       }
 
-      if (!force && this.now() - started >= FEED_BUDGET_MS) {
+      if (this.now() - started >= FEED_BUDGET_MS) {
         return true;
       }
     }
