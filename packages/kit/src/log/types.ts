@@ -3,6 +3,11 @@
 // The feed is a STRUCTURAL type. The kit knows nothing of the runtime or the host (design D2.3): `LogFeed` is the smallest shape the view needs, written
 // to match the store that `openLogStream` returns in `@omniviewdev/runtime/ui/v1` (docs/ui-next/status/P1b-1.md): that stream satisfies it as it is,
 // and the host proves it with `satisfies LogFeed` where it hands one over. A change to either side that breaks the match is a type error there.
+//
+// What the view does with a feed that follows several sources, in a few words (components/LogView/README.md has the rest). It does not show arrival order: it holds what it reads for 150 ms and shows it in the order of the lines'
+// timestamps, a source's own lines never reordered and a line that comes later than its place appended where it arrives. A first screen waits, 3 s at most, for the sources started at open to catch up with what they already held
+// (`LogFeedSource.replay`); a source that joins later has its replay shown as one block after a marker row. The host may hide sources (`LogView`'s `hiddenSources`): their lines stay held. A source's hue goes by the first of the
+// feed's `dimensions` that varies across its sources, one hue to each value, and the column says the values of the dimensions that vary; the full label is for the tip and the copy.
 
 /** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
