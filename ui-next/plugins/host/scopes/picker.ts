@@ -1,7 +1,7 @@
 import type { ShellPickerOption, ShellPickerState, ShellScopePicker } from '../../../shell';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
 import { compareValues } from './order';
-import type { ScopeValuesState } from './values';
+import { isListed, type ScopeValuesState } from './values';
 
 // The picker a scope face opens (SC1), made from what the window knows: the dimension the plugin declared (its words), the values its backend listed and what the person chose. The shell draws it and tells the host what was chosen;
 // nothing here draws. The host's own words (what a chosen value that is gone says, why a list is not there) are here, and are neutral: they name no plugin's thing.
@@ -47,15 +47,15 @@ export type ScopePickerInput = {
 };
 
 /**
- * The picker of a dimension. Options are the listed values and every chosen value the list does not hold, A to Z. A chosen value that the READ list does not hold stays chosen and says why (`NOT_FOUND`); while the list is not read
- * (loading, failed, idle) a chosen value says nothing of the kind, because nothing is known of it. A list that failed takes a typed name (several values) and says why in a note. A dimension that takes one has every value first,
- * and `current` for its choice.
+ * The picker of a dimension. Options are the listed values and every chosen value the list does not hold, A to Z. A chosen value that a list that was READ does not hold stays chosen and says why (`NOT_FOUND`), whether that list is the answer or is
+ * being read again or failed to be read again (the open of a picker reads it again, and the host's watch does when it changes: the value is not drawn as chosen for the frames in between); before any list was read (idle, or loading or failed with none) a chosen
+ * value says nothing of the kind, because nothing is known of it. A list that failed takes a typed name (several values) and says why in a note. A dimension that takes one has every value first, and `current` for its choice.
  */
 export function pickerOf({ dimension, values, selection, onChange, onOpen }: ScopePickerInput): ShellScopePicker {
   const chosen = selection.match === 'oneOf' ? selection.values : [];
   const one = dimension.select === 'one';
   const listed = new Set(values.values);
-  const found = values.status === 'ready';
+  const found = isListed(values);
   const picked = new Set(chosen);
   const options: ShellPickerOption[] = [
     ...values.values.map((value): ShellPickerOption => ({ id: value, label: value, state: picked.has(value) ? CHOSEN : LISTED })),

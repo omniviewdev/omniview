@@ -8,14 +8,21 @@ import { MAX_VALUE_LENGTH } from './selection';
 //
 // STATE. A key nobody asked for is `idle`; a read in flight is `loading`; an answer is `ready`; a read that was refused is `failed`, with the code of the host's error (`RESOURCE_LIMIT` when the list is too long to read,
 // `UNSUPPORTED` when the plugin does not list the dimension, `FORBIDDEN` and `UNAUTHORIZED` for a refusal) or none. `values` is the last list that was read, sorted and each once, and it stays through `loading` and `failed`:
-// a list that could not be read again is still the best the window knows. The state is the same object until it changes, so a hook that reads it does not draw again for a read that said the same.
+// a list that could not be read again is still the best the window knows, and `kept` says it is one that was read (it may be empty) and not the nothing that is held before the first answer (`isListed`). The state is the same object until it changes, so a hook that reads it does not draw again for a read that said the same.
 //
 // READS. A read that is asked for while another of the same key is in flight shares it. A read that is aborted is over: its signal says so, its key goes back to what it was before it, and whatever it answers later is ignored, so
 // the answer of an older read never replaces what a newer one said.
 
 export type ScopeValuesState =
-  | { readonly status: 'idle' | 'loading' | 'ready'; readonly values: readonly string[] }
-  | { readonly status: 'failed'; readonly values: readonly string[]; readonly code: string | undefined };
+  | { readonly status: 'idle' | 'ready'; readonly values: readonly string[] }
+  | { readonly status: 'loading'; readonly values: readonly string[]; readonly kept: boolean }
+  | { readonly status: 'failed'; readonly values: readonly string[]; readonly code: string | undefined; readonly kept: boolean };
+
+/**
+ * Whether `values` is a list that was read: a value that a list that was read does not hold is known to be missing, and before any read answered nothing is known of it. A list that was read stays one through the read that follows and through one that fails, and an empty list
+ * that was read is one.
+ */
+export const isListed = (state: ScopeValuesState): boolean => (state.status === 'loading' || state.status === 'failed' ? state.kept : state.status === 'ready');
 
 /** What the store asks of the host: the values the plugin lists for a dimension of a connection. Rejects with the host's error. The read is over when `signal` aborts: nothing it answers is taken. */
 export type ScopeValuesReader = (plugin: string, connection: string, dimension: string, signal: AbortSignal) => Promise<readonly string[]>;
@@ -88,7 +95,7 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
 
   const failedFor = (before: ScopeValuesState, error: unknown): ScopeValuesState => {
     const { code } = parseAppError(error);
-    return before.status === 'failed' && before.code === code ? before : { status: 'failed', values: before.values, code };
+    return before.status === 'failed' && before.code === code ? before : { status: 'failed', values: before.values, code, kept: isListed(before) };
   };
 
   const entryOf = (plugin: string, connection: string, dimension: string): Entry => {
@@ -137,7 +144,7 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
 
     const running: Running = { controller: new AbortController(), done: Promise.resolve() };
     entry.running = running;
-    entry.shown = { status: 'loading', values: entry.settled.values };
+    entry.shown = { status: 'loading', values: entry.settled.values, kept: isListed(entry.settled) };
     running.done = answer(entry, running, plugin, connection, dimension).then((due) => {
       if (due) {
         void refresh(plugin, connection, dimension);
