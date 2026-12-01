@@ -200,6 +200,68 @@ describe('hiding a source', () => {
     expect(model.getStats().unseen).toBe(5);
   });
 
+  it('counts the lines that came while the reader was scrolled back again when the sources change: hiding the source they came from leaves none new, and showing it brings them back', () => {
+    const { clock, feed, model } = shownLog(100);
+    model.followOff();
+    model.onScroll(0);
+    feed.push(Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `more ${String(index)}`)));
+    clock.advance(600);
+    expect(model.getStats().unseen).toBe(20);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    // The rows that show are the 50 lines of `a`, and none of them came since the reader left the end.
+    expect(model.getStats().unseen).toBe(0);
+    model.setHiddenSources(new Set());
+    clock.advance(FRAME_MS);
+    // The first 100 lines were there when the reader left the end, and are not new.
+    expect(model.getStats().unseen).toBe(20);
+  });
+
+  it('counts again from where the reader left the end the last time: back at the end and away again, the lines before that are not new', () => {
+    const { clock, feed, model } = shownLog(100);
+    model.followOff();
+    feed.push(Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `first ${String(index)}`)));
+    clock.advance(600);
+    model.jumpToLatest();
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(0);
+    model.followOff();
+    feed.push(Array.from({ length: 5 }, (_, index) => line('b', 2000 + index, `second ${String(index)}`)));
+    clock.advance(600);
+    expect(model.getStats().unseen).toBe(5);
+    model.setHiddenSources(new Set(['a']));
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(5);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(0);
+  });
+
+  it('counts again when the minimum level changes: the lines that came while the reader was scrolled back and that the level hides are not new', () => {
+    const { clock, feed, model } = shownLog(100);
+    model.followOff();
+    model.onScroll(0);
+    feed.push([line('a', 2000, 'quiet one', 'debug'), line('b', 2001, 'loud', 'error'), line('a', 2002, 'quiet two', 'debug')]);
+    clock.advance(600);
+    expect(model.getStats().unseen).toBe(3);
+    model.setMinRank(3);
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(1);
+    model.setMinRank(0);
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(3);
+  });
+
+  it('says no line is new to a reader who follows the end, whatever the sources', () => {
+    const { clock, model } = shownLog(100);
+    model.setHiddenSources(new Set(['b']));
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(0);
+    model.setHiddenSources(new Set());
+    clock.advance(FRAME_MS);
+    expect(model.getStats().unseen).toBe(0);
+  });
+
   it('copies and selects the lines that show: Copy writes the rows of the list, and the selection of everything is the same rows', () => {
     const { clock, model } = shownLog(6);
     model.setHiddenSources(new Set(['b']));
