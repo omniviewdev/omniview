@@ -120,6 +120,43 @@ describe('a log of one source', () => {
   });
 });
 
+describe('a catalog that lists sources nobody selected (LOGS-MS review finding 1)', () => {
+  const available = (id: string): LogFeedSource => ({ id, state: 'available' });
+  const catalog = (): LogFeedSource[] => [{ id: 'a', state: 'streaming' }, ...Array.from({ length: 9 }, (_, index) => available(`x${String(index)}`))];
+
+  it('shows the lines of the one source that streams at once, with no Source column and no hold, whatever else the catalog lists', () => {
+    const { clock, feed, model } = setup({}, catalog());
+    feed.push([line('a', 100, 'the only stream')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['the only stream']);
+    expect(model.getSnapshot().sourceColumn).toBe(false);
+    expect(clock.holdTimers).toEqual([]);
+  });
+
+  it('holds and draws the column from the moment a second source is selected: its state moves on from available', () => {
+    const { clock, feed, model } = setup({}, catalog());
+    feed.push([line('a', 100, 'before')]);
+    clock.advance(FRAME_MS);
+    expect(shown(model)).toEqual(['before']);
+    feed.setSources([{ id: 'a', state: 'streaming' }, { id: 'x0', state: 'connecting' }, ...Array.from({ length: 8 }, (_, index) => available(`x${String(index + 1)}`))]);
+    feed.push([line('a', 200, 'after')]);
+    clock.advance(FRAME_MS);
+    expect(model.getSnapshot().sourceColumn).toBe(true);
+    expect(shown(model)).toEqual(['before']);
+    clock.advance(HOLD_MS + FRAME_MS);
+    expect(shown(model)).toEqual(['before', 'after']);
+  });
+
+  it('hears of a listed source when its line comes, though the listing says it is available', () => {
+    const { clock, feed, model } = setup({}, catalog());
+    feed.push([line('x3', 100, 'it spoke')]);
+    clock.advance(FRAME_MS);
+    expect(model.getSnapshot().sourceColumn).toBe(true);
+    clock.advance(HOLD_MS + FRAME_MS);
+    expect(shown(model)).toEqual(['it spoke']);
+  });
+});
+
 describe('a log of several sources', () => {
   it('holds a line for 150 ms after the frame that read it, then shows the lines in the order of their clocks, numbered in that order', () => {
     const { clock, feed, model, published } = setup({}, two);

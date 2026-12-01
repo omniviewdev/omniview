@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LogSources, SOURCE_HUES } from './sources';
-import type { LogFeedDimension, LogFeedSource } from './types';
+import type { LogFeedDimension, LogFeedSource, LogFeedSourceState } from './types';
 
 // The sources a log view has heard of (L2): the ones lines name and the ones the feed lists. A source has a tag: its id, its full label, what the Source column says of it (`text`) and its hue. The
 // view tells sources apart only when there is more than one, and an unnamed line (`source: ''`) is no source.
@@ -133,6 +133,105 @@ describe('the sources the feed lists', () => {
     sources.learn([{ id: 'a' }, { id: 'b' }]);
     sources.note('b');
     expect(sources.count).toBe(2);
+  });
+});
+
+describe('the sources the feed says are only available (LOGS-MS review finding 1)', () => {
+  // A catalog lists sources that nobody selected: `available`. Nothing of them is streamed, so they are not sources of this log: they do not make the Source column, they do not start the 150 ms hold, and they do not
+  // take a hue from the sources that are streamed. A source is heard of when its state is any other, or when a line names it. A feed that says nothing of states follows what it lists.
+  const POD: LogFeedDimension = { key: 'pod', label: 'Pod' };
+  const pod = (index: number, state: LogFeedSourceState): LogFeedSource => ({ id: `pod${String(index)}`, labels: { pod: `pod${String(index)}` }, state });
+
+  it('are not counted: a source is heard of when its state moves on or a line names it, and not before', () => {
+    const sources = new LogSources();
+    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'available' }, { id: 'c', state: 'available' }]);
+    expect(sources.count).toBe(1);
+    expect(sources.tag('b')).toBeUndefined();
+    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'connecting' }, { id: 'c', state: 'available' }]);
+    expect(sources.count).toBe(2);
+    sources.note('c');
+    expect(sources.count).toBe(3);
+  });
+
+  it.each(['waiting', 'pending', 'connecting', 'streaming', 'reconnecting', 'ended', 'failed', 'removed'] as const)('count a source that is %s: it was selected, whatever it delivers now', (state) => {
+    const sources = new LogSources();
+    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state }]);
+    expect(sources.count).toBe(2);
+  });
+
+  it('keep a source they have heard of when it goes back to available: its lines are in the log', () => {
+    const sources = new LogSources();
+    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'streaming' }]);
+    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'available' }]);
+    expect(sources.count).toBe(2);
+  });
+
+  it('give a source that a line names the label and the values the listing gave it while it was available', () => {
+    const sources = new LogSources();
+    const group: LogFeedDimension = { key: 'group', label: 'Group' };
+    sources.learn([{ id: 'a', state: 'streaming', label: 'Ay', labels: { group: 'g0' } }, { id: 'b', state: 'available', label: 'Bee', labels: { group: 'g1' } }], [group]);
+    sources.note('a');
+    sources.note('b');
+    expect(sources.tag('b')).toEqual({ id: 'b', label: 'Bee', text: 'g1', hue: 'purple' });
+  });
+
+  it('do not take a hue: of eight pods that are listed, the two that stream are told apart', () => {
+    const sources = new LogSources();
+    const pods = Array.from({ length: 8 }, (_, index) => pod(index + 1, index === 0 || index === 7 ? 'streaming' : 'available'));
+    sources.learn(pods, [POD]);
+    sources.note('pod1');
+    sources.note('pod8');
+    expect([sources.tag('pod1')?.hue, sources.tag('pod8')?.hue]).toEqual(['blue', 'purple']);
+  });
+
+  it('are the same to a feed that says nothing of states: what it lists is followed, and has its hue when it is listed', () => {
+    const sources = new LogSources();
+    sources.learn([{ id: 'a' }, { id: 'b' }]);
+    expect(sources.count).toBe(2);
+    expect([sources.tag('a')?.hue, sources.tag('b')?.hue]).toEqual(['blue', 'purple']);
+  });
+});
+
+describe('the hue of a value that is listed with a state (LOGS-MS review finding 1)', () => {
+  const POD: LogFeedDimension = { key: 'pod', label: 'Pod' };
+  const streaming = (id: string): LogFeedSource => ({ id, labels: { pod: id }, state: 'streaming' });
+
+  it('is given when the first source of the value delivers a line, in the order the values speak, and not when it is listed: a source that has said nothing takes none', () => {
+    const sources = new LogSources();
+    const list = ['p1', 'p2', 'p3'].map(streaming);
+    sources.learn(list, [POD]);
+    expect(sources.count).toBe(3);
+    expect(sources.tag('p1')).toBeUndefined();
+    sources.note('p3');
+    sources.note('p1');
+    expect([sources.tag('p3')?.hue, sources.tag('p1')?.hue]).toEqual(['blue', 'purple']);
+    expect(sources.tag('p2')).toBeUndefined();
+    sources.note('p2');
+    expect(sources.tag('p2')?.hue).toBe('cyan');
+  });
+
+  it('does not use up the series: eight sources that wait for a slot leave the first hues to the two that stream, whatever their place in the listing', () => {
+    const sources = new LogSources();
+    const list: LogFeedSource[] = Array.from({ length: 10 }, (_, index) => ({ id: `p${String(index)}`, labels: { pod: `p${String(index)}` }, state: index >= 8 ? 'streaming' : 'waiting' }));
+    sources.learn(list, [POD]);
+    sources.note('p8');
+    sources.note('p9');
+    expect([sources.tag('p8')?.hue, sources.tag('p9')?.hue]).toEqual(['blue', 'purple']);
+  });
+
+  it('is the same hue for the second source of a value that has one already', () => {
+    const sources = new LogSources();
+    const group: LogFeedDimension = { key: 'group', label: 'Group' };
+    const list: LogFeedSource[] = [
+      { id: 'g0/app', labels: { group: 'g0' }, state: 'streaming' },
+      { id: 'g0/sidecar', labels: { group: 'g0' }, state: 'streaming' },
+      { id: 'g1/app', labels: { group: 'g1' }, state: 'streaming' },
+    ];
+    sources.learn(list, [group]);
+    sources.note('g1/app');
+    sources.note('g0/sidecar');
+    sources.note('g0/app');
+    expect(list.map((source) => sources.tag(source.id)?.hue)).toEqual(['purple', 'purple', 'blue']);
   });
 });
 
