@@ -139,8 +139,8 @@ describe('the sources the feed lists', () => {
 describe('the sources the feed says are only available (LOGS-MS review finding 1)', () => {
   // A catalog lists sources that nobody selected: `available`. Nothing of them is streamed, so they are not sources of this log: they do not make the Source column, they do not start the 150 ms hold, and they do not
   // take a hue from the sources that are streamed. A source is heard of when its state is any other, or when a line names it. A feed that says nothing of states follows what it lists.
-  const POD: LogFeedDimension = { key: 'pod', label: 'Pod' };
-  const pod = (index: number, state: LogFeedSourceState): LogFeedSource => ({ id: `pod${String(index)}`, labels: { pod: `pod${String(index)}` }, state });
+  const WORKER: LogFeedDimension = { key: 'worker', label: 'Worker' };
+  const worker = (index: number, state: LogFeedSourceState): LogFeedSource => ({ id: `worker${String(index)}`, labels: { worker: `worker${String(index)}` }, state });
 
   it('are not counted: a source is heard of when its state moves on or a line names it, and not before', () => {
     const sources = new LogSources();
@@ -175,13 +175,13 @@ describe('the sources the feed says are only available (LOGS-MS review finding 1
     expect(sources.tag('b')).toEqual({ id: 'b', label: 'Bee', text: 'g1', hue: 'purple' });
   });
 
-  it('do not take a hue: of eight pods that are listed, the two that stream are told apart', () => {
+  it('do not take a hue: of eight workers that are listed, the two that stream are told apart', () => {
     const sources = new LogSources();
-    const pods = Array.from({ length: 8 }, (_, index) => pod(index + 1, index === 0 || index === 7 ? 'streaming' : 'available'));
-    sources.learn(pods, [POD]);
-    sources.note('pod1');
-    sources.note('pod8');
-    expect([sources.tag('pod1')?.hue, sources.tag('pod8')?.hue]).toEqual(['blue', 'purple']);
+    const workers = Array.from({ length: 8 }, (_, index) => worker(index + 1, index === 0 || index === 7 ? 'streaming' : 'available'));
+    sources.learn(workers, [WORKER]);
+    sources.note('worker1');
+    sources.note('worker8');
+    expect([sources.tag('worker1')?.hue, sources.tag('worker8')?.hue]).toEqual(['blue', 'purple']);
   });
 
   it('are the same to a feed that says nothing of states: what it lists is followed, and has its hue when it is listed', () => {
@@ -193,13 +193,13 @@ describe('the sources the feed says are only available (LOGS-MS review finding 1
 });
 
 describe('the hue of a value that is listed with a state (LOGS-MS review finding 1)', () => {
-  const POD: LogFeedDimension = { key: 'pod', label: 'Pod' };
-  const streaming = (id: string): LogFeedSource => ({ id, labels: { pod: id }, state: 'streaming' });
+  const WORKER: LogFeedDimension = { key: 'worker', label: 'Worker' };
+  const streaming = (id: string): LogFeedSource => ({ id, labels: { worker: id }, state: 'streaming' });
 
   it('is given when the first source of the value delivers a line, in the order the values speak, and not when it is listed: a source that has said nothing takes none', () => {
     const sources = new LogSources();
     const list = ['p1', 'p2', 'p3'].map(streaming);
-    sources.learn(list, [POD]);
+    sources.learn(list, [WORKER]);
     expect(sources.count).toBe(3);
     expect(sources.tag('p1')).toBeUndefined();
     sources.note('p3');
@@ -212,8 +212,8 @@ describe('the hue of a value that is listed with a state (LOGS-MS review finding
 
   it('does not use up the series: eight sources that wait for a slot leave the first hues to the two that stream, whatever their place in the listing', () => {
     const sources = new LogSources();
-    const list: LogFeedSource[] = Array.from({ length: 10 }, (_, index) => ({ id: `p${String(index)}`, labels: { pod: `p${String(index)}` }, state: index >= 8 ? 'streaming' : 'waiting' }));
-    sources.learn(list, [POD]);
+    const list: LogFeedSource[] = Array.from({ length: 10 }, (_, index) => ({ id: `p${String(index)}`, labels: { worker: `p${String(index)}` }, state: index >= 8 ? 'streaming' : 'waiting' }));
+    sources.learn(list, [WORKER]);
     sources.note('p8');
     sources.note('p9');
     expect([sources.tag('p8')?.hue, sources.tag('p9')?.hue]).toEqual(['blue', 'purple']);
