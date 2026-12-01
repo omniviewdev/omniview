@@ -7,6 +7,16 @@
     box-sizing: border-box;
   }
 
+  /* A desktop window does not scroll or rubber-band as a whole: the document is fixed to the viewport and only the
+     regions inside it (lists, panels, editors) scroll. Without this, content wider or taller than the window lets the
+     whole shell slide sideways or bounce in both the browser and the native build. */
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   body {
     margin: 0;
   }
