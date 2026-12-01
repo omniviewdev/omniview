@@ -12,7 +12,11 @@
 /** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
-/** Where a line says it comes from: the source's current output, the output of an instance that has gone (`previous`), or the log engine's own words about a source (`system`). */
+/**
+ * Where a line says it comes from: the source's current output, the output of an instance that has gone (`previous`), or the log engine's own words about a source (`system`: it restarted, it failed). A `system` line is an
+ * ordinary row of the source it names: the view places it by its timestamp (by the previous time of its source when it has none) and hides it with its source. The marker of a source that joined after the log began is the
+ * view's own, so a feed sends no line for it.
+ */
 export type LogFeedOrigin = 'current' | 'previous' | 'system';
 
 /** One line of a feed. Immutable: the view keeps the object and compares it by identity. */
@@ -32,7 +36,7 @@ export type LogFeedLine = {
   readonly level: LogFeedLevel | undefined;
   /**
    * True when the line is part of the replay of its source: one of the lines it already held when its stream opened. The view shows the replay of a source that joins after the log began as one block, after
-   * a marker row. Absent or false: a line that is not flagged, which is every line of a feed that does not say.
+   * a marker row, counted from the first flagged line; the lines of the source before it that are not flagged are ordinary rows. Absent or false: a line that is not flagged, which is every line of a feed that does not say.
    */
   readonly replay?: boolean | undefined;
   /** Where the line comes from. Absent: `current`. */

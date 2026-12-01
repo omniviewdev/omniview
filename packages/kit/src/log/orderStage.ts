@@ -12,8 +12,9 @@
 //            the others hold nothing, and the cap is what bounds the wait.
 //   ties     the source of the line released last, then the line read first.
 //   cap      8,000 lines: past it the oldest by key go, due or not.
-//   replay   a source that joins after the log began (`late`) sends the lines it already holds first, flagged as its replay. They are not merged with the live lines: they are held until the source says they are over
-//            (`settle`), or a line that is live comes, or 3 s, or the cap; then they go as ONE block, after a marker, ahead of everything that waits.
+//   replay   a source that joins after the log began and has no line in the log yet (`late`) sends the lines it already holds first, flagged as its replay. They are not merged with the live lines: they are held until the
+//            source says they are over (`settle`), or a line that is live comes, or 3 s, or the cap; then they go as ONE block, after a marker, ahead of everything that waits. The block is the flagged lines, from the first
+//            of them: a line of the source before it that is not flagged (what the engine says of the source, an ordinary row) is not part of it and goes first, ahead of the marker.
 //
 // The stage knows no clock of its own: every call says what time it is, in the units the caller reads lines in. It makes no entry and parses no line: it hands each line to a sink, which makes the entry at that
 // moment (ordinals are made at release).
@@ -66,8 +67,10 @@ class Queue {
   /** The key of the newest line the source ever had in the stage. */
   newest = Number.NEGATIVE_INFINITY;
   block: Block = 'none';
-  /** The lines of the replay that are held: those flagged, from the head of the queue. */
+  /** The lines of the replay that are held: those flagged, from the first of them. */
   blockLines = 0;
+  /** The lines of the source that are held before its first flagged line: they are ordinary lines, and go ahead of the marker of the block. */
+  prefix = 0;
   /** When the first line of the replay was read. */
   blockSince = 0;
   /** The marker of the block has gone. */
@@ -175,6 +178,7 @@ export class OrderStage {
       queue.block = 'collecting';
       queue.blockSince = readAt;
       queue.blockLines = 0;
+      queue.prefix = queue.length - 1;
       this.collectingCount += 1;
     }
 
@@ -227,6 +231,7 @@ export class OrderStage {
       }
 
       queue.blockLines = 0;
+      queue.prefix = 0;
       queue.markerSent = false;
     }
 
@@ -282,6 +287,17 @@ export class OrderStage {
     for (const queue of this.active) {
       if (queue.block !== 'pinned') {
         continue;
+      }
+
+      while (queue.prefix > 0) {
+        if (released >= limit) {
+          this.tidy();
+          return true;
+        }
+
+        this.take(queue, sink);
+        queue.prefix -= 1;
+        released += 1;
       }
 
       if (!queue.markerSent) {

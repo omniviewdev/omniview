@@ -365,8 +365,9 @@ describe('the replay of a source that joins after the log began', () => {
 
     stage.settle(2);
     const sink = new Collector();
+    // The first two lines are the source's own; the marker follows them, and the block follows the marker, whichever call gives it.
     expect(stage.release(0, sink, 2)).toBe(true);
-    expect(sink.out).toEqual(['w1', 'w2']);
+    expect(sink.out).toEqual(['w1', 'w2', '[s2 joined, 3]']);
     expect(stage.release(0, sink, 2)).toBe(true);
     expect(sink.out).toEqual(['w1', 'w2', '[s2 joined, 3]', 'r100', 'r110']);
     expect(stage.release(0, sink, 2)).toBe(false);
