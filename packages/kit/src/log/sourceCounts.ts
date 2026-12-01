@@ -1,6 +1,7 @@
-// What the view says of the lines of each source (LOGS-MS 4.3): how many it holds, how many it gave up for want of room, and how many the feed dropped before it read them. Three arrays of 32-bit integers indexed
-// by slot (the order the view heard of its sources in, one more; slot 0 is the lines that name none), so a count is a read and a count of a hundred sources is a few hundred bytes. The picker and the strip read
-// them through `LogViewControls.sourceCounts`, and they are the place a later policy of fairness between sources would look to see which source fills the buffer.
+// What the view says of the lines of each source (LOGS-MS 4.3): how many it holds, how many it gave up for want of room, and how many the feed dropped before it read them. Three arrays of doubles indexed by slot
+// (the order the view heard of its sources in, one more; slot 0 is the lines that name none), so a count is a read and a count of a hundred sources is a few hundred bytes. They are doubles and not 32-bit integers
+// because a count that only goes up passes 2^31 in about 60 hours of one source at 10,000 lines a second, and a counter that wrapped would tell a reader a negative number of lines; a double is exact to 2^53. The
+// picker and the strip read them through `LogViewControls.sourceCounts`, and they are the place a later policy of fairness between sources would look to see which source fills the buffer.
 
 /** The counts of one source. */
 export type LogSourceCounts = {
@@ -22,9 +23,9 @@ const INITIAL_SLOTS = 32;
 export class SourceCounters {
   /** Rises with every change to a count: a reader that keeps the number knows whether anything moved since. */
   version = 0;
-  private retained = new Int32Array(INITIAL_SLOTS);
-  private evicted = new Int32Array(INITIAL_SLOTS);
-  private dropped = new Int32Array(INITIAL_SLOTS);
+  private retained = new Float64Array(INITIAL_SLOTS);
+  private evicted = new Float64Array(INITIAL_SLOTS);
+  private dropped = new Float64Array(INITIAL_SLOTS);
   /** A drop has been told to a source that the feed did not name: the dropped counts are no longer all the feed's word. */
   private estimated = false;
 
@@ -90,7 +91,7 @@ export class SourceCounters {
 
     const size = Math.max(slot + 1, this.retained.length * 2);
     for (const name of ['retained', 'evicted', 'dropped'] as const) {
-      const grown = new Int32Array(size);
+      const grown = new Float64Array(size);
       grown.set(this[name]);
       this[name] = grown;
     }
