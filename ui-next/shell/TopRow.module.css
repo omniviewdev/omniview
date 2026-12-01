@@ -15,7 +15,7 @@
   }
   /* stylelint-enable property-disallowed-list */
 
-  /* The OS window controls draw here in the native app; a browser has none, so an inert stand-in of the same width keeps the layout (S5). */
+  /* The OS window controls draw here in the native app. A browser and a fullscreen window have none, so the area is not rendered there (S5). */
   .safeArea {
     display: flex;
     flex: 0 0 84px;
@@ -24,20 +24,6 @@
     box-sizing: border-box;
     inline-size: 84px;
     padding-inline: var(--ov-spacing-12);
-  }
-
-  .dots {
-    display: flex;
-    gap: var(--ov-spacing-8);
-    pointer-events: none;
-  }
-
-  .dot {
-    display: block;
-    inline-size: 12px;
-    block-size: 12px;
-    border-radius: 50%;
-    background-color: var(--ov-border-control);
   }
 
   /* The drag gap after Back and Forward. */

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { isNativeWindow } from './core/native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { isFullscreenWindow, isNativeWindow } from './core/native';
 import type { TabId } from './core/tabs';
 import { useMaybePalette } from './palette/context';
 import { Search } from './palette/Search';
@@ -23,20 +23,23 @@ type TopRowProps = {
 export function TopRow({ prefix, panelId, onNewTab, scope }: TopRowProps) {
   const palette = useMaybePalette();
   const settings = useMaybeSettings();
-  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has none, so the shell draws three inert dots in
-  // their place (the layout and the probes' reference are the same in both); beside the real controls they would peek out around them (N22b).
+  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
+  // in both the area goes, and the row's content starts at the left edge.
   const [native] = useState(isNativeWindow);
+  const [fullscreen, setFullscreen] = useState(isFullscreenWindow);
+  useEffect(() => {
+    const update = () => {
+      setFullscreen(isFullscreenWindow());
+    };
+
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+    };
+  }, []);
   return (
     <header className={styles.topRow} data-shell-region="topRow" aria-label="Window">
-      <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true">
-        {native ? null : (
-          <span className={styles.dots} data-shell-part="standIn">
-            <span className={styles.dot} />
-            <span className={styles.dot} />
-            <span className={styles.dot} />
-          </span>
-        )}
-      </div>
+      {native && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
       <NavButtons />
       <div className={styles.gap} aria-hidden="true" />
       <div className={styles.tracks}>

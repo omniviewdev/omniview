@@ -237,23 +237,30 @@ describe('the window controls', () => {
     }
   });
 
-  it('draws three inert stand-in dots in the safe area in a browser, which has no window controls of its own', () => {
+  it('leaves no safe area in a browser, which has no window controls of its own', () => {
     const { container } = renderShell();
-    const safeArea = container.querySelector('[data-shell-part="safeArea"]');
 
-    expect(safeArea).toHaveAttribute('aria-hidden', 'true');
-    expect(safeArea?.querySelectorAll('[data-shell-part="standIn"] > span')).toHaveLength(3);
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
   });
 
   for (const [name, bridge] of Object.entries(bridges)) {
-    it(`draws none of them in the native window (${name}) and keeps the safe area the real controls draw in`, () => {
+    it(`keeps the safe area the real controls draw in the native window (${name}), and drops it in fullscreen`, () => {
       Object.assign(window, bridge);
       const { container } = renderShell();
       const safeArea = container.querySelector('[data-shell-part="safeArea"]');
 
       expect(safeArea).toBeEmptyDOMElement();
-      expect(container.querySelector('[data-shell-part="standIn"]')).toBeNull();
       expect(screen.getByRole('tab', { name: 'Widgets' })).toBeInTheDocument();
+    });
+
+    it(`drops the safe area when the native window (${name}) is fullscreen`, () => {
+      Object.assign(window, bridge);
+      const size = { width: window.innerWidth, height: window.innerHeight };
+      vi.spyOn(window, 'screen', 'get').mockReturnValue(size as Screen);
+      const { container } = renderShell();
+
+      expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+      vi.restoreAllMocks();
     });
   }
 });
