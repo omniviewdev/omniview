@@ -173,8 +173,6 @@
     max-height: 242px;
     overflow: hidden auto;
     overscroll-behavior: contain;
-    -webkit-user-select: none;
-    user-select: none;
   }
 
   .list:focus {

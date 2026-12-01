@@ -32,8 +32,6 @@
     line-height: var(--ov-lh-16);
     text-align: start;
     cursor: default;
-    -webkit-user-select: none;
-    user-select: none;
   }
 
   .root[popover]:not(:popover-open) {

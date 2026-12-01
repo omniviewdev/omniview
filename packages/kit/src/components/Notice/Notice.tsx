@@ -37,7 +37,7 @@ export function Notice({ tone = 'info', title, children, live, actions, ...rest 
       <span className={styles.glyph}>
         <Icon name={GLYPHS[tone]} />
       </span>
-      <div className={styles.body} data-ov-part="message">
+      <div className={styles.body} data-ov-part="message" data-ov-selectable>
         {hasTitle ? <strong className={styles.title}>{title}</strong> : null}
         {hasTitle ? ' ' : null}
         {children}

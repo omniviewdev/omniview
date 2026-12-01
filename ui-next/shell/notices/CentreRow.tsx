@@ -80,7 +80,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
       </button>
       <div id={detail} className={styles.detail} data-notices-part="rowDetail" hidden={!expanded}>
         {expanded && record.reason !== '' ? (
-          <p className={styles.reason} data-notices-part="rowReason" dir="auto">
+          <p className={styles.reason} data-notices-part="rowReason" dir="auto" data-ov-selectable>
             {record.reason}
           </p>
         ) : null}

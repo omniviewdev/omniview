@@ -91,6 +91,12 @@ describe('KeyValue', () => {
     expect(value.closest('dd')?.children).toHaveLength(1);
   });
 
+  it('makes the value side selectable and the label side not: a person copies an id, never a label', () => {
+    const { container } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }, { label: 'Owner' }]} />);
+    expect([...container.querySelectorAll('dd')].map((dd) => dd.hasAttribute('data-ov-selectable'))).toEqual([true, true]);
+    expect([...container.querySelectorAll('dt')].map((dt) => dt.hasAttribute('data-ov-selectable'))).toEqual([false, false]);
+  });
+
   it('puts a code value in a span of its own, and a plain value straight in the dd', () => {
     const { container } = render(
       <KeyValue

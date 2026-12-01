@@ -51,10 +51,9 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* While a drag runs the window carries `data-tab-dragging`: the grabbing cursor shows over whatever the pointer is on and nothing is selected. Never on <html>: an attribute there restyles the page. */
+  /* While a drag runs the window carries `data-tab-dragging`: the grabbing cursor shows over whatever the pointer is on. Text selection is off everywhere (the kit's base rule, `packages/kit/src/styles/base.css`), so the attribute holds only the cursor. Never on <html>: an attribute there restyles the page. */
   :global([data-shell-part='window'][data-tab-dragging]),
   :global([data-shell-part='window'][data-tab-dragging] *) {
     cursor: grabbing;
-    user-select: none;
   }
 }

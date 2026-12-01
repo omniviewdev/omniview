@@ -144,8 +144,6 @@
     background-color: transparent;
     color: var(--ov-fg);
     cursor: default;
-    -webkit-user-select: none;
-    user-select: none;
   }
 
   /* The active option is the one fill, shared by the keyboard and the pointer. */

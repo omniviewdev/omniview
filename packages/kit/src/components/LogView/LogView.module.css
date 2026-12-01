@@ -238,7 +238,6 @@
     color: var(--ov-fg-muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    user-select: none;
   }
 
   .level {
@@ -249,7 +248,6 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset (see the clock above) */
     padding-inline: 10px;
     white-space: nowrap;
-    user-select: none;
   }
 
   .level > svg {
@@ -268,7 +266,6 @@
     min-width: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset (see the clock above) */
     padding-inline: 10px;
-    user-select: none;
   }
 
   .chip {
@@ -337,7 +334,6 @@
     line-height: var(--ov-lh-18);
     tab-size: 4;
     white-space: pre;
-    user-select: text;
   }
 
   .head {
@@ -424,7 +420,6 @@
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    user-select: none;
   }
 
   .markerCell {

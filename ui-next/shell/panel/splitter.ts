@@ -21,11 +21,12 @@ export type SplitterOptions = {
 
 /** What the handle's element listens to. A pointer event of the DOM or of React: only these members are read. */
 export type PointerLike = {
+  readonly preventDefault: () => void;
   readonly button: number;
   readonly isPrimary: boolean;
   readonly pointerId: number;
   readonly clientY: number;
-  readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined };
+  readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined; readonly focus: (options?: FocusOptions) => void };
 };
 
 export type KeyLike = {
@@ -137,6 +138,9 @@ export function createSplitter({ store, panel, viewport = () => window.innerHeig
       const { min, max } = limitsOf(height);
       const size = resolveHeight(store.getSnapshot().height, height);
       drag = { pointerId: event.pointerId, start: event.clientY, size, min, max, raw: size, applied: size, dirty: false, frame: 0 };
+      // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
       try {
         event.currentTarget.setPointerCapture?.(event.pointerId);
       } catch {

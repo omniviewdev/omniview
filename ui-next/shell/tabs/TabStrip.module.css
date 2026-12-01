@@ -52,7 +52,6 @@
     box-shadow: inset 0 0 0 1px transparent;
     background-color: transparent;
     color: var(--ov-fg);
-    user-select: none;
   }
 
   .item:hover {

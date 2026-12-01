@@ -85,8 +85,4 @@ describe('the Source column (the mock\'s Logs table of a session with more than 
       expect(rule(`.text [data-ov-hue='${hue}']`).color, hue).toBe(`var(${role})`);
     }
   });
-
-  it('is not the reader\'s to select, as the clock and the level are not (the old viewer: badges and timestamps `user-select: none`, HLT-18)', () => {
-    expect(rule('.source')['user-select']).toBe('none');
-  });
 });

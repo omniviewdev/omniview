@@ -26,7 +26,7 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
       <h3 id={heading} className={styles.title}>
         Extensions
       </h3>
-      {extensions === undefined ? <p className={styles.detail} data-pl-part="extensions-absent">{absence}</p> : null}
+      {extensions === undefined ? <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>{absence}</p> : null}
       {extensions === undefined || extensions.points.length === 0 ? null : (
         <div className={styles.group} data-pl-part="extensions-declares">
           <h4 className={styles.heading}>Lets other plugins add</h4>
@@ -34,8 +34,8 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
             {extensions.points.map((point) => (
               <li key={point.point} className={styles.item}>
                 <span className={styles.name}>{point.label}</span>
-                <span className={styles.detail}>{`${PLACEMENT_WORD[point.placement]} · ${point.point}`}</span>
-                <span className={styles.detail}>{factsLine(point.fields, point.read)}</span>
+                <span className={styles.detail} data-ov-selectable>{`${PLACEMENT_WORD[point.placement]} · ${point.point}`}</span>
+                <span className={styles.detail} data-ov-selectable>{factsLine(point.fields, point.read)}</span>
               </li>
             ))}
           </ul>
@@ -48,7 +48,7 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
             {extensions.offers.map((offer) => (
               <li key={offer.key} className={styles.item}>
                 <span className={styles.name}>{`${offer.label} → ${offer.ownerName} › ${offer.pointLabel}`}</span>
-                <span className={styles.detail}>
+                <span className={styles.detail} data-ov-selectable>
                   {[
                     `${KIND_WORD[offer.kind]}${offer.action === undefined ? '' : ` that ${actionWord(offer.action)}`}`,
                     offer.requests.length === 0 ? undefined : `reads ${list(offer.requests)}`,

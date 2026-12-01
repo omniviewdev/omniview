@@ -12,14 +12,16 @@ export type TextProps = {
   readonly as?: TextElement;
   readonly variant?: TextVariant;
   readonly tone?: TextTone;
+  /** The text is content a person copies (an id, a path, an error): it can be selected. Default: it cannot, like all text of the window (styles/base.css). */
+  readonly selectable?: boolean;
   readonly children?: ReactNode;
 } & DataAttributes;
 
 /** Text in one of the closed type roles. Props are closed: no `className`, no `style`; `data-*` passes through. */
-export function Text({ as = 'span', variant = 'body', tone = 'default', children, ...rest }: TextProps) {
+export function Text({ as = 'span', variant = 'body', tone = 'default', selectable = false, children, ...rest }: TextProps) {
   const Element = as;
   return (
-    <Element {...dataAttributes(rest)} className={styles.root} data-ov-variant={variant} data-ov-tone={tone}>
+    <Element {...dataAttributes(rest)} className={styles.root} data-ov-variant={variant} data-ov-tone={tone} data-ov-selectable={selectable ? 'true' : undefined}>
       {children}
     </Element>
   );

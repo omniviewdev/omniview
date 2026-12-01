@@ -10,6 +10,18 @@ const sides = (value) => `/^${value}(?: ${value}){0,3}$/`;
 const colour = `(?:var\\(--ov-[a-z0-9-]+\\)|var\\(--_[a-z0-9-]+\\)|transparent|currentcolor|inherit|none)`;
 const colourFunctions = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix'];
 
+// The properties the kit refuses, each with what to do instead; `property-disallowed-list` has one message for the rule, so it is a function of the property.
+const SELECTION_MESSAGE = 'Text is not selectable by default (styles/base.css). To make content selectable put data-ov-selectable on it (Text: selectable).';
+const refusals = [
+  { pattern: /^(?:backdrop-filter|text-shadow)$/, message: 'The kit paints no backdrop filter and no text shadow.' },
+  { pattern: /^--(?!_)/, message: 'Declare only private custom properties here: --_name. Tokens are generated.' },
+  { pattern: /^(?:-webkit-)?user-select$/, message: SELECTION_MESSAGE },
+];
+const refuse = (entries) => [
+  entries.map(({ pattern }) => pattern),
+  { message: (property) => entries.find(({ pattern }) => pattern.test(property))?.message },
+];
+
 const spacingProperties = (kind) =>
   `/^(?:${kind}(?:-(?:block|inline)(?:-(?:start|end))?|-(?:top|right|bottom|left))?)$/`;
 
@@ -24,7 +36,7 @@ export default {
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
     // with an underscore (--_name). Tokens are defined in the generated stylesheet only.
-    'property-disallowed-list': [['backdrop-filter', 'text-shadow', '/^--(?!_)/'], { message: 'Declare only private custom properties here: --_name. Tokens are generated.' }],
+    'property-disallowed-list': refuse(refusals),
     'color-no-hex': true,
     'color-named': 'never',
     'function-disallowed-list': colourFunctions,
@@ -46,6 +58,11 @@ export default {
     },
   },
   overrides: [
+    {
+      // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
+      files: ['src/styles/base.css'],
+      rules: { 'property-disallowed-list': refuse(refusals.filter(({ message }) => message !== SELECTION_MESSAGE)) },
+    },
     {
       // The generated stylesheet is where tokens, hex and colour functions are defined.
       files: ['src/generated/**/*.css'],

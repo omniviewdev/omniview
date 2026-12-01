@@ -71,7 +71,23 @@ function setup() {
   return { h, shell, element, writes, splitter, commits };
 }
 
-const down = (clientY: number, extra: Partial<PointerLike> = {}): PointerLike => ({ button: 0, isPrimary: true, pointerId: 1, clientY, currentTarget: {}, ...extra });
+type Press = PointerLike & { readonly cancelled: () => boolean; readonly focused: () => unknown[] };
+const down = (clientY: number, extra: Partial<PointerLike> = {}): Press => {
+  let cancelled = false;
+  const focused: unknown[] = [];
+  return {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientY,
+    preventDefault: () => (cancelled = true),
+    currentTarget: { focus: (options) => focused.push(options) },
+    ...extra,
+    cancelled: () => cancelled,
+    focused: () => focused,
+  };
+};
+
 const key = (name: string, extra: Partial<KeyLike> = {}): KeyLike & { readonly prevented: () => boolean } => {
   let prevented = false;
   return { key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault: () => (prevented = true), prevented: () => prevented, ...extra };
@@ -197,6 +213,22 @@ describe('a drag', () => {
     expect(splitter.dragging()).toBe(true);
     splitter.dispose();
     expect(splitter.dragging()).toBe(false);
+  });
+
+  it('cancels an accepted press and focuses the handle by hand, so the first move selects no text; a press it rejects is left alone', () => {
+    const { splitter } = setup();
+    const accepted = down(500);
+    splitter.pointerDown(accepted);
+    expect(accepted.cancelled()).toBe(true);
+    expect(accepted.focused()).toEqual([{ preventScroll: true }]);
+    splitter.dispose();
+
+    for (const extra of [{ button: 2 }, { isPrimary: false }]) {
+      const rejected = down(500, extra);
+      splitter.pointerDown(rejected);
+      expect(rejected.cancelled()).toBe(false);
+      expect(rejected.focused()).toEqual([]);
+    }
   });
 
   it('a release with no movement commits nothing', () => {

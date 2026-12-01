@@ -30,7 +30,6 @@
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
     cursor: default;
-    user-select: none;
   }
 
   .row[aria-expanded] {
