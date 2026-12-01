@@ -1,5 +1,6 @@
 import { Button, DataTable, Icon, IconButton, menuTrigger, useMenu, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
+import styles from './DataTable.examples.module.css';
 
 type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
 
@@ -187,24 +188,8 @@ const inReach: ReadonlyArray<DataTableColumn<Job>> = [
   { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
   { id: 'state', header: 'State', fit: 'fixed', width: 160, cell: (row) => row.state },
   { id: 'group', header: 'Group', fit: 'fixed', width: 160, cell: (row) => <Button variant="ghost" size="row">{row.group}</Button> },
-  {
-    id: 'actions',
-    header: 'Actions',
-    hideHeader: true,
-    fit: 'fixed',
-    width: 96,
-    align: 'end',
-    cell: (row) => (
-      <>
-        <Button size="row" variant="secondary">Open</Button>
-        <IconButton icon="ellipsis" label={`Actions for ${row.name}`} variant="ghost" size="row" />
-      </>
-    ),
-  },
+  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 96, align: 'end', cell: (row) => <span className={styles.commands}><Button size="row" variant="secondary">Open</Button><IconButton icon="ellipsis" label={`Actions for ${row.name}`} variant="ghost" size="row" /></span> },
 ];
 
-/**
- * A table wider than the room it is given (here its cell; in an application, a page with the quick view beside it): the last column, fixed and with no header word, is the row's commands
- * and stays at the end edge while the others pass under it, and a control that the keyboard reaches beyond the edge of the region is scrolled clear of it, not left under it.
- */
+/** A table wider than its room, as a page with the quick view beside it is: the identity pinned at the start, and the last column, fixed and with no header word (the row's commands), at the end, with the others passing under them. */
 export const CommandsInReach = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />;

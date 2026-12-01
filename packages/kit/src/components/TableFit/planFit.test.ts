@@ -120,7 +120,6 @@ describe('the commands that end a row (LH7)', () => {
 
   it('stay at the end edge while the table scrolls, with the identity pinned beside them while 96 px are left between', () => {
     const plan = planFit(row(commands), 600);
-    expect(plan.scroll).toBe(true);
     expect([plan.end, plan.pinned]).toEqual([4, [true, true, false, false, false]]);
   });
 

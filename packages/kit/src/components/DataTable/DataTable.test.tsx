@@ -40,6 +40,7 @@ const defined = <T,>(value: T | undefined, what: string): T => {
 const getRowKey = (row: Item) => row.key;
 afterEach(() => {
   VIEWPORT.height = 600;
+  VIEWPORT.width = 1117;
 });
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
@@ -386,9 +387,6 @@ describe('rowMenu', () => {
 describe('commands at the end of the row (LH7)', () => {
   const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
   const atEnd = () => [...screen.getByRole('region').querySelectorAll('[data-ov-pin="end"]')].map((cell) => cell.tagName);
-  afterEach(() => {
-    VIEWPORT.width = 1117;
-  });
 
   it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row, and the region scrolls a focused control clear of them', () => {
     VIEWPORT.width = 300;
@@ -397,12 +395,10 @@ describe('commands at the end of the row (LH7)', () => {
     expect(screen.getByRole('region').style.getPropertyValue('--_cover-end')).toBe('80px');
   });
 
-  it('are not pinned while the table fits', () => {
-    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+  it('are not pinned while the table fits, or when the column has a word to sort by', () => {
+    const { unmount } = render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
     expect(atEnd()).toEqual([]);
-  });
-
-  it('are not commands when the column has a word to sort by', () => {
+    unmount();
     VIEWPORT.width = 300;
     render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, { ...open, sortKey: (row) => row.name }]} onSortChange={() => undefined} />);
     expect(atEnd()).toEqual([]);

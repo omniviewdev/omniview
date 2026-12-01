@@ -19,7 +19,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
-//   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, always wider than its cell: the commands that end the row are whole inside the region at the start of the scroll (pinned to the end edge), and the keyboard scrolls a control of a column that passes under them clear of them
+//   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy runs the busy section alone (the loader's timing and reduced motion), for repeated runs under load.
+// ONLY=busy runs the busy section alone (the loader's timing and reduced motion), for repeated runs under load; ONLY=commands runs the commands section alone.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -641,9 +641,8 @@ async function applied(browser, url, where) {
 }
 
 // ---- the commands that end a row stay in reach while the table scrolls sideways ---------------------------------------------------------------------
-// The example is wider than its cell at every width of the page. Its last column (fixed, no header word) is pinned to the end edge, so its buttons are whole inside the region with the table at the start of its
-// scroll, and a control of the Group column, which passes under the pinned cell, is scrolled clear of it when the keyboard reaches it (the region's scroll padding). That second check is Chromium's: on a freshly loaded page WebKit moved the focus
-// to the control at 1440 wide without scrolling the region (it did at 1280 and 1024), which no rule of the table decides, so it is recorded in docs/ui-next/status/LH7.md and not asserted.
+// DataTable/CommandsInReach is wider than its two cells at every width of the page: four columns, the identity pinned at the start and the last one, the row's commands, at the end. In both engines the commands are whole inside the region at
+// the start of the scroll, the pinned edge has its line, the region's scroll padding is what the pinned columns cover, and a control of the Group column that the keyboard focuses is moved clear of both pinned columns.
 async function commands(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -654,22 +653,28 @@ async function commands(browser, url, where) {
     await page.setViewportSize({ width, height: 900 });
     await awaitFonts(page);
     const at = await region.evaluate((box) => {
+      const [start, end] = ['0', 'end'].map((pin) => box.querySelector(`tbody td[data-ov-pin="${pin}"]`));
+      if (start === null || end === null) return { pinned: false, width: box.clientWidth, scrolls: box.scrollWidth, pins: [...box.querySelectorAll('tbody tr:first-child td')].map((cell) => cell.dataset.ovPin ?? '-').join() };
       const edges = (element) => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right });
-      const pinned = box.querySelector('tbody td[data-ov-pin="end"]');
+      const style = getComputedStyle(box);
+      const seen = { pinned: true, overflows: box.scrollWidth > box.clientWidth, region: edges(box), start: edges(start), end: edges(end), commands: edges(end.querySelector('button')), edge: getComputedStyle(end).boxShadow, padding: `${style.scrollPaddingLeft} ${style.scrollPaddingRight}`, covered: `${start.offsetWidth}px ${end.offsetWidth}px` };
       const control = box.querySelector('tbody tr td:nth-child(3) button');
-      const seen = { overflows: box.scrollWidth > box.clientWidth, region: edges(box), pinned: pinned && edges(pinned), commands: pinned && edges(pinned.querySelector('button')) };
-      pinned?.querySelector('button')?.focus();
+      control.blur();
+      box.scrollLeft = 0;
       control.focus();
       return { ...seen, control: edges(control) };
     });
-    const named = `${where} commands at ${width}`;
-    if (!at.overflows) fail(named, 'the table fits its cell, so the check proves nothing');
-    if (at.pinned === null) fail(named, 'no cell is pinned to the end edge');
-    else if (at.commands.left < at.region.left - 0.5 || at.commands.right > at.region.right + 0.5) fail(named, `the commands (${at.commands.left} to ${at.commands.right}) are not whole inside the region (${at.region.left} to ${at.region.right})`);
-    else if (where === 'chromium' && at.control.right > at.pinned.left + 0.5) fail(named, `the focused control ends at ${at.control.right}, under the pinned commands that start at ${at.pinned.left}`);
+    const why = !at.pinned ? `the identity and the commands are not both pinned: the first row's cells have pins ${at.pins}, in a region ${at.width} wide holding a table ${at.scrolls} wide`
+      : !at.overflows ? 'the table fits its cell, so the check proves nothing'
+      : at.commands.left < at.region.left - 0.5 || at.commands.right > at.region.right + 0.5 ? 'the commands are not whole inside the region'
+      : at.edge === 'none' ? 'the pinned commands have no edge line'
+      : at.padding !== at.covered ? `the scroll padding is ${at.padding}, and the pinned columns cover ${at.covered}`
+      : at.control.right > at.end.left + 0.5 || at.control.left < at.start.right - 0.5 ? `the focused control (${at.control.left} to ${at.control.right}) is under a pinned column (${at.start.right} and ${at.end.left})`
+      : '';
+    if (why) fail(`${where} commands at ${width}`, why);
   }
 
-  report.notes.push(`${where} commands: whole inside the region at 1440, 1280 and 1024 wide${where === 'chromium' ? ', and the focus clear of them' : ''}`);
+  report.notes.push(`${where} commands: pinned at both ends, whole, edged, padded and the focus clear of them, at 1440, 1280 and 1024 wide`);
   await context.close();
 }
 
@@ -712,8 +717,8 @@ try {
     for (const viewportName of viewportNames) {
       const viewport = VIEWPORTS[viewportName];
       const where = `${engineName} ${viewportName}`;
-      if (ONLY === 'busy') {
-        await busy(browser, partsUrl, viewport, where);
+      if (ONLY === 'busy' || ONLY === 'commands') {
+        await (ONLY === 'busy' ? busy(browser, partsUrl, viewport, where) : commands(browser, partsUrl, engineName));
         continue;
       }
 
