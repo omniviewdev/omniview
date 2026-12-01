@@ -89,15 +89,30 @@ func (p *scopeWatchProvider) next(t *testing.T) *scopeWatchCall {
 	}
 }
 
-// reopenClock is the host's clock for the wait before it opens a watch again: each wait it asks for is told to the test (`asked`) and ends when the test sends on `fire`.
+// reopenClock is the host's clock for the wait before it opens a watch again: each wait it asks for is told to the test (`asked`) and ends when the test sends on `fire`. Its time (`now`) moves only when the test says so
+// (`advance`): a pass lives as long as the test makes it.
 type reopenClock struct {
 	asked chan time.Duration
 	fire  chan time.Time
+	mu    sync.Mutex
+	at    time.Time
 }
 
 func (c *reopenClock) after(wait time.Duration) <-chan time.Time {
 	c.asked <- wait
 	return c.fire
+}
+
+func (c *reopenClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *reopenClock) advance(by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(by)
 }
 
 type scopeWatchFixture struct {
@@ -113,8 +128,9 @@ func newScopeWatchFixture(t *testing.T) *scopeWatchFixture {
 	ctrl, events := newTestControllerWithEmitter(t)
 	provider := newScopeWatchProvider()
 	registerMockPlugin(ctrl, "p1", provider)
-	clock := &reopenClock{asked: make(chan time.Duration, 8), fire: make(chan time.Time)}
+	clock := &reopenClock{asked: make(chan time.Duration, 8), fire: make(chan time.Time), at: time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)}
 	ctrl.scopeWatches.after = clock.after
+	ctrl.scopeWatches.now = clock.now
 	t.Cleanup(ctrl.scopeWatches.stopAll)
 	return &scopeWatchFixture{ctrl: ctrl, events: events, provider: provider, clock: clock}
 }
@@ -447,15 +463,81 @@ func TestScopeValuesWatch_AnAbnormalEndIsToldOnceAndOpenedAgainOnTheClock(t *tes
 	assert.Equal(t, 1, f.changes())
 	f.fire(t)
 
-	// A watch that went live is a new beginning: its signal is told, and when it ends without an error (a plugin that ends it on its own) that is an outage again, told once, with the first wait.
+	// A watch that went live and stayed so as long as the longest wait is a new beginning: its signal is told, and when it ends without an error (a plugin that ends it on its own) that is an outage again, told once, with the first wait.
 	live := f.provider.next(t)
 	live.changed()
 	f.waitChanges(t, 2)
+	f.clock.advance(scopeValuesReopenSlowest)
 	live.end <- nil
 	assert.Equal(t, time.Second, f.waitAsked(t))
 	assert.Equal(t, 3, f.changes())
 	f.fire(t)
 	f.provider.next(t)
+}
+
+// A watch that says it is live and then ends, over and over (the plugin's health monitor is unhealthy, say), is one outage that goes on: it does not begin again with every signal. The waits grow to the longest and stay
+// there, and the windows are told of the outage once, besides each signal.
+func TestScopeValuesWatch_AWatchThatSignalsAndEndsIsOneOutageThatGoesOn(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	f.watch(t, newWindow())
+
+	for pass, wait := range []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, 15 * time.Second, 15 * time.Second, 15 * time.Second} {
+		call := f.provider.next(t)
+		call.changed()
+		// The signals so far, and the outage, which is told when the first pass ends.
+		told := 0
+		if pass > 0 {
+			told = 1
+		}
+		f.waitChanges(t, pass+1+told)
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin's health monitor is unhealthy.")
+		assert.Equal(t, wait, f.waitAsked(t), "the wait after the end of pass %d", pass+1)
+		assert.Equal(t, pass+2, f.changes(), "the signals of the passes so far, and the outage once")
+		f.fire(t)
+	}
+}
+
+// A watch is a new beginning only if it was live and stayed open for as long as the longest wait. A pass that ended sooner is the outage going on, whatever it said; one that never said it was live shows nothing healthy,
+// however long it ran.
+func TestScopeValuesWatch_OnlyAWatchThatStayedLiveAsLongAsTheLongestWaitIsANewBeginning(t *testing.T) {
+	for _, pass := range []struct {
+		name   string
+		signal bool
+		lived  time.Duration
+		fresh  bool
+	}{
+		{"live, a moment short of the longest wait", true, scopeValuesReopenSlowest - time.Nanosecond, false},
+		{"live, as long as the longest wait", true, scopeValuesReopenSlowest, true},
+		{"live, much longer", true, 100 * scopeValuesReopenSlowest, true},
+		{"never live, however long", false, 100 * scopeValuesReopenSlowest, false},
+	} {
+		t.Run(pass.name, func(t *testing.T) {
+			f := newScopeWatchFixture(t)
+			f.watch(t, newWindow())
+			// An outage: told once, and its first wait is over.
+			f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+			assert.Equal(t, time.Second, f.waitAsked(t))
+			f.fire(t)
+
+			call := f.provider.next(t)
+			signals := 0
+			if pass.signal {
+				call.changed()
+				signals = 1
+				f.waitChanges(t, 1+signals)
+			}
+			f.clock.advance(pass.lived)
+			call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+			if pass.fresh {
+				assert.Equal(t, time.Second, f.waitAsked(t), "a new beginning waits as the first outage did")
+				assert.Equal(t, 1+signals+1, f.changes(), "and is told as a new outage")
+			} else {
+				assert.Equal(t, 5*time.Second, f.waitAsked(t), "the outage goes on")
+				assert.Equal(t, 1+signals, f.changes(), "and is not told again")
+			}
+		})
+	}
 }
 
 // Whether an end is the host's own is for the host's context to say. The plugin's CANCELLED, which a stopped connection ends its watch with, is an error like another over the wire; and the plugin's answer to
@@ -511,13 +593,43 @@ func TestScopeValuesWatch_ResetRequiredPinsTheCatalogAgainAndOpensAtOnce(t *test
 	assert.Equal(t, 1, f.changes())
 	f.fire(t)
 
-	// Once a watch has been live, the next reset is a stale pin again.
+	// Once a watch has been live for as long as the longest wait, the next reset is a stale pin again.
 	third := f.provider.next(t)
 	third.changed()
 	f.waitChanges(t, 2)
+	f.clock.advance(scopeValuesReopenSlowest)
 	third.end <- resource.NewError("RESET_REQUIRED", "Stale again.")
 	f.provider.next(t)
 	assert.Empty(t, f.clock.asked)
+}
+
+// A catalog that moved on is pinned again at once, once: the host cannot tell it was the catalog until the next pass says it was not. A watch that signals and is reset over and over is waited out, and the outage is
+// told once.
+func TestScopeValuesWatch_ASignalThenResetRequiredIsPinnedAgainOncePerOutageAndThenWaitedOut(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	f.watch(t, newWindow())
+
+	first := f.provider.next(t)
+	first.changed()
+	f.waitChanges(t, 1)
+	first.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
+	second := f.provider.next(t)
+	assert.Empty(t, f.clock.asked, "the first reset pins again at once")
+	assert.Equal(t, 1, f.changes(), "and says nothing")
+
+	second.changed()
+	f.waitChanges(t, 2)
+	second.end <- resource.NewError("RESET_REQUIRED", "Still stale.")
+	assert.Equal(t, time.Second, f.waitAsked(t), "the second is no stale pin: it waits")
+	assert.Equal(t, 3, f.changes(), "and the outage is told, once")
+	f.fire(t)
+
+	third := f.provider.next(t)
+	third.changed()
+	f.waitChanges(t, 4)
+	third.end <- resource.NewError("RESET_REQUIRED", "Still stale.")
+	assert.Equal(t, 5*time.Second, f.waitAsked(t), "and waits longer the next time")
+	assert.Equal(t, 4, f.changes(), "without telling the outage again")
 }
 
 // A signal of a watch whose connection's configuration moved on says nothing, and the watch does not stay deaf: its pass ends and the next one pins the catalog anew, so what the plugin says from then on is heard.

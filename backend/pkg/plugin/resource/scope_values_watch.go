@@ -139,8 +139,9 @@ type scopeValuesInterest struct {
 
 type scopeValuesWatches struct {
 	ctrl *controller
-	// after is the clock of a reopen: a test gives it one it fires.
+	// after is the clock of a reopen, and now the clock of how long a pass lived: a test gives them ones it moves.
 	after func(time.Duration) <-chan time.Time
+	now   func() time.Time
 
 	mu        sync.Mutex
 	watches   map[scopeValuesKey]*scopeValuesWatch
@@ -153,6 +154,7 @@ func newScopeValuesWatches(c *controller) *scopeValuesWatches {
 	return &scopeValuesWatches{
 		ctrl:      c,
 		after:     time.After,
+		now:       time.Now,
 		mu:        sync.Mutex{},
 		watches:   make(map[scopeValuesKey]*scopeValuesWatch),
 		interests: make(map[string]*scopeValuesInterest),
