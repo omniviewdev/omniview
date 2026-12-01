@@ -289,17 +289,17 @@ export type ScopeSelectionV1 =
 export type ScopeDimensionV1 = {
   /** The dimension's name, as the plugin's resource types declare it. */
   readonly dimension: string;
-  /** What the control is, read before its value and the picker's title ("Namespaces"). */
+  /** What the control is, read before its value and the picker's title ("Zones"). */
   readonly label: string;
   readonly icon: IconName;
   readonly words: {
-    /** Every value ("All namespaces"). */
+    /** Every value ("All zones"). */
     readonly all: string;
-    /** What several are called after their number ("namespaces": "3 namespaces"). */
+    /** What several are called after their number ("zones": "3 zones"). */
     readonly other: string;
-    /** What the picker's empty field says ("Search namespaces"). */
+    /** What the picker's empty field says ("Search zones"). */
     readonly search: string;
-    /** What the picker says when there is none ("No namespaces"). */
+    /** What the picker says when there is none ("No zones"). */
     readonly empty: string;
   };
   /** `one`: one value or every value. Absent or `many`: several. */

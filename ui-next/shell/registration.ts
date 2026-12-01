@@ -120,7 +120,7 @@ export type ShellPickerOption = {
  * read. The shell knows nothing of what is chosen from: ids and a row's words.
  */
 export type ShellPickerMany = {
-  /** What the first row says: every value ("All namespaces"). It is the checked one while `chosen` is empty. */
+  /** What the first row says: every value ("All zones"). It is the checked one while `chosen` is empty. */
   readonly all: string;
   /** The ids chosen now, in no order. Empty: every value. An id that no option has is a choice whose value is not known now; the host gives it an option with a `reason`. */
   readonly chosen: readonly string[];
@@ -145,7 +145,7 @@ export type ShellScopePicker = {
   readonly options: readonly ShellPickerOption[];
   /** The option the face says now. Absent: none is known. The list opens on it. */
   readonly current: string | undefined;
-  /** One line above the list about the list itself ("Only some namespaces loaded."). Absent: none. */
+  /** One line above the list about the list itself ("Only some zones loaded."). Absent: none. */
   readonly note?: string | undefined;
   /** Several can be chosen (SC1). Absent: one, by `current` and `onChoose`. */
   readonly many?: ShellPickerMany | undefined;
