@@ -342,6 +342,96 @@ func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndIsToldBeforeTheEndIsHa
 	}
 }
 
+// passResult is what one pass of a watch answers: when it showed it was live (the zero time when it never did), and how it ended.
+type passResult struct {
+	liveSince time.Time
+	err       error
+}
+
+// runPass runs one pass of the watch of zone on its own, with no loop around it, so that what it answers and what it tells are all there is to see. Its result is sent when it ends.
+func (f *scopeWatchFixture) runPass() <-chan passResult {
+	done := make(chan passResult, 1)
+	go func() {
+		_, liveSince, err := f.ctrl.openScopeValuesWatch(invocation.HostContext(context.Background()), zoneKey(), f.clock.now)
+		done <- passResult{liveSince: liveSince, err: err}
+	}()
+	return done
+}
+
+func waitPass(t *testing.T, done <-chan passResult) passResult {
+	t.Helper()
+	select {
+	case result := <-done:
+		return result
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pass did not end")
+		return passResult{}
+	}
+}
+
+// What was signalled just before the end of a watch goes through the checks any signal does: the end of a generation that was retired says nothing, whichever of the change and the end the host looks at first.
+func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndOfARetiredGenerationIsNotTold(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	provider := f.provider
+
+	for throw := 1; throw <= 32; throw++ {
+		done := f.runPass()
+		call := provider.next(t)
+		// The first signal is told, and the consumer is held in it. The generation is retired meanwhile, which cancels the plugin's watch, and the plugin signals again: a change of a generation that is gone and an end are both waiting when the host looks again.
+		held.holding.Store(true)
+		call.changed()
+		waitFor(t, held.entered, "the first signal in the consumer")
+		provider = f.retire()
+		waitFor(t, call.returned, "the return of the plugin's cancelled watch")
+		call.changed()
+		held.holding.Store(false)
+		held.release <- struct{}{}
+
+		result := waitPass(t, done)
+		require.Error(t, result.err, "throw %d", throw)
+		assert.False(t, result.liveSince.IsZero(), "throw %d: the first signal was told, so the watch was live", throw)
+		require.Equal(t, throw, f.changes(), "throw %d: only the first signal is told, and nothing of the generation that was retired", throw)
+	}
+}
+
+// A watch is live from the moment it signalled, and not from when the windows were told: the consumer of the events can be slow, and what it takes is no time the watch was not live.
+func TestScopeValuesWatch_AWatchIsLiveFromTheMomentItSignalledNotFromWhenTheWindowsWereTold(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	signalledAt := f.clock.now()
+	done := f.runPass()
+	call := f.provider.next(t)
+	held.holding.Store(true)
+	call.changed()
+	waitFor(t, held.entered, "the first signal in the consumer")
+
+	f.clock.advance(time.Minute)
+	held.letGoOfAll()
+	call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+	assert.Equal(t, signalledAt, waitPass(t, done).liveSince)
+}
+
+// A signal that is stale (its connection's configuration moved on) says nothing, and so it does not show that the watch was live either.
+func TestScopeValuesWatch_AStaleFirstSignalDoesNotShowTheWatchWasLive(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	done := f.runPass()
+	call := f.provider.next(t)
+	f.ctrl.pluginsMu.Lock()
+	f.ctrl.plugins["p1"].sourceEpoch = map[string]uint64{"conn-1": 7}
+	f.ctrl.pluginsMu.Unlock()
+
+	call.changed()
+
+	result := waitPass(t, done)
+	assert.Equal(t, "RESET_REQUIRED", resource.ErrorCode(result.err))
+	assert.True(t, result.liveSince.IsZero(), "the watch was never live")
+	assert.Zero(t, f.changes())
+}
+
 func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) {
 	t.Run("a provider that implements the watch but whose plugin did not state the trait", func(t *testing.T) {
 		// A transport client satisfies the interface whatever the plugin behind it says: the host asks the features it negotiated, never the type.
@@ -653,6 +743,26 @@ func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotF
 
 		assert.Equal(t, time.Second, f.waitAsked(t), "the second reset of the outage waits")
 		assert.Equal(t, 2, f.changes(), "and is told")
+	})
+	t.Run("a watch that signalled again later was live from its first signal", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		f.watch(t, newWindow())
+		f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		assert.Equal(t, time.Second, f.waitAsked(t))
+		f.fire(t)
+
+		// It signals when it is live, and again 14 s later, and it ends a second after that: it stayed live for the whole of the longest wait.
+		call := f.provider.next(t)
+		call.changed()
+		f.waitChanges(t, 2)
+		f.clock.advance(scopeValuesReopenSlowest - time.Second)
+		call.changed()
+		f.waitChanges(t, 3)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+		assert.Equal(t, time.Second, f.waitAsked(t), "a new beginning waits as the first outage did")
+		assert.Equal(t, 4, f.changes(), "and is told as a new outage")
 	})
 }
 
