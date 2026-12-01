@@ -416,6 +416,22 @@ describe('a face a saved tab comes back with', () => {
     expect(restored.facets).toEqual([LONG_OLD]);
   });
 
+  it('says a name that is the clip of the long name the face holds whole in its crumb and qualifier, though its scope already holds that clip', () => {
+    const clipped = clip(LONG_OLD, LIMITS.scopeLabel);
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, clipped)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clipped }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([LONG_OLD]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', clipped, 'Widgets']);
+    expect(restored.facets).toEqual([clipped]);
+  });
+
   it('is the same face when the route names no connection or the face holds no key', () => {
     const plain = keyed({ scope: undefined, path: Object.freeze([Object.freeze({ label: 'Acme' })]), facets: Object.freeze([]) });
     expect(restoredFace(plain, at(), new ConnectionNames())).toBe(plain);

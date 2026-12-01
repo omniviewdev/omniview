@@ -289,7 +289,7 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
     }
 
     names.give(route.plugin, key, held);
-    return held === scope.label ? face : renamed(face, scope, held);
+    return renamed(face, scope, held);
   }
 
   const name = names.listed(route.plugin, key) ?? names.get(route.plugin, key);
@@ -303,15 +303,14 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
 }
 
 /**
- * The face with the connection said as `name`: in the scope (clipped as the tab model clips every scope label), in the crumb after the plugin's and in the qualifier that holds it. A saved face holds a name longer than a scope's
- * label whole in its crumb and qualifier and clipped in its scope, so a label is the connection's when it clips to the scope's.
+ * The face with the connection said as `name`: in the scope (clipped as the tab model clips every scope label), in the crumb after the plugin's and in the qualifier that holds it; the face itself when it says it already. A saved face holds a name
+ * longer than a scope's label whole in its crumb and qualifier and clipped in its scope, so a label is the connection's when it clips to the scope's, and the face says the name when the scope and each of those labels do.
  */
 function renamed(face: Face, scope: NonNullable<Face['scope']>, name: string): Face {
   const holds = (label: string): boolean => clip(label, LIMITS.scopeLabel) === scope.label;
-  return Object.freeze({
-    ...face,
-    scope: Object.freeze({ id: scope.id, label: clip(name, LIMITS.scopeLabel) }),
-    path: Object.freeze(face.path.map((crumb, index) => (index === 1 && face.path.length >= 3 && holds(crumb.label) ? Object.freeze({ ...crumb, label: name }) : crumb))),
-    facets: Object.freeze(face.facets.map((facet) => (holds(facet) ? name : facet))),
-  });
+  const label = clip(name, LIMITS.scopeLabel);
+  const path = face.path.map((crumb, index) => (index === 1 && face.path.length >= 3 && holds(crumb.label) && crumb.label !== name ? Object.freeze({ ...crumb, label: name }) : crumb));
+  const facets = face.facets.map((facet) => (holds(facet) ? name : facet));
+  const says = label === scope.label && path.every((crumb, index) => crumb === face.path[index]) && facets.every((facet, index) => facet === face.facets[index]);
+  return says ? face : Object.freeze({ ...face, scope: Object.freeze({ id: scope.id, label }), path: Object.freeze(path), facets: Object.freeze(facets) });
 }
