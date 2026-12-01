@@ -353,6 +353,22 @@ describe('PagedReader: refresh', () => {
     expect(ids()).toEqual(['x1']);
   });
 
+  it('counts the re-reads that were applied, so that a reader of it can tell that the rows are the answer of one and not of a page', async () => {
+    const { calls, reader } = await loaded();
+    expect(reader.getSnapshot().refreshed).toBe(0);
+    reader.refresh(3);
+    expect(reader.getSnapshot().refreshed).toBe(0);
+    await calls[3]?.answer(page([item('b1')], 'c9'));
+    expect(reader.getSnapshot().refreshed).toBe(1);
+    reader.more();
+    await calls[4]?.answer(page([item('d1')]));
+    expect(reader.getSnapshot().refreshed).toBe(1);
+    // A read that is superseded or fails is not applied.
+    reader.refresh(0);
+    await calls[5]?.fail(new Error('Timed out'));
+    expect(reader.getSnapshot().refreshed).toBe(1);
+  });
+
   it('keeps the rows, and says nothing, when the read fails: the next one tries again', async () => {
     const { calls, reader, ids } = await loaded();
     reader.refresh(3);
