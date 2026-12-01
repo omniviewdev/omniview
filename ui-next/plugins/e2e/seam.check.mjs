@@ -600,13 +600,14 @@ const EXTENSIONS_CONTROLS = {
   'presses-follow': /a second window follows a press made in the first with no reload: it says 2 and is the page that was never loaded again/,
 };
 // The negative controls of scenario y, a person's own name for a connection (LH3b). As in n to x each is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. A perturbation is a fault planted in what the assertion reads and never in the product: the text of one element of the page, put through the
-// text node the page owns (`retexting`), one attribute of one element (`marking`), or, for the control that the host keeps the name across its restart, a reset of the name made with the host's own call, which is what a host that had forgotten the name would say. One run serves all six (SEAM_CONTROL=rename); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out and the
+// text node the page owns (`retexting`), one attribute of one element (`marking`), or, for the control that the host keeps the name across its restart, a reset of the name made with the host's own call, which is what a host that had forgotten the name would say. One run serves all seven (SEAM_CONTROL=rename); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out and the
 // perturbation must then pass undetected. What a control of y is held to (EX11): its fault is MADE by its perturbation, outside the assertion that can be removed; its undo gives back what the perturbation FOUND (a text, an attribute, the name the host held before the reset), never the value the assertion
 // expects; its assertion pins the identity (the card's key, the tab's accessible name, the palette row's id) and the exact text of what it reads; and it passes just before the perturbation, fails with its words under it and passes again after the undo.
 const RENAME_CONTROLS = {
   'rename-list': /the page's own list names the renamed connection by the name the person gave it/,
   'rename-tab-title': /each tab of the connection, on screen and in the background, says the name the person gave it/,
   'rename-palette': /the palette's row of the connection says the name the person gave it/,
+  'rename-loading': /a window whose plugin is still loading when the connection is renamed says the name the person gave it in its tabs/,
   'rename-refusal': /a name the host does not accept is answered with the host's own sentence/,
   'rename-restart': /after the host is started again the host and the window still say the name the person gave the connection/,
   'rename-reset': /an empty name gives the connection's own name back/,
@@ -16441,8 +16442,8 @@ async function checkExtensions(browser, engine, binary, work) {
 
 /**
  * y. A person's own name for a connection (LH3b), on the real host, on a host of its own whose plugin is the connections fixture written with its landing (`writeConnectionsPlugin(…, { landing: true })`): a custom page, read in no connection, that lists the plugin's two connections as cards, each with a `Rename…` that opens a plain text field of the PAGE's
- * own (the host has no rename dialog) and sends the text to `context.connections.rename`. The window has four tabs (the landing, the connection's Overview, its Items, which is opened in the background and never drawn before the rename, and Home) and a second window is on Home. `north`, which is connected, is named "North prod": the page's own list, each tab of the
- * connection, the palette's rows, the lane and its picker, the status bar, Home's row in both windows with no reload, the heading and the rows of the plugin's own pages (they read the name the host gives them) and the host's own list say it, and the connection is still connected. A name the host does not accept (one with a bidirectional control, one of 121
+ * own (the host has no rename dialog) and sends the text to `context.connections.rename`. The window has four tabs (the landing, the connection's Overview, its Items, which is opened in the background and never drawn before the rename, and Home), a second window is on Home, and a third, whose plugin's bundle is held, is on Home with its plugin still loading. `north`, which is connected, is named "North prod": the page's own list, each tab of the
+ * connection, the palette's rows, the lane and its picker, the status bar, Home's row in the second window with no reload, the tabs of the third window while its plugin loads and its Home once it has loaded, the heading and the rows of the plugin's own pages (they read the name the host gives them) and the host's own list say it, and the connection is still connected. A name the host does not accept (one with a bidirectional control, one of 121
  * characters) is answered by the page with the host's own sentence and changes nothing anywhere (RUNTIME_ALLOW: the two calls the scenario makes are the only refusals the phase allows). A reload brings the tabs back saying the name; the source says another description and other data (the fixture's file `connections`, and the page's own Refresh) and the name stays while the
  * data follows; so does a stop and a start of the host over the same state root. An empty name gives the source's own name back, everywhere. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; RENAME_CONTROLS).
  */
@@ -16466,28 +16467,61 @@ async function checkRename(browser, engine, binary, work) {
   const LONG_SENTENCE = 'A connection name is 120 characters at most.';
   /** The tabs of the window by their accessible names, in the order of a sort: the connection's two say the name they are given. */
   const tabsSaying = (name) => ['Home', `Items, ${name}`, 'Landing', `Overview, ${name}`];
-  const cut = /access control checks|Load failed|Failed to fetch|NetworkError|network connection was lost/i;
+  /** What the host says is read and wanted by connection, in the order of the keys: `GetAllConnectionStates` does not sort what the plugin lists (`ListConnections` does, by name), so neither what is read nor what is wanted may depend on the order. */
+  const byKey = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
+  /** The page errors, each with whether it is the cut of a reload: one that says a call was cut (`CUT_BY_A_RELOAD`) that a page raised while its document was being replaced (`replacing`: from the call of its reload to the commit of the new document). Any other error is the page's own, whatever it says. */
   const errors = [];
+  const replacing = new Set();
   /** The calls the pages make of the host's `RenameConnection`, in the order they were made: the id the runtime gave each and the name it carried. */
   const calls = [];
+  /** What the host answered each of those calls, by the id the runtime gave it: the status and the text of the answer. */
+  const answers = new Map();
   const pluginDirectory = path.join(stateRoot(dir), 'plugins', CONNECTIONS_ID);
   let page;
   let second;
+  let third;
   let mac = false;
 
+  /** The call of the host's `RenameConnection` that a request is, as the runtime made it: the id it gave the call and the name it carried. */
+  const renameOf = (request) => {
+    const body = request.postData() ?? '';
+    if (!request.url().endsWith('/wails/runtime') || !body.includes(`"methodName":"${RESOURCE_SERVICE}.RenameConnection"`)) return undefined;
+    try {
+      const { args } = JSON.parse(body);
+      return { callId: args['call-id'], name: args.args[2] };
+    } catch {
+      return undefined;
+    }
+  };
   const watching = (target, label) => {
     PAGE_LABELS.set(target, label);
-    target.on('pageerror', (error) => errors.push(error.message));
-    target.on('request', (request) => {
-      const body = request.postData() ?? '';
-      if (!request.url().endsWith('/wails/runtime') || !body.includes(`"methodName":"${RESOURCE_SERVICE}.RenameConnection"`)) return;
-      try {
-        const { args } = JSON.parse(body);
-        calls.push({ callId: args['call-id'], name: args.args[2] });
-      } catch {
-        // not a call
-      }
+    target.on('framenavigated', (frame) => {
+      if (frame === target.mainFrame()) replacing.delete(target);
     });
+    target.on('pageerror', (error) => errors.push({ message: error.message, cut: replacing.has(target) && CUT_BY_A_RELOAD.test(error.message) }));
+    target.on('request', (request) => {
+      const call = renameOf(request);
+      if (call !== undefined) calls.push(call);
+    });
+    target.on('response', async (response) => {
+      const call = renameOf(response.request());
+      if (call !== undefined) answers.set(call.callId, { status: response.status(), text: await response.text().catch(() => '') });
+    });
+  };
+  /** What the host tells a window of the plugin's connections: the lists of the `<plugin>/connection/sync` frames of its events socket, in the order they came. */
+  const hear = (target) => {
+    const lists = [];
+    target.on('websocket', (socket) => {
+      socket.on('framereceived', ({ payload }) => {
+        try {
+          const message = JSON.parse(String(payload));
+          if (message?.name === `${CONNECTIONS_ID}/connection/sync`) lists.push(message.data);
+        } catch {
+          // not an event
+        }
+      });
+    });
+    return lists;
   };
   const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
   const tabNamed = (target, label) => strip(target).getByRole('tab', { name: label, exact: true });
@@ -16519,10 +16553,13 @@ async function checkRename(browser, engine, binary, work) {
       }
 
       assert.equal(status, 200, `GetAllConnectionStates was answered ${String(status)}: ${text}`);
-      return Object.fromEntries((JSON.parse(text)[CONNECTIONS_ID] ?? []).map((state) => [state.connection.id, [state.connection.name, state.readiness]]));
+      return Object.fromEntries((JSON.parse(text)[CONNECTIONS_ID] ?? []).map((state) => [state.connection.id, [state.connection.name, state.readiness]]).toSorted(byKey));
     }
   };
-  const hostNames = (north, northState, southState) => ({ [NORTH_KEY]: [north, northState], [SOUTH_KEY]: ['south', southState] });
+  const hostNames = (north, northState, southState) => Object.fromEntries([[NORTH_KEY, [north, northState]], [SOUTH_KEY, ['south', southState]]].toSorted(byKey));
+  /** What the host says of the plugin's connections besides their names: by id, the readiness word. The wait for a host that is up again asks for this, and leaves the names to the assertion that reads them. */
+  const statesOf = (says) => Object.fromEntries(Object.entries(says).map(([key, [, state]]) => [key, state]));
+  const statesNamed = (north, south) => Object.fromEntries([[NORTH_KEY, north], [SOUTH_KEY, south]].toSorted(byKey));
   const until = async (what, read, wanted) => waitUntil(what, async () => JSON.stringify(await read()) === JSON.stringify(wanted), 30_000);
   /** The text of an element of the page put to another, through the text node the page owns (a text put in its place would leave the page's own node out of the document, and the page would go on drawing into a node nobody sees), and its undo, which gives back the text the control FOUND. */
   const retexting = (locator, to) => {
@@ -16661,6 +16698,24 @@ async function checkRename(browser, engine, binary, work) {
     await open(second, host.base);
     await tabNamed(second, 'Home').click();
     await until('the second window to list the connections on Home', async () => homeOf(second), [[SOURCE, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    // The third window: opened with its plugin's bundle held, so that the plugin is loading in it and stays so, and left on Home. It has read the host's connections once the bundle is asked for; it is told of the rename while the plugin is still loading.
+    third = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watching(third, 'the third window of scenario y, whose plugin is still loading when north is renamed');
+    const heard = hear(third);
+    let reads = 0;
+    third.on('response', (response) => {
+      if (response.url().endsWith('/wails/runtime') && (response.request().postData() ?? '').includes(`"methodName":"${RESOURCE_SERVICE}.GetAllConnectionStates"`)) reads += 1;
+    });
+    const withheld = [];
+    let released = false;
+    await third.route(`**/_/plugins/${CONNECTIONS_ID}/**`, (route) => {
+      if (released) void route.continue();
+      else withheld.push(route);
+    });
+    await open(third, host.base);
+    await waitUntil("the third window to ask for its plugin's bundle, which is held", async () => withheld.length > 0, 30_000);
+    await waitUntil("the third window to read the host's connections", async () => reads > 0, 30_000);
+    await tabNamed(third, 'Home').click();
 
     // 3. THE RENAME, from the landing's card: the field has the name the connection has, and the host keeps what is typed.
     await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
@@ -16725,12 +16780,39 @@ async function checkRename(browser, engine, binary, work) {
     await until('the second window to say the name on Home', async () => homeOf(second), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
     assert.deepEqual(await tabsSay(second), tabsSaying(PERSON), `${engine}: the second window says the name in its tabs with no reload`);
 
+    // 3b. THE THIRD WINDOW, whose plugin is still loading: the host told it of the rename while the plugin loaded, so its tabs say the name before the plugin has loaded, and its Home says it once the plugin has.
+    await waitUntil('the third window to be told that north was renamed', async () => heard.some((list) => list.some((connection) => connection.id === NORTH_KEY && connection.name === PERSON)), 30_000);
+    assert.deepEqual(await homeOf(third), [], `${engine}: the plugin of the third window is still loading when it is told of the rename, so its Home draws none of the plugin's connections`);
+    await until('the tabs of the third window to say the name while its plugin loads', async () => tabsSay(third), tabsSaying(PERSON));
+    const loadingTab = marking(tabNamed(third, `Overview, ${PERSON}`), 'aria-label', `Overview, ${SOURCE}`);
+    await asserting(
+      'rename-loading',
+      loadingTab.perturb,
+      loadingTab.undo,
+      async () => assert.deepEqual(await tabsSay(third), tabsSaying(PERSON), `${engine}: a window whose plugin is still loading when the connection is renamed says the name the person gave it in its tabs, told by the host while the plugin loads`),
+    );
+    released = true;
+    for (const route of withheld.splice(0)) await route.continue();
+    await until('Home of the third window to say the name once its plugin has loaded', async () => homeOf(third), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
+    await third.close();
+    third = undefined;
+
     // 4. A name the host does not accept: the host's own sentence in the page, and nothing anywhere says anything else.
     await tabNamed(page, 'Landing').click();
     const before = await look(page);
     const refuse = async (text, sentence) => {
       const refused = await pressRename(page, text);
       REFUSED_ON_PURPOSE.add(refused.callId);
+      await waitUntil(`the host to answer the call that asked for ${JSON.stringify(text.slice(0, 12))}`, async () => answers.has(refused.callId), 15_000);
+      const { status, text: answered } = answers.get(refused.callId);
+      let cause;
+      try {
+        cause = JSON.parse(answered).cause;
+      } catch {
+        // not the host's envelope
+      }
+
+      assert.deepEqual([status, cause?.type, cause?.code], [422, 'omniview:validation', 'INVALID_REQUEST'], `${engine}: the host refuses ${JSON.stringify(text.slice(0, 12))} with its validation (a 422 whose cause is of type omniview:validation and code INVALID_REQUEST), not with another answer (${answered})`);
       await until(`the page to say the host's sentence for ${JSON.stringify(text.slice(0, 12))}`, async () => answerOf(page), [`rename: ${sentence}`]);
     };
     await refuse(BIDI, BIDI_SENTENCE);
@@ -16761,6 +16843,7 @@ async function checkRename(browser, engine, binary, work) {
     }, 30_000);
     await second.close();
     second = undefined;
+    replacing.add(page);
     await page.reload({ waitUntil: 'load' });
     await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
     await until('the restored tabs to say the name', async () => tabsSay(page), tabsSaying(PERSON));
@@ -16794,8 +16877,9 @@ async function checkRename(browser, engine, binary, work) {
     watching(page, 'the window of scenario y, opened after the host was started again');
     await open(page, host.base);
     await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
-    await until('the host to list the connections again', hostSays, hostNames(PERSON, 'DISCONNECTED', 'DISCONNECTED'));
-    await until('the restored tabs to say the name', async () => tabsSay(page), tabsSaying(PERSON));
+    // Up again: the host lists the connections and the window draws its tabs, whatever names they say. The names are what the assertion below reads.
+    await until('the host to list the connections again', async () => statesOf(await hostSays()), statesNamed('DISCONNECTED', 'DISCONNECTED'));
+    await waitUntil('the restored window to draw its four tabs', async () => (await tabsSay(page)).length === 4, 30_000);
     let held;
     await asserting(
       'rename-restart',
@@ -16835,11 +16919,11 @@ async function checkRename(browser, engine, binary, work) {
         assert.deepEqual(await hostSays(), hostNames(SOURCE, 'DISCONNECTED', 'DISCONNECTED'), `${engine}: an empty name gives the connection's own name back: the host says it`);
       },
     );
-    assert.deepEqual(errors.filter((message) => !cut.test(message)), [], `${engine}: the whole scenario wrote no page error`);
-    console.log(`${engine}: north was named "${PERSON}" while it was connected: the page's list, each tab of the connection (on screen, in the background and never drawn), the palette, the lane and its picker, the status bar, Home in two windows with no reload, the plugin's own pages and the host's list said it, and it stayed connected; two names the host does not accept were answered with its sentences and changed nothing; a reload, another description and other data of the source, and a stop and start of the host kept the name; an empty name gave the source's own back`);
+    assert.deepEqual(errors.filter((error) => !error.cut).map((error) => error.message), [], `${engine}: the whole scenario wrote no page error but the calls a reload cut`);
+    console.log(`${engine}: north was named "${PERSON}" while it was connected: the page's list, each tab of the connection (on screen, in the background and never drawn), the palette, the lane and its picker, the status bar, Home in two windows with no reload, the tabs of a third window whose plugin was still loading, the plugin's own pages and the host's list said it, and it stayed connected; two names the host does not accept were answered with its sentences and changed nothing; a reload, another description and other data of the source, and a stop and start of the host kept the name; an empty name gave the source's own back`);
     verdict(engine);
   } finally {
-    for (const opened of [page, second]) if (opened !== undefined && !opened.isClosed()) await opened.close();
+    for (const opened of [page, second, third]) if (opened !== undefined && !opened.isClosed()) await opened.close();
     host.child.kill();
     await untilExited(new Promise((resolve) => {
       if (host.child.exitCode !== null) resolve();
