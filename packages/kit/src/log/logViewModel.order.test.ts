@@ -107,6 +107,14 @@ function shown(model: LogViewModel): string[] {
   return model.getSnapshot().rows.map(({ entry }) => (entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`));
 }
 
+/** Every row of the list, not the window the snapshot carries: the same words as `shown`. */
+function everyRow(model: LogViewModel): string[] {
+  return Array.from({ length: model.getSnapshot().count }, (_, index) => {
+    const entry = model.entryAt(index);
+    return entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`;
+  });
+}
+
 const two: readonly LogFeedSource[] = [{ id: 'a' }, { id: 'b' }];
 
 describe('a log of one source', () => {
@@ -391,6 +399,46 @@ describe('what the stage does when something else happens', () => {
     expect(shown(model)).toEqual(['held before the gap', '[gap 7]']);
     clock.advance(HOLD_MS + FRAME_MS);
     expect(shown(model)).toEqual(['held before the gap', '[gap 7]', 'after the gap']);
+  });
+
+  describe('when the lines it holds before a gap are more than a frame can give up', () => {
+    // Every reading of the clock costs 2 ms inside a frame, so a frame that gives up two chunks of what it holds has spent the 4 ms: the rest goes in the frames after it, and the gap and the lines after it wait for it.
+    const total = 1800;
+    const before = Array.from({ length: total }, (_, index) => line(index % 2 === 0 ? 'a' : 'b', index * 10, `before ${String(index)}`));
+
+    function gapped() {
+      const world = setup({}, two, 2);
+      world.feed.push(before);
+      world.clock.advance(FRAME_MS);
+      expect(world.model.getSnapshot().count).toBe(0);
+      world.feed.drop(7);
+      world.feed.push([line('a', 100_000, 'after the gap')]);
+      world.clock.advance(FRAME_MS);
+      return world;
+    }
+
+    it('gives them up within the budget of a frame, and shows the gap and the lines after it when it has: the order holds across the frames it takes', () => {
+      const { clock, model } = gapped();
+      // The frame that read the gap gave up part of what it held, and not all of it: the gap is not drawn yet.
+      const first = model.getSnapshot().count;
+      expect(first).toBeGreaterThan(0);
+      expect(first).toBeLessThan(total);
+      expect(everyRow(model)).not.toContain('[gap 7]');
+      clock.advance(10 * HOLD_MS);
+      expect(everyRow(model)).toEqual([...before.map((entry) => entry.text), '[gap 7]', 'after the gap']);
+      expect(model.getStats().unread).toBe(7);
+    });
+
+    it('forgets the gap and what waited for it when the view is cleared in between: they were made before the clear', () => {
+      const { clock, feed, model } = gapped();
+      model.clear();
+      clock.advance(10 * HOLD_MS);
+      expect(everyRow(model)).toEqual([]);
+      expect(model.getStats().unread).toBe(0);
+      feed.push([line('b', 200_000, 'after the clear')]);
+      clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+      expect(everyRow(model)).toEqual(['after the clear']);
+    });
   });
 
   it('shows everything at once when the feed ends or fails: nothing more can come to be waited for', () => {
