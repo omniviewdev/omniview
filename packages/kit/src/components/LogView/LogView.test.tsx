@@ -5,7 +5,7 @@
 import { act, fireEvent, render, within, type RenderResult } from '@testing-library/react';
 import { Profiler, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LogTimestamps } from '../../log/types';
+import type { LogFeedDimension, LogFeedSource, LogTimestamps } from '../../log/types';
 import { LogView } from './LogView';
 import { SyntheticFeed } from './syntheticFeed';
 
@@ -1276,7 +1276,7 @@ describe('the source of a line (L2)', () => {
 
     expect([...hues.keys()].sort()).toEqual(['app', 'worker']);
     expect(hues.get('app')).toEqual(new Set(['blue']));
-    expect(hues.get('worker')).toEqual(new Set(['green']));
+    expect(hues.get('worker')).toEqual(new Set(['purple']));
   });
 
   it('cuts a long name from its start and keeps its end whole, with the whole name as the tip while it is cut (the kit\'s tooltip rule), and puts no title on the cell', () => {
@@ -1637,5 +1637,67 @@ describe('a log of several sources (LOGS-MS)', () => {
     expect(marker.textContent).toContain('late joined: its latest 2 lines follow');
     expect(marker.querySelector('[role="gridcell"]')?.getAttribute('aria-colspan')).toBe('4');
     expect(rows.slice(5).map((current) => current.querySelector('[role="gridcell"]:last-child')?.textContent)).toEqual(['replayed one', 'replayed two']);
+  });
+});
+
+describe('the words and the hue of a source (LOGS-MS D9)', () => {
+  // A feed that says which keys its sources vary by gives the Source column the values of the keys that vary, in one chip whose hue goes by the first of them; the whole label is the tip of the name, and a copy says it
+  // too. The groups are named as a plugin might name them, long enough for the name to be drawn in two halves. The keys of the labels are in the order part, group; the feed declares group first.
+  const cellsOf = (element: Element) => [...element.querySelectorAll('[role="gridcell"]')] as HTMLElement[];
+  const sourceOf = (element: Element) => cellsOf(element)[2];
+  const GROUPS = ['orders-7d8c6f49b-f8q4m', 'orders-7d8c6f49b-x2k9z'] as const;
+  const PARTS = ['app', 'sidecar'] as const;
+  const SOURCES: readonly LogFeedSource[] = GROUPS.flatMap((group) => PARTS.map((part) => ({ id: `${group}/${part}`, label: `${group}/${part}`, labels: { part, group } })));
+  const DIMENSIONS: readonly LogFeedDimension[] = [{ key: 'group', label: 'Group' }, { key: 'part', label: 'Part' }];
+  /** The lines take the sources in turn, from the first: line `n` is of source `n - 1` modulo their number. */
+  const sourceOfLine = (line: Element) => SOURCES[(Number(line.getAttribute('data-n')) - 1) % SOURCES.length];
+  const lapse = () => {
+    frame(12);
+  };
+
+  it('says the values of the dimensions that vary in each row, a hue for each value of the first, and the whole label as the tip of the name', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
+    const { view } = mount({ feed, lines: 30 });
+    lapse();
+    const rows = rowsOf(view);
+    expect(rows.length).toBeGreaterThan(20);
+    for (const line of rows) {
+      const source = sourceOfLine(line);
+      const chip = sourceOf(line)?.querySelector('[data-ov-hue]');
+      const [group, part] = [source?.labels?.group, source?.labels?.part];
+      expect(chip?.textContent).toBe(`${String(group)} · ${String(part)}`);
+      // One hue for each group, the first dimension the feed declares, and not for each part, the first key of the labels.
+      expect(chip?.getAttribute('data-ov-hue')).toBe(group === GROUPS[0] ? 'blue' : 'purple');
+      expect(chip?.querySelector('[data-ov-clip]')?.getAttribute('data-ov-tip')).toBe(source?.label);
+    }
+  });
+
+  it('has no tip of its own for a name that says the whole label: it is the tip only while it is cut, as the kit\'s rule has it', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: [{ id: 'one', label: 'the first one' }, { id: 'two', label: 'the second one' }] });
+    const { view } = mount({ feed, lines: 6 });
+    lapse();
+    const names = rowsOf(view).map((line) => sourceOf(line)?.querySelector('[data-ov-clip]'));
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(name).not.toBeNull();
+      expect(name?.hasAttribute('data-ov-tip')).toBe(false);
+    }
+  });
+
+  it('copies the whole label of a source and not what its column says', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
+    const { view, list } = mount({ feed, lines: 8 });
+    lapse();
+    // The column says `group · part`, so the copy saying the label is a choice and not what the row had.
+    expect(sourceOf(row(rowsOf(view), 0))?.textContent).toBe(`${GROUPS[0]} · ${PARTS[0]}`);
+    fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
+    const setData = vi.fn();
+    fireEvent.copy(list, { clipboardData: { setData } });
+    const lines = String(setData.mock.calls[0]?.[1]).split('\n');
+    expect(lines).toHaveLength(8);
+    lines.forEach((line, index) => {
+      expect(line).toContain(` ${String(SOURCES[index % SOURCES.length]?.label)}  `);
+      expect(line).not.toContain(' · ');
+    });
   });
 });

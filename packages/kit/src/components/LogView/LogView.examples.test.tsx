@@ -152,9 +152,84 @@ describe('the Sources example', () => {
     const chips = [...grid.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:nth-child(3) [data-ov-hue]')];
     const names = (hue: string) => new Set(chips.filter((chip) => chip.getAttribute('data-ov-hue') === hue).map((chip) => chip.textContent));
     expect(names('blue')).toEqual(new Set(['app']));
-    expect(names('green')).toEqual(new Set(['sidecar']));
+    expect(names('purple')).toEqual(new Set(['sidecar']));
     // The third has no label: its id is its name, whole for a reader of the screen, and cut from its start on screen.
-    expect(names('amber')).toEqual(new Set(['orders-7d8c6f49b-f8q4m/init-migrations']));
+    expect(names('cyan')).toEqual(new Set(['orders-7d8c6f49b-f8q4m/init-migrations']));
+  });
+});
+
+describe('the examples of a log of several sources (LOGS-MS)', () => {
+  /** The text of one column of the rows that are mounted, from the first row to the last: 1 is the clock, 3 the Source column. */
+  const column = (view: RenderResult, index: number) => [...view.container.querySelectorAll('[role="row"][data-n]')].map((row) => row.querySelector(`[role="gridcell"]:nth-child(${String(index)})`)?.textContent ?? '');
+
+  it('SourcesInOrder: the lines reached the feed out of order, and the view shows them in the order of their clocks, with the values of the dimensions that vary and one hue for each group', () => {
+    const accepted = vi.spyOn(SyntheticFeed.prototype, 'push');
+    const view = render(<examples.SourcesInOrder />);
+    scrollToIt();
+    wait(1000);
+    const arrived = accepted.mock.calls.flatMap(([lines]) => [...lines]);
+    expect(arrived).toHaveLength(300);
+    expect(arrived.some((line, index) => index > 0 && Date.parse(line.timestamp) < Date.parse(arrived[index - 1]?.timestamp ?? ''))).toBe(true);
+    const clocks = column(view, 1);
+    expect(clocks.length).toBeGreaterThan(20);
+    expect(clocks).toEqual([...clocks].sort());
+    const chips = [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:nth-child(3) [data-ov-hue]')];
+    const hues = new Map<string, Set<string | null>>();
+    for (const chip of chips) {
+      expect(chip.textContent).toMatch(/^orders-[\w-]+ · (?:app|sidecar)$/);
+      const group = (chip.textContent ?? '').split(' · ')[0] ?? '';
+      hues.set(group, (hues.get(group) ?? new Set()).add(chip.getAttribute('data-ov-hue')));
+    }
+
+    expect(hues.size).toBe(3);
+    expect([...hues.values()].every((set) => set.size === 1)).toBe(true);
+    expect(new Set([...hues.values()].map((set) => [...set][0])).size).toBe(3);
+  });
+
+  it('OpeningHold: says how far the first screen is while it waits for the sources it started, and shows the lines when they have caught up or 3 s have gone', () => {
+    const view = render(<examples.OpeningHold />);
+    scrollToIt();
+    wait(200);
+    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 3 sources…')).toBeTruthy();
+    expect(rowKinds(view)).toEqual([]);
+    wait(1000);
+    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 3 sources…')).toBeTruthy();
+    wait(1000);
+    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 2 of 3 sources…')).toBeTruthy();
+    expect(rowKinds(view)).toEqual([]);
+    // The third source never says its replay is over: the first screen is shown as it stands, at 3 s.
+    wait(1500);
+    expect(view.queryByRole('status')).toBeNull();
+    expect(rowKinds(view).length).toBeGreaterThan(20);
+  });
+
+  it('SourceJoinsLate: a source that joined after the log began has a marker row, and its latest lines follow as one block', () => {
+    const view = render(<examples.SourceJoinsLate />);
+    scrollToIt();
+    wait(2000);
+    const rows = [...view.container.querySelectorAll('[role="row"][data-n]')];
+    const kinds = rows.map((row) => row.getAttribute('data-ov-kind') ?? 'line');
+    const marker = kinds.indexOf('marker');
+    expect(marker).toBeGreaterThan(0);
+    expect(rows[marker]?.textContent).toContain('joined: its latest 4 lines follow');
+    expect(kinds.slice(marker + 1)).toEqual(['line', 'line', 'line', 'line']);
+    const names = column(view, 3);
+    expect(new Set(names.slice(marker + 1)).size).toBe(1);
+    expect(names.slice(0, marker)).not.toContain(names[marker + 1]);
+  });
+
+  it('HiddenSources: every source is hidden, the list says so and offers Choose sources, and the host answers by showing them', () => {
+    const view = render(<examples.HiddenSources />);
+    scrollToIt();
+    wait(1000);
+    expect(rowKinds(view)).toEqual([]);
+    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    act(() => {
+      view.getByRole('button', { name: 'Choose sources' }).click();
+      vi.advanceTimersByTime(100);
+    });
+    expect(view.queryByRole('status')).toBeNull();
+    expect(rowKinds(view).length).toBeGreaterThan(20);
   });
 });
 

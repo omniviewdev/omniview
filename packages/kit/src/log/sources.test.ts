@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { LogSources, SOURCE_HUES } from './sources';
+import type { LogFeedDimension, LogFeedSource } from './types';
 
-// The sources a log view has heard of (L2): the ones lines name and the ones the feed lists. A source has a tag: its id, the label the view shows for it, and the hue of its place in the series. The
+// The sources a log view has heard of (L2): the ones lines name and the ones the feed lists. A source has a tag: its id, its full label, what the Source column says of it (`text`) and its hue. The
 // view tells sources apart only when there is more than one, and an unnamed line (`source: ''`) is no source.
 
 describe('the hues of the series', () => {
-  it('are the mock\'s own, in its order (shell-panel.js SRC_COLORS), and are the hues an ANSI span may take', () => {
-    expect(SOURCE_HUES).toEqual(['blue', 'green', 'amber', 'purple', 'cyan', 'red', 'gray']);
+  // Owner decision D9 (LOGS-MS): the hues that double as status roles come last. The mock's own order (shell-panel.js SRC_COLORS: blue, green, amber, purple, cyan, red, gray) gave a source the colour of
+  // success, of a warning and of an error as its second, third and sixth hue: a mock erratum, changed on purpose.
+  it('are the seven hues of the mock, in the order owner decision D9 gave them: the hues that double as status roles last', () => {
+    expect(SOURCE_HUES).toEqual(['blue', 'purple', 'cyan', 'green', 'amber', 'red', 'gray']);
   });
 });
 
@@ -24,8 +27,8 @@ describe('the sources lines name', () => {
     sources.note('svc/app');
     sources.note('svc/sidecar');
     expect(sources.count).toBe(2);
-    expect(sources.tag('svc/app')).toEqual({ id: 'svc/app', label: 'svc/app', hue: 'blue' });
-    expect(sources.tag('svc/sidecar')).toEqual({ id: 'svc/sidecar', label: 'svc/sidecar', hue: 'green' });
+    expect(sources.tag('svc/app')).toEqual({ id: 'svc/app', label: 'svc/app', text: 'svc/app', hue: 'blue' });
+    expect(sources.tag('svc/sidecar')).toEqual({ id: 'svc/sidecar', label: 'svc/sidecar', text: 'svc/sidecar', hue: 'purple' });
   });
 
   it('keep the hue of their first place when they speak again, in any order', () => {
@@ -35,7 +38,7 @@ describe('the sources lines name', () => {
     }
 
     expect(sources.tag('a')?.hue).toBe('blue');
-    expect(sources.tag('b')?.hue).toBe('green');
+    expect(sources.tag('b')?.hue).toBe('purple');
     expect(sources.count).toBe(2);
   });
 
@@ -48,13 +51,13 @@ describe('the sources lines name', () => {
     expect(sources.tag('a')).toBe(first);
   });
 
-  it('start the series again after the seventh: the eighth source has the first hue (the mock does the same, `i % 7`), and every one has a name that is text', () => {
+  it('start the series again after the seventh: the eighth source takes the hue least used, which is the first of the series (ties go in the order of the series), and every one has a name that is text', () => {
     const sources = new LogSources();
     const ids = Array.from({ length: 9 }, (_, index) => `source-${String(index)}`);
     ids.forEach((id) => {
       sources.note(id);
     });
-    expect(ids.map((id) => sources.tag(id)?.hue)).toEqual([...SOURCE_HUES, 'blue', 'green']);
+    expect(ids.map((id) => sources.tag(id)?.hue)).toEqual([...SOURCE_HUES, 'blue', 'purple']);
     expect(ids.every((id) => sources.tag(id)?.label === id)).toBe(true);
   });
 });
@@ -64,8 +67,8 @@ describe('the sources the feed lists', () => {
     const sources = new LogSources();
     expect(sources.learn([{ id: 'x' }, { id: 'y', label: 'Why' }])).toBe(true);
     expect(sources.count).toBe(2);
-    expect(sources.tag('x')).toEqual({ id: 'x', label: 'x', hue: 'blue' });
-    expect(sources.tag('y')).toEqual({ id: 'y', label: 'Why', hue: 'green' });
+    expect(sources.tag('x')).toEqual({ id: 'x', label: 'x', text: 'x', hue: 'blue' });
+    expect(sources.tag('y')).toEqual({ id: 'y', label: 'Why', text: 'Why', hue: 'purple' });
   });
 
   it('give a source a label it did not have, and change nothing else: only that source\'s tag is a new object', () => {
@@ -77,7 +80,7 @@ describe('the sources the feed lists', () => {
     expect(sources.learn([{ id: 'a' }, { id: 'b', label: 'worker' }])).toBe(true);
     expect(sources.tag('a')).toBe(a);
     expect(sources.tag('b')).not.toBe(b);
-    expect(sources.tag('b')).toEqual({ id: 'b', label: 'worker', hue: 'green' });
+    expect(sources.tag('b')).toEqual({ id: 'b', label: 'worker', text: 'worker', hue: 'purple' });
   });
 
   it('keep the hue a source had when its line came before its listing', () => {
@@ -85,7 +88,7 @@ describe('the sources the feed lists', () => {
     sources.note('late');
     sources.learn([{ id: 'early' }, { id: 'late', label: 'Late' }]);
     expect(sources.tag('late')?.hue).toBe('blue');
-    expect(sources.tag('early')?.hue).toBe('green');
+    expect(sources.tag('early')?.hue).toBe('purple');
   });
 
   it('say nothing changed for the same list again, a list that is not there, and a list that says what is known', () => {
@@ -102,7 +105,7 @@ describe('the sources the feed lists', () => {
     sources.learn([{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }]);
     const b = sources.tag('b');
     expect(sources.learn([{ id: 'a' }, { id: 'b', label: 'Beta' }])).toBe(true);
-    expect(sources.tag('a')).toEqual({ id: 'a', label: 'a', hue: 'blue' });
+    expect(sources.tag('a')).toEqual({ id: 'a', label: 'a', text: 'a', hue: 'blue' });
     expect(sources.tag('b')).toBe(b);
     expect(sources.learn([{ id: 'a', label: '' }, { id: 'b', label: 'Beta' }])).toBe(false);
     expect(sources.tag('a')?.label).toBe('a');
@@ -173,5 +176,216 @@ describe('the sources the reader hides', () => {
     sources.note('a');
     sources.setHidden(new Set(['']));
     expect(sources.hidden.has(0)).toBe(false);
+  });
+});
+
+// The hue and the words of a source in a log that follows many (LOGS-MS 4.4, owner decision D9). A feed says which keys its sources vary by (`dimensions`, in order) and gives each source its values (`labels`). The hue goes
+// by the first dimension that varies across the sources the view has heard of, one hue to a value, so that the sources of one place share it; the column says the values of the dimensions that vary, and the tip, the copy and
+// the marker say the full label. The words of these tests are neutral: a `group` is a place a service runs in, a `part` one of its processes.
+describe('the dimensions of the sources (LOGS-MS D9)', () => {
+  const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
+  const PART: LogFeedDimension = { key: 'part', label: 'Part' };
+  /** A source of a service that runs in several places: the group says which place, the part which process; its full label says both, in words of its own. */
+  const member = (group: string, part: string, extra: Readonly<Record<string, string>> = {}): LogFeedSource => ({ id: `${group}/${part}`, label: `${group} (${part})`, labels: { group, part, ...extra } });
+  const hues = (sources: LogSources, list: readonly LogFeedSource[]) => list.map((source) => sources.tag(source.id)?.hue);
+  const texts = (sources: LogSources, list: readonly LogFeedSource[]) => list.map((source) => sources.tag(source.id)?.text);
+
+  describe('the hue', () => {
+    it.each([2, 3, 4, 5, 6, 7])('tells %i values of the first dimension that varies apart: each has a hue of its own, taken in the order of the series, and the two sources of a value share it', (count) => {
+      const sources = new LogSources();
+      const list = Array.from({ length: count }, (_, index) => [member(`g${String(index)}`, 'app'), member(`g${String(index)}`, 'sidecar')]).flat();
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual(SOURCE_HUES.slice(0, count).flatMap((hue) => [hue, hue]));
+    });
+
+    it('gives the sources of one value the hue of the value, and goes by the first dimension that varies and not by the ones after it', () => {
+      const sources = new LogSources();
+      const list = [member('g0', 'app'), member('g0', 'sidecar'), member('g1', 'app'), member('g1', 'sidecar')];
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual(['blue', 'blue', 'purple', 'purple']);
+    });
+
+    it('goes by the next dimension when the first does not vary: one group of two parts has a hue for each part', () => {
+      const sources = new LogSources();
+      const list = [member('g0', 'app'), member('g0', 'sidecar')];
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual(['blue', 'purple']);
+      expect(texts(sources, list)).toEqual(['app', 'sidecar']);
+    });
+
+    it('keeps the hue of a value while others come and go: a new value takes a hue no value the view has heard of has, and a value that comes back has the hue it had', () => {
+      const sources = new LogSources();
+      sources.learn([member('g0', 'app'), member('g1', 'app'), member('g2', 'app')], [GROUP, PART]);
+      expect(hues(sources, [member('g0', 'app'), member('g1', 'app'), member('g2', 'app')])).toEqual(['blue', 'purple', 'cyan']);
+      // g1 is not listed any more and g3 is: g3 does not take g1's hue (g1 may come back), and g0 and g2 keep theirs.
+      sources.learn([member('g0', 'app'), member('g2', 'app'), member('g3', 'app')], [GROUP, PART]);
+      expect(hues(sources, [member('g0', 'app'), member('g2', 'app'), member('g3', 'app')])).toEqual(['blue', 'cyan', 'green']);
+      // g1 is back: it has its hue again, and the four differ.
+      const all = [member('g0', 'app'), member('g1', 'app'), member('g2', 'app'), member('g3', 'app')];
+      sources.learn(all, [GROUP, PART]);
+      expect(hues(sources, all)).toEqual(['blue', 'purple', 'cyan', 'green']);
+    });
+
+    it('gives the eighth value, and each one after it, the hue least used: the series again, ties in its order', () => {
+      const sources = new LogSources();
+      const list = Array.from({ length: 15 }, (_, index) => [member(`g${String(index)}`, 'app'), member(`g${String(index)}`, 'sidecar')]).flat();
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual([...SOURCE_HUES, ...SOURCE_HUES, 'blue'].flatMap((hue) => [hue, hue]));
+    });
+
+    it('gives each source a hue of its own when the sources carry no labels: the id is the value', () => {
+      const sources = new LogSources();
+      sources.learn([{ id: 'a' }, { id: 'b' }, { id: 'c' }], [GROUP, PART]);
+      expect(['a', 'b', 'c'].map((id) => sources.tag(id)?.hue)).toEqual(['blue', 'purple', 'cyan']);
+    });
+
+    it('does the same when the sources carry labels and no dimension varies: two sources with the same values are told apart by their ids', () => {
+      const sources = new LogSources();
+      const list: LogFeedSource[] = [{ id: 'one', labels: { group: 'g0', part: 'app' } }, { id: 'two', labels: { group: 'g0', part: 'app' } }];
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual(['blue', 'purple']);
+      expect(texts(sources, list)).toEqual(['one', 'two']);
+    });
+
+    it('gives a source that has no value for the dimension a hue of its own and says its label, among sources that have one', () => {
+      const sources = new LogSources();
+      const list = [member('g0', 'app'), member('g1', 'app'), { id: 'extra', label: 'the odd one out' }];
+      sources.learn(list, [GROUP, PART]);
+      expect(hues(sources, list)).toEqual(['blue', 'purple', 'cyan']);
+      expect(texts(sources, list)).toEqual(['g0', 'g1', 'the odd one out']);
+    });
+
+    it('moves a source to the hue of its new value when the feed changes the value, and leaves the hues of the others', () => {
+      const sources = new LogSources();
+      sources.learn([member('g0', 'app'), member('g1', 'app'), member('g2', 'app')], [GROUP, PART]);
+      const moved: LogFeedSource = { id: 'g1/app', label: 'g1 (app)', labels: { group: 'g2', part: 'app' } };
+      sources.learn([member('g0', 'app'), moved, member('g2', 'app')], [GROUP, PART]);
+      expect(hues(sources, [member('g0', 'app'), moved, member('g2', 'app')])).toEqual(['blue', 'cyan', 'cyan']);
+    });
+  });
+
+  describe('the order of the dimensions', () => {
+    const list = [member('g0', 'app'), member('g0', 'sidecar'), member('g1', 'app')];
+
+    it('is the order the feed declares: the first that varies gives the hue, and comes first in the words', () => {
+      const sources = new LogSources();
+      sources.learn(list, [PART, GROUP]);
+      expect(hues(sources, list)).toEqual(['blue', 'purple', 'blue']);
+      expect(texts(sources, list)).toEqual(['app · g0', 'sidecar · g0', 'app · g1']);
+    });
+
+    it('is the key order of the first source\'s labels when the feed declares none', () => {
+      const sources = new LogSources();
+      sources.learn(list);
+      expect(hues(sources, list)).toEqual(['blue', 'blue', 'purple']);
+      expect(texts(sources, list)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
+    });
+
+    it('goes on with the keys that only a later source has, after the keys of the first, when the feed declares none', () => {
+      const sources = new LogSources();
+      const first: LogFeedSource = { id: 'p', labels: { group: 'g0' } };
+      const second: LogFeedSource = { id: 'q', labels: { group: 'g0', zone: 'z1' } };
+      const third: LogFeedSource = { id: 'r', labels: { group: 'g0', zone: 'z2' } };
+      sources.learn([first, second, third]);
+      // `group` is the same everywhere and is not said; `zone` varies.
+      expect(texts(sources, [first, second, third])).toEqual(['p', 'z1', 'z2']);
+    });
+
+    it('is told only for the dimensions the feed declares: a key it does not declare varies, and is not said', () => {
+      const sources = new LogSources();
+      const placed = [member('g0', 'app', { host: 'h0' }), member('g1', 'app', { host: 'h1' })];
+      sources.learn(placed, [GROUP]);
+      expect(texts(sources, placed)).toEqual(['g0', 'g1']);
+    });
+
+    it('follows a change of the declared dimensions that comes with the same listing: it is the feed\'s word as it stands', () => {
+      const sources = new LogSources();
+      sources.learn(list, [GROUP, PART]);
+      expect(texts(sources, list)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
+      expect(sources.learn(list, [PART, GROUP])).toBe(true);
+      expect(texts(sources, list)).toEqual(['app · g0', 'sidecar · g0', 'app · g1']);
+      expect(sources.learn(list, [PART, GROUP])).toBe(false);
+    });
+  });
+
+  describe('what the column says', () => {
+    it('is the values of the dimensions that vary, in the order of the dimensions, joined with a dot between spaces; the full label stays apart for the tip and the copy', () => {
+      const sources = new LogSources();
+      const placed = [member('g0', 'app', { host: 'h1' }), member('g0', 'sidecar', { host: 'h1' }), member('g1', 'app', { host: 'h1' })];
+      sources.learn(placed, [GROUP, PART, { key: 'host', label: 'Host' }]);
+      // `host` is the same for every source: it tells none apart and is not said.
+      expect(texts(sources, placed)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
+      expect(placed.map((source) => sources.tag(source.id)?.label)).toEqual(['g0 (app)', 'g0 (sidecar)', 'g1 (app)']);
+    });
+
+    it('says a value whole, whatever it looks like: nothing is cut from it for a plugin\'s habit of naming', () => {
+      const sources = new LogSources();
+      const placed = [member('orders-7d8c6f49b-f8q4m', 'app'), member('orders-7d8c6f49b-x2k9z', 'app')];
+      sources.learn(placed, [GROUP, PART]);
+      expect(texts(sources, placed)).toEqual(['orders-7d8c6f49b-f8q4m', 'orders-7d8c6f49b-x2k9z']);
+    });
+
+    it('leaves out a value the source does not have, and says the full label for a source that has none of the dimensions that vary', () => {
+      const sources = new LogSources();
+      const partial: LogFeedSource = { id: 'partial', label: 'partial label', labels: { part: 'app' } };
+      const bare: LogFeedSource = { id: 'bare' };
+      const placed = [member('g0', 'app'), member('g1', 'sidecar'), partial, bare];
+      sources.learn(placed, [GROUP, PART]);
+      expect(texts(sources, placed)).toEqual(['g0 · app', 'g1 · sidecar', 'app', 'bare']);
+    });
+  });
+
+  describe('when the first dimension that varies changes after hues were given', () => {
+    // The rule chosen: the hues are given again by the new dimension, in the order the view heard of the sources. A value takes the hue its first source showed, when no value before it took that hue; a value with no such
+    // hue takes the hue least used. So the source that was shown first in each value keeps its hue, and a source whose hue goes is one that shared its value with a source heard of before it.
+    it('keeps the hue of the first source of each value: a second group in a log that had one group of two parts', () => {
+      const sources = new LogSources();
+      const one = [member('g0', 'app'), member('g0', 'sidecar')];
+      sources.learn(one, [GROUP, PART]);
+      expect(hues(sources, one)).toEqual(['blue', 'purple']);
+      const two = [...one, member('g1', 'app'), member('g1', 'sidecar')];
+      expect(sources.learn(two, [GROUP, PART])).toBe(true);
+      expect(hues(sources, two)).toEqual(['blue', 'blue', 'purple', 'purple']);
+      expect(texts(sources, two)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app', 'g1 · sidecar']);
+    });
+
+    it('gives a value that no source showed a hue for the hue least used, ties in the order of the series, and not the one that follows the last hue given', () => {
+      const sources = new LogSources();
+      // Three sources that lines named: a hue each (blue, purple, cyan). Then the feed lists them with labels: a and b are of one group, c of another. The hues are given again by group: a's group keeps blue and c's keeps cyan,
+      // and purple, which b showed, is free. A new group takes purple, which is the least used and first in the series, and not green, the one after cyan.
+      sources.note('a');
+      sources.note('b');
+      sources.note('c');
+      const listed: LogFeedSource[] = [{ id: 'a', labels: { group: 'x' } }, { id: 'b', labels: { group: 'x' } }, { id: 'c', labels: { group: 'y' } }];
+      sources.learn(listed, [GROUP]);
+      expect(hues(sources, listed)).toEqual(['blue', 'blue', 'cyan']);
+      sources.learn([...listed, { id: 'd', labels: { group: 'z' } }], [GROUP]);
+      expect(sources.tag('d')?.hue).toBe('purple');
+    });
+  });
+
+  describe('the tags', () => {
+    it('are the same objects for the sources whose label, words and hue did not change: the same content listed again changes nothing', () => {
+      const sources = new LogSources();
+      const list = [member('g0', 'app'), member('g1', 'app')];
+      expect(sources.learn(list, [GROUP, PART])).toBe(true);
+      const before = list.map((source) => sources.tag(source.id));
+      expect(sources.learn([member('g0', 'app'), member('g1', 'app')], [GROUP, PART])).toBe(false);
+      list.forEach((source, index) => {
+        expect(sources.tag(source.id)).toBe(before[index]);
+      });
+    });
+
+    it('stay the same objects for the sources that were there when a source comes with a value of its own: the rows of a log are not drawn again for a new source', () => {
+      const sources = new LogSources();
+      const list = [member('g0', 'app'), member('g1', 'app')];
+      sources.learn(list, [GROUP, PART]);
+      const before = list.map((source) => sources.tag(source.id));
+      sources.learn([...list, member('g2', 'app')], [GROUP, PART]);
+      list.forEach((source, index) => {
+        expect(sources.tag(source.id)).toBe(before[index]);
+      });
+      expect(sources.tag('g2/app')).toMatchObject({ text: 'g2', hue: 'cyan' });
+    });
   });
 });

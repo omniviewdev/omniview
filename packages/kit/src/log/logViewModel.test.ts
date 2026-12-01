@@ -6,7 +6,7 @@ import { SEARCH_CHUNK_LINES } from './lineSearch';
 import { LogViewModel, READ_SLICE_LINES, SEARCH_SLICE_MS, type ViewModelOptions } from './logViewModel';
 import { HOLD_MS } from './orderStage';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
-import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState } from './types';
+import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedDimension, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState } from './types';
 import { countText } from './words';
 
 const ROW = 24;
@@ -170,9 +170,9 @@ class FakeFeed implements LogFeed {
     this.wake();
   }
 
-  /** The feed lists its sources (what the runtime's stream does as it hears of them): a new status, and every listener is told. */
-  list(sources: readonly LogFeedSource[]): void {
-    this.set({ ...this.status, sources });
+  /** The feed lists its sources, and says which keys they vary by when it does (what the runtime's stream does as it hears of them): a new status, and every listener is told. */
+  list(sources: readonly LogFeedSource[], dimensions?: readonly LogFeedDimension[]): void {
+    this.set(dimensions === undefined ? { ...this.status, sources } : { ...this.status, sources, dimensions });
   }
 
   /** Like the runtime's stream: lines it had to drop were accepted first, so they are counted as received, and the next read tells of them. */
@@ -1589,7 +1589,7 @@ describe('the sources of the log (L2)', () => {
     const [nextA, nextB] = model.getSnapshot().rows.map((row) => row.source);
     expect(nextA).toBe(a);
     expect(nextB).not.toBe(b);
-    expect(nextB).toMatchObject({ id: 'b', label: 'worker', hue: 'green' });
+    expect(nextB).toMatchObject({ id: 'b', label: 'worker', hue: 'purple' });
   });
 
   it('says the name the latest listing gives: a label that goes away is the id again in the rows, as it is on the host\'s card, which reads the same listing', () => {
@@ -1724,6 +1724,64 @@ describe('the sources of the log (L2)', () => {
     expect(search.status).toBe('done');
     const hit = model.getSnapshot().rows.filter((row) => row.hit).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
     expect(hit).toEqual(['the sidecar said so']);
+  });
+});
+
+describe('the dimensions of the sources (LOGS-MS D9)', () => {
+  // The feed says which keys its sources vary by and gives each source its values: the rows say the values of the keys that vary, the hue goes by the first of them, and a copy says the full label. The keys of the
+  // labels below are in the order part, group, and the feed declares group first: the declaration is what counts.
+  const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
+  const PART: LogFeedDimension = { key: 'part', label: 'Part' };
+  const placed = (group: string, part: string): LogFeedSource => ({ id: `${group}/${part}`, label: `${group} (${part})`, labels: { part, group } });
+  const SOURCES = [placed('g0', 'app'), placed('g0', 'sidecar'), placed('g1', 'app')];
+  const words = (model: LogViewModel) => model.getSnapshot().rows.map((row) => row.source?.text);
+  const speak = (feed: FakeFeed) => {
+    SOURCES.forEach((source, index) => {
+      feed.pushFrom(source.id, [`line ${String(index + 1)}`], undefined, at(index));
+    });
+  };
+
+  it('says the values of the dimensions that vary in each row and gives one hue to each value of the first the feed declares, whatever the key order of the labels', () => {
+    const { frames, feed, model, lapse } = setup();
+    feed.list(SOURCES, [GROUP, PART]);
+    speak(feed);
+    frames.settle();
+    lapse();
+    expect(words(model)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
+    expect(model.getSnapshot().rows.map((row) => row.source?.hue)).toEqual(['blue', 'blue', 'purple']);
+    // The full label stays on the tag: it is what the tip says.
+    expect(model.getSnapshot().rows.map((row) => row.source?.label)).toEqual(['g0 (app)', 'g0 (sidecar)', 'g1 (app)']);
+  });
+
+  it('copies the full label of a source and not the words of its column', () => {
+    const { frames, feed, model, lapse } = setup();
+    feed.list(SOURCES, [GROUP, PART]);
+    speak(feed);
+    frames.settle();
+    lapse();
+    const lines = model.copyLines()?.text.split('\n') ?? [];
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^\d\d:\d\d:\d\d\.\d{3} {7}g0 \(app\) {2}line 1$/);
+    expect(lines[2]).toMatch(/^\d\d:\d\d:\d\d\.\d{3} {7}g1 \(app\) {2}line 3$/);
+    expect(model.getSnapshot().rows[0]?.source?.text).toBe('g0 · app');
+  });
+
+  it('changes the tags in one snapshot when the feed declares its dimensions after it listed the sources, and makes none for the same listing and declaration again', () => {
+    const { frames, feed, model, published, lapse } = setup();
+    feed.list(SOURCES);
+    speak(feed);
+    frames.settle();
+    lapse();
+    // Without a declaration the order is the key order of the first source's labels: part, then group.
+    expect(words(model)).toEqual(['app · g0', 'sidecar · g0', 'app · g1']);
+    const before = published.length;
+    feed.list(SOURCES, [GROUP, PART]);
+    frames.settle();
+    expect(published.length).toBe(before + 1);
+    expect(words(model)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
+    feed.list([...SOURCES], [GROUP, PART]);
+    frames.settle();
+    expect(published.length).toBe(before + 1);
   });
 });
 
