@@ -615,8 +615,8 @@ const RENAME_CONTROLS = {
   'rename-reset': /an empty name gives the connection's own name back/,
 };
 // The negative control of scenario z, the activity provider across the page's events socket (INV422). As in n to y it is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. The fault is a route of the page that sends the check's own Heartbeat as another document (the call's client id is changed), which the host refuses
-// as it refused the page's own Heartbeat before the fix (422 `activity session unavailable`); it is MADE by the perturbation, outside the assertion that can be removed, and the undo takes the route away and forgets the refusals it caused by their call ids (the page's own calls are never touched). The assertion pins the session the page was issued and the status of the host's answer, and it passes just before the
-// perturbation, fails with its words under it and passes again after the undo. One run (SEAM_CONTROL=activity-reconnect); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out and the perturbation must then pass undetected.
+// as it refused the page's own Heartbeat before the fix (422 `activity session unavailable`). The Heartbeat is the step of the scenario and goes out in every run (clean before the perturbation, as another document's by the perturbation itself, clean after the undo), outside the assertion that can be removed, which only reads its answer (the status and the requests that failed): with it removed the faulted request is still sent,
+// and the undo says that exactly one was and forgets the refusal it caused by its call id (the page's own calls are never touched). The assertion passes just before the perturbation, fails with its words under it and passes again after the undo. One run (SEAM_CONTROL=activity-reconnect); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out and the perturbation must then pass undetected.
 const ACTIVITY_CONTROLS = {
   'activity-session': /through the cut of its events connection the window's activity session stayed valid and no call of the window was refused/,
 };
@@ -16918,15 +16918,11 @@ async function checkRename(browser, engine, binary, work) {
  * host through a TCP proxy that cuts its events socket and refuses it until it is let back, with the Operations tool on screen. While the socket is down the host begins a task (a session of the check's own: the page cannot hear it). With the socket back the tool lists that task within 10 s (the
  * provider reads the records again when a socket opens; the page's own heartbeat, every 10 s, would bring it too, so that step does not tell the two apart: the provider's unit tests hold the read); the session the page was issued still answers its Heartbeat, made as the page's runtime makes a call,
  * with the page's client id, and no request of the page failed in the phase (the allow-list has no entry for the activity service); and the end of the task, which the host makes after the cut, reaches the row with no reload. The one negative control (`withControls`; ACTIVITY_CONTROLS) is made as EX11
- * asks: its fault is a route of the page that sends the check's Heartbeat as another document, which the host refuses with the 422 it gave before the fix, and the refusal is forgotten by its call id once it was seen. The phase fails on a host without the fix, in both engines, at the Heartbeat.
+ * asks: the Heartbeat is the step and goes out in every run, and the assertion only reads its answer; the fault is a route of the page that sends the perturbation's Heartbeat as another document, which the host refuses with the 422 it gave before the fix, so with the assertion removed (SEAM_REMOVE) the faulted
+ * request is still sent, and the undo counts it and forgets the refusal by its call id. The phase fails on a host without the fix, in both engines, at the Heartbeat.
  */
 async function checkActivityReconnect(browser, getHost, engine) {
   const { asserting: control, verdict } = withControls(ACTIVITY_GROUP, ACTIVITY_CONTROLS);
-  /** A control is proved in three runs of its assertion: it passes just BEFORE the perturbation (so that what fails under it is what the perturbation did), fails with ITS words under it, and passes again after the undo. SEAM_REMOVE leaves the assertion out of all three. */
-  const asserting = async (name, perturb, undo, assertion) => {
-    if ((CONTROL === ACTIVITY_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
-    await control(name, perturb, undo, assertion);
-  };
   const base = () => getHost().base;
   // The engine is in the title, so that the second engine's run on the same host reads its own row and not the first one's.
   const TASK = `Seam activity task (${engine})`;
@@ -16988,12 +16984,13 @@ async function checkActivityReconnect(browser, getHost, engine) {
 
     await waitUntil(`the Operations tool to list the task the host began while the events connection was down (${TASK})`, async () => (await rowOfTask()) !== undefined, 10_000);
 
-    // A Heartbeat for the session the page was issued, as the page's runtime makes a call: the same document (its client id), with a call id of the check's own.
+    // The step: a Heartbeat for the session the page was issued, as the page's runtime makes a call (the same document: its client id; a call id of the check's own). It goes out in every run, and its answer is kept for the assertion to read.
     let heartbeats = 0;
-    const heartbeat = async () => {
+    let answer;
+    const sendHeartbeat = async () => {
       const call = `seam-activity-${String(heartbeats)}`;
       heartbeats += 1;
-      return page.evaluate(
+      answer = await page.evaluate(
         async ({ session, id, service }) => {
           const response = await fetch('/wails/runtime', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': id, methodName: `${service}.Heartbeat`, args: [session] } }) });
           return { status: response.status, answered: (await response.text()).slice(0, 160) };
@@ -17002,7 +16999,6 @@ async function checkActivityReconnect(browser, getHost, engine) {
       );
     };
     const stays = async () => {
-      const answer = await heartbeat();
       assert.equal(answer.status, 200, `${engine}: through the cut of its events connection the window's activity session stayed valid and no call of the window was refused (its Heartbeat was answered ${String(answer.status)}: ${answer.answered})`);
       assert.deepEqual(await unexpectedFailures(ACTIVITY_GROUP), [], `${engine}: through the cut of its events connection the window's activity session stayed valid and no call of the window was refused (the requests that failed)`);
     };
@@ -17020,12 +17016,32 @@ async function checkActivityReconnect(browser, getHost, engine) {
       await waitUntil(`the refusal of ${call} to be recorded`, async () => refused().length > 0, 10_000);
       for (const failure of refused()) failedRequests.splice(failedRequests.indexOf(failure), 1);
     };
+    /** `asserting` with the step outside the assertion: the Heartbeat goes out before the first run of the assertion, again by the perturbation (as another document's: the fault) and again after the undo, so that each run reads an answer of its own, and SEAM_REMOVE leaves out the reading only. A control is proved in three runs of its assertion: it passes just BEFORE the perturbation (so that what fails under it is what the perturbation did), fails with ITS words under it, and passes again after the undo. */
+    const asserting = async (name, perturb, undo, assertion) => {
+      await sendHeartbeat();
+      if ((CONTROL === ACTIVITY_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
+      await control(
+        name,
+        async () => {
+          await perturb();
+          await sendHeartbeat();
+        },
+        async () => {
+          await undo();
+          await sendHeartbeat();
+        },
+        assertion,
+      );
+    };
     await asserting(
       'activity-session',
       async () => page.route('**/wails/runtime', asAnotherDocument),
       async () => {
         await page.unroute('**/wails/runtime', asAnotherDocument);
-        for (const call of rewritten.splice(0)) await forget(call);
+        const sent = rewritten.splice(0);
+        assert.equal(sent.length, 1, `${engine}: the control's fault was made: its Heartbeat went to the host as another document's (the route rewrote ${String(sent.length)})`);
+        for (const call of sent) await forget(call);
+        console.log(`activity-reconnect ${engine}: control activity-session: ${String(sent.length)} Heartbeat went to the host as another document's and was refused (${sent.join(', ')}); the refusal was forgotten`);
       },
       stays,
     );
