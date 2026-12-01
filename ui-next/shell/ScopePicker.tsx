@@ -38,6 +38,13 @@ function countText(title: string, shown: number, total: number, query: string): 
   return shown === 0 ? noMatches(typed) : `${title}: ${String(shown)} of ${String(total)}`;
 }
 
+/** What the live region says of a query: the count, and where the list keeps nothing but offers the typed value as its one row, that row. */
+function typedText(picker: ShellScopePicker, query: string): string {
+  const shown = filterOptions(picker.options, query).length;
+  const value = shown === 0 && picker.many?.accept === true ? offered(query, picker.options, picker.many.chosen) : undefined;
+  return value === undefined ? countText(picker.title, shown, picker.options.length, query) : `Use "${value}"`;
+}
+
 /** What the list says, and the live region with it, when a query keeps nothing. */
 const noMatches = (query: string): string => `No matches for "${query}"`;
 
@@ -151,6 +158,8 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];
   const listId = `${ids}-list`;
+  const hintId = `${ids}-hint`;
+  const hinted = picker.note !== undefined && picker.note !== '';
   const optionId = (optionKey: string): string => domId(`${ids}-option`, optionKey);
   const empty = picker.options.length === 0;
   const note = empty ? picker.empty : results.length === 0 && !rows.some((row) => row.kind === 'use') ? noMatches(query.trim()) : '';
@@ -186,15 +195,32 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
     };
   }, [anchor]);
 
+  // The group's furthest offset, as it was when the popup opened and at each scroll since. A group whose content gets narrower (a choice made the face's text shorter) has its offset clamped by the browser, which fires `scroll`
+  // with no one having scrolled: that scroll comes with another furthest offset, and the popup stays.
+  const reach = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const lane = anchor.parentElement;
+    reach.current = lane === null ? undefined : lane.scrollWidth - lane.clientWidth;
+  }, [anchor]);
+
   // The popup is placed once. Close it if the window resizes or its anchor moves in the header's horizontal scroller.
   useEffect(() => {
     const view = anchor.ownerDocument.defaultView;
     const lane = anchor.parentElement;
-    lane?.addEventListener('scroll', onClose);
+    const onScroll = (): void => {
+      const now = lane === null ? undefined : lane.scrollWidth - lane.clientWidth;
+      const clamped = now !== reach.current;
+      reach.current = now;
+      if (!clamped) {
+        onClose();
+      }
+    };
+
+    lane?.addEventListener('scroll', onScroll);
     view?.addEventListener('resize', onClose);
     return () => {
       view?.removeEventListener('resize', onClose);
-      lane?.removeEventListener('scroll', onClose);
+      lane?.removeEventListener('scroll', onScroll);
     };
   }, [anchor, onClose]);
 
@@ -383,6 +409,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listId}
+          aria-describedby={hinted ? hintId : undefined}
           aria-activedescendant={activeRow === undefined ? undefined : optionId(activeRow.key)}
           autoComplete="off"
           autoCapitalize="off"
@@ -397,7 +424,7 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
             setQuery(typed);
             // Narrowed, the first match is active; with nothing typed any more the list is whole again and the row it opened on is the active one.
             setActiveId(typed.trim() === '' ? resting : undefined);
-            setSaid(countText(picker.title, filterOptions(picker.options, typed).length, picker.options.length, typed));
+            setSaid(typedText(picker, typed));
           }}
           onKeyDown={onKeyDown}
         />
@@ -406,8 +433,8 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
         {picker.title}
       </div>
       <div className={styles.body} data-shell-part="pickerBody">
-        {picker.note === undefined || picker.note === '' ? null : (
-          <p className={styles.hint} data-shell-part="pickerHint">
+        {!hinted ? null : (
+          <p id={hintId} className={styles.hint} data-shell-part="pickerHint">
             {picker.note}
           </p>
         )}

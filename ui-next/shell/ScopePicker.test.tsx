@@ -965,7 +965,7 @@ describe('several choices: what is read, and what keeps it open', () => {
     fireEvent.scroll(lane());
 
     expect(popup()).not.toBeNull();
-    expect(input()).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveFocus();
   });
 
   it('closes on a scroll the person made, the extent of the group being the same, after such a clamp too', async () => {

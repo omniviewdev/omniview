@@ -1,5 +1,5 @@
 import { Icon, Text, tip } from '@omniviewdev/kit';
-import { Fragment, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ShellLaneFace, ShellScopeFace, ShellScopePicker } from './registration';
 import { ScopePicker } from './ScopePicker';
 import styles from './ScopeLane.module.css';
@@ -31,7 +31,7 @@ type Opened = { readonly anchor: HTMLButtonElement; readonly current: string | u
  * A face the host made a control (HM1): ONE native button, so a Tab stop, in the box of a face with a 12 px chevron after its value. Enter, Space, ArrowDown and a click open its picker; the picker is mounted only while it is
  * open. When the face's value becomes another than the one it opened on (the host chose), the picker has done its work and closes; a picker of several choices (`picker.many`) stays open on a change of its choice.
  */
-function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker }) {
+function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
   const popupId = useId();
   const [opened, setOpened] = useState<Opened | null>(null);
   /** Whether the picker was open when the pointer pressed the button. The browser's light dismiss closes the picker on that press or on its release, before or after the click: the click must close it, never open it again. */
@@ -57,6 +57,7 @@ function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly p
         aria-haspopup="listbox"
         aria-expanded={opened !== null}
         aria-controls={opened === null ? undefined : popupId}
+        aria-describedby={cueId}
         data-shell-part="scopeFace"
         data-scope-face={face.label}
         {...tip(face.text)}
@@ -101,12 +102,31 @@ function PickerFace({ face, picker }: { readonly face: ShellLaneFace; readonly p
   );
 }
 
-/** One muted line after a face, in the plugin's words: what the choice does not do on this page. Clipped, it has the whole text as its tip. It follows the face in the markup, so assistive technology reads it after the face. */
-function Cue({ text }: { readonly text: string | undefined }) {
-  return text === undefined || text === '' ? null : (
-    <span className={styles.cue} data-shell-part="scopeCue" {...tip(text)}>
+/** One muted line after a face, in the plugin's words: what the choice does not do on this page. Clipped, it has the whole text as its tip. A face that is text is read with it, in the markup's order; a button that takes the focus is described by it (`aria-describedby`), so it is read with the face. */
+function Cue({ id, text }: { readonly id: string; readonly text: string }) {
+  return (
+    <span id={id} className={styles.cue} data-shell-part="scopeCue" {...tip(text)}>
       {text}
     </span>
+  );
+}
+
+/** A face, and its cue after it. */
+function LaneFace({ face }: { readonly face: ShellLaneFace }) {
+  const cueId = useId();
+  const { picker, cue } = face;
+  const cued = cue !== undefined && cue !== '';
+  return (
+    <>
+      {picker === undefined ? (
+        <span className={styles.face} data-shell-part="scopeFace" {...tip(face.text)}>
+          <Inside face={face} />
+        </span>
+      ) : (
+        <PickerFace face={face} picker={picker} cueId={cued ? cueId : undefined} />
+      )}
+      {cued ? <Cue id={cueId} text={cue} /> : null}
+    </>
   );
 }
 
@@ -121,21 +141,9 @@ export function ScopeLane({ label, faces }: ScopeLaneProps) {
 
   return (
     <div className={styles.lane} role="group" aria-label={label} data-shell-part="lane">
-      {faces.map((face) => {
-        const { picker } = face;
-        return (
-          <Fragment key={face.label}>
-            {picker === undefined ? (
-              <span className={styles.face} data-shell-part="scopeFace" {...tip(face.text)}>
-                <Inside face={face} />
-              </span>
-            ) : (
-              <PickerFace face={face} picker={picker} />
-            )}
-            <Cue text={face.cue} />
-          </Fragment>
-        );
-      })}
+      {faces.map((face) => (
+        <LaneFace key={face.label} face={face} />
+      ))}
     </div>
   );
 }
