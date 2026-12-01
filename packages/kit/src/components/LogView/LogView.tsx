@@ -11,6 +11,7 @@ import { LevelFilter } from './LevelFilter';
 import { LogList } from './LogList';
 import { bindLogViewControls, type LogViewControls } from './LogViewControls';
 import { StatusStrip } from './StatusStrip';
+import { useThrottled } from './useThrottled';
 import styles from './LogView.module.css';
 
 /** The props of the log view. Closed: no `className`, no `style`; `data-*` passes through to its root. */
@@ -55,6 +56,9 @@ const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 /** No source is hidden: what a view that is not told is. A constant, so that a view with none hidden passes the same set every render. */
 const NO_SOURCES: ReadonlySet<string> = new Set();
 
+/** How often the list may say how far the first screen is, in ms: it is a live region, and a source that catches up must not be a sentence of its own. */
+const OPENING_SAID_MS = 1000;
+
 /**
  * The log viewer: a find bar and a level quick filter over a windowed list of lines, and a status strip (design 16 S120). It is fed by a feed (see
  * `LogFeed`): lines are read once per animation frame into a bounded buffer, so a stream of 10,000 lines a second is a frame's worth of work a frame, not a
@@ -82,6 +86,8 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
 
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
   const status = useSyncExternalStore(feed.subscribe, feed.getSnapshot);
+  // The list is a polite live region and a screen reader says every change of its words: how far the first screen is changes with each source that catches up, so it is said at most once a second, and the last of them.
+  const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
   const [options, setOptions] = useState<SearchOptions>({ query: defaultQuery, regex: false, caseSensitive: false });
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -114,7 +120,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   // A stream that was created has started, whatever lines it brought: only a creation that failed (stage `create`) is one that never started. Lines held are proof of a stream that ran too.
   const failed = status.state === 'failed' && status.cause !== undefined ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0) : undefined;
   const empty =
-    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening: snapshot.opening, sourcesHidden: snapshot.sourcesHidden }) : undefined;
+    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden }) : undefined;
   // The cause is the body of the log only when there is nothing else to say in the body: no line to show and no filter to clear. A filter that hides every
   // line gets its own message and its button, and the cause stays at the foot of the list, as it does when there are lines: the failure is the stream's, and
   // the reader must not have to clear a filter to learn it. The sources the reader hides are a filter too.

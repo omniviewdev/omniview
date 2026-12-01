@@ -193,8 +193,11 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 3 sources…')).toBeTruthy();
     expect(rowKinds(view)).toEqual([]);
     wait(1000);
+    // The words of the list change at most once a second: the change is said when the second is over.
+    wait(100);
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 3 sources…')).toBeTruthy();
     wait(1000);
+    wait(100);
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 2 of 3 sources…')).toBeTruthy();
     expect(rowKinds(view)).toEqual([]);
     // The third source never says its replay is over: the first screen is shown as it stands, at 3 s.

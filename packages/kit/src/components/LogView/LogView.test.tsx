@@ -1605,7 +1605,11 @@ describe('a log of several sources (LOGS-MS)', () => {
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
     act(() => {
       feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
-      vi.advanceTimersByTime(1032);
+      vi.advanceTimersByTime(32);
+    });
+    // The words of the list change at most once a second: the change is said when the second is over.
+    act(() => {
+      vi.advanceTimersByTime(1000);
     });
     expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
     act(() => {
