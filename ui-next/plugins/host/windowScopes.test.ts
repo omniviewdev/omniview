@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '../../shell/session/testing';
+import { loadScopesWithin, scopesStorage } from './windowScopes';
+import { SCOPES_SLOT } from './scopes';
+import { zones } from './scopes/testing';
+
+// Where a window keeps the scope a person chose in each connection, and how it reads it before it draws (SC1). The place is the host's window service, in a slot of its own (the session's and the notifications' have theirs), so what is under test is that the slot
+// and the window are the right ones, that a place that does not answer does not hold the first draw back, and that a choice that was made is read back by the next window.
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('scopesStorage', () => {
+  it('keeps the choices in the slot `scopes` of the window the page is in, and reads and writes no other', async () => {
+    const calls: string[] = [];
+    let named = 0;
+    const storage = scopesStorage({
+      client: {
+        GetState: async (name) => Promise.resolve({ [SCOPES_SLOT]: `read from ${name}`, session: 'not ours', notices: 'not ours either' }),
+        SaveState: async (name, slot, json) => {
+          calls.push(`${name}|${slot}|${json}`);
+          return Promise.resolve();
+        },
+      },
+      name: async () => {
+        named += 1;
+        return Promise.resolve('main');
+      },
+    });
+
+    expect(await storage.read()).toBe('read from main');
+    await storage.write('{"version":1,"choices":[]}');
+    expect(calls).toEqual(['main|scopes|{"version":1,"choices":[]}']);
+    expect(named).toBe(1);
+  });
+
+  it('answers undefined for a window that saved no choice, and asks for the name of the window again after it could not be had', async () => {
+    let attempts = 0;
+    const storage = scopesStorage({
+      client: { GetState: async () => Promise.resolve({ session: 'not ours' }), SaveState: async () => Promise.resolve() },
+      name: async () => {
+        attempts += 1;
+        return attempts === 1 ? Promise.reject(new Error('the runtime did not say')) : Promise.resolve('main');
+      },
+    });
+
+    await expect(storage.read()).rejects.toThrow('the runtime did not say');
+    expect(await storage.read()).toBeUndefined();
+    expect(attempts).toBe(2);
+  });
+});
+
+describe('loadScopesWithin', () => {
+  const quiet = () => ({ log: vi.fn<(message: string, detail?: unknown) => void>() });
+
+  it('starts from what the window saved', async () => {
+    const memory = memoryStorage(JSON.stringify({ version: 1, choices: [{ plugin: 'acme', connection: 'north', dimension: 'zone', values: ['b', 'a'] }] }));
+    const loaded = await loadScopesWithin({ read: memory.storage.read, write: memory.storage.write }, quiet());
+
+    expect(loaded.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['a', 'b'] }]);
+    expect(loaded.store.get('acme', 'south', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+  });
+
+  it('keeps a choice that was made: the next window reads it from the same place, after the quiet time and never before', async () => {
+    const memory = memoryStorage();
+    const place = { read: memory.storage.read, write: memory.storage.write };
+    const first = await loadScopesWithin(place, quiet());
+    const stop = first.attach({ lifecycle: { onHide: () => () => undefined } });
+
+    first.store.set('acme', 'north', zones, ['a']);
+    await vi.advanceTimersByTimeAsync(399);
+    expect(memory.writes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(memory.writes).toHaveLength(1);
+    stop();
+
+    const second = await loadScopesWithin(place, quiet());
+    expect(second.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['a'] }]);
+  });
+
+  it('does not wait for a place that never answers: after the deadline the window starts with every value and says why, once', async () => {
+    const options = quiet();
+    const pending = loadScopesWithin({ read: async () => Promise.withResolvers<string | undefined>().promise, write: async () => Promise.resolve() }, { ...options, deadline: 50 });
+
+    await vi.advanceTimersByTimeAsync(49);
+    expect(options.log).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const loaded = await pending;
+
+    expect(loaded.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+    expect(options.log).toHaveBeenCalledTimes(1);
+    expect(options.log.mock.calls[0]?.[0]).toBe('The saved scope choices could not be read (it did not answer in 50 ms), so this window starts with every value and does not save any: a write would replace what is there.');
+  });
+
+  it('saves nothing in a window that started because the place did not answer: a write would replace what the place holds', async () => {
+    const written: string[] = [];
+    const pending = loadScopesWithin(
+      {
+        read: async () => Promise.withResolvers<string | undefined>().promise,
+        write: async (text) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+      { ...quiet(), deadline: 50 },
+    );
+    await vi.advanceTimersByTimeAsync(50);
+    const loaded = await pending;
+    const stop = loaded.attach({ lifecycle: { onHide: () => () => undefined } });
+
+    loaded.store.set('acme', 'north', zones, ['a']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    stop();
+
+    expect(written).toEqual([]);
+    expect(loaded.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['a'] }]);
+  });
+
+  it('makes a store of its own for each window that starts so: one window\'s choice is no other\'s', async () => {
+    const never = { read: async () => Promise.withResolvers<string | undefined>().promise, write: async () => Promise.resolve() };
+    const one = loadScopesWithin(never, { ...quiet(), deadline: 10 });
+    const other = loadScopesWithin(never, { ...quiet(), deadline: 10 });
+    await vi.advanceTimersByTimeAsync(10);
+    const [first, second] = await Promise.all([one, other]);
+
+    first.store.set('acme', 'north', zones, ['a']);
+
+    expect(second.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+  });
+
+  it('leaves no timer behind when the place answers in time', async () => {
+    const memory = memoryStorage();
+    await loadScopesWithin({ read: memory.storage.read, write: memory.storage.write }, { ...quiet(), deadline: 2_000 });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
