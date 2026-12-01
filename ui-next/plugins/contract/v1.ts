@@ -217,6 +217,13 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // screen with something open (so the view is back after a tab switch, and again once a refused record is fixed), and sets its state from `onClose`. The functions in a record are the page's own: the host contains them (one that throws is said in the console and harms nothing) and holds them to the page that made them, as `setParams` is, so a call from a page that left the screen is refused and a record's
 // functions are called only while it is the one on screen. A contributor never has the member (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body. Not built: a quick view of a list row, a point for peers to add a section, and any saved open state.
 //
+// The rename verb (LH3b) is minor, on the terms of the open verbs (LH1): `ConnectionsHostV1` gains ONE NEW optional member, `rename`. Nothing that exists is removed, renamed or given another meaning (`ConnectionV1.name` is still what a person reads: the name a person gave the connection when one did), and every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one).
+// Rule (3) cannot be kept by the letter, as for `openPage`: a host that predates it leaves `rename` absent from the handle, which a plugin that offers a name field tests for (`typeof context.connections.rename === 'function'`) and hides the field when it is absent.
+// `rename(key, name)` is answered as every verb of the handle is, `{ ok: true }` or `{ ok: false, reason }` in a sentence and never a rejection. The host binds it to the plugin whose handle the page was given, so a page names a connection of its own plugin and of no other; like the other verbs it is not held to the page that made it. The name is the person's text and the host decides what it may be
+// (one line of at most 120 characters, with no tabs, line breaks or invisible formatting characters). It keeps it for the connection, across restarts, and says it wherever it says that connection, in every window and with no reload (the view's `name`, Home, the palette, the scope lane's picker, the face of every tab, the status bar's path and an overview's heading); what the source says of the connection
+// (data, labels, description) goes on following the source, and a started client stays started. An empty `name` gives the source's own name back. A refusal answers the host's own sentence ("A connection name is 120 characters at most.", "<plugin> is restarting; try again in a moment."), which the page shows as it is: it changes nothing and tells no window.
+// The answer comes once the window's list was read again, as long as that read takes; a read that fails leaves the view as it was and the answer is still ok. The host draws no dialog: the plugin draws its own field.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -448,6 +455,11 @@ export type ConnectionsHostV1 = {
   readonly disconnect: (key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, in the host's dialog, and then removes the connection from the plugin's list: nothing it points to is changed. `busy` says `removing` while it runs; a person who says no is answered `cancelled`. */
   readonly remove: (key: string) => Promise<ConnectionVerbResultV1>;
+  /**
+   * Gives the connection `key` the name a person typed, or its own name back when `name` is empty (LH3b), for a person's action (a press, a menu item). The host keeps it and says it wherever it says the connection, in every window, with no reload. The answer comes once the window's list was read again, as long as that read takes (one that fails leaves the view as it was):
+   * `{ ok: true }`, or why not in the host's own sentence (a name it does not accept, a plugin that is restarting, a name it could not save). THIS plugin's connection only: the host binds the call to the plugin whose handle this is, and, like the other verbs, does not hold it to the page that made it. The host draws no dialog: the page draws its own field. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly rename?: ((key: string, name: string) => Promise<ConnectionVerbResultV1>) | undefined;
   /** Asks the plugin's backend to load its connections again (it may find new ones and lose others) and reads the host's list; calls that overlap share one. It used to read only what the host already holds (KL4), so call it from a person's action, not from an effect. It never rejects: a load that failed is `failed: true` in the view. */
   readonly refresh: () => Promise<void>;
 };

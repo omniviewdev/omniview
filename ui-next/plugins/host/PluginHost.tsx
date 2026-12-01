@@ -239,14 +239,14 @@ type Host = {
 
 /**
  * The window's connections: the store over the runtime's calls (kept current for as long as the window is on screen: `attach`), the connections used last (HM2: made from the tabs the window came back with, and kept current by the route of
- * the tab on screen, `connections/recents.ts`), and the actions that choose one. The store lists the plugins that are ready.
+ * the tab on screen, `connections/recents.ts`), and the actions that choose one. The store follows the connections of every plugin the window has, ready or not: the host tells their list whatever their page is doing.
  */
 function makeConnections(api: ConnectionsApi | undefined, tabs: TabsStore, plugins: PluginSource, viewBinding: (route: ExtensionViewRoute) => ExtensionBinding | undefined): HostConnections | undefined {
   if (api === undefined) {
     return undefined;
   }
 
-  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])) });
+  const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().map((entry) => entry.id), onPlugins: (listener) => plugins.subscribe(listener) });
   const recents = createRecents();
   recents.seed(usesOf(tabs.getSnapshot()));
   return { store, recents, actions: createConnectionActions({ tabs, plugins, connections: store, viewBinding }) };
@@ -416,7 +416,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, names, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -677,6 +677,13 @@ type OwnerPageProps = {
   readonly entries: readonly PluginEntry[];
 };
 
+/** The name a page says its connection by in its heading and path: the host's list first (LH3b), else `connectionNameOf`. It is drawn again when the list renames the connection, also while the page is kept alive and hidden. */
+function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string, connection: string | undefined): string | undefined {
+  const subscribe = useCallback((onChange: () => void) => names.onListed(onChange), [names]);
+  const listed = useSyncExternalStore(subscribe, () => (connection === undefined ? undefined : names.listed(plugin, connection)));
+  return listed ?? connectionNameOf(lane, names, plugin, connection);
+}
+
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
@@ -696,7 +703,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const { definition } = page;
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
-  const name = connectionNameOf(scope, names, entry.id, connection);
+  const name = useConnectionName(scope, names, entry.id, connection);
   const face = useMemo(() => describeDetail(pluginName, route, definition, name), [pluginName, route, definition, name]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
@@ -718,8 +725,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
 
 /**
  * The overview page's own component (HM3), as the detail's: its data hook runs here, for the route's connection and with no parameters (the page is the page of a scope, and a route to it names no object), and the faces of the scope lane it answers are published for the
- * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one this page's lane says,
- * else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
+ * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one the host's list gives it,
+ * else the one this page's lane says, else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
 function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
@@ -735,8 +742,8 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const { definition } = page;
   const detail = useMemo(() => overviewAsDetail(definition), [definition]);
   const pluginName = entry.contribution.plugin.name;
-  // The name the header's heading and the path say the connection by: the one this page's lane says, else the one the window has learned for the connection, else none.
-  const name = connectionNameOf(scope, names, entry.id, connection);
+  // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
+  const name = useConnectionName(scope, names, entry.id, connection);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
   const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(detail, params));
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
@@ -1435,6 +1442,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
 
+  // The window says its connections by the host's own list while it is on screen: a rename describes every tab again, with no reload.
+  useEffect(() => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)), [host]);
+
   // The toasts follow the window: a modal (the palette) holds them back, and a plugin that leaves or a tab that moves makes every notice ask again what its actions can do. Nothing runs while nothing changes.
   // The toasts' timers are held while a modal dialog is open: the palette, and the question a close of a running terminal asks.
   useEffect(
@@ -1544,6 +1554,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
     : undefined;
 
+  // The name the host gave the connection the page on screen is read in is the one the lane says, whatever the page published (LH3b). The window is drawn again for every change of the list (`knownConnections`).
+  const connectionKey = route === undefined ? undefined : connectionOf(route);
+  const hostName = route === undefined || connectionKey === undefined ? undefined : host.names.named(route.plugin, connectionKey);
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
@@ -1569,6 +1582,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             void hostConnections.actions.switchTab(activeId, key);
           },
         }),
+    hostName,
   );
 
   const choose = (id: string, event: ModifierEvent | undefined): void => {

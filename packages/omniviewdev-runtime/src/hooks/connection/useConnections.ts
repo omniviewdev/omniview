@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData, hashKey, type QueryClient } from '@tanstack/react-query';
 import { ListConnections } from '../../resource/v2/client';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { useNotifications } from '../../activity/context';
@@ -17,6 +17,37 @@ export type UseConnectionsOptions = {
 /** Stable query key factory for connection list queries. */
 export const connectionListQueryKey = (plugin: string) => [plugin, 'connection', 'list'];
 
+/** The plugins whose connection sync a query client follows. */
+const followed = new WeakMap<QueryClient, Set<string>>();
+
+/**
+ * Keeps the cached list of a plugin's connections in step with the host for as long as the client holds it, not only while a component that reads it is drawn: the shell keeps a page alive and hidden with its effects off, and a
+ * rename the host tells then must be what the page reads when it is shown again. The listener goes when the client drops the list.
+ */
+function follow(client: QueryClient, plugin: string): void {
+  const plugins = followed.get(client) ?? new Set<string>();
+  followed.set(client, plugins);
+  if (plugins.has(plugin)) {
+    return;
+  }
+
+  const key = connectionListQueryKey(plugin);
+  const hash = hashKey(key);
+  const stopEvents = Events.On(`${plugin}/connection/sync`, (event: Events.WailsEvent) => {
+    // A read that began before the host told this list would answer after it with the older one.
+    void client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData(key, event.data as Connection[]);
+  });
+  const stopCache = client.getQueryCache().subscribe((event) => {
+    if (event.type === 'removed' && event.query.queryHash === hash) {
+      stopEvents();
+      stopCache();
+      plugins.delete(plugin);
+    }
+  });
+  plugins.add(plugin);
+}
+
 /**
  * Get and retreive connections from a plugin's connection manager..
  */
@@ -27,26 +58,10 @@ export const useConnections = ({ plugin: explicitPlugin }: UseConnectionsOptions
 
   const queryKey = connectionListQueryKey(plugin);
 
-  /**
-   * Handle sync of connections from the backend
-   */
-  const onConnectionSync = React.useCallback(
-    (ev: Events.WailsEvent) => {
-      const connections = ev.data as Connection[];
-      console.log('got update to connections', connections);
-      queryClient.setQueryData(queryKey, connections);
-    },
-    [queryClient, queryKey],
-  );
-
-  // Subscribe to connection sync events from the backend.
+  // Follow the sync of connections from the backend.
   React.useEffect(() => {
-    const syncCloser = Events.On(`${plugin}/connection/sync`, onConnectionSync);
-
-    return () => {
-      syncCloser();
-    };
-  }, [plugin, onConnectionSync]);
+    follow(queryClient, plugin);
+  }, [queryClient, plugin]);
 
   // === Queries === //
 

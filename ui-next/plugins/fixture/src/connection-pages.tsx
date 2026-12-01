@@ -28,13 +28,13 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   south: ['harbor-gate', 'tide-table', 'keel-check'],
 };
 
-/** The rows of a connection, by its name; none for a name the fixture does not know. With `panel`, each row can open its Logs session. */
-export function itemsOf(connection: string | undefined, panel: PanelHostV1 | undefined = undefined): readonly ConnectionItem[] {
-  if (connection === undefined) {
+/** The rows of a connection, called `connection` where a row says it, and found by `source`: the name the connection has at its source, which is `connection` unless a person gave it another (LH3b); none for a name the fixture does not know. With `panel`, each row can open its Logs session. */
+export function itemsOf(connection: string | undefined, panel: PanelHostV1 | undefined = undefined, source: string | undefined = connection): readonly ConnectionItem[] {
+  if (connection === undefined || source === undefined) {
     return [];
   }
 
-  return (NAMES[connection] ?? []).map((name) => ({
+  return (NAMES[source] ?? []).map((name) => ({
     id: `${connection}/${name}`,
     name,
     connection,
@@ -84,13 +84,13 @@ const refreshNothing = async (): Promise<void> => undefined;
 
 function useItems({ plugin, route, panel }: ContextV1): ListPageViewV1<ConnectionItem> {
   const connection = useChosenConnection(plugin, route.connection);
-  const { named, pending } = connection;
+  const { named, pending, source: found } = connection;
   const source = useMemo<ListSource<ConnectionItem>>(
     () =>
       named === undefined
         ? { state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' }, rows: [], complete: false, refreshing: false, refresh: refreshNothing }
-        : { state: { kind: 'ready' }, rows: itemsOf(named, panel), complete: true, refreshing: false, refresh: refreshNothing },
-    [named, pending, panel],
+        : { state: { kind: 'ready' }, rows: itemsOf(named, panel, found), complete: true, refreshing: false, refresh: refreshNothing },
+    [named, pending, panel, found],
   );
   return { frame: itemsFrame(connection), source };
 }
@@ -146,10 +146,10 @@ const ITEM_COLUMNS: ReadonlyArray<DataTableColumn<ConnectionItem>> = [
   { id: 'connection', header: 'Connection', fit: 'fixed', width: 140, cell: (row) => <Text tone="muted">{row.connection}</Text> },
 ];
 
-/** The overview of the connection called `name`, with the line its process says under the name (the SDK's `Description`): what the header, the summary and the three sections say. */
-export function overviewViewOf(name: string, description: string): DetailView {
-  const items = itemsOf(name);
-  const attention = ATTENTION[name] ?? [];
+/** The overview of the connection called `name`, found by `source` (the name it has at its source, `name` unless a person gave it another: LH3b), with the line its process says under the name (the SDK's `Description`): what the header, the summary and the three sections say. */
+export function overviewViewOf(name: string, description: string, source: string = name): DetailView {
+  const items = itemsOf(name, undefined, source);
+  const attention = ATTENTION[source] ?? [];
   return {
     state: { role: 'healthy', label: 'Connected' },
     facts: description.trim() === '' ? [] : [{ text: description }],
@@ -188,14 +188,14 @@ export function overviewViewOf(name: string, description: string): DetailView {
 
 function useOverview({ plugin, route }: ContextV1): DetailPageViewV1 {
   const connection = useChosenConnection(plugin, route.connection);
-  const { chosen, named, pending } = connection;
+  const { chosen, named, pending, source: found } = connection;
   const description = chosen?.description ?? '';
   const source = useMemo<DetailSource>(
     () =>
-      named === undefined
+      named === undefined || found === undefined
         ? { state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' }, view: undefined, refreshing: false, refresh: refreshOverview }
-        : { state: { kind: 'ready' }, view: overviewViewOf(named, description), refreshing: false, refresh: refreshOverview },
-    [named, pending, description],
+        : { state: { kind: 'ready' }, view: overviewViewOf(named, description, found), refreshing: false, refresh: refreshOverview },
+    [named, found, pending, description],
   );
   return { scope: [connectionFace(connection)], source };
 }

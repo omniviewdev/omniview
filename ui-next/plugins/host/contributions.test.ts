@@ -5,6 +5,7 @@ import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
 import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
 import { HOME_ROUTE } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -104,6 +105,83 @@ describe('describe', () => {
 
     expect(contributions.describe(route('acme', 'gadgets', { connection: 'north-0123456789' }))).toMatchObject({ scope: { id: 'north-0123456789', label: 'north' }, path: ['Acme', 'north', 'Gadgets'], facets: ['north'] });
     expect(contributions.describe(route('acme', 'gadgets', { connection: 'other-0123456789' }))?.scope?.label).toBe('');
+  });
+
+  it('says the name the host\'s list gives the connection in its tab, over the one a page said and the one the window learned, and keeps it when the list drops the connection, whatever the page on screen says of it', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const never = route('acme', 'gadgets', { connection: key });
+    const drawn = route('acme', 'widgets', { connection: key });
+    const sourceSays = { tab: { title: 'Widgets', icon: 'box' as const }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server' as const, text: 'north' }] };
+    frames.publish(routeKey(drawn), sourceSays);
+    names.learn('acme', key, 'north');
+    expect(contributions.describe(never)?.scope?.label).toBe('north');
+
+    const store = connectionStore([connection('acme', key, 'North prod')]);
+    names.follow(store);
+
+    expect(contributions.describe(never)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Gadgets'], facets: ['North prod'] });
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+    expect(contributions.describe(route('acme', 'gadgets', { connection: 'other-0123456789' }))?.scope?.label).toBe('');
+
+    store.set({ connections: [] });
+    frames.publish(routeKey(drawn), { ...sourceSays, tab: { title: 'Widgets', icon: 'server' } });
+    expect(contributions.describe(never)?.scope?.label).toBe('North prod');
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+  });
+
+  it('keeps the name a saved face held while the list has not read the connection, whatever the page on screen says: a restart before the list arrives', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const drawn = route('acme', 'widgets', { connection: key });
+    const saved = { title: 'Widgets', icon: 'box', scope: { id: key, label: 'North prod' }, path: [{ label: 'Acme' }, { label: 'North prod' }, { label: 'Widgets' }], facets: ['North prod'], pluginName: 'Acme', singleton: false, identity: 'key' as const };
+    contributions.restoreFace?.(saved, drawn);
+    frames.publish(routeKey(drawn), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server', text: 'north' }] });
+
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+
+    names.follow(connectionStore([connection('acme', key, 'North prod now')]));
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod now' });
+  });
+
+  it('says the name the page\'s lane gives of a connection the host gave no name: the placeholder it is listed by is no name', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server', text: 'north' }] });
+    names.follow(connectionStore([{ ...connection('acme', key, 'Unnamed connection'), unnamed: true }]));
+
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'north' });
+  });
+
+  it('keeps the name the host gave when the page\'s lane says it has none and the list drops the connection: a lane that says none puts out only a name that was learned', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    names.learn('acme', key, 'north');
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [{ label: 'Cluster', icon: 'server', text: ' ', role: 'connection' }] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: '' });
+
+    const store = connectionStore([connection('acme', key, 'North prod')]);
+    names.follow(store);
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+
+    store.set({ connections: [] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+  });
+
+  it('says the name the host gives in the path a page published where the page named the connection as its lane does, and leaves a crumb of the plugin\'s own as it is', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    const lane = [{ label: 'Connection', icon: 'server' as const, text: 'north' }];
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Gadgets', 'north'], scope: lane });
+    names.follow(connectionStore([connection('acme', key, 'North prod')]));
+
+    expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Gadgets', 'north'] });
+
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'north'], scope: lane });
+    expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'north']);
   });
 
   it('puts the name where a path a page published has the key as a crumb, and leaves the crumb out when no name is known', () => {

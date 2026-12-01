@@ -117,6 +117,8 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
   let listed = 'west';
+  // The host's list names the connection as the page's lane does: the heading the host draws for an overview is the list's name (LH3b), so the two say one name, as they do on a host.
+  const nameOf = (key: string) => (key === 'west' ? (lane.find((face) => face.role === 'connection')?.text ?? key) : key);
   const connectionEvents = new Set<() => void>();
   const changeConnection = (key: string) => {
     act(() => {
@@ -131,7 +133,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
     session={{ ...session, attach: parts => {
       tabs = parts.tabs as TabsStore; return session.attach(parts);
     } }}
-    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: listed, name: listed }, readiness: 'CONNECTED' }] }),
+    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: listed, name: nameOf(listed) }, readiness: 'CONNECTED' }] }),
       start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: notify => {
         connectionEvents.add(notify); return () => {
           connectionEvents.delete(notify);

@@ -21,6 +21,7 @@ async function build(reach = { tabs: 0, sessions: 0 }) {
     check: vi.fn<ConnectionsApi['check']>(),
     stop: vi.fn<ConnectionsApi['stop']>(),
     remove: vi.fn<ConnectionsApi['remove']>(),
+    rename: vi.fn<ConnectionsApi['rename']>(),
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   } satisfies ConnectionsApi;
@@ -228,5 +229,97 @@ describe('connect', () => {
 
     api.start.mockRejectedValueOnce(wails(envelope('The server refused the connection.')));
     await expect(verbs.connect('acme', 'south')).resolves.toEqual({ ok: false, reason: 'The server refused the connection.' });
+  });
+});
+
+describe('rename', () => {
+  it('asks the host to keep the name for this plugin\'s connection, as it was typed, and reads the list again so that the view says it before the page is answered: an empty name goes to the host as it is, for the source\'s own name', async () => {
+    const { api, store, verbs, list } = await build();
+    const named = (name: string): StateRecord => ({ connection: { id: 'north', name, description: 'north description' }, readiness: 'CONNECTED' });
+    const reads = api.states.mock.calls.length;
+    api.rename.mockImplementationOnce(async () => {
+      list(named('North prod'), record('south', 'DISCONNECTED'));
+      return Promise.resolve();
+    });
+
+    await expect(verbs.rename('acme', 'north', ' North prod ')).resolves.toEqual({ ok: true });
+
+    expect(api.rename).toHaveBeenCalledExactlyOnceWith('acme', 'north', ' North prod ');
+    expect(api.states.mock.calls.length).toBe(reads + 1);
+    expect(store.getSnapshot().connections.map((entry) => [entry.key, entry.name])).toEqual([['north', 'North prod'], ['south', 'south']]);
+
+    api.rename.mockImplementationOnce(async () => {
+      list(named('north'), record('south', 'DISCONNECTED'));
+      return Promise.resolve();
+    });
+    await expect(verbs.rename('acme', 'north', '')).resolves.toEqual({ ok: true });
+
+    expect(api.rename).toHaveBeenLastCalledWith('acme', 'north', '');
+    expect(store.getSnapshot().connections[0]?.name).toBe('north');
+  });
+
+  it('answers once the list was read again and not before, and answers ok all the same when that read fails: the host kept the name and the view is what it was', async () => {
+    const { api, store, verbs } = await build();
+    const read = Promise.withResolvers<{ acme: StateRecord[] }>();
+    api.states.mockReturnValueOnce(read.promise);
+    api.rename.mockResolvedValueOnce(undefined);
+    let isAnswered = false;
+
+    const answer = verbs.rename('acme', 'north', 'North prod').then((result) => {
+      isAnswered = true;
+      return result;
+    });
+    await vi.waitFor(() => {
+      expect(api.states).toHaveBeenCalledTimes(2);
+    });
+    expect(isAnswered).toBe(false);
+
+    read.resolve({ acme: [{ connection: { id: 'north', name: 'North prod' }, readiness: 'CONNECTED' }, record('south', 'DISCONNECTED')] });
+    await expect(answer).resolves.toEqual({ ok: true });
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+
+    api.rename.mockResolvedValueOnce(undefined);
+    api.states.mockRejectedValueOnce(new Error('the host is gone'));
+    await expect(verbs.rename('acme', 'north', 'North')).resolves.toEqual({ ok: true });
+    expect(store.getSnapshot()).toMatchObject({ failed: true });
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+  });
+
+  it('does not answer from a read that began before the rename: that read is not shared, the list the page waits for saw the name, and the older answer, when it comes, takes nothing back', async () => {
+    const { api, store, verbs, list } = await build();
+    const old = Promise.withResolvers<{ acme: StateRecord[] }>();
+    api.states.mockReturnValueOnce(old.promise);
+    const inFlight = store.refresh();
+    api.rename.mockImplementationOnce(async () => {
+      list({ connection: { id: 'north', name: 'North prod' }, readiness: 'CONNECTED' }, record('south', 'DISCONNECTED'));
+      return Promise.resolve();
+    });
+
+    await expect(verbs.rename('acme', 'north', 'North prod')).resolves.toEqual({ ok: true });
+
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+    old.resolve({ acme: [record('north', 'CONNECTED'), record('south', 'DISCONNECTED')] });
+    await inFlight;
+    expect(store.getSnapshot().connections[0]?.name).toBe('North prod');
+  });
+
+  it.each([
+    ['a name that is not accepted', { type: 'omniview:resource/invalid-request', title: 'Name not accepted', status: 422, code: 'INVALID_REQUEST', detail: 'A connection name is 120 characters at most.' }],
+    ['a plugin that is restarting', { type: 'omniview:resource/unavailable', title: 'Plugin is restarting', status: 503, code: 'UNAVAILABLE', recovery: 'reconnect', detail: 'acme is restarting; try again in a moment.' }],
+    ['a name that could not be saved', { type: 'omniview:resource/unavailable', title: 'The name could not be saved', status: 503, code: 'UNAVAILABLE', recovery: 'reconnect', detail: 'Omniview could not save the name in its data folder. Check that the disk has room and that the folder can be written to, then try again.' }],
+  ] satisfies ReadonlyArray<readonly [string, AppError]>)('tells the page the host\'s own sentence for %s, and not the words of a server that does not answer', async (_what, refusal) => {
+    const { api, verbs } = await build();
+    api.rename.mockRejectedValueOnce(wails(refusal));
+
+    await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: refusal.detail });
+  });
+
+  it('says what did not happen when the host\'s line is not one to show, and keeps the text of what it threw to itself', async () => {
+    const { api, verbs } = await build();
+    api.rename.mockRejectedValueOnce(wails(envelope('goroutine 7 [running]:\npanic: a name')));
+    await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: 'The connection was not renamed.' });
+
+    api.rename.mockRejectedValueOnce(new Error('goroutine 7 [running]: panic: a name'));
+    await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: 'The operation could not be completed.' });
   });
 });

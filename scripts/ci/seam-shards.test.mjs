@@ -58,7 +58,7 @@ test('the check has at least the phases and the controls it had when N29 split i
   assert.ok(LIST.controls.length >= 29);
   assert.ok(CONTROLS_IN_CHECK >= 104);
   // The controls of a table are one run for the whole table; every other one is a run of its own, the settings controls among them (`SEAM_CONTROL=settings` does not detect `settings-reach`).
-  assert.deepEqual(LIST.controls.filter((entry) => entry.proves.length > 1).map((entry) => entry.run), ['process', 'failed-load', 'plugins-page', 'connections', 'problems-operations', 'ports', 'extensions', 'terminal-reconnect', 'terminal-isolation', 'terminal-where', 'terminal-integration']);
+  assert.deepEqual(LIST.controls.filter((entry) => entry.proves.length > 1).map((entry) => entry.run), ['process', 'failed-load', 'plugins-page', 'connections', 'problems-operations', 'ports', 'extensions', 'rename', 'terminal-reconnect', 'terminal-isolation', 'terminal-where', 'terminal-integration']);
   assert.ok(LIST.controls.some((entry) => entry.run === 'settings-reach'));
   assert.ok(!LIST.controls.some((entry) => entry.run === 'settings'));
 });
@@ -71,7 +71,7 @@ test('the check selects its phases from one list: PHASE_IDS is the key order of 
   assert.equal(text.split('console.log(`SEAM-PHASE ${engine} ${name} ').length - 1, 1, 'a phase that passed prints one line, the one `parsePhases` reads');
   // No wait for a host to exit leaves an 8 s timer behind (N29: the 8 s every run of a control waited for at its end).
   assert.equal(/setTimeout\(resolve, 8000\)/.test(text), false);
-  assert.equal(text.split('untilExited(').length - 1, 14, 'the thirteen waits (the twelfth is the one of scenario w that waits for its host to be gone before it asks whether a forward still listens, the thirteenth the one that ends the host of scenario x) and the helper\'s own definition');
+  assert.equal(text.split('untilExited(').length - 1, 16, 'the fifteen waits (the twelfth is the one of scenario w that waits for its host to be gone before it asks whether a forward still listens, the thirteenth the one that ends the host of scenario x, the fourteenth and fifteenth the two of scenario y: the host it stops and starts again, and the one it ends) and the helper\'s own definition');
 });
 
 test('listFromText reads the phase list and the control tables, and says what is missing', () => {
@@ -120,6 +120,10 @@ test('listFromText reads the phase list and the control tables, and says what is
     "  'e1': /x/,",
     "  'e2': /x/,",
     '};',
+    'const RENAME_CONTROLS = {',
+    "  'y1': /x/,",
+    "  'y2': /x/,",
+    '};',
     'const PHASE_IDS = [',
     "  'one',",
     "  'two-b',",
@@ -137,6 +141,7 @@ test('listFromText reads the phase list and the control tables, and says what is
       { run: 'problems-operations', proves: ['t1'] },
       { run: 'ports', proves: ['w1'] },
       { run: 'extensions', proves: ['e1', 'e2'] },
+      { run: 'rename', proves: ['y1', 'y2'] },
       { run: 'terminal-reconnect', proves: ['r1'] },
       { run: 'terminal-isolation', proves: ['i1'] },
       { run: 'terminal-profile', proves: ['q1'] },

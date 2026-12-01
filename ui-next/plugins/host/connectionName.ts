@@ -68,8 +68,9 @@ export function laneNameOf(lane: unknown): string | null | undefined {
  * The lane a page published, as the shell draws it (HM1): each face the contract has, copied member by member (a plugin's own object is never handed on, so a plugin cannot give a face a picker or any other member the shell reads), and the one
  * face that says the connection (the one `laneNameOf` reads: the marked face, else a face labelled Connection) made a control by the picker `pick` makes of it, from the glyph and the text the face says (`undefined`: no picker, the face stays text).
  * A face that is not valid is left out, as `laneNameOf` leaves it out. Every face's text is clipped to `NAME_MAX` (N2), so the lane draws no longer a name than the heading does, and the picker is made from the text the lane says. `undefined` when the page published no lane.
+ * `named` (LH3b) is the name the host gave the connection the page is read in (`ConnectionNames.named`): the face that says the connection says it, whatever the page published, so no lane drawn before a rename says the old name beside a tab that says the new one.
  */
-export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined): readonly ShellLaneFace[] | undefined {
+export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined, named?: string): readonly ShellLaneFace[] | undefined {
   if (!Array.isArray(lane)) {
     return undefined;
   }
@@ -78,41 +79,123 @@ export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((fac
   const marked = faces.find((face) => face.role === 'connection');
   const legacy = marked ?? faces.find((face) => face.label.trim().toLowerCase() === FACE_LABEL && nameText(face.text) !== undefined);
   return faces.map((face): ShellLaneFace => {
-    const copy: ShellScopeFace = { label: face.label, icon: face.icon as ShellScopeFace['icon'], text: clip(face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
+    const copy: ShellScopeFace = { label: face.label, icon: face.icon as ShellScopeFace['icon'], text: clip(face === legacy && named !== undefined ? named : face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
     const picker = face === legacy ? pick?.(copy) : undefined;
     return picker === undefined ? copy : { ...copy, picker };
   });
 }
 
+/** One connection of the host's list, as far as its name goes. `unnamed` is a connection the host gave no name: its `name` is a placeholder, which says nothing of what a page calls it. */
+export type ListedConnection = { readonly plugin: string; readonly key: string; readonly name: string; readonly unnamed?: true | undefined };
+
+/** What the host's own list of connections gives a name by (the window's `ConnectionsStore` is one): the connections it holds now, and a call when that changes. */
+export type ListedConnections = {
+  readonly getSnapshot: () => { readonly connections: readonly ListedConnection[] };
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+/** The name of each named connection a list holds, by its plugin and key. */
+const namesOf = (connections: readonly ListedConnection[]): ReadonlyMap<string, string> =>
+  new Map(connections.flatMap(({ plugin, key, name, unnamed }): Array<[string, string]> => (unnamed === true ? [] : [[JSON.stringify([plugin, key]), name]])));
+
+const sameNames = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean => a === b || (a.size === b.size && [...a].every(([id, name]) => b.get(id) === name));
+
+/** The names of a followed list as they were last read, and the array they were read from: made again only when the list holds another array (the window's store keeps one until something in it changes). */
+type HeldNames = { readonly of: unknown; readonly names: ReadonlyMap<string, string> };
+
+const readNames = (list: ListedConnections, last: HeldNames | undefined): HeldNames => {
+  const { connections } = list.getSnapshot();
+  return last?.of === connections ? last : { of: connections, names: namesOf(connections) };
+};
+
 /**
- * The names this window has learned for the connections of its plugins, by plugin and key: from the lane a page published, and from the face a tab was saved with. A tab whose page was never drawn in this window
- * (a restored one, one opened in the background) is told the name of its connection from here, so it does not read as a tab of no connection. Nothing is saved: a window learns them again as its pages are drawn.
+ * The names this window has for the connections of its plugins, by plugin and key. THE HOST'S LIST (`follow`, `listed`) says a connection's name, and `onListed` is told when one changes, so every tab is described again with no reload. What the window REMEMBERS is what a tab says before the
+ * list has the connection and after it drops it: `give` keeps the name the host gave (the list's, or a saved tab's), which no lane replaces; `learn` keeps what a page's lane says, until the host has given one.
  */
 export class ConnectionNames {
   private readonly names = new Map<string, string>();
+  /** The connections whose remembered name is one the host gave. */
+  private readonly given = new Set<string>();
   private readonly listeners = new Set<() => void>();
+  private readonly renamed = new Set<() => void>();
+  private list: ListedConnections | undefined;
+  private held: HeldNames | undefined;
 
-  /** The name learned for the connection `key` of `plugin`. `undefined`: none. */
-  get(plugin: string, key: string): string | undefined {
-    return this.names.get(JSON.stringify([plugin, key]));
+  /** The name to say the connection `key` of `plugin` by when the list does not say it: the one the host last gave it, else `lane` (what a page says now), else what a lane said before. `undefined`: none. */
+  get(plugin: string, key: string, lane?: string): string | undefined {
+    const id = JSON.stringify([plugin, key]);
+    return this.given.has(id) ? this.names.get(id) : (lane ?? this.names.get(id));
   }
 
-  /**
-   * Remembers `name` for the connection `key` of `plugin`: the latest is the one. An empty name is none, and a name is held as `nameText` says it (clipped to `NAME_MAX`) BEFORE it is compared, stored and told. Those who `subscribe` are told when what is remembered
-   * changed, and not when a name is learned again as it is: a name that is learned again, however long it came, is the same name once it is clipped.
-   */
-  learn(plugin: string, key: string, name: string): void {
-    const text = nameText(name);
-    const id = JSON.stringify([plugin, key]);
-    if (text === undefined || this.names.get(id) === text) {
-      return;
+  /** The name the host gave the connection: the list's now, else the last it gave (`give`). `undefined`: none, and what a page's lane says is the name. */
+  named(plugin: string, key: string): string | undefined {
+    return this.listed(plugin, key) ?? (this.given.has(JSON.stringify([plugin, key])) ? this.get(plugin, key) : undefined);
+  }
+
+  /** The name the host's list gives the connection `key` of `plugin` now, once `follow` has the list: `undefined` while the list does not hold it (it has not been read, or the connection is not listed). */
+  listed(plugin: string, key: string): string | undefined {
+    if (this.list === undefined) {
+      return undefined;
     }
 
-    this.names.set(id, text);
-    for (const listener of [...this.listeners]) {
-      if (this.listeners.has(listener)) {
-        listener();
+    this.held = readNames(this.list, this.held);
+    return this.held.names.get(JSON.stringify([plugin, key]));
+  }
+
+  /** Follows the host's list of connections: `listed` says what it holds from now on, and `onListed` is told when a name in it changed, was added or went. One list at a time. Answers the function that lets it go. */
+  follow(list: ListedConnections): () => void {
+    this.list = list;
+    this.held = readNames(list, undefined);
+    let before = this.held.names;
+    const stop = list.subscribe(() => {
+      this.held = readNames(list, this.held);
+      const after = this.held.names;
+      if (sameNames(before, after)) {
+        return;
       }
+
+      before = after;
+      for (const listener of [...this.renamed]) {
+        if (this.renamed.has(listener)) {
+          listener();
+        }
+      }
+    });
+    return () => {
+      stop();
+      if (this.list === list) {
+        this.list = undefined;
+        this.held = undefined;
+      }
+    };
+  }
+
+  /** Tells `listener` when the host's list gives a connection another name, names one or drops one, with the list's names there to be read. Each call is a subscription of its own. Answers the function that takes it off. */
+  onListed(listener: () => void): () => void {
+    const subscription = (): void => {
+      listener();
+    };
+
+    this.renamed.add(subscription);
+    return () => {
+      this.renamed.delete(subscription);
+    };
+  }
+
+  /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one. Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
+  learn(plugin: string, key: string, name: string): void {
+    const id = JSON.stringify([plugin, key]);
+    if (!this.given.has(id)) {
+      this.remember(id, name);
+    }
+  }
+
+  /** Remembers the name the host gave the connection (the list's, or the face of a saved tab): the window says it when the list drops the connection, and no page's lane replaces it. */
+  give(plugin: string, key: string, name: string): void {
+    if (nameText(name) !== undefined) {
+      const id = JSON.stringify([plugin, key]);
+      this.given.add(id);
+      this.remember(id, name);
     }
   }
 
@@ -130,15 +213,34 @@ export class ConnectionNames {
       this.listeners.delete(subscription);
     };
   }
+
+  private remember(id: string, name: string): void {
+    const text = nameText(name);
+    if (text === undefined || this.names.get(id) === text) {
+      return;
+    }
+
+    this.names.set(id, text);
+    for (const listener of [...this.listeners]) {
+      if (this.listeners.has(listener)) {
+        listener();
+      }
+    }
+  }
 }
 
 /**
- * The NAME a page says its connection by, for its header and its path: the one its own lane says (`laneNameOf`), else the one this window has learned for the connection its route names (`ConnectionNames`), else none. A lane that says it has no name
- * (`null`) leaves the page with none, and a name learned before is not put in its place. `undefined`: no name is known, and the page says no connection. The detail page and the overview page both read it this way, so there is one rule for it.
+ * The NAME a page says its connection by when the host's list does not say it (the host's `useConnectionName` asks the list first): the one the host last gave the connection, else the one the page's lane says (`laneNameOf`), else the one learned before. A lane that says it has no name
+ * (`null`) leaves the page with none of its own, never without the host's. `undefined`: no name is known, and the page says no connection.
  */
 export function connectionNameOf(lane: unknown, names: ConnectionNames, plugin: string, connection: string | undefined): string | undefined {
+  const named = connection === undefined ? undefined : names.named(plugin, connection);
   const said = laneNameOf(lane);
-  return said === null ? undefined : (said ?? (connection === undefined ? undefined : names.get(plugin, connection)));
+  if (named !== undefined || said === null) {
+    return named;
+  }
+
+  return connection === undefined ? said : names.get(plugin, connection, said);
 }
 
 /** Whether a scope's label is the key: the key itself, or the key clipped as the tab model clips every scope label (`LIMITS.scopeLabel`), which is how a saved face holds a long key. Nothing else is: a name may begin like a key. */
@@ -157,11 +259,11 @@ export function said(labels: readonly string[], key: string | undefined, name: s
 }
 
 /**
- * The labels of a path with the connection said by its name. The host puts the connection right after the plugin (`describe`, `describeDetail`): the second crumb, when it is the key and is not the page itself, becomes the
- * name, or is left out when none is known. No other crumb is read, because a list or a page may be called like the key. With no key, the labels as they are.
+ * The labels of a path with the connection said by its name. The host puts the connection right after the plugin (`describe`, `describeDetail`): the second crumb, when it is the key, or the name the page itself says the connection by (`own`: its lane's, in the frame the path was published
+ * in) and is not the page itself, becomes the name, or is left out when none is known. No other crumb is read, because a list or a page may be called like the key or like that name. With no key, the labels as they are.
  */
-export function pathSaid(labels: readonly string[], key: string | undefined, name: string | undefined): string[] {
-  if (key === undefined || labels.length < 3 || labels[1] !== key) {
+export function pathSaid(labels: readonly string[], key: string | undefined, name: string | undefined, own?: string): string[] {
+  if (key === undefined || labels.length < 3 || (labels[1] !== key && labels[1] !== own)) {
     return [...labels];
   }
 
@@ -169,10 +271,9 @@ export function pathSaid(labels: readonly string[], key: string | undefined, nam
 }
 
 /**
- * A face a saved tab comes back with, before the tab keeps it (the plugin has not loaded, so the tab is drawn as the user left it). A build before the names drew the key, and saved it in the face: the scope's label, the
- * crumb after the plugin's and the last qualifier. A tab drawn while its plugin loads must show none of it: the key is put out, or the name this window has learned put in its place. That build is told by the scope's label,
- * which is the key in its faces (`isScopeKey`: the key may be clipped to fit); a face of this build holds the name there, or nothing, and what it holds that is called like the key is a list's, a page's or a resource's and is
- * left as it is. A name a face holds is kept and learned, so the tab says it again once its plugin has loaded, though its page has not been drawn. The scope's id stays: it is how places are told apart, and it is never drawn.
+ * The face a saved tab comes back with, and keeps while its plugin says nothing (`Contributions.restoreFace`). A build before the names saved the connection's key in it (the scope's label, the crumb after the plugin's, the last qualifier): the key is put out, or the name the window has
+ * put in its place; `isScopeKey` tells that build, whose scope's label is the key, perhaps clipped. A name the face holds is given to the window and is the host's list's name once the list has the connection, so a tab says the person's name before its page is drawn. The scope's id stays:
+ * it tells places apart and is never drawn.
  */
 export function restoredFace(face: Face, route: Route, names: ConnectionNames): Face {
   const key = typeof route.params.connection === 'string' ? route.params.connection : undefined;
@@ -182,19 +283,34 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
   }
 
   if (!isScopeKey(scope.label, key)) {
-    if (scope.label !== '') {
-      names.learn(route.plugin, key, scope.label);
+    const held = names.named(route.plugin, key) ?? (scope.label === '' ? undefined : scope.label);
+    if (held === undefined) {
+      return face;
     }
 
-    return face;
+    names.give(route.plugin, key, held);
+    return renamed(face, scope, held);
   }
 
-  const name = names.get(route.plugin, key);
+  const name = names.listed(route.plugin, key) ?? names.get(route.plugin, key);
   const crumbs = face.path.length >= 3 && face.path[1]?.label === key ? face.path.flatMap((crumb, index) => (index !== 1 ? [crumb] : name === undefined ? [] : [Object.freeze({ ...crumb, label: name })])) : face.path;
   return Object.freeze({
     ...face,
-    scope: Object.freeze({ id: scope.id, label: name ?? '' }),
+    scope: Object.freeze({ id: scope.id, label: clip(name ?? '', LIMITS.scopeLabel) }),
     path: Object.freeze(crumbs),
     facets: Object.freeze(said(face.facets, key, name)),
   });
+}
+
+/**
+ * The face with the connection said as `name`: in the scope (clipped as the tab model clips every scope label), in the crumb after the plugin's and in the qualifier that holds it; the face itself when it says it already. A saved face holds a name
+ * longer than a scope's label whole in its crumb and qualifier and clipped in its scope, so a label is the connection's when it clips to the scope's, and the face says the name when the scope and each of those labels do.
+ */
+function renamed(face: Face, scope: NonNullable<Face['scope']>, name: string): Face {
+  const holds = (label: string): boolean => clip(label, LIMITS.scopeLabel) === scope.label;
+  const label = clip(name, LIMITS.scopeLabel);
+  const path = face.path.map((crumb, index) => (index === 1 && face.path.length >= 3 && holds(crumb.label) && crumb.label !== name ? Object.freeze({ ...crumb, label: name }) : crumb));
+  const facets = face.facets.map((facet) => (holds(facet) ? name : facet));
+  const says = label === scope.label && path.every((crumb, index) => crumb === face.path[index]) && facets.every((facet, index) => facet === face.facets[index]);
+  return says ? face : Object.freeze({ ...face, scope: Object.freeze({ id: scope.id, label }), path: Object.freeze(path), facets: Object.freeze(facets) });
 }

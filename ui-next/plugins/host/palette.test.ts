@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, widgetPage } from '../testing';
+import { ConnectionNames } from './connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
@@ -166,6 +168,8 @@ type Setup = {
   readonly terminalPanes?: boolean;
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
+  /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
+  readonly names?: ConnectionNames;
 };
 
 /** What a test holds of the palette it built: the palette and its store, the tab store, what the plugins and the published values are, and the handles that change them. */
@@ -199,7 +203,7 @@ function build(setup: Setup = {}): World {
   };
   const frames = new Published<FrameV1>();
   const nodes = new CountedNodes();
-  const contributions = createContributions({ plugins, frames });
+  const contributions = createContributions({ plugins, frames, names: setup.names });
   let counter = 0;
   const tabs = createTabsStore({
     contributions,
@@ -209,7 +213,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
   return {
     palette,
     store: palette.store,
@@ -1072,6 +1076,44 @@ describe('the connection a row says: its name, and never the key a route carries
       ]);
       stop();
     });
+  });
+});
+
+// A connection a person renamed (LH3b): the rows of a page and of a tab say the name the host gave it, over what the lane of a page that was not drawn again published before the rename (the connection's own row reads the store, as it did).
+describe('the connection a row says after a rename (LH3b)', () => {
+  const ID = 'kind-kind-57a082bd74';
+  const ROUTE = routeAt('acme', 'widgets', ID);
+  const renamed = () => {
+    const store = connectionStore([connection('acme', ID, 'north')]);
+    const names = new ConnectionNames();
+    names.follow(store);
+    return {
+      store,
+      names,
+      rename: () => {
+        store.set({ connections: [connection('acme', ID, 'North prod')] });
+      },
+    };
+  };
+
+  it('says the name the host\'s list gives in the rows of a page and of a tab and in the chip, over what the page that is on screen published before the rename', () => {
+    const { store, names, rename } = renamed();
+    const w = build({ names });
+    nameConnection(w, ROUTE, 'north');
+    w.open({ route: ROUTE });
+    rename();
+
+    w.store.open({ kind: 'goto' });
+    expect(rowTitled(w, 'Gadgets').context.text).toBe('North prod · Group');
+    w.store.close();
+    w.store.open({ kind: 'tabs' });
+    expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual(['North prod · Current tab']);
+    w.store.close();
+    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Acme' }, { kind: 'scope', id: ID, label: 'North prod' }]);
+
+    store.set({ connections: [] });
+    w.store.open({ kind: 'goto' });
+    expect(rowTitled(w, 'Gadgets').context.text).toBe('North prod · Group');
   });
 });
 

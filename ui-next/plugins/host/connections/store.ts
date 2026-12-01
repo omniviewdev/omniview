@@ -1,3 +1,4 @@
+import { nameText } from '../connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
 import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness } from './words';
@@ -59,16 +60,20 @@ export type ConnectionsStore = {
    * plugin's list for it, and a list with nothing in it must not pass for a plugin with no connections), until the next read that lands.
    */
   readonly reload: (plugin: string) => Promise<void>;
+  /** Reads the host's list again after a change of this window's own that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before it is not shared, so the list the call waits for saw it. Never rejects. */
+  readonly changed: () => Promise<void>;
   /**
-   * Keeps the window in step with the host for as long as it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists (read again after every read), and reads again 100 ms after the first
-   * event of a burst. Answers the function that undoes it: no event is followed afterwards, no read is scheduled, and a read that was in flight changes nothing. Attached twice, one set of events stays until both are undone.
+   * Keeps the window in step with the host while it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists, and reads again 100 ms after the first event of a burst; a plugin that comes after the attach is followed when `onPlugins` says
+   * so, and the list is read once more for it. Answers the function that undoes it: nothing is followed or scheduled afterwards and a read in flight changes nothing. Attached twice, one set of events stays until both are undone.
    */
   readonly attach: () => () => void;
 };
 
 export type ConnectionsStoreOptions = {
-  /** The ids of the plugins whose connection sync is followed. Read when the store is attached and after every read. Default: none (the status event is followed all the same). */
+  /** The ids of the plugins whose connection sync is followed, whatever their page is doing: the host tells their list to every window. Read when the store is attached, after every read and when `onPlugins` says they changed. Default: none (the status event is followed all the same). */
   readonly plugins?: (() => readonly string[]) | undefined;
+  /** Calls `listener` when the plugins to follow may have changed. Answers the function that stops it, which the store calls when it is undone. Default: never. */
+  readonly onPlugins?: ((listener: () => void) => () => void) | undefined;
   /** Runs `run` after `ms` milliseconds; answers the function that cancels it. Default: `setTimeout` and `clearTimeout`. */
   readonly schedule?: ((run: () => void, ms: number) => () => void) | undefined;
 };
@@ -104,7 +109,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
   for (const [plugin, records] of Object.entries(answer)) {
     for (const record of records) {
       const { state, reason } = stateOfReadiness(record.readiness, record.readinessError);
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, reason });
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, reason });
     }
   }
 
@@ -120,7 +125,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.busy === entry.busy ? before : entry;
+    return before?.name === entry.name && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.busy === entry.busy ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -274,7 +279,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       }, COALESCE_MS);
     };
 
-    const sync = (): void => {
+    const sync = (initial = false): void => {
       if (!isLive) {
         return;
       }
@@ -288,10 +293,17 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
           }
         }
 
+        let arrived = false;
         for (const plugin of wanted) {
           if (!followed.has(plugin)) {
             followed.set(plugin, api.onSync(plugin, onEvent));
+            arrived = true;
           }
+        }
+
+        // What a plugin told before it was followed is lost: the list is read once more (the attach reads once itself).
+        if (arrived && !initial) {
+          onEvent();
         }
       } catch (error) {
         console.error('[connections] could not follow the plugins\' connections', error);
@@ -299,12 +311,16 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     };
 
     const stopStatus = api.onStatus(onEvent);
-    sync();
+    sync(true);
+    const stopPlugins = options.onPlugins?.(() => {
+      sync();
+    });
     return {
       sync,
       stop: () => {
         isLive = false;
         stopStatus();
+        stopPlugins?.();
         for (const stop of followed.values()) {
           stop();
         }
@@ -459,6 +475,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
+  const changed = async (): Promise<void> => {
+    // The host is not what a read in flight has seen: the change is this window's own.
+    version += 1;
+    await refresh();
+  };
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
@@ -468,6 +490,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       };
     },
     refresh,
+    changed,
     connect,
     hold,
     reload,

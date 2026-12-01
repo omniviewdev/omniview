@@ -109,8 +109,8 @@ export type Contributions = {
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
-   * Runs on the face a saved tab comes back with, whether or not its plugin has said anything yet: the host takes out of it what it must not draw (a build before the names saved a connection's key in it) and may learn from it
-   * (the name it holds). Returns the face to keep. A plugin that has said something is described again and its face replaces this one.
+   * Runs on the face a saved tab comes back with, whether or not its plugin has said anything yet: the host takes out of it what it must not draw (a build before the names saved a connection's key in it) and may learn from it (the name it holds). Returns the face to keep. A plugin that has said
+   * something is described again and its face replaces this one. While the plugin says nothing it is asked again each time the plugins change, so the host may correct the face the tab keeps (the name of its connection, once the host's list has it).
    */
   readonly restoreFace?: ((face: Face, route: Route) => Face) | undefined;
   /** The route a window opens with, or a plugin's own first page when given its id. */

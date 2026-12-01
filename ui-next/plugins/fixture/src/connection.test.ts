@@ -4,7 +4,7 @@ import type { Connection } from '@omniviewdev/runtime/ui/v1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit } from '../../contract/admit';
 import type { LogTargetV1, PanelHostV1 } from '../../contract/v1';
-import { chooseConnection, connectionFace } from './connection';
+import { chooseConnection, connectionFace, sourceOf } from './connection';
 import { itemsFrame, itemsOf, overviewViewOf } from './connection-pages';
 import { contributionV1 } from './entry-connections';
 
@@ -47,6 +47,18 @@ describe('the connections fixture', () => {
     expect(itemsOf('south').map((row) => row.name)).toEqual(['harbor-gate', 'tide-table', 'keel-check']);
     expect(itemsOf('south').every((row) => row.connection === 'south')).toBe(true);
     expect(itemsOf(undefined)).toEqual([]);
+  });
+
+  it('keeps its data under a name a person gave the connection (LH3b): the rows and the overview are those of the connection at its source, and the pages say the name', () => {
+    expect(sourceOf(north)).toBe('north');
+    expect(sourceOf(south)).toBe('south');
+    expect(itemsOf('North prod', undefined, 'north').map((row) => [row.name, row.connection])).toEqual(FACTS.north.items.map((item) => [item, 'North prod']));
+    const content = overviewViewOf('North prod', FACTS.north.description, 'north').tabs.overview;
+    const sections = content?.kind === 'overview' ? content.sections : [];
+    const table = sections.find((section) => section.kind === 'table');
+    expect(table?.kind === 'table' ? table.rows.map((row: { readonly name: string }) => row.name) : []).toEqual(FACTS.north.items);
+    expect(sections.find((section) => section.kind === 'kv')).toMatchObject({ rows: [{ label: 'Name', value: 'North prod' }, { label: 'Description', value: FACTS.north.description }, { label: 'Items', value: '3' }] });
+    expect(sections.find((section) => section.kind === 'list')).toMatchObject({ count: 1 });
   });
 
   it('titles the tab Items and puts the connection in the path', () => {

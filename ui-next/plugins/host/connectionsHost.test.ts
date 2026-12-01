@@ -17,6 +17,7 @@ function fakeVerbs() {
     check: vi.fn<ConnectionVerbs['check']>(worked),
     disconnect: vi.fn<ConnectionVerbs['disconnect']>(worked),
     remove: vi.fn<ConnectionVerbs['remove']>(worked),
+    rename: vi.fn<ConnectionVerbs['rename']>(worked),
     refresh: vi.fn<ConnectionVerbs['refresh']>(async () => Promise.resolve()),
     questions: createQuestions(),
   };
@@ -97,18 +98,27 @@ describe('open and the verbs', () => {
   it('makes every verb the plugin\'s own, whatever the key: a page asks for its plugin\'s connections and for no other plugin\'s, and says what the window answered', async () => {
     const { handle, verbs } = mount();
     verbs.remove.mockResolvedValueOnce({ ok: false, reason: 'This connection is not in the list.' });
+    verbs.rename.mockResolvedValueOnce({ ok: false, reason: 'A connection name is 120 characters at most.' });
 
     await handle.connect('north-1');
     await handle.check('north-1');
     await handle.disconnect('south-2');
     await expect(handle.remove('east-3')).resolves.toEqual({ ok: false, reason: 'This connection is not in the list.' });
+    expect(handle.rename).toBeTypeOf('function');
+    await expect(handle.rename?.('east-3', 'East end')).resolves.toEqual({ ok: false, reason: 'A connection name is 120 characters at most.' });
     await handle.refresh();
 
     expect(verbs.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north-1');
     expect(verbs.check).toHaveBeenCalledExactlyOnceWith('acme', 'north-1');
     expect(verbs.disconnect).toHaveBeenCalledExactlyOnceWith('acme', 'south-2');
     expect(verbs.remove).toHaveBeenCalledExactlyOnceWith('acme', 'east-3');
+    expect(verbs.rename).toHaveBeenCalledExactlyOnceWith('acme', 'east-3', 'East end');
     expect(verbs.refresh).toHaveBeenCalledExactlyOnceWith('acme');
+
+    // A third argument that names another plugin changes nothing: the handle is the plugin's own.
+    const renameAs = handle.rename as unknown as (key: string, name: string, plugin: string) => Promise<unknown>;
+    await renameAs('west-9', 'West end', 'beta');
+    expect(verbs.rename).toHaveBeenLastCalledWith('acme', 'west-9', 'West end');
   });
 
   it('refuses every verb in words in a window with no connection data, and reads no connection', async () => {
@@ -120,5 +130,7 @@ describe('open and the verbs', () => {
     for (const verb of ['connect', 'check', 'disconnect', 'remove'] as const) {
       await expect(handle[verb]('north-1'), verb).resolves.toEqual(refused);
     }
+
+    await expect(handle.rename?.('north-1', 'North')).resolves.toEqual(refused);
   });
 });

@@ -278,7 +278,7 @@ describe('the list', () => {
 
     await loadedWith(world, { acme: [record('k1', '  Main  '), record('k2', undefined), record('k3', '   ')] });
 
-    expect(world.store.getSnapshot().connections.map((entry) => entry.name)).toEqual(['Main', 'Unnamed connection', 'Unnamed connection']);
+    expect(world.store.getSnapshot().connections.map((entry) => [entry.name, entry.unnamed])).toEqual([['Main', undefined], ['Unnamed connection', true], ['Unnamed connection', true]]);
   });
 
   it('keeps the connections of two plugins that use the same key apart', async () => {
@@ -776,6 +776,7 @@ describe('attach', () => {
     const stop = world.store.attach();
 
     expect(world.reads).toHaveLength(1);
+    expect(world.timers).toHaveLength(0);
     expect(world.following()).toEqual({ status: 1, sync: ['acme', 'west'] });
     stop();
   });
@@ -838,7 +839,7 @@ describe('attach', () => {
     expect(fake.reads).toHaveLength(2);
   });
 
-  it('follows the plugins that are listed after each read: the ones that came are followed once, the ones that left are not', async () => {
+  it('follows the plugins that are listed after each read: the one that came is followed once and the list is read once more for it (what it told before is lost), the ones that left are not', async () => {
     let plugins = ['acme'];
     const world = build({ plugins: () => plugins });
     const stop = world.store.attach();
@@ -848,14 +849,50 @@ describe('attach', () => {
     world.reads[0].resolve({});
     await flush();
     expect(world.following().sync).toEqual(['acme', 'west']);
+    expect(world.timers).toHaveLength(1);
+    world.timers[0].run();
+    expect(world.reads).toHaveLength(2);
 
     plugins = ['west'];
-    world.emitStatus();
-    world.timers[0].run();
     world.reads[1].resolve({});
     await flush();
     expect(world.following().sync).toEqual(['west']);
+    expect(world.timers).toHaveLength(1);
     stop();
+  });
+
+  it('follows a plugin as soon as the window says the plugins changed, not at the next read, and reads the list once more for it; undone with the store', async () => {
+    let plugins: string[] = [];
+    let told: (() => void) | undefined;
+    const world = build({
+      plugins: () => plugins,
+      onPlugins: (listener) => {
+        told = listener;
+        return () => {
+          told = undefined;
+        };
+      },
+    });
+    const stop = world.store.attach();
+    world.reads[0].resolve({});
+    await flush();
+    expect(world.following().sync).toEqual([]);
+    expect(world.timers).toHaveLength(0);
+
+    plugins = ['acme'];
+    told?.();
+    expect(world.following().sync).toEqual(['acme']);
+    expect(world.timers).toHaveLength(1);
+    expect(world.timers[0].ms).toBe(100);
+    world.timers[0].run();
+    expect(world.reads).toHaveLength(2);
+
+    told?.();
+    expect(world.timers).toHaveLength(1);
+
+    stop();
+    expect(told).toBeUndefined();
+    expect(world.following()).toEqual({ status: 0, sync: [] });
   });
 
   it('leaves nothing followed and nothing scheduled once undone, and a read that was in flight changes nothing and follows nothing', async () => {

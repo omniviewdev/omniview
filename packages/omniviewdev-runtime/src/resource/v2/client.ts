@@ -145,6 +145,8 @@ export const ResetConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ResetConnectionProfile', pluginID, id);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
+export const RenameConnection = (pluginID: string, id: string, name: string) =>
+  invoke<void>('RenameConnection', pluginID, id, name);
 export const GetResourceGroups = (pluginID: string, route: AccessRoute) =>
   invoke<ResourceGroup[]>('GetResourceGroups', pluginID, route);
 export const GetResourceDefinition = (pluginID: string, route: AccessRoute, type: string) =>

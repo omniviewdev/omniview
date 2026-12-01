@@ -528,3 +528,49 @@ describe('an overview with a section that fails to draw (S2)', () => {
     expect(document.body.textContent).not.toContain(KEY);
   });
 });
+
+// A connection a person gave a name (LH3b): the heading of the overview is the host's label for the connection, so it says the host's list's name; the plugin's own text (the row of its Details section) is the plugin's.
+describe('an overview of a connection that has a name of the person\'s', () => {
+  const PERSON = 'North prod';
+
+  function listing(first: string) {
+    let current = first;
+    const heard = new Set<() => void>();
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => Promise.resolve({ acme: [{ connection: { id: KEY, name: current }, readiness: 'CONNECTED' }] }),
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: (_plugin, listener) => {
+        heard.add(listener);
+        return () => {
+          heard.delete(listener);
+        };
+      },
+    };
+    return {
+      api,
+      rename: (next: string) => {
+        current = next;
+        for (const listener of [...heard]) {
+          listener();
+        }
+      },
+    };
+  }
+
+  it('says the name the host gives in its heading and its scope lane and follows a rename with no reload, though the page\'s lane goes on saying the source\'s and its own row is the plugin\'s text', async () => {
+    const host = listing('north');
+    mount({ link: at(KEY), connections: host.api });
+    expect(await screen.findByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
+
+    host.rename(PERSON);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: PERSON })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: `Zone: ${PERSON}` })).toBeInTheDocument();
+    expect(within(section('details')).getByText('north')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(KEY);
+  });
+});

@@ -1,10 +1,12 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, DetailPageV1, DetailSource, DetailView } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
+import type { ConnectionsApi, StateRecord } from './connections/api';
+import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
@@ -214,5 +216,143 @@ describe('a window restored from a session that holds connection keys', () => {
 
     expect(path()).toHaveTextContent(NAME);
     expect(keysDrawn()).toEqual([]);
+  });
+});
+
+// A connection a person renamed (LH3b): the host's list says the name, and a window says it in every tab with no reload, whatever its pages said before and whatever a session saved. The plugin's pages here say the name `north` in their lanes all along, as a page that was not drawn again does.
+describe('a connection the host\'s list names', () => {
+  const NEW = 'North prod';
+
+  /** The host's list, which the test changes: a rename is what the host tells every window once it has kept the name (`<plugin>/connection/sync`), and a plugin that stops is a list without its connection. */
+  function listing(first: string) {
+    let current = first;
+    let isGone = false;
+    let reads = 0;
+    const heard = new Set<() => void>();
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => {
+        reads += 1;
+        const listed: Record<string, StateRecord[]> = isGone ? {} : { acme: [{ connection: { id: KEY, name: current }, readiness: 'CONNECTED' }] };
+        return Promise.resolve(listed);
+      },
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: (_plugin, listener) => {
+        heard.add(listener);
+        return () => {
+          heard.delete(listener);
+        };
+      },
+    };
+    const tell = () => {
+      for (const listener of [...heard]) {
+        listener();
+      }
+    };
+
+    return {
+      api,
+      reads: () => reads,
+      rename: (next: string) => {
+        current = next;
+        tell();
+      },
+      drop: () => {
+        isGone = true;
+        tell();
+      },
+    };
+  }
+
+  /** A tab as this build saves it: the connection's NAME at the time of the save is the scope's label, a crumb of the path and a facet. */
+  const savedTab = (id: string, page: string, title: string, extra: Record<string, string> = {}) => {
+    const route = { plugin: 'acme', contribution: page, params: { connection: KEY, ...extra } };
+    return {
+      id,
+      route,
+      key: `acme:${KEY}:${page}`,
+      face: { title, icon: 'box', scope: { id: KEY, label: NAME }, path: [{ label: 'Acme' }, { label: NAME }, { label: title }], facets: [NAME], pluginName: 'Acme', singleton: false, identity: 'key' },
+      pinned: false,
+      preview: false,
+      history: { entries: [route], index: 0 },
+    };
+  };
+
+  const session = () => {
+    const text = JSON.stringify({
+      version: SESSION_VERSION,
+      tabs: { version: 1, active: 't1', tabs: [savedTab('t1', 'widgets', 'Widgets'), savedTab('t2', 'gadgets', 'Gadgets'), savedTab('t3', 'sprocket', 'alpha · Sprocket', { name: 'alpha' })] },
+      rail: null,
+      panel: { version: 1 },
+    });
+    return openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 });
+  };
+
+  const labels = () => tabs().map((tab) => tab.getAttribute('aria-label') ?? '');
+  const sayingOnly = (name: string) => labels().length === 3 && labels().every((label) => label.includes(name) && !label.includes(name === NEW ? NAME : NEW));
+
+  it('says the name the list gives in every tab of a restored window, over the one the session saved and the one the pages say: the tab on screen, one in the background, one never drawn, the scope lane and the status bar', async () => {
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named), gadgets: widgetPage('Gadgets', named), sprocket: sprocketPage } }) }], { session: session(), connections: listing(NEW).api });
+
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
+    expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent(NEW);
+    expect(screen.getByRole('group', { name: 'Acme scope' })).not.toHaveTextContent(NAME);
+    await userEvent.click(tabs()[2]);
+    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW, 'Widgets', 'alpha']);
+    expect(keysDrawn()).toEqual([]);
+  });
+
+  it('follows a rename with no reload: the host says the connection was renamed and every tab, the scope lane and the status bar say the new name, whether the tab is on screen or not', async () => {
+    const host = listing(NAME);
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named), gadgets: widgetPage('Gadgets', named), sprocket: sprocketPage } }) }], { session: session(), connections: host.api });
+    await waitFor(() => {
+      expect(sayingOnly(NAME)).toBe(true);
+    });
+    await userEvent.click(tabs()[2]);
+    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NAME, 'Widgets', 'alpha']);
+
+    host.rename(NEW);
+
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
+    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW, 'Widgets', 'alpha']);
+    expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent(NEW);
+    expect(keysDrawn()).toEqual([]);
+  });
+
+  it('keeps the name the list gave when the list drops the connection, though the pages go on saying the source\'s: every tab, the scope lane and the status bar', async () => {
+    const host = listing(NAME);
+    mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named), gadgets: widgetPage('Gadgets', named), sprocket: sprocketPage } }) }], { session: session(), connections: host.api });
+    await waitFor(() => {
+      expect(sayingOnly(NAME)).toBe(true);
+    });
+    host.rename(NEW);
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
+    await userEvent.click(tabs()[2]);
+
+    const reads = host.reads();
+    host.drop();
+    await waitFor(() => {
+      expect(host.reads()).toBe(reads + 1);
+    });
+    await act(async () => Promise.resolve());
+
+    expect(sayingOnly(NEW)).toBe(true);
+    expect(within(path()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NEW, 'Widgets', 'alpha']);
+    expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent(NEW);
+  });
+
+  it('says the name the list gives in the tabs of a plugin that is still loading, over the one the session saved: the host corrects the face the tab keeps', async () => {
+    mount([entryLoading()], { session: session(), connections: listing(NEW).api });
+
+    await waitFor(() => {
+      expect(sayingOnly(NEW)).toBe(true);
+    });
   });
 });
