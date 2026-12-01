@@ -19,7 +19,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
-//   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, and a focused control moved clear of both
+//   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -642,7 +642,8 @@ async function applied(browser, url, where) {
 
 // ---- the commands that end a row stay in reach while the table scrolls sideways ---------------------------------------------------------------------
 // DataTable/CommandsInReach is wider than its two cells at every width of the page: four columns, the identity pinned at the start and the last one, the row's commands, at the end. In both engines the commands are whole inside the region at
-// the start of the scroll, the pinned edge has its line, the region's scroll padding is what the pinned columns cover, and a control of the Group column that the keyboard focuses is moved clear of both pinned columns.
+// the start of the scroll, the pinned edge has its line, the region's scroll padding is what the pinned columns cover, and both pinned columns are at their edges of the region once it has scrolled to the middle (measured again after the scroll: a pin
+// that keeps its attribute and loses its stickiness is in place only at the start). The scroll stays where it is when the region takes the focus, and a control of the Group column that the keyboard focuses is moved clear of both.
 async function commands(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -656,25 +657,34 @@ async function commands(browser, url, where) {
       const [start, end] = ['0', 'end'].map((pin) => box.querySelector(`tbody td[data-ov-pin="${pin}"]`));
       if (start === null || end === null) return { pinned: false, width: box.clientWidth, scrolls: box.scrollWidth, pins: [...box.querySelectorAll('tbody tr:first-child td')].map((cell) => cell.dataset.ovPin ?? '-').join() };
       const edges = (element) => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right });
+      const pins = () => ({ region: edges(box), start: edges(start), end: edges(end) });
       const style = getComputedStyle(box);
-      const seen = { pinned: true, overflows: box.scrollWidth > box.clientWidth, region: edges(box), start: edges(start), end: edges(end), commands: edges(end.querySelector('button')), edge: getComputedStyle(end).boxShadow, padding: `${style.scrollPaddingLeft} ${style.scrollPaddingRight}`, covered: `${start.offsetWidth}px ${end.offsetWidth}px` };
+      const rest = { region: edges(box), commands: edges(end.querySelector('button')) };
+      box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
+      const midway = box.scrollLeft;
+      const scrolled = pins();
+      box.focus();
+      const byRegion = box.scrollLeft;
       const control = box.querySelector('tbody tr td:nth-child(3) button');
       control.blur();
       box.scrollLeft = 0;
       control.focus();
-      return { ...seen, control: edges(control) };
+      return { pinned: true, overflows: box.scrollWidth > box.clientWidth, rest, midway, scrolled, byRegion, focused: pins(), control: edges(control), edge: getComputedStyle(end).boxShadow, padding: `${style.scrollPaddingLeft} ${style.scrollPaddingRight}`, covered: `${start.offsetWidth}px ${end.offsetWidth}px` };
     });
+    const held = (seen) => Math.abs(seen.start.left - seen.region.left) < 0.5 && Math.abs(seen.end.right - seen.region.right) < 0.5;
     const why = !at.pinned ? `the identity and the commands are not both pinned: the first row's cells have pins ${at.pins}, in a region ${at.width} wide holding a table ${at.scrolls} wide`
       : !at.overflows ? 'the table fits its cell, so the check proves nothing'
-      : at.commands.left < at.region.left - 0.5 || at.commands.right > at.region.right + 0.5 ? 'the commands are not whole inside the region'
+      : at.rest.commands.left < at.rest.region.left - 0.5 || at.rest.commands.right > at.rest.region.right + 0.5 ? 'the commands are not whole inside the region'
+      : !held(at.scrolled) ? `a pinned column left its edge of the region when it scrolled: the identity at ${at.scrolled.start.left} and the commands ending at ${at.scrolled.end.right}, in a region from ${at.scrolled.region.left} to ${at.scrolled.region.right}`
       : at.edge === 'none' ? 'the pinned commands have no edge line'
       : at.padding !== at.covered ? `the scroll padding is ${at.padding}, and the pinned columns cover ${at.covered}`
-      : at.control.right > at.end.left + 0.5 || at.control.left < at.start.right - 0.5 ? `the focused control (${at.control.left} to ${at.control.right}) is under a pinned column (${at.start.right} and ${at.end.left})`
+      : at.byRegion !== at.midway ? `the scroll moved from ${at.midway} to ${at.byRegion} when the region took the focus`
+      : at.control.right > at.focused.end.left + 0.5 || at.control.left < at.focused.start.right - 0.5 ? `the focused control (${at.control.left} to ${at.control.right}) is under a pinned column (${at.focused.start.right} and ${at.focused.end.left})`
       : '';
     if (why) fail(`${where} commands at ${width}`, why);
   }
 
-  report.notes.push(`${where} commands: pinned at both ends, whole, edged, padded and the focus clear of them, at 1440, 1280 and 1024 wide`);
+  report.notes.push(`${where} commands: both pins whole, edged, padded and held at their edges once scrolled; the scroll left alone by the region; the focus clear of them; at 1440, 1280 and 1024 wide`);
   await context.close();
 }
 
