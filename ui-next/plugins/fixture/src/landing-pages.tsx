@@ -10,7 +10,8 @@ import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type
 // takes the tab's entry), and the host keeps the page where it is: what is typed into its search is the page's own state, and it stays through every one of those changes, by a press on the page, an entry of the sidebar, a link and Back and Forward. The menu of a card offers the host's
 // verbs on the connection (KL4: connect, check, disconnect and remove, which the host confirms itself), and the page says what each answered, in a notice: it holds no state of the connection of its own, and it leaves the choice of what is refused to the host.
 // A card's `Rename…` (LH3b) opens a plain text field, which the page draws itself (the host has no rename dialog): `Rename` sends what was typed to `context.connections.rename` and the page says the host's answer in the same notice, its sentence when it refuses; an empty text
-// is the host's way to give the source's own name back. A host that has no `rename` shows no control.
+// is the host's way to give the source's own name back. A host that has no `rename` shows no control. Where the connection has a source name of its own (LH8) the field shows it as its placeholder and offers `Reset to original name`. A card's `Settings` opens a third page, `settings`, in a new tab of its own
+// with `context.openPage`: it is read in no connection and is ABOUT one, which it declares (`subject: 'id'`), so two of its tabs are told apart by the connection's name.
 
 export const PLUGIN_NAME = 'Seam Connections';
 
@@ -22,6 +23,7 @@ export const ALL_TITLE = 'Connections';
 export const READING_WORDS = 'Reading connections…';
 export const FAILED_WORDS = 'The connections could not be read.';
 export const NONE_WORDS = 'This plugin has no connections.';
+export const NO_CONNECTION_WORDS = 'This page is about a connection the plugin does not list.';
 
 /** The border of a card tells a connection in trouble from one that is not, and the word beside it says the same: a tone is never the only cue. */
 const toneOf = (role: StatusRole): 'warning' | 'error' | undefined => (role === 'error' ? 'error' : role === 'attention' ? 'warning' : undefined);
@@ -99,16 +101,19 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
   const shown = sort === 'state' ? [...matching].sort((a, b) => a.word.localeCompare(b.word) || a.name.localeCompare(b.name)) : matching;
   const counted = (chosen: Filter): number | undefined => (view.loaded ? view.connections.filter((connection) => inFilter(connection, chosen)).length : undefined);
   const menu = useMenu(itemsOf(connections, setAnswer));
-  // The name being typed for a connection once a card's `Rename…` opened the field (LH3b): the host has no rename dialog, so the page draws its own plain text field and sends the text to the host's verb, which says why it refuses a name.
+  // The name being typed for a connection once a card's `Rename…` opened the field (LH3b): the host has no rename dialog, so the page draws its own plain text field and sends the text to the host's verb, which says why it refuses a name. The field offers the name the source gave the connection
+  // as its placeholder, and a button that gives it back, only for a connection a person named (LH8, `ConnectionV1.sourceName`): `submitRename('')` is the host's way to give the source's own name back.
   const { rename } = connections;
+  const { openPage } = context;
   const [renaming, setRenaming] = useState<{ readonly key: string; readonly draft: string } | undefined>(undefined);
-  const submitRename = () => {
+  const renamingConnection = view.connections.find((connection) => connection.key === renaming?.key);
+  const submitRename = (text?: string) => {
     if (renaming === undefined || rename === undefined) {
       return;
     }
 
     const sent = renaming;
-    void rename(sent.key, sent.draft).then((result) => {
+    void rename(sent.key, text ?? sent.draft).then((result) => {
       setAnswer(answerOf('rename', result));
       if (result.ok) {
         // What was typed since is the person's: only the draft that was sent is closed.
@@ -158,12 +163,31 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
             label="New name"
             width="normal"
             value={renaming.draft}
+            placeholder={renamingConnection?.sourceName}
             onValueChange={(draft) => {
               setRenaming({ key: renaming.key, draft });
             }}
-            onCommit={submitRename}
+            onCommit={() => {
+              submitRename();
+            }}
           />
-          <Button onClick={submitRename}>Rename</Button>
+          <Button
+            onClick={() => {
+              submitRename();
+            }}
+          >
+            Rename
+          </Button>
+          {renamingConnection?.sourceName === undefined ? null : (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                submitRename('');
+              }}
+            >
+              Reset to original name
+            </Button>
+          )}
           <Button
             variant="ghost"
             onClick={() => {
@@ -242,6 +266,17 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
                     Rename…
                   </Button>
                 )}
+                {openPage === undefined ? null : (
+                  <Button
+                    size="row"
+                    variant="ghost"
+                    onClick={() => {
+                      openPage({ page: 'settings', params: { id: connection.key } }, { newTab: true });
+                    }}
+                  >
+                    Settings
+                  </Button>
+                )}
               </>
             }
           />
@@ -297,8 +332,32 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
   );
 }
 
+/** What the page of a connection's settings is called: its tab, which the host tells from another tab of the same page by the connection's name. */
+export const SETTINGS_TITLE = 'Connection settings';
+
+/**
+ * The page of one connection's settings (LH8): a page read in no connection that is ABOUT one of the plugin's, which its route names by `id` (the card's `Settings` opens it with `openPage`) and its declaration says (`subject`), so the host says the connection's name in the tab of each
+ * page and follows a rename by itself. The page repeats nothing to the host: it draws the name from its own view of the connections, and the key nowhere.
+ */
+function Settings({ context }: { readonly context: CustomPageContextV1 }) {
+  const view = useSyncExternalStore(context.connections.subscribe, context.connections.getSnapshot);
+  const connection = view.connections.find((candidate) => candidate.key === context.route.params.id);
+  return (
+    <Stack gap={12}>
+      <PageHeader title={SETTINGS_TITLE} tile={{ icon: 'settings-2', tone: 'blue' }} />
+      <Text as="p" tone="muted">
+        {connection === undefined ? NO_CONNECTION_WORDS : `Settings of ${connection.name}`}
+      </Text>
+      <Link to={{ page: 'landing' }}>Back to the landing</Link>
+    </Stack>
+  );
+}
+
 /** The landing: the page the host opens for the plugin when no connection is named. A document, as a page of a header and cards is. */
 export const landingPage = { kind: 'custom', scope: 'plugin', title: LANDING_TITLE, icon: 'house', Body: Landing } satisfies CustomPageV1;
 
 /** The plugin's connections as a table: a page of the plugin that owns its scrolling. */
 export const allPage = { kind: 'custom', scope: 'plugin', title: ALL_TITLE, icon: 'server', layout: 'pane', Body: All } satisfies CustomPageV1;
+
+/** The settings of one connection: a page read in no connection that declares which parameter of its route holds the connection's key (`subject`). */
+export const settingsPage = { kind: 'custom', scope: 'plugin', title: SETTINGS_TITLE, icon: 'settings-2', subject: 'id', Body: Settings } satisfies CustomPageV1;

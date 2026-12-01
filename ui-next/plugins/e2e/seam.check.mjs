@@ -602,7 +602,7 @@ const EXTENSIONS_CONTROLS = {
   'presses-follow': /a second window follows a press made in the first with no reload: it says 2 and is the page that was never loaded again/,
 };
 // The negative controls of scenario y, a person's own name for a connection (LH3b). As in n to x each is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. A perturbation is a fault planted in what the assertion reads and never in the product: the text of one element of the page, put through the
-// text node the page owns (`retexting`), one attribute of one element (`marking`), or, for the control that the host keeps the name across its restart, a reset of the name made with the host's own call, which is what a host that had forgotten the name would say. One run serves all seven (SEAM_CONTROL=rename); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out and the
+// text node the page owns (`retexting`), one attribute of one element (`marking`), or, for the control that the host keeps the name across its restart, a reset of the name made with the host's own call, which is what a host that had forgotten the name would say. One run serves all nine (SEAM_CONTROL=rename); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out and the
 // perturbation must then pass undetected. What a control of y is held to (EX11): its fault is MADE by its perturbation, outside the assertion that can be removed; its undo gives back what the perturbation FOUND (a text, an attribute, the name the host held before the reset), never the value the assertion
 // expects; its assertion pins the identity (the card's key, the tab's accessible name, the palette row's id) and the exact text of what it reads; and it passes just before the perturbation, fails with its words under it and passes again after the undo.
 const RENAME_CONTROLS = {
@@ -613,6 +613,8 @@ const RENAME_CONTROLS = {
   'rename-refusal': /a name the host does not accept is answered with the host's own sentence/,
   'rename-restart': /after the host is started again the host and the window still say the name the person gave the connection/,
   'rename-reset': /an empty name gives the connection's own name back/,
+  'rename-source-name': /the field of a renamed connection offers the name its source gave it as its placeholder, and a button that gives it back/,
+  'rename-settings-tabs': /the tabs of a page about a connection say the name the person gave it, with no reload, and tell the page's two tabs apart/,
 };
 // The negative control of scenario z, the activity provider across the page's events socket (INV422). As in n to y it is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. The fault is a route of the page that sends the check's own Heartbeat as another document (the call's client id is changed), which the host refuses
 // as it refused the page's own Heartbeat before the fix (422 `activity session unavailable`). The Heartbeat is the step of the scenario and goes out in every run (clean before the perturbation, as another document's by the perturbation itself, clean after the undo), outside the assertion that can be removed, which only reads its answer (the status and the requests that failed): with it removed the faulted request is still sent,
@@ -16746,6 +16748,26 @@ async function checkRename(browser, engine, binary, work) {
     await closePalette(page);
     assert.deepEqual(await hostSays(), hostNames(PERSON, 'CONNECTED', 'DISCONNECTED'), `${engine}: the host's own list says the name, and a rename of a connection that is connected leaves it connected`);
 
+    // THE SOURCE'S NAME (LH8): the field of the renamed connection offers the name its source gave it, as its placeholder, and a button that gives it back; the field of a connection nobody named offers neither.
+    const offered = async () => ({ placeholder: await field(page).getAttribute('placeholder'), reset: await page.getByRole('button', { name: 'Reset to original name', exact: true }).count() });
+    await cardOf(page, SOUTH_KEY).getByRole('button', { name: 'Rename…' }).click();
+    await field(page).waitFor();
+    assert.deepEqual(await offered(), { placeholder: null, reset: 0 }, `${engine}: the field of a connection nobody named offers no name of a source and no way to give one back`);
+    await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
+    const sourceName = marking(field(page), 'placeholder', 'not the source');
+    await asserting(
+      'rename-source-name',
+      sourceName.perturb,
+      sourceName.undo,
+      async () => says(`${engine}: the field of a renamed connection offers the name its source gave it as its placeholder, and a button that gives it back`, offered, { placeholder: SOURCE, reset: 1 }),
+    );
+    if (process.env.SEAM_SHOTS) {
+      await field(page).fill('');
+      await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `rename-source-name-${engine}.png`) });
+    }
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await field(page).waitFor({ state: 'detached', timeout: 15_000 });
+
     // The surfaces of the connection's pages, from the tab on screen: its Overview (the heading the host draws, the plugin's own row, the status bar, the lane and its picker) and its Items, which was never drawn before (the path the plugin writes, its rows).
     await tabNamed(page, `Overview, ${PERSON}`).click();
     await page.getByRole('heading', { level: 1, name: PERSON, exact: true }).waitFor({ timeout: 30_000 });
@@ -16899,6 +16921,47 @@ async function checkRename(browser, engine, binary, work) {
         assert.deepEqual(await hostSays(), hostNames(SOURCE, 'DISCONNECTED', 'DISCONNECTED'), `${engine}: an empty name gives the connection's own name back: the host says it`);
       },
     );
+    await cardOf(page, NORTH_KEY).getByRole('button', { name: 'Rename…' }).click();
+    await field(page).waitFor();
+    assert.deepEqual(await offered(), { placeholder: null, reset: 0 }, `${engine}: after the name is given back the field offers no name of a source and no way to give one back`);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await field(page).waitFor({ state: 'detached', timeout: 15_000 });
+
+    // 9. TWO PAGES ABOUT A CONNECTION (LH8): a card's Settings opens the plugin's `settings` page in a tab of its own, with the connection's key in its `id` parameter, which the page's declaration says holds the key of a connection of the plugin (`subject`). The two tabs read alike but for the connection each is about, so the host tells them apart by the NAME it holds
+    // for each (the key is drawn nowhere), and follows a rename with no reload and no call of the page. The tab of the renamed connection is the one the perturbation of the control makes say the name it had.
+    const settingsTabs = strip(page).getByRole('tab', { name: /^Connection settings/ });
+    const settingsSay = async () => (await settingsTabs.evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label') ?? ''))).toSorted();
+    const settingsNamed = (north) => [`Connection settings, ${north}`, 'Connection settings, south'];
+    for (const key of [NORTH_KEY, SOUTH_KEY]) {
+      await tabNamed(page, 'Landing').click();
+      await cardOf(page, key).getByRole('button', { name: 'Settings', exact: true }).click();
+    }
+
+    await waitUntil('the two tabs of the settings page', async () => (await settingsTabs.count()) === 2, 30_000);
+    await says(`${engine}: two tabs of one page that are about two connections are told apart by the name of each connection`, settingsSay, settingsNamed(SOURCE));
+    await tabNamed(page, 'Landing').click();
+    await pressRename(page, PERSON);
+    await field(page).waitFor({ state: 'detached', timeout: 30_000 });
+    const settingsOfNorth = marking(settingsTabs.filter({ hasNotText: 'south' }), 'aria-label', `Connection settings, ${SOURCE}`);
+    await asserting(
+      'rename-settings-tabs',
+      settingsOfNorth.perturb,
+      settingsOfNorth.undo,
+      async () => says(`${engine}: the tabs of a page about a connection say the name the person gave it, with no reload, and tell the page's two tabs apart`, settingsSay, settingsNamed(PERSON)),
+    );
+    await settingsTabs.filter({ hasNotText: 'south' }).click();
+    await page.getByText(`Settings of ${PERSON}`).waitFor({ timeout: 30_000 });
+    if (process.env.SEAM_SHOTS) await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `rename-settings-tabs-${engine}.png`) });
+    // A reload: the session was saved with the name in the face of each tab, and the restored tabs say it, before the plugin has loaded and after.
+    await waitUntil("the host to hold the session with the names in the faces of the two settings tabs", async () => {
+      const text = (await callHost(host.base, 'GetState', 'main')).session;
+      const tabs = typeof text === 'string' ? (JSON.parse(text)?.tabs?.tabs ?? []) : [];
+      return tabs.filter((tab) => tab.route?.contribution === 'settings').map((tab) => tab.face?.facets?.[0]).toSorted().join('|') === `${PERSON}|south`;
+    }, 30_000);
+    replacing.add(page);
+    await page.reload({ waitUntil: 'load' });
+    await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
+    await until('the restored tabs of the settings page to say the names', settingsSay, settingsNamed(PERSON));
     assert.deepEqual(errors.filter((error) => !error.cut).map((error) => error.message), [], `${engine}: the whole scenario wrote no page error but the calls a reload cut`);
     console.log(`${engine}: north was named "${PERSON}" while it was connected: the page's list, each tab of the connection (on screen, in the background and never drawn), the palette, the lane and its picker, the status bar, Home in two windows with no reload, the tabs of a third window whose plugin was still loading, the plugin's own pages and the host's list said it, and it stayed connected; two names the host does not accept were answered with its sentences and changed nothing; a reload, another description and other data of the source, and a stop and start of the host kept the name; an empty name gave the source's own back`);
     verdict(engine);
