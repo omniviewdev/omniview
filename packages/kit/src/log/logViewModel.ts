@@ -124,6 +124,8 @@ export type ViewSnapshot = {
   readonly opening: OpeningProgress | undefined;
   /** The sources the reader hides hold every line the view has (and it holds some): the list is empty because of them, and the way back is to choose which sources show. */
   readonly sourcesHidden: boolean;
+  /** The tag of every source that has one (its hue and what the Source column says of it), by id. The same map until a tag changes: what the strip of sources reads, so that a chip and a row of one source agree. */
+  readonly sourceTags: ReadonlyMap<string, SourceTag>;
 };
 
 /** What the strip says. A new object only when a number changed. */
@@ -1331,6 +1333,7 @@ export class LogViewModel {
       sourceColumn,
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
+      sourceTags: this.sources.tags(),
     };
   }
 

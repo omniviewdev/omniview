@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
@@ -6,6 +6,8 @@ import type { LogFeed, LogTimestamps } from '../../log/types';
 import { emptyText, failureWords } from '../../log/words';
 import { Button } from '../Button';
 import { Icon } from '../Icon';
+import type { SourceChips, SourceChipsProps } from '../SourceChips';
+import { SourceTagsContext } from '../SourceChips/tags';
 import { FindBar } from './FindBar';
 import { LevelFilter } from './LevelFilter';
 import { LogList } from './LogList';
@@ -49,6 +51,11 @@ export type LogViewProps = {
    * opening its own and passing a new `hiddenSources`. Absent: the list says no line is from the shown sources and offers nothing.
    */
   readonly onSourcesChange?: (() => void) | undefined;
+  /**
+   * The strip of sources (`SourceChips`), which sits last in the filter row and takes the room the row leaves, so that Since and Previous can sit in the same row before it. The view gives it the tag of each source it
+   * has (the hue and the words the Source column says), so that a chip and a row of one source agree. Absent: the row is the find bar and the level filter.
+   */
+  readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -66,7 +73,7 @@ const OPENING_SAID_MS = 1000;
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, sources, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
@@ -154,6 +161,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
             model.setMinRank(rank);
           }}
         />
+        {sources === undefined ? null : <SourceTagsContext.Provider value={snapshot.sourceTags}>{sources}</SourceTagsContext.Provider>}
       </div>
       <div className={styles.main}>
         <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} />
