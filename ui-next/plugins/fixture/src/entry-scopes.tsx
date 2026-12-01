@@ -1,10 +1,9 @@
 import { useConnections } from '@omniviewdev/runtime/ui/v1';
 import type { ContributionV1 } from '../../contract/v1';
-import { connectionOverviewPage } from './connection-pages';
-import { scopedItemsPage, ZONES } from './scope-pages';
+import { scopedItemsPage, scopedOverviewPage, ZONES } from './scope-pages';
 
-// The scope fixture's bundle (`writeConnectionsPlugin(…, { scopes: true })`, build.mjs): the connections plugin (`fixture-f-conn`, `entry-connections.tsx`) with one dimension, zones, whose face is placed on its list of items and whose rows depend on what is chosen
-// (`scope-pages.tsx`). The other bundles of the fixture carry nothing of it, so no scenario that opens the connections plugin sees a lane that says more than it did.
+// The scope fixture's bundle (`writeConnectionsPlugin(…, { scopes: true })`, build.mjs): the connections plugin (`fixture-f-conn`, `entry-connections.tsx`) with one dimension, zones, whose face is placed on its list of items, where the rows depend on what is chosen, and on its
+// overview, which does not (`scope-pages.tsx`). The other bundles of the fixture carry nothing of it, so no scenario that opens the connections plugin sees a lane that says more than it did.
 
 /** The entry this plugin has in the window's rail, written into the bundle by the build (`build.mjs`, `define`). */
 declare const FIXTURE_RAIL: { readonly label: string; readonly order: number };
@@ -20,7 +19,7 @@ export const contributionV1 = {
       { id: 'things', label: 'Things', icon: 'layers', children: [{ id: 'items', label: 'Items', icon: 'box' }] },
     ],
   },
-  pages: { overview: connectionOverviewPage, items: scopedItemsPage },
+  pages: { overview: scopedOverviewPage, items: scopedItemsPage },
   home: 'overview',
   scopes: [ZONES],
 } satisfies ContributionV1;

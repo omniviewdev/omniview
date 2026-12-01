@@ -23,6 +23,7 @@
 | WIRE | `plugin-sdk/pkg/resource/v2/ancillary.go:36-38` (`ScopeValuesProvider`) | one-shot `[]string`; no event when a value is added or removed | the host reads again when the picker opens (S2); S5 adds the watch |
 | TANGENTIAL | `SourcePage.Count` for several values of a dimension | `status/Q2a.md:66`: `unknown` | the plugin sums one read for each value, up to the cap (S4) |
 | TANGENTIAL | `ScopeValues` returns bare strings, no paging; `RESOURCE_LIMIT` on a very large cluster (`optimisations.md` K8G-28) | plugin `connection_provider.go:244-271` | the picker says the list is partial and takes a typed value (`ShellPickerMany.accept`) |
+| BLOCKER | `backend/pkg/plugin/resource/controller.go:1031-1049` (`ScopeValues`): the revision of the route's catalog was pinned only under a retained observation (MCP tools, `1342419a8`), and the declared-dimension check with it | measured on the real host with the scope fixture (S3 seam, `scope`): a page's `ScopeValues` was answered 422 `RESET_REQUIRED` ("An explicit valid accepted catalog revision is required.", recovery `restartQuery`), with the connection started and after a `Catalog` read, because the plugin's SDK refuses a call that pins no revision and the wire has no place for one (`AccessRoute` is a connection): every page read failed, for every plugin | FIXED HERE: the block runs for every call, as in the ancillary calls (`ancillary_service.go`, `finite_operations.go`); red tests `TestScopeValues_PlainCall*` in `controller_connections_test.go`. This makes the PR touch Go (rule 32) |
 
 ## Log
 

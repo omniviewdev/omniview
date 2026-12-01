@@ -725,6 +725,7 @@ const PT_GROUP = 'problems-operations';
 const PORTS_GROUP = 'ports';
 const EXTENSIONS_GROUP = 'extensions';
 const RENAME_GROUP = 'rename';
+const SCOPE_GROUP = 'scope';
 const ACTIVITY_GROUP = 'activity-reconnect';
 const CONTROL = process.env.SEAM_CONTROL ?? '';
 const REMOVE = process.env.SEAM_REMOVE ?? '';
@@ -811,6 +812,7 @@ const PHASE_IDS = [
   'extensions',
   'rename',
   'activity-reconnect',
+  'scope',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -1046,6 +1048,11 @@ const RUNTIME_ALLOW = [
     phases: [EXTENSIONS_GROUP],
     reason: "scenario x's Edges tab asks, naming the OWNER's plugin, whether the owner's connection (north) is ready (EX9): the host makes the call as the contributor, whose own backend does not have that connection, so it answers CheckConnection with a 422 whose cause is the 404 `Connection was not loaded` (`omniview:resource/not-found`), and the tab says `not-found`, which is what the scenario asserts. Only that method, only asked of the contributor and for the owner's connection: the same call asked of the owner, or any other refused call, stays a failure",
     test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'CheckConnection'))},`) && failure.asked.includes(`["${EXTENSION_PEER_ID}","${EXTENSION_OWNER_CONNECTION}"]`) && failure.answered.includes('omniview:resource/not-found'),
+  },
+  {
+    phases: [SCOPE_GROUP],
+    reason: "scenario aa opens the picker of the Zones face of the scope fixture, whose backend implements no `ScopeValues`: the host answers that call UNSUPPORTED, and the picker says the list is not offered and takes a typed zone, which is what the scenario asserts. Only that method, only asked of the scope fixture's plugin: any other refused call stays a failure",
+    test: (failure) => failure.status === 501 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'ScopeValues'))},`) && failure.asked.includes(CONNECTIONS_ID),
   },
   {
     phases: [RENAME_GROUP],
@@ -16976,6 +16983,166 @@ async function checkRename(browser, engine, binary, work) {
 }
 
 /**
+ * Scenario aa, the scope a person chooses in a connection (SC1): the scope fixture (the connections plugin with one dimension, zones, whose face is on its list of items and on its overview) on a host of its own. A person opens north's list of items, opens the face's picker, which the plugin's backend
+ * cannot fill (the host answers `ScopeValues` as unsupported: the one failed request RUNTIME_ALLOW lets this phase have), types a zone and chooses it with `Use "…"`. The picker stays open when the face says another text, the face and the rows say the choice, and no tab opens or changes. A second tab of
+ * north, its overview, says the same choice when it is shown, and so do both after a reload, once the host holds the choice in the slot `scopes` of the window.
+ */
+async function checkScope(browser, engine, binary, work) {
+  const dir = await mkdtemp(path.join(work, `scope-${engine}-`));
+  const host = await startHost(dir, await freePort(), undefined, async (plugins) => [await writeConnectionsPlugin(plugins, binary, { scopes: true })]);
+  const NORTH_ITEMS = ['orders-api', 'ledger-sync', 'billing-sync'];
+  const ALL_ITEMS = [...NORTH_ITEMS, 'harbor-gate', 'tide-table', 'keel-check'];
+  const errors = [];
+  let page;
+  let mac = false;
+  const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
+  const tabNamed = (target, label) => strip(target).getByRole('tab', { name: label, exact: true });
+  const tabsSay = async (target) => (await strip(target).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label') ?? ''))).toSorted();
+  const island = (target) => target.locator('[data-shell-region="island"]');
+  /** The control the lane draws for the dimension, by what it says: `Zones: <text>`. */
+  const faceSaying = (target, text) => target.getByRole('button', { name: `Zones: ${text}`, exact: true });
+  const picker = (target) => target.getByRole('combobox', { name: 'Zones' });
+  const palette = (target) => target.getByRole('dialog', { name: 'Search' });
+  /** The rows the list of items draws, by their names, in the order of the fixture's. */
+  const itemsShown = async (target) => {
+    const shown = [];
+    for (const item of ALL_ITEMS) if ((await island(target).getByText(item, { exact: true }).count()) > 0) shown.push(item);
+    return shown;
+  };
+  /** What a page draws once the host has answered, in the words of the assertion that reads it: waited for (15 s, and quietly when it does not come), so that a wrong product fails in its own assertion. */
+  const says = async (words, read, wanted) => {
+    await waitUntil(words, async () => JSON.stringify(await read()) === JSON.stringify(wanted), 15_000).catch(() => undefined);
+    assert.deepEqual(await read(), wanted, words);
+  };
+  const shot = async (name) => {
+    if (process.env.SEAM_SHOTS === undefined || engine !== 'webkit') return;
+    await mkdir(process.env.SEAM_SHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.SEAM_SHOTS, `${name}-${engine}.png`) });
+  };
+  /** Types a zone in the open picker and chooses the row that offers it. */
+  const choose = async (zone) => {
+    await picker(page).fill(zone);
+    await page.getByRole('option', { name: `Use "${zone}"`, exact: true }).click();
+  };
+  /** A zone of 24 characters: the most a face says whole (the host's rule for the text of a face). */
+  const LONG_ZONE = 'zone-of-twenty-four-char';
+  const lane = (target) => target.locator('[data-shell-part="lane"]');
+  const faceOf = (target, label) => lane(target).locator(`[data-shell-part="scopeFace"][data-scope-face="${label}"]`);
+  const cueOf = (target) => lane(target).locator('[data-shell-part="scopeCue"]');
+  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph) or the cue is: a text that does not fit its box is clipped with an ellipsis. */
+  const clipped = async (part, isCue = false) => part.evaluate((node, cue) => {
+    const text = cue ? node : node.children[1];
+    return text.scrollWidth > text.clientWidth + 1;
+  }, isCue);
+  /** The lane has room for a connection's face, a face of 24 characters and a cue of 40: each says its whole text. */
+  const drawsWhole = async (target, size) => {
+    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
+    assert.deepEqual(cut, [false, false, false], `${engine}: at ${size} the connection's face, the zones' face and the cue draw their whole text`);
+  };
+
+  try {
+    // The connection is started, as a person starts it (the landing's card, Home): a read of the values of a connection that is not started is refused as an invalid request, and what the window says of that is another thing than what it says of a backend that does not list the dimension. The start is the check's own call of the host.
+    await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', CONNECTIONS_ID, NORTH_KEY);
+    page = await freshPage(browser, host.base);
+    PAGE_LABELS.set(page, "the window of scenario aa, opened at the scope fixture's list of items in north");
+    page.on('pageerror', (error) => errors.push(error.message));
+    /** What the host answers each call of the page's `ScopeValues`, in the order the calls were made: the status and the text of the answer. */
+    const answered = [];
+    page.on('response', async (response) => {
+      const request = response.request();
+      if (request.url().endsWith('/wails/runtime') && (request.postData() ?? '').includes(`"methodName":"${RESOURCE_SERVICE}.ScopeValues"`)) answered.push({ status: response.status(), text: await response.text().catch(() => '') });
+    });
+    await open(page, host.base, `#${CONNECTIONS_ID}/items?connection=${NORTH_KEY}`);
+    await tabNamed(page, 'Items, north').waitFor({ timeout: 30_000 });
+    mac = await page.evaluate(() => navigator.platform.includes('Mac'));
+
+    // 1. Nothing chosen: every row of the connection, and a face that says every zone.
+    await says(`${engine}: before a choice the list has every row of north`, async () => itemsShown(page), NORTH_ITEMS);
+    await faceSaying(page, 'All zones').waitFor({ timeout: 15_000 });
+    const tabsBefore = await tabsSay(page);
+
+    // 2. The picker opens; the plugin's backend lists no zone, so the list is not offered and a typed zone is. The choice keeps the picker open and changes the face, the list and nothing else.
+    await faceSaying(page, 'All zones').click();
+    await picker(page).waitFor({ timeout: 15_000 });
+    await waitUntil("the host to answer the page's read of the zones", async () => answered.length > 0, 15_000);
+    assert.equal(await page.getByText(/The list is not offered here\./).first().isVisible(), true, `${engine}: a backend that does not list the dimension is told as one that does not offer it, and a typed zone is offered`);
+    await choose('inner');
+    await faceSaying(page, 'inner').waitFor({ timeout: 15_000 });
+    assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the choice is made`);
+    await says(`${engine}: the list has the rows of the zone chosen`, async () => itemsShown(page), ['orders-api', 'ledger-sync']);
+
+    // 3. A second zone makes the face's text wider; the picker is still open.
+    await choose('outer');
+    await faceSaying(page, 'inner, outer').waitFor({ timeout: 15_000 });
+    assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the face says a wider text`);
+    await says(`${engine}: the list has the rows of both zones`, async () => itemsShown(page), NORTH_ITEMS);
+    await shot('scope-picker-1440x900');
+
+    // 4. Every zone again, then a zone of 24 characters, the most a face says whole: the lane draws the whole text of each face and of the cue, and the picker is open all along.
+    await page.getByRole('option', { name: /^All zones/ }).click();
+    await faceSaying(page, 'All zones').waitFor({ timeout: 15_000 });
+    await choose(LONG_ZONE);
+    await faceSaying(page, LONG_ZONE).waitFor({ timeout: 15_000 });
+    assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the face says a text of 24 characters`);
+    await says(`${engine}: the list has no row of a zone that has none`, async () => itemsShown(page), []);
+    await drawsWhole(page, '1440x900');
+    // The window resizes with the picker open: the popup is placed once, from the face's rectangle, and closes (ScopePicker.tsx). Opened again at the new size it sits under its face, inside the window.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await picker(page).waitFor({ state: 'hidden', timeout: 5_000 });
+    await drawsWhole(page, '1280x800');
+    await shot('scope-lane-1280x800');
+    await faceSaying(page, LONG_ZONE).click();
+    await picker(page).waitFor({ timeout: 15_000 });
+    const popup = await picker(page).locator('xpath=ancestor::*[@popover][1]').boundingBox();
+    const under = await faceSaying(page, LONG_ZONE).boundingBox();
+    assert.ok(popup !== null && under !== null && popup.x >= 0 && popup.x + popup.width <= 1280 && popup.y >= under.y + under.height - 1 && popup.y + popup.height <= 800, `${engine}: opened at 1280x800 the popup sits under its face and inside the window (popup ${JSON.stringify(popup)}, face ${JSON.stringify(under)})`);
+    await shot('scope-picker-1280x800');
+    await page.getByRole('option', { name: /^All zones/ }).click();
+    await choose('outer');
+    await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
+    assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the face says a shorter text`);
+    await says(`${engine}: the list has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);
+    await page.keyboard.press('Escape');
+    await picker(page).waitFor({ state: 'hidden', timeout: 15_000 });
+    assert.deepEqual(await tabsSay(page), tabsBefore, `${engine}: a choice opens no tab and changes no tab's name`);
+
+    // 5. A second tab of north, its overview: it says the choice the first tab made.
+    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+KeyK`);
+    await palette(page).waitFor();
+    await page.keyboard.type('north', { delay: 20 });
+    await palette(page).locator(`[data-palette-row$="|${CONNECTIONS_ID}:${NORTH_KEY}"]`).waitFor({ timeout: 15_000 });
+    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+Enter`);
+    await tabNamed(page, 'Overview, north').waitFor({ timeout: 30_000 });
+    await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
+    await tabNamed(page, 'Items, north').click();
+    await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
+    await says(`${engine}: the list of the first tab has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);
+
+    // 6. A reload, once the host holds the choice and the two tabs: both say it again.
+    await waitUntil('the host to hold the choice in the slot scopes of the window and the two tabs in its session', async () => {
+      const state = await callHost(host.base, 'GetState', 'main');
+      const tabs = typeof state.session === 'string' ? (JSON.parse(state.session)?.tabs?.tabs ?? []) : [];
+      return typeof state.scopes === 'string' && state.scopes.includes('"outer"') && tabs.length === 2;
+    }, 30_000);
+    await page.reload({ waitUntil: 'load' });
+    await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
+    await faceSaying(page, 'outer').waitFor({ timeout: 30_000 });
+    await says(`${engine}: after a reload the list has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);
+    await tabNamed(page, 'Overview, north').click();
+    await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
+    assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
+    console.log(`${engine}: a zone typed in the picker of the face was chosen with the picker kept open (a wider, a longest and a shorter face text too); the lane drew the whole text of each face and of the cue at 1440x900 and 1280x800, the popup closed when the window was resized and sat under its face when opened again; the face and the list of north said the choice, no tab opened or changed, a second tab of north said it when shown, and a reload restored it`);
+  } finally {
+    if (page !== undefined && !page.isClosed()) await page.close().catch(() => undefined);
+    host.child.kill();
+    await untilExited(new Promise((resolve) => {
+      if (host.child.exitCode !== null) resolve();
+      else host.child.once('exit', resolve);
+    }));
+  }
+}
+
+/**
  * z. The activity provider across the page's events socket (INV422), on the shared host. In server mode a page hears the host on one WebSocket that the runtime opens again a second after it drops, and nothing that was told while it was down is replayed. The host used to make a window anew for
  * each connection of that socket and to bind the page's activity session to the window it was issued to, so after a cut every call the provider makes with its session (the Heartbeat every 10 s, the Attach, the Unsubscribe) was answered 422 `activity session unavailable`. Here the page reaches the
  * host through a TCP proxy that cuts its events socket and refuses it until it is let back, with the Operations tool on screen. While the socket is down the host begins a task (a session of the check's own: the page cannot hear it). With the socket back the tool lists that task within 10 s (the
@@ -17462,6 +17629,7 @@ try {
         [EXTENSIONS_GROUP]: async () => checkExtensions(browser, name, await connectionsFixture(), work),
         [RENAME_GROUP]: async () => checkRename(browser, name, await connectionsFixture(), work),
         [ACTIVITY_GROUP]: async () => checkActivityReconnect(browser, () => host, name),
+        [SCOPE_GROUP]: async () => checkScope(browser, name, await connectionsFixture(), work),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);

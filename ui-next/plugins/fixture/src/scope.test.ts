@@ -33,7 +33,7 @@ describe('the scope fixture', () => {
 
     expect(lane).toEqual([
       { label: 'Connection', icon: 'server', text: 'north', role: 'connection' },
-      { label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Does not filter the Overview' },
+      { label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Narrows this list, not the Overview page' },
     ]);
     expect(scopedFrame({ named: undefined, pending: true }).scope?.at(-1)).toMatchObject({ dimension: 'zone' });
   });

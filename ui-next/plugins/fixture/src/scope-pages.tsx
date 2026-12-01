@@ -1,8 +1,8 @@
 import { Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useMemo } from 'react';
-import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ShellScopeFace } from '../../contract/v1';
+import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, ScopeDimensionV1, ShellScopeFace } from '../../contract/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
-import { itemsFrame, itemsOf, type ConnectionItem } from './connection-pages';
+import { connectionOverviewPage, itemsFrame, itemsOf, type ConnectionItem } from './connection-pages';
 
 // The scope fixture's list of items (SC1): the list of the connections fixture with ONE dimension, zones, whose face the page places in its lane and whose rows depend on what the host tells the page (`context.scope`). The backend lists no zone
 // (`../connections-process` implements no `ScopeValues`: the host's read of the dimension is refused as unsupported, and the picker of the face takes a typed name), so the zone of each item is the page's own data, and a name no item is in lists no row.
@@ -29,7 +29,7 @@ export function zoneItemsOf(rows: readonly ConnectionItem[], scope: ContextV1['s
 }
 
 /** The face of the dimension, as the plugin writes it: its own text, which only a host that predates the scope draws, and the cue that says what the choice does not do on this page. */
-const ZONE_FACE: ShellScopeFace = { label: 'Zones', icon: 'layers', text: ZONES.words.all, dimension: ZONES.dimension, cue: 'Does not filter the Overview' };
+const ZONE_FACE: ShellScopeFace = { label: 'Zones', icon: 'layers', text: ZONES.words.all, dimension: ZONES.dimension, cue: 'Narrows this list, not the Overview page' };
 
 /** How the page sits in the frame: the list of items' own, with the face of the dimension after the face that says the connection. */
 export function scopedFrame(connection: Pick<PageConnection, 'named' | 'pending'>): FrameV1 {
@@ -69,3 +69,12 @@ export const scopedItemsPage = {
   },
   usePage: useScopedItems,
 } satisfies ListPageV1<ScopedItem>;
+
+/** The overview of the connections fixture with the face of the dimension too (SC1): the choice is the connection's, not a page's, so a second tab of the connection says what the first chose. The overview does not filter by it, and its cue says so. */
+export const scopedOverviewPage = {
+  ...connectionOverviewPage,
+  usePage: (context: ContextV1) => {
+    const view = connectionOverviewPage.usePage(context);
+    return { ...view, scope: [...(view.scope ?? []), { ...ZONE_FACE, cue: 'Does not filter this page' }] };
+  },
+} satisfies OverviewPageV1;
