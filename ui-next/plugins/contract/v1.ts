@@ -234,6 +234,11 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // (3) Admission refuses a `subject` that is not a non-empty string, by name; a host that predates it draws every tab of the page alike, as the page was. The host says the connection by its NAME (never the key) in the tab (the qualifier of tabs that read alike), the status bar's path and the palette's tab row, from its own live list: a rename changes them with no reload and no call of the page, a saved tab shows its last name until the list has the connection, and a route
 // that names no connection of this plugin says none. The name goes to the window's tabs and to no one else: not another plugin, a contributor, the console or a log.
 //
+// The scope a person chooses (SC1) is minor, on the terms of the connection marker: the contribution gains ONE NEW optional member, `scopes` (the dimensions of the plugin's resources that a person narrows a connection by, in the plugin's words), `ContextV1` ONE that the HOST fills in, `scope` (what is chosen
+// in the connection the route names), and a FACE of the scope lane TWO, `dimension` (the face is the control of that dimension: the host writes its text and gives it a picker) and `cue`. (1) Nothing that exists is removed, renamed or given another meaning: a face with no `dimension` is drawn as the plugin says
+// it. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it draws the face's own `text` and fills in no `scope`: a plugin that reads an absent `scope` as every value is what it was. The host holds the choice for a connection, in every tab of the window, and reads the
+// values of a dimension from the plugin's backend itself (the SDK's scope values), so a plugin draws no picker and keeps no choice. The host never tells an empty `oneOf`: nothing chosen is `any`.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -273,6 +278,34 @@ export type SidebarNodeV1 = Omit<ShellTreeNode, 'children'> & {
   readonly children?: readonly SidebarNodeV1[];
 };
 
+/** What is chosen of one dimension (SC1): every value, or exactly these (at least one). A value is the plugin backend's own and may no longer exist: a read of it finds nothing. */
+export type ScopeSelectionV1 =
+  | { readonly dimension: string; readonly match: 'any' }
+  | { readonly dimension: string; readonly match: 'oneOf'; readonly values: readonly string[] };
+
+/**
+ * A dimension a person narrows a connection by (SC1): a query dimension of the plugin's resource types whose values the plugin's backend lists. The words are the plugin's; the host draws the control and keeps the choice.
+ */
+export type ScopeDimensionV1 = {
+  /** The dimension's name, as the plugin's resource types declare it. */
+  readonly dimension: string;
+  /** What the control is, read before its value and the picker's title ("Namespaces"). */
+  readonly label: string;
+  readonly icon: IconName;
+  readonly words: {
+    /** Every value ("All namespaces"). */
+    readonly all: string;
+    /** What several are called after their number ("namespaces": "3 namespaces"). */
+    readonly other: string;
+    /** What the picker's empty field says ("Search namespaces"). */
+    readonly search: string;
+    /** What the picker says when there is none ("No namespaces"). */
+    readonly empty: string;
+  };
+  /** `one`: one value or every value. Absent or `many`: several. */
+  readonly select?: 'many' | 'one' | undefined;
+};
+
 /**
  * Where the host asks a contribution to show itself. `connection` is the scope the user chose; it is absent until one is chosen. `params` are the route's other parameters, strings (`connection` is not repeated in them): empty for a list page's and an overview page's own hooks, the object's identity for a detail
  * page, a custom page's own parameters (`CustomPageContextV1.setParams` changes them), and, for the sidebar's hook (KL7), those of the route it is called for, whatever its page.
@@ -290,6 +323,8 @@ export type ContextV1 = {
   readonly route: RouteV1;
   /** What the plugin asks of the bottom panel (P1b-3a). Absent on a host that predates it: a plugin that needs it tests for it. A hook and a command's callback both close over the context, so both reach it. */
   readonly panel?: PanelHostV1 | undefined;
+  /** What the person chose in the connection the route names (SC1), one entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a route that names no connection; read it as every value. */
+  readonly scope?: readonly ScopeSelectionV1[] | undefined;
 };
 
 /**
@@ -1127,4 +1162,6 @@ export type ContributionV1 = {
   readonly panel?: PanelV1 | undefined;
   /** What the plugin brings to the command palette: providers of results and the commands their rows may name. Absent: nothing. */
   readonly palette?: PaletteV1 | undefined;
+  /** The dimensions a person narrows a connection by (SC1), at most two, in the order their faces are offered. Absent: none. */
+  readonly scopes?: readonly ScopeDimensionV1[] | undefined;
 };
