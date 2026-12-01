@@ -209,7 +209,7 @@ func TestTheAcceptedRangeIsDeclaredOnceAndEveryThingElseIsDerivedFromIt(t *testi
 			assert.Empty(t, set, "protocol %d is only named: it carries no client, so nothing can be dispensed from a plugin that negotiates it", protocol)
 		}
 	}
-	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "metric", "settings", "tools", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
+	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "log.v2", "metric", "settings", "tools", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
 }
 
 func mapKeys[V any](m map[string]V) []string {
