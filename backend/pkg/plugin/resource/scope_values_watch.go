@@ -32,11 +32,13 @@ import (
 //   - A refusal that waiting does not change (UNSUPPORTED, a permission refusal, INVALID_REQUEST, which a stopped connection answers in a moment): nothing is
 //     told and nothing is asked again on a timer. The watch waits until something may have changed it: another interest, the connection starting, or the
 //     generation that refused it ending.
-//   - RESET_REQUIRED: the revision it was opened with is stale. The loop pins the catalog again and opens it at once; a second in a row, with no signal between,
+//   - RESET_REQUIRED: the revision it was opened with is stale. The loop pins the catalog again and opens it at once; a second in a row, within the same outage,
 //     is any other end.
 //   - Any other end, and a nil return while an interest holds it: the windows are told once for the outage (a signal may have been lost) and the watch is opened
-//     again after a wait that grows from one second to fifteen. The wait is the injected clock. A watch that signalled is a new beginning, and its first
-//     signal (the plugin says one when the watch is live) tells the windows again, so a window reads after a reopen.
+//     again after a wait that grows from one second to fifteen. The wait is the injected clock. A reopened watch says when it is live, which tells the windows
+//     again, so a window reads after a reopen. An outage is over only when a watch that was live stayed open as long as the longest wait (the injected clock
+//     again): one that ends sooner is the outage going on, whatever it said, so a plugin that signals and ends over and over is waited out longer and longer
+//     and told once, and a reset after a signal is pinned again once, not for ever.
 //
 // Crash recovery is never called from here: whether a plugin is dead is for its connection and its lifecycle to say.
 
@@ -251,7 +253,7 @@ func (w *scopeValuesWatches) connectionReady(pluginID, connectionID string) {
 	}
 }
 
-// scopeValuesOutage is what a watch that keeps ending remembers since it last signalled: the waits it made, whether it used the one stale pin it is allowed,
+// scopeValuesOutage is what a watch that keeps ending remembers since it last stayed live: the waits it made, whether it used the one stale pin it is allowed,
 // and whether the windows were told of the outage.
 type scopeValuesOutage struct {
 	waits    int
@@ -269,11 +271,12 @@ func (w *scopeValuesWatches) run(ctx context.Context, watch *scopeValuesWatch) {
 		case <-watch.wake:
 		default:
 		}
+		opened := w.now()
 		generation, live, err := w.ctrl.openScopeValuesWatch(ctx, watch.key)
 		if ctx.Err() != nil {
 			return
 		}
-		if live {
+		if live && w.now().Sub(opened) >= scopeValuesReopenSlowest {
 			outage = scopeValuesOutage{waits: 0, repinned: false, told: false}
 		}
 		if !w.settle(ctx, watch, generation, err, &outage) {
