@@ -488,3 +488,29 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     });
   });
 });
+
+describe('labels that are not a record of text (LOGS-MS review notes)', () => {
+  // A Go nil map is sent as JSON null: the listing of a source that carries one is the listing of a source with no values, and no frame of the view throws for it.
+  const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
+
+  it.each([null, 'text', 3, true, ['a', 'b']])('are no values at all when they are %j: the listing does not throw, and the source says its name', (labels) => {
+    const list = [{ id: 'odd', labels }, { id: 'a', labels: { group: 'g0' } }, { id: 'b', labels: { group: 'g1' } }] as unknown as LogFeedSource[];
+    for (const declared of [[GROUP], undefined]) {
+      const sources = new LogSources();
+      expect(() => {
+        sources.learn(list, declared);
+      }).not.toThrow();
+      expect(sources.tag('odd')).toMatchObject({ label: 'odd', text: 'odd' });
+      expect(sources.tag('a')?.text).toBe('g0');
+    }
+  });
+
+  it('are no values for a source that a line named before the listing gave them', () => {
+    const sources = new LogSources();
+    sources.learn([{ id: 'a', state: 'available', labels: null } as unknown as LogFeedSource, { id: 'b', labels: { group: 'g1' } }], [GROUP]);
+    expect(() => {
+      sources.note('a');
+    }).not.toThrow();
+    expect(sources.tag('a')?.text).toBe('a');
+  });
+});

@@ -120,6 +120,17 @@ describe('a log of one source', () => {
   });
 });
 
+describe('a listing whose labels are not a record (LOGS-MS review notes)', () => {
+  it('is read as a listing of sources with no values: the view does not throw, and draws the lines of the sources by their names', () => {
+    const sources = [{ id: 'a', labels: null }, { id: 'b', labels: null }] as unknown as LogFeedSource[];
+    const { clock, feed, model } = setup({}, sources);
+    feed.push([line('a', 100, 'a1'), line('b', 200, 'b1')]);
+    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    expect(shown(model)).toEqual(['a1', 'b1']);
+    expect(model.getSnapshot().rows.map((row) => row.source?.text)).toEqual(['a', 'b']);
+  });
+});
+
 describe('a catalog that lists sources nobody selected (LOGS-MS review finding 1)', () => {
   const available = (id: string): LogFeedSource => ({ id, state: 'available' });
   const catalog = (): LogFeedSource[] => [{ id: 'a', state: 'streaming' }, ...Array.from({ length: 9 }, (_, index) => available(`x${String(index)}`))];
