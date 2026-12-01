@@ -1,14 +1,17 @@
 diff --git a/dist/calls.js b/dist/calls.js
+index 040b998a6edf0c91c94db2e3f868822f8a654b10..2b36169f739eb38d0e1a40c7f2d1af87bb748e27 100644
 --- a/dist/calls.js
 +++ b/dist/calls.js
-@@ -51,17 +51,24 @@
+@@ -51,23 +51,35 @@ function generateID() {
  export function Call(options) {
      const id = generateID();
      const result = CancellablePromise.withResolvers();
 -    callResponses.set(id, { resolve: result.resolve, reject: result.reject });
+-    const request = call(CallBinding, Object.assign({ "call-id": id }, options));
 +    const callbacks = { resolve: result.resolve, reject: result.reject };
 +    callResponses.set(id, callbacks);
-     const request = call(CallBinding, Object.assign({ "call-id": id }, options));
++    const hangup = new AbortController();
++    const request = call(CallBinding, Object.assign({ "call-id": id }, options), hangup.signal);
      let running = true;
      request.then((res) => {
          running = false;
@@ -29,10 +32,22 @@ diff --git a/dist/calls.js b/dist/calls.js
      });
      const cancel = () => {
          callResponses.delete(id);
+-        return cancelCall(CancelMethod, { "call-id": id }).catch((err) => {
++        const cancelled = cancelCall(CancelMethod, { "call-id": id }).catch((err) => {
+             console.error("Error while requesting binding call cancellation:", err);
+         });
++        // The host answers a cancelled call with an error (HTTP 422) that nothing reads, and a browser reports it as a failed
++        // request and a console error. The cancellation is on its way: hang up on the answer.
++        hangup.abort();
++        return cancelled;
+     };
+     result.oncancelled = () => {
+         if (running) {
 diff --git a/dist/drag.js b/dist/drag.js
+index b15d87a08cfc19cbb5f7082cf60299c368127030..33d994fd2c4dc776b053d493e60ee2c97eb95c88 100644
 --- a/dist/drag.js
 +++ b/dist/drag.js
-@@ -64,7 +64,7 @@
+@@ -64,7 +64,7 @@ if (hasDOM) {
      document.addEventListener('DOMContentLoaded', tryInitDragHandlers, { once: true });
      // As a last resort, poll for environment for a short period
      let dragEnvPolls = 0;
@@ -41,3 +56,70 @@ diff --git a/dist/drag.js b/dist/drag.js
          if (dragInitDone) {
              window.clearInterval(dragEnvPoll);
              return;
+diff --git a/dist/runtime.js b/dist/runtime.js
+index 7c463019c9d8b206164f23402d7ff06e67eaabe4..b6749f014e9a1f76f518ed785ad6f3be11073f0e 100644
+--- a/dist/runtime.js
++++ b/dist/runtime.js
+@@ -92,11 +92,11 @@ export function getTransport() {
+  * @return The new runtime caller function.
+  */
+ export function newRuntimeCaller(object, windowName = '') {
+-    return function (method, args = null) {
+-        return runtimeCallWithID(object, method, windowName, args);
++    return function (method, args = null, signal) {
++        return runtimeCallWithID(object, method, windowName, args, signal);
+     };
+ }
+-async function runtimeCallWithID(objectID, method, windowName, args) {
++async function runtimeCallWithID(objectID, method, windowName, args, signal) {
+     var _a, _b;
+     // Use custom transport if available
+     if (customTransport) {
+@@ -121,10 +121,10 @@ async function runtimeCallWithID(objectID, method, windowName, args) {
+     const bodyStr = JSON.stringify(body);
+     let response;
+     if (bodyStr.length > CHUNK_THRESHOLD) {
+-        response = await sendChunked(url, headers, bodyStr);
++        response = await sendChunked(url, headers, bodyStr, signal);
+     }
+     else {
+-        response = await fetch(url, { method: 'POST', headers, body: bodyStr });
++        response = await fetch(url, { method: 'POST', headers, body: bodyStr, signal });
+     }
+     if (!response.ok) {
+         const ct = response.headers.get("Content-Type");
+@@ -160,7 +160,7 @@ async function runtimeCallWithID(objectID, method, windowName, args) {
+ // prevents corruption of non-BMP characters (surrogate pairs) that would occur
+ // when splitting at JavaScript string indices.  The Go transport assembles the
+ // raw bytes before processing.  Only the final chunk's response carries the RPC result.
+-async function sendChunked(url, headers, bodyStr) {
++async function sendChunked(url, headers, bodyStr, signal) {
+     const chunkId = nanoid();
+     const bodyBytes = new TextEncoder().encode(bodyStr);
+     const totalChunks = Math.ceil(bodyBytes.length / CHUNK_THRESHOLD);
+@@ -170,6 +170,7 @@ async function sendChunked(url, headers, bodyStr) {
+             method: 'POST',
+             headers: Object.assign(Object.assign({}, headers), { 'x-wails-chunk-id': chunkId, 'x-wails-chunk-index': String(i), 'x-wails-chunk-total': String(totalChunks) }),
+             body: chunk,
++            signal,
+         });
+         if (!resp.ok) {
+             throw new Error(await resp.text());
+@@ -179,6 +180,7 @@ async function sendChunked(url, headers, bodyStr) {
+         method: 'POST',
+         headers: Object.assign(Object.assign({}, headers), { 'x-wails-chunk-id': chunkId, 'x-wails-chunk-index': String(totalChunks - 1), 'x-wails-chunk-total': String(totalChunks) }),
+         body: bodyBytes.subarray((totalChunks - 1) * CHUNK_THRESHOLD),
++        signal,
+     });
+ }
+ const androidBridge = hasDOM &&
+diff --git a/types/runtime.d.ts b/types/runtime.d.ts
+index cb23c814a78ca1c3e448de9e831b6211dd731fad..c2814e132c35ed0f3b70b8a003da908570f6537f 100644
+--- a/types/runtime.d.ts
++++ b/types/runtime.d.ts
+@@ -77,4 +77,4 @@ export declare function getTransport(): RuntimeTransport | null;
+  * @param windowName - The name of the window.
+  * @return The new runtime caller function.
+  */
+-export declare function newRuntimeCaller(object: number, windowName?: string): (method: number, args?: any) => Promise<any>;
++export declare function newRuntimeCaller(object: number, windowName?: string): (method: number, args?: any, signal?: AbortSignal) => Promise<any>;

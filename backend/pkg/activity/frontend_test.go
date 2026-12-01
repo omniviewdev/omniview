@@ -176,3 +176,42 @@ func TestFrontendCapabilityIsBoundToWindowKindAndID(t *testing.T) {
 		t.Fatalf("issuing window unsubscribe rejected: %v", err)
 	}
 }
+
+// A server-mode page is one caller whichever window Wails resolved its call to: it makes a window for each connection of the page's events
+// socket, and resolves a call that arrives before the socket is registered, or while it is down, to the first native window. A session
+// issued to the document stays valid for the document through all of them, and for nothing else.
+func TestFrontendSessionStaysWithItsDocumentAcrossWindows(t *testing.T) {
+	service, _ := testService(t)
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	document := func(window uint, page string) context.Context {
+		return invocation.WithPage(frontendCaller(window), page)
+	}
+	session, err := frontend.Subscribe(document(1, "page"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := map[string]func(context.Context) error{
+		"heartbeat": func(ctx context.Context) error { return frontend.Heartbeat(ctx, session.ID) },
+		"attach":    func(ctx context.Context) error { _, attachErr := frontend.Attach(ctx, session.ID); return attachErr },
+		"report": func(ctx context.Context) error {
+			_, reportErr := frontend.BeginTask(ctx, session.ID, encodeActivitySpec(t, taskSpec("report")))
+			return reportErr
+		},
+	}
+	for name, use := range uses {
+		for _, window := range []uint{1, 7, 9} {
+			if useErr := use(document(window, "page")); useErr != nil {
+				t.Fatalf("%s of the document through window %d: %v", name, window, useErr)
+			}
+		}
+		if useErr := use(document(7, "another")); useErr == nil {
+			t.Fatalf("%s admitted another document", name)
+		}
+		if useErr := use(frontendCaller(7)); useErr == nil {
+			t.Fatalf("%s admitted a call that names no document through the window of this one", name)
+		}
+	}
+	if unsubscribeErr := frontend.Unsubscribe(document(9, "page"), session.ID); unsubscribeErr != nil {
+		t.Fatalf("the document's unsubscribe through its new window: %v", unsubscribeErr)
+	}
+}

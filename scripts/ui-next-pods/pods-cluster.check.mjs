@@ -125,9 +125,8 @@ if (mode === 'control-fixture-absent') {
 } else if (mode === 'unavailable-group') {
   // The demo's finding O2 (INV4, plugin #281): a cluster with a metrics-server that is down (here an APIService whose Service has no endpoints, registered before the host started) kept the first Pods page of a fresh connection from loading,
   // "Connection admission requires complete discovered support.", and a press on Retry was what made it load. The page below is opened once and never helped. Parity mode's host is not used: it connected before the group was registered.
-  test('the connection starts on the first try with an API group that cannot answer: the Pods list loads with no press on Retry, no request is refused, and the connection\'s facts name the group', async (t) => {
-    const { read, oracle, facts, connectionID, cancelled } = await checkUnavailableGroup({ browser, baseURL, kubeconfig });
-    t.diagnostic(`the page's own cancelled queries the check let through (unavailable.mjs): ${String(cancelled)}`);
+  test('the connection starts on the first try with an API group that cannot answer: the Pods list loads with no press on Retry, no request is refused, and the connection\'s facts name the group', async () => {
+    const { read, oracle, facts, connectionID } = await checkUnavailableGroup({ browser, baseURL, kubeconfig });
     assert.equal(read.state, 'ready', 'the connection is up and the page lists the Pods');
     assert.equal(read.count, `${String(oracle.length)} Pods`, 'the footer counts the same Pods, the whole set');
     assert.ok(connectionID, 'the facts are those of a connection the host lists');

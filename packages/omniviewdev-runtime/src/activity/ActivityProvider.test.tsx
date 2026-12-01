@@ -30,6 +30,14 @@ const native = vi.hoisted(() => ({
   requestCancellation: vi.fn(),
 }));
 vi.mock('./client', () => ({ activityClient: native }));
+// The page's events socket: a listener is told each time one opens, as the runtime's signal tells it.
+const reconnects = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock('../eventsReconnect', () => ({
+  onEventsReconnect: (listener: () => void) => {
+    reconnects.listeners.add(listener);
+    return () => reconnects.listeners.delete(listener);
+  },
+}));
 let records: ActivityRecord[];
 let revision: number;
 let listener: (change: ActivityChange) => void;
@@ -930,7 +938,7 @@ describe('what the provider says of a failure, and when it stops', () => {
     expect(within(center).queryByRole('alert')).toBeNull();
   });
 
-  it('leaves nothing behind when it unmounts: the interval, both listeners and the subscription are released', async () => {
+  it('leaves nothing behind when it unmounts: the interval, the three listeners and the subscription are released', async () => {
     const stopErrors = vi.fn();
     const stopListening = vi.fn();
     native.listenObservationErrors.mockImplementation((callback) => {
@@ -946,10 +954,12 @@ describe('what the provider says of a failure, and when it stops', () => {
     expect(vi.getTimerCount()).toBe(timers + 1);
     expect(stopErrors).not.toHaveBeenCalled();
     expect(stopListening).not.toHaveBeenCalled();
+    expect(reconnects.listeners.size).toBe(1);
     view.unmount();
     expect(vi.getTimerCount()).toBe(timers);
     expect(stopErrors).toHaveBeenCalledTimes(1);
     expect(stopListening).toHaveBeenCalledTimes(1);
+    expect(reconnects.listeners.size).toBe(0);
     expect(native.unsubscribe).toHaveBeenCalledTimes(1);
     expect(native.unsubscribe).toHaveBeenCalledWith('view');
     const heartbeats = native.heartbeat.mock.calls.length;
@@ -989,5 +999,32 @@ describe('what the provider says of a failure, and when it stops', () => {
     await settle();
     expect(native.subscribe).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("when the page's events socket opens", () => {
+  const open = () => act(() => [...reconnects.listeners].forEach((reconnect) => reconnect()));
+
+  it('reads the records again, with no new session: what the host told while the socket was down is not replayed', async () => {
+    mount();
+    await waitFor(() => expect(native.attach).toHaveBeenCalled());
+    expect(screen.queryByRole('article')).toBeNull();
+    // The host made the record while the socket was down: the event that told it never reached the page, and the host holds it.
+    records = [record('Told while the socket was down')];
+    open();
+    await screen.findByRole('article', { name: 'Told while the socket was down' });
+    expect(native.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what it shows when the read is refused, and reads again at the next one', async () => {
+    mount();
+    await waitFor(() => expect(native.attach).toHaveBeenCalled());
+    records = [record('Told while the socket was down')];
+    native.snapshot.mockRejectedValueOnce(new Error('The host is not there.'));
+    open();
+    await waitFor(() => expect(native.snapshot).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('article')).toBeNull();
+    open();
+    await screen.findByRole('article', { name: 'Told while the socket was down' });
   });
 });

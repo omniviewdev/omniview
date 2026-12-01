@@ -39,6 +39,8 @@ export const units = [
   { id: 'extensions', phases: ['extensions'], seconds: 20 },
   // Scenario y, a person's own name for a connection (LH3b): the connections fixture with its landing, on a host of its own, renamed while connected with four tabs, a second window and a third whose plugin is still loading open, refused two names, reloaded, restarted and reset. It took 7 to 9 s of phase in both engines on the laptop (load 4 to 29), so 12 s here; the first nightly figure gives the real one.
   { id: 'rename', phases: ['rename'], seconds: 12 },
+  // Scenario z, the activity provider across the page's events socket (INV422), on the shared host: a proxy cuts and refuses the page's events socket while the host begins a task; once the socket is back the Operations tool lists the task, the page's own session answers its Heartbeat, no request fails, and the end of the task reaches the row. It took 3.6 to 4.1 s of phase in both engines on the laptop (load 5), so 8 s here; the first nightly figure gives the real one.
+  { id: 'activity-reconnect', phases: ['activity-reconnect'], seconds: 8 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },
@@ -72,6 +74,8 @@ export const units = [
   { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
   // The controls of scenario y: one run of the whole table (7 controls, each proved in three runs of its assertion). It took 7 to 12 s in both engines on the laptop, so 12 s here; the first nightly figure gives the real one.
   { id: 'controls-rename', runs: ['rename'], seconds: 12 },
+  // The control of scenario z: one run of its one control (proved in three runs of its assertion). The phase took 3.6 to 5.1 s on the laptop, and the host's start on the runner is about 15 s, so 20 s here; the first nightly figure gives the real one.
+  { id: 'controls-activity-reconnect', runs: ['activity-reconnect'], seconds: 20 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
   { id: 'controls-terminal-channel', runs: ['terminal-reconnect', 'terminal-isolation'], seconds: 76 },
   // The control of the profile assertion of scenario r2: one run of r2. 65 s is an ESTIMATE (the phase's figure of the runner, 50 s in the CI run of #716, and the host's start of about 15 s), to be set from the first CI or nightly figure.

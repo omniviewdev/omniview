@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
-import { APISERVICE, CANCELLABLE_READS, compareAvailability, compareFacts, FACT, GROUP, GROUP_VERSION, MANIFEST, REASON, refusedRequests, VERSION } from './unavailable.mjs';
+import { APISERVICE, compareAvailability, compareFacts, FACT, GROUP, GROUP_VERSION, MANIFEST, REASON, refusedRequests, VERSION } from './unavailable.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -35,9 +35,8 @@ test('negative control: a cluster that lacks the APIService, or has one that ans
   }
 });
 
-test('a page whose requests all answered, and one whose only failure is its own cancelled query, made no refused request', () => {
+test('a page whose requests all answered made no refused request', () => {
   assert.deepEqual(refusedRequests([]), []);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE)]), []);
 });
 
 test('negative control: the admission the host refused (what the page drew as "Connection admission requires complete discovered support.") is a refused request, with what was asked and what came back', () => {
@@ -45,37 +44,12 @@ test('negative control: the admission the host refused (what the page drew as "C
   assert.deepEqual(refusedRequests([failure(422, ADMISSION, asked)]), [`POST /wails/runtime -> 422: asked ${asked} | answered ${ADMISSION}`]);
 });
 
-test('negative control: only a 422 that says CANCELLED to an Enumerate is the page\'s own: another 422, a 400, a 404 and a 500 are refused whatever they say, and a cancelled one in a list does not hide the refusal beside it', () => {
-  assert.equal(refusedRequests([failure(422, 'omniview:resource/forbidden', ENUMERATE)]).length, 1);
-  assert.equal(refusedRequests([failure(422, '', ENUMERATE)]).length, 1);
-  assert.equal(refusedRequests([failure(400, CANCELLED, ENUMERATE)]).length, 1, 'the status is part of the allowance');
-  assert.equal(refusedRequests([failure(404, '', ENUMERATE)]).length, 1);
-  assert.equal(refusedRequests([failure(500, CANCELLED, ENUMERATE)]).length, 1);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE), failure(422, ADMISSION)]), [`POST /wails/runtime -> 422: asked  | answered ${ADMISSION}`], 'a cancelled query in a list does not hide the refusal beside it');
-  assert.equal(refusedRequests([failure(422, undefined, ENUMERATE)]).length, 1, 'a body that could not be read is not a cancellation');
-});
-
-test('negative control: a cancelled answer to any other call is a refusal, so a shell close the host no longer knows (a 422 that says CANCELLED or not) cannot hide behind the page\'s own aborted Enumerate', () => {
-  assert.equal(refusedRequests([failure(422, CANCELLED, CLOSE_SHELL)]).length, 1);
-  assert.equal(refusedRequests([failure(422, CANCELLED, '{"args":{"methodID":1}}')]).length, 1);
-  assert.equal(refusedRequests([failure(422, CANCELLED)]).length, 1, 'a request whose call is not known is not the page\'s own');
-});
-
-test('each read whose cancellation by the page is expected is allowed when it says CANCELLED (a 422), and only then', () => {
-  assert.deepEqual(CANCELLABLE_READS, ['Enumerate', 'ResolveTarget'], 'the list is explicit: a method is added here with the caller that aborts it');
-  for (const method of CANCELLABLE_READS) {
-    assert.deepEqual(refusedRequests([failure(422, CANCELLED, asking(method))]), [], `${method} cancelled by the page`);
-    assert.equal(refusedRequests([failure(422, ADMISSION, asking(method))]).length, 1, `${method} refused for another reason`);
-    assert.equal(refusedRequests([failure(499, CANCELLED, asking(method))]).length, 1, `${method}: the status is part of the allowance`);
-    assert.equal(refusedRequests([failure(422, '', asking(method))]).length, 1, `${method} with no answer`);
+test('negative control: a cancelled answer is a refused request whatever call it answers, and so is any other 4xx or 5xx: the page hangs up on what it cancels, so one that arrives is not its own', () => {
+  for (const asked of [ENUMERATE, asking('ResolveTarget'), CLOSE_SHELL, '{"args":{"methodID":1}}', '']) {
+    assert.equal(refusedRequests([failure(422, CANCELLED, asked)]).length, 1, asked);
   }
-});
-
-test('negative control: a cancelled answer to a read that is not on the list stays refused, and a name that only begins with a listed one, or a listed name of another service, is not listed', () => {
-  for (const method of ['ResolveReference', 'ResolveSchema', 'Get', 'EnumerateAll', 'ResolveTargets', 'Find', 'Action']) {
-    assert.equal(refusedRequests([failure(422, CANCELLED, asking(method))]).length, 1, method);
-  }
-  assert.equal(refusedRequests([failure(422, CANCELLED, asking('ResolveTarget', 'exec'))]).length, 1, 'the service is part of the name');
+  assert.equal(refusedRequests([failure(400, '', ENUMERATE), failure(404, '', ENUMERATE), failure(500, CANCELLED, ENUMERATE)]).length, 3);
+  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE), failure(422, ADMISSION)]).length, 2, 'a cancelled query in a list hides nothing');
 });
 
 test('the facts that name the one unavailable group, as the host hands them over, agree (an object, or the text of one)', () => {

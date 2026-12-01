@@ -216,6 +216,8 @@
 //      windows with no reload, the heading and the rows of the plugin's own pages (they read the name the host gives them) and the host's own list say it, and the connection is still connected. A name the host does not accept (one with a bidirectional control, one of 121 characters) is answered with the host's own sentence and changes nothing anywhere (RUNTIME_ALLOW: those two calls are the only
 //      refusals the phase allows). A reload brings the tabs back saying the name; the source says another description and other data (the fixture's file `connections`, and the page's own Refresh) and the name stays while the data follows; so does a stop and a start of the host over the same state root. An empty name gives the source's own name back, everywhere.
 //      SEAM_CONTROL=rename runs y alone with every control of RENAME_CONTROLS made in turn; SEAM_CONTROL=<one of them> makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected
+//   z  the activity provider across the page's events socket (INV422, `checkActivityReconnect`), on the shared host: a TCP proxy cuts the page's events socket and refuses it while the host begins a task; once the socket is back the Operations tool lists the task (the provider reads the records again), the session the page was issued still answers its Heartbeat and no request of the page failed (the allow-list has no entry for the activity service), and the end of the task, which the host makes after the cut, reaches the row with no reload. Server mode only: a native window has no events socket.
+//      SEAM_CONTROL=activity-reconnect runs z alone with its control (ACTIVITY_CONTROLS); SEAM_CONTROL=activity-session makes that one only, and SEAM_REMOVE=activity-session leaves that control's assertion out, which must let its perturbation pass undetected
 //
 //   The failed requests (INV1): every request any page of the run makes that answers 4xx or 5xx is recorded with the phase it happened in, and the phase fails unless each is in RUNTIME_ALLOW (an explicit list: the entry, its reason, the phases it
 //   is expected in). SEAM_CONTROL=runtime-4xx plants one 422 in a clean page and passes when the phase's assertion saw it; SEAM_REMOVE=runtime-4xx leaves that assertion out, and the planted 422 must then pass undetected
@@ -612,6 +614,12 @@ const RENAME_CONTROLS = {
   'rename-restart': /after the host is started again the host and the window still say the name the person gave the connection/,
   'rename-reset': /an empty name gives the connection's own name back/,
 };
+// The negative control of scenario z, the activity provider across the page's events socket (INV422). As in n to y it is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. The fault is a route of the page that sends the check's own Heartbeat as another document (the call's client id is changed), which the host refuses
+// as it refused the page's own Heartbeat before the fix (422 `activity session unavailable`). The Heartbeat is the step of the scenario and goes out in every run (clean before the perturbation, as another document's by the perturbation itself, clean after the undo), outside the assertion that can be removed, which only reads its answer (the status and the requests that failed): with it removed the faulted request is still sent,
+// and the undo says that exactly one was and forgets the refusal it caused by its call id (the page's own calls are never touched). The assertion passes just before the perturbation, fails with its words under it and passes again after the undo. One run (SEAM_CONTROL=activity-reconnect); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out and the perturbation must then pass undetected.
+const ACTIVITY_CONTROLS = {
+  'activity-session': /through the cut of its events connection the window's activity session stayed valid and no call of the window was refused/,
+};
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -715,6 +723,7 @@ const PT_GROUP = 'problems-operations';
 const PORTS_GROUP = 'ports';
 const EXTENSIONS_GROUP = 'extensions';
 const RENAME_GROUP = 'rename';
+const ACTIVITY_GROUP = 'activity-reconnect';
 const CONTROL = process.env.SEAM_CONTROL ?? '';
 const REMOVE = process.env.SEAM_REMOVE ?? '';
 // SEAM_ONLY=plugins-page runs scenario t alone, SEAM_ONLY=connections scenario u alone, SEAM_ONLY=problems-operations scenario v alone and SEAM_ONLY=ports scenario w alone, with no perturbation, held to the allow-list of failed requests as in a full run. SEAM_ONLY=settings-slots runs the slots part of
@@ -724,11 +733,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -749,9 +758,10 @@ for (const [table, names] of [
   ['PORTS_CONTROLS', Object.keys(PORTS_CONTROLS)],
   ['EXTENSIONS_CONTROLS', Object.keys(EXTENSIONS_CONTROLS)],
   ['RENAME_CONTROLS', Object.keys(RENAME_CONTROLS)],
+  ['ACTIVITY_CONTROLS', Object.keys(ACTIVITY_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP]],
+  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -798,6 +808,7 @@ const PHASE_IDS = [
   'ports',
   'extensions',
   'rename',
+  'activity-reconnect',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -822,6 +833,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: PORTS_GROUP, proves: Object.keys(PORTS_CONTROLS) },
     { run: EXTENSIONS_GROUP, proves: Object.keys(EXTENSIONS_CONTROLS) },
     { run: RENAME_GROUP, proves: Object.keys(RENAME_CONTROLS) },
+    { run: ACTIVITY_GROUP, proves: Object.keys(ACTIVITY_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -998,17 +1010,6 @@ let currentPhaseStartedAt = 0;
 /** What a scenario calls a page it opens, for the line that names a failed request of it (a scenario that opens several says which of them the host refused). */
 const PAGE_LABELS = new WeakMap();
 /**
- * The pages whose events socket a scenario cut (scenario r5's blips and outages). The host serves a server-mode page with a window it makes anew at every connection of the page's events socket (Wails numbers each connection) and binds an activity session to the window
- * it was issued to: after a reconnect, even one at once, the page's activity session is one the host no longer knows. What the scenario did to a page's socket is part of what it staged, and this is where its consequence for the activity provider is allowed.
- */
-const STAGED_PAGES = new WeakSet();
-/** When the events socket of a staged page was first cut (a wall clock time): a refused activity call counts only from then on. */
-const EVENTS_CUT_AT = new WeakMap();
-function noteEventsCut(page) {
-  if (!EVENTS_CUT_AT.has(page)) EVENTS_CUT_AT.set(page, Date.now());
-}
-
-/**
  * The calls that a scenario makes the host refuse on purpose, by the id the runtime gives each call (scenario w: the request of the ports fixture's second button for a local port that is in use). An allowance names a refusal by the call it answers, so that the same refusal of any
  * other call, which the phase never meant to cause, stays a failure.
  */
@@ -1062,16 +1063,6 @@ const RUNTIME_ALLOW = [
       [...REFUSED_ON_PURPOSE].some((callId) => failure.asked.includes(`"call-id":"${callId}"`)) &&
       (failure.asked.includes(`"methodName":"${NETWORKER_SERVICE}.StartResourcePortForwardingSession"`) || failure.asked.includes(`"methodID":${String(methodIdOf(NETWORKER_SERVICE, 'StartResourcePortForwardingSession'))},`)) &&
       failure.answered.includes('"cause":{"code":"PROVIDER_ERROR"'),
-  },
-  {
-    phases: ['terminal-followups', 'terminal-reconnect'],
-    reason: "scenarios r5 and r6 cut the events socket of some of their pages (r5: the first tab of a missed release; r6: the page whose events socket is cut for 1 s and for 5 s): the host serves a page with a window it makes anew at every connection of its events socket and binds an activity session to the window it was issued to (measured on both engines: a Heartbeat answers 200 before a cut and 422 after the page reconnected, however short the cut), so the page's activity provider goes on with a session the host no longer knows, a Heartbeat every 10 s and an Unsubscribe when the page goes, and is answered `activity session unavailable`: a defect of the host's window identity or of the provider, which does not start a session again when the events socket comes back (told in the T2d report, not a terminal's). Only those two calls, only that answer, and only for a page the scenario cut the socket of: a Subscribe refused the same way at load, or a Heartbeat of a page whose socket was never cut, stays a failure. Delete this entry when a page keeps its activity session across a reconnect",
-    test: (failure) =>
-      failure.status === 422 &&
-      STAGED_PAGES.has(failure.page) &&
-      failure.at >= (EVENTS_CUT_AT.get(failure.page) ?? Number.POSITIVE_INFINITY) &&
-      ['Heartbeat', 'Unsubscribe'].some((method) => failure.asked.includes(`"methodName":"${ACTIVITY_SERVICE}.${method}"`) || failure.asked.includes(`"methodID":${String(methodIdOf(ACTIVITY_SERVICE, method))},`)) &&
-      failure.answered.includes('activity session unavailable'),
   },
   {
     phases: [ISOLATION_GROUP],
@@ -7964,21 +7955,6 @@ function evidenceOf(page) {
 }
 
 /**
- * What the allowance for the activity provider's refused calls covers and what it does not, asked of the entry itself with failures made for the purpose, before anything runs: a Heartbeat or an Unsubscribe of a page this scenario cut the events socket of, answered
- * 422 `activity session unavailable`, and nothing else (RUNTIME_ALLOW).
- */
-function assertActivityAllowance(engine, phaseName) {
-  const activityEntry = RUNTIME_ALLOW.find((entry) => entry.phases?.includes(phaseName) && entry.reason.includes('activity session'));
-  assert.ok(activityEntry !== undefined, `${engine}: RUNTIME_ALLOW has the entry for the activity provider's refused calls in the phase ${phaseName}`);
-  const stagedProbe = {};
-  STAGED_PAGES.add(stagedProbe);
-  EVENTS_CUT_AT.set(stagedProbe, 0);
-  const refusedCall = (page, method) => ({ page, at: Date.now(), status: 422, asked: JSON.stringify({ object: 0, method: 0, args: { 'call-id': 'probe', methodName: `${ACTIVITY_SERVICE}.${method}`, args: ['session'] } }), answered: '{"message":"activity session unavailable","cause":{},"kind":"RuntimeError"}' });
-  assert.deepEqual(['Heartbeat', 'Unsubscribe'].map((method) => activityEntry.test(refusedCall(stagedProbe, method))), [true, true], `${engine}: the allowance covers a Heartbeat and an Unsubscribe of a page whose events socket was cut, answered activity session unavailable`);
-  assert.deepEqual([activityEntry.test(refusedCall({}, 'Heartbeat')), activityEntry.test(refusedCall(stagedProbe, 'Subscribe')), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), answered: '{"message":"another answer"}' }), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), status: 500 }), activityEntry.test({ ...refusedCall(stagedProbe, 'Heartbeat'), at: -1 })], [false, false, false, false, false], `${engine}: the allowance does not cover a Heartbeat of a page whose events socket was never cut, a Subscribe refused the same way, another answer, another status, or a refusal from before the socket was cut`);
-}
-
-/**
  * A transcript as a person reads it: the control sequences a shell writes around its output are taken out, and so are the carriage returns, so that a line of output starts after a line feed whichever shell wrote it. Bash ends
  * bracketed paste with `ESC [ ? 2004 l CR` right before the output of a command and zsh with a line feed, so a pattern that wants the output at the start of a line sees it in zsh and not in bash: the first CI run of scenario r
  * timed out on the runner's bash for that reason, where it had passed on a Mac's zsh (the bytes were captured in the CI image: `echo SEAM_$((6*7))` CR LF ESC[?2004l CR SEAM_42 CR LF). The marks of the shell integration (OSC 7, 133
@@ -10244,10 +10220,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
   };
   const listedAs = async (terminal) => (await listedTerminals(base(), { ended: true })).find((entry) => entry.id === terminal);
 
-  // The allowance for the activity provider's refused calls is narrow (RUNTIME_ALLOW): a Heartbeat or an Unsubscribe of a page this scenario cut the events socket of, answered 422 `activity session unavailable`, and nothing else. What it covers and what it does not is asked of the
-  // entry itself, with failures made for the purpose, before anything runs.
-  assertActivityAllowance(engine, 'terminal-followups');
-
   // The proxy classifies a connection by its request line, read whole, and the check asks it about what it will meet: a line that is not whole waits, a line that arrives in two pieces is the socket once it is whole, a socket is a GET of exactly its path with a
   // query or without, and a path that only starts like it, another method, or 4 KiB with no line end is not one.
   const classified = [
@@ -10471,7 +10443,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
     watchRequests(away);
     PAGE_LABELS.set(away, 'the first tab of the missed release');
     const awaySeen = await watched(away);
-    STAGED_PAGES.add(away);
     const awayTerminal = await withTerminal(away, proxy.base);
     const missTaker = await missContext.newPage();
     watchRequests(missTaker);
@@ -10486,7 +10457,6 @@ async function checkTerminalFollowups(browser, getHost, engine) {
     const staged = async (what) => {
       const cutAt = Date.now();
       const cutSockets = proxy.events.cut();
-      if (cutSockets > 0) noteEventsCut(away);
       const refusedAt = proxy.events.counts.refused;
       proxy.events.refuse(Number.POSITIVE_INFINITY);
       assert.ok(cutSockets > 0, `${engine}: the outage of the first tab was staged (${what}): the proxy cut its events socket (it cut ${String(cutSockets)})`);
@@ -10632,8 +10602,6 @@ async function checkTerminalReconnect(browser, getHost, engine) {
   const page = await browser.newPage({ viewport });
   try {
     PAGE_LABELS.set(page, 'the page of the reconnect scenario');
-    // Its events socket is cut: the activity provider's session is the one the host no longer knows after it (RUNTIME_ALLOW).
-    STAGED_PAGES.add(page);
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
     const seen = evidenceOf(page);
     await spoofPlatform(page);
@@ -10662,7 +10630,6 @@ async function checkTerminalReconnect(browser, getHost, engine) {
       const sinceCut = Date.now();
       // The staging of the cut (no control: a cut that cuts nothing leaves nothing to wait for, and the steps below fail by their own words).
       const cut = target.cut();
-      if (kind === 'events') noteEventsCut(page);
       // A cut stream stays refused until the outage line is typed, so that the line is typed with no stream to take it; the refusal is then let go of when the cut has lasted `ms`.
       target.refuse(Number.POSITIVE_INFINITY);
       assert.ok(cut > 0, `${engine}: ${label}: the cut was real: the proxy cut ${kind === 'events' ? "the page's events socket" : "the terminal's stream"} (it cut ${String(cut)})`);
@@ -16945,6 +16912,152 @@ async function checkRename(browser, engine, binary, work) {
   }
 }
 
+/**
+ * z. The activity provider across the page's events socket (INV422), on the shared host. In server mode a page hears the host on one WebSocket that the runtime opens again a second after it drops, and nothing that was told while it was down is replayed. The host used to make a window anew for
+ * each connection of that socket and to bind the page's activity session to the window it was issued to, so after a cut every call the provider makes with its session (the Heartbeat every 10 s, the Attach, the Unsubscribe) was answered 422 `activity session unavailable`. Here the page reaches the
+ * host through a TCP proxy that cuts its events socket and refuses it until it is let back, with the Operations tool on screen. While the socket is down the host begins a task (a session of the check's own: the page cannot hear it). With the socket back the tool lists that task within 10 s (the
+ * provider reads the records again when a socket opens; the page's own heartbeat, every 10 s, would bring it too, so that step does not tell the two apart: the provider's unit tests hold the read); the session the page was issued still answers its Heartbeat, made as the page's runtime makes a call,
+ * with the page's client id, and no request of the page failed in the phase (the allow-list has no entry for the activity service); and the end of the task, which the host makes after the cut, reaches the row with no reload. The one negative control (`withControls`; ACTIVITY_CONTROLS) is made as EX11
+ * asks: the Heartbeat is the step and goes out in every run, and the assertion only reads its answer; the fault is a route of the page that sends the perturbation's Heartbeat as another document, which the host refuses with the 422 it gave before the fix, so with the assertion removed (SEAM_REMOVE) the faulted
+ * request is still sent, and the undo counts it and forgets the refusal by its call id. The phase fails on a host without the fix, in both engines, at the Heartbeat.
+ */
+async function checkActivityReconnect(browser, getHost, engine) {
+  const { asserting: control, verdict } = withControls(ACTIVITY_GROUP, ACTIVITY_CONTROLS);
+  const base = () => getHost().base;
+  // The engine is in the title, so that the second engine's run on the same host reads its own row and not the first one's.
+  const TASK = `Seam activity task (${engine})`;
+  await forgetSession(base());
+  const proxy = await startProxy(Number(new URL(base()).port), new URL(base()).hostname);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    PAGE_LABELS.set(page, 'the page of the activity reconnect scenario');
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+    // The session the host issued the page: the answer to its first Subscribe, which the provider keeps for its heartbeat.
+    let issued;
+    page.on('response', (response) => {
+      if (issued !== undefined || !response.url().endsWith('/wails/runtime') || !(response.request().postData() ?? '').includes(`"methodName":"${ACTIVITY_SERVICE}.Subscribe"`)) return;
+      response.json().then(
+        (subscription) => {
+          issued ??= subscription.id;
+        },
+        () => undefined,
+      );
+    });
+    await open(page, proxy.base);
+    await page.getByRole('region', { name: 'Plugins you can open' }).waitFor({ timeout: 30_000 });
+    await waitUntil('the page to be issued its activity session', async () => issued !== undefined, 15_000);
+    const operations = page.getByRole('tablist', { name: 'Panel tools' }).locator('[data-tab-id="operations"]');
+    await page.locator('[data-shell-part="panelToggle"]').click();
+    await operations.click();
+    await waitUntil('the Operations tool to be on screen', async () => (await operations.getAttribute('aria-selected')) === 'true', 10_000);
+    /** The row the Operations tool lists for the check's task: its title and the state it says, or nothing. */
+    const rowOfTask = async () => {
+      const rows = await page
+        .getByRole('region', { name: 'Operations', exact: true })
+        .first()
+        .locator('tbody tr[data-ov-index]')
+        .evaluateAll((trs) =>
+          trs.map((tr) => {
+            const cells = [...tr.querySelectorAll('td')];
+            return { title: (cells[0]?.textContent ?? '').trim(), state: (cells[3]?.querySelector('[data-ov-role]')?.textContent ?? '').trim() };
+          }),
+        );
+      return rows.find((row) => row.title === TASK);
+    };
+    assert.equal(await rowOfTask(), undefined, `${engine}: before the cut the Operations tool lists no task of this scenario`);
+
+    // The cut: the page's events socket is cut and refused until it is let back, and the page has tried it again and been refused.
+    const events = proxy.events;
+    await waitUntil("the page's events socket to be open", async () => events.counts.passed > 0, 30_000);
+    const passedBefore = events.counts.passed;
+    const cut = events.cut();
+    events.refuse(Number.POSITIVE_INFINITY);
+    assert.ok(cut > 0, `${engine}: the cut was real: the proxy cut the page's events socket (it cut ${String(cut)})`);
+    const refusedAt = events.counts.refused;
+    await waitUntil('the page to try its events socket again and be refused', async () => events.counts.refused > refusedAt, 30_000);
+    // While it is down the host begins a task. The check's own calls name no document and no window, so the host takes them for calls of its first native window, and the session they make is theirs.
+    const script = await callBound(base(), ACTIVITY_SERVICE, 'Subscribe');
+    const began = await callBound(base(), ACTIVITY_SERVICE, 'BeginTask', script.id, JSON.stringify({ presentation: { title: TASK } }));
+    events.allow();
+    await waitUntil('the page to open its events socket again', async () => events.counts.passed > passedBefore, 30_000);
+
+    await waitUntil(`the Operations tool to list the task the host began while the events connection was down (${TASK})`, async () => (await rowOfTask()) !== undefined, 10_000);
+
+    // The step: a Heartbeat for the session the page was issued, as the page's runtime makes a call (the same document: its client id; a call id of the check's own). It goes out in every run, and its answer is kept for the assertion to read.
+    let heartbeats = 0;
+    let answer;
+    const sendHeartbeat = async () => {
+      const call = `seam-activity-${String(heartbeats)}`;
+      heartbeats += 1;
+      answer = await page.evaluate(
+        async ({ session, id, service }) => {
+          const response = await fetch('/wails/runtime', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': id, methodName: `${service}.Heartbeat`, args: [session] } }) });
+          return { status: response.status, answered: (await response.text()).slice(0, 160) };
+        },
+        { session: issued, id: call, service: ACTIVITY_SERVICE },
+      );
+    };
+    const stays = async () => {
+      assert.equal(answer.status, 200, `${engine}: through the cut of its events connection the window's activity session stayed valid and no call of the window was refused (its Heartbeat was answered ${String(answer.status)}: ${answer.answered})`);
+      assert.deepEqual(await unexpectedFailures(ACTIVITY_GROUP), [], `${engine}: through the cut of its events connection the window's activity session stayed valid and no call of the window was refused (the requests that failed)`);
+    };
+    // The fault of the control: the check's Heartbeat goes to the host as another document's. The refusal it causes is the control's own, and is forgotten once seen, by its call id: no other failure goes with it.
+    const rewritten = [];
+    const asAnotherDocument = async (route) => {
+      const request = route.request();
+      const call = /"call-id":"(seam-activity-\d+)"/.exec(request.postData() ?? '')?.[1];
+      if (call === undefined) return route.continue();
+      rewritten.push(call);
+      return route.continue({ headers: { ...request.headers(), 'x-wails-client-id': 'another-document' } });
+    };
+    const forget = async (call) => {
+      const refused = () => failedRequests.filter((failure) => failure.asked.includes(`"call-id":"${call}"`));
+      await waitUntil(`the refusal of ${call} to be recorded`, async () => refused().length > 0, 10_000);
+      for (const failure of refused()) failedRequests.splice(failedRequests.indexOf(failure), 1);
+    };
+    /** `asserting` with the step outside the assertion: the Heartbeat goes out before the first run of the assertion, again by the perturbation (as another document's: the fault) and again after the undo, so that each run reads an answer of its own, and SEAM_REMOVE leaves out the reading only. A control is proved in three runs of its assertion: it passes just BEFORE the perturbation (so that what fails under it is what the perturbation did), fails with ITS words under it, and passes again after the undo. */
+    const asserting = async (name, perturb, undo, assertion) => {
+      await sendHeartbeat();
+      if ((CONTROL === ACTIVITY_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
+      await control(
+        name,
+        async () => {
+          await perturb();
+          await sendHeartbeat();
+        },
+        async () => {
+          await undo();
+          await sendHeartbeat();
+        },
+        assertion,
+      );
+    };
+    await asserting(
+      'activity-session',
+      async () => page.route('**/wails/runtime', asAnotherDocument),
+      async () => {
+        await page.unroute('**/wails/runtime', asAnotherDocument);
+        const sent = rewritten.splice(0);
+        assert.equal(sent.length, 1, `${engine}: the control's fault was made: its Heartbeat went to the host as another document's (the route rewrote ${String(sent.length)})`);
+        for (const call of sent) await forget(call);
+        console.log(`activity-reconnect ${engine}: control activity-session: ${String(sent.length)} Heartbeat went to the host as another document's and was refused (${sent.join(', ')}); the refusal was forgotten`);
+      },
+      stays,
+    );
+
+    // A change the host makes after the cut reaches the row with no reload: the page's subscription is the one it was issued.
+    await callBound(base(), ACTIVITY_SERVICE, 'FinishTask', script.id, JSON.stringify({ id: began.id, state: 'succeeded' }));
+    await waitUntil('the Operations tool to say that the task succeeded, with no reload', async () => (await rowOfTask())?.state === 'Succeeded', 10_000);
+    assert.deepEqual(errors, [], `${engine}: the page raised no error`);
+    console.log(`activity-reconnect ${engine}: the page's events socket was cut and refused (${String(cut)} socket), the host began "${TASK}" meanwhile, the Operations tool listed it once the socket was back, and the page's session answered its Heartbeat`);
+    verdict(engine);
+  } finally {
+    await proxy.close();
+    await page.close();
+  }
+}
+
 let host;
 try {
   host = await startHost(work, await freePort());
@@ -17151,6 +17264,18 @@ try {
         continue;
       }
 
+      if (CONTROL === ACTIVITY_GROUP || ACTIVITY_CONTROLS[CONTROL] !== undefined) {
+        // Scenario z alone with the perturbation of its control, saying whether its own assertion saw it (`checkActivityReconnect`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(ACTIVITY_GROUP, name, async () => checkActivityReconnect(browser, () => host, name));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
       // SEAM_TERMINAL_REPEAT=<n> runs the terminal scenarios (r, r2, r3, r4, r5, r6 the cuts of the page's sockets, r7 the isolation of two pages, r8 find, the menu and the links) alone, n times in a row (once when only SEAM_TERMINAL_ONLY is set), for a developer who works on the Terminal tool (each run starts several shells of this
       // machine and ends them). SEAM_TERMINAL_ONLY=r3,r5 narrows it to the scenarios it names.
       if (process.env.SEAM_TERMINAL_REPEAT !== undefined || process.env.SEAM_TERMINAL_ONLY !== undefined) {
@@ -17273,6 +17398,7 @@ try {
         [PORTS_GROUP]: async () => checkPorts(browser, name, await portsFixture(), work),
         [EXTENSIONS_GROUP]: async () => checkExtensions(browser, name, await connectionsFixture(), work),
         [RENAME_GROUP]: async () => checkRename(browser, name, await connectionsFixture(), work),
+        [ACTIVITY_GROUP]: async () => checkActivityReconnect(browser, () => host, name),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);

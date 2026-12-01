@@ -20,15 +20,16 @@ import (
 
 // WindowIdentity names one window by concrete kind and numeric ID. Wails numbers
 // native windows and server-mode browser windows from separate counters that both
-// start at 1, so the ID alone is not unique.
+// start at 1, so the ID alone is not unique. A browser document named by CallerOf has a client id and no window.
 type WindowIdentity struct {
 	kind reflect.Type
 	id   uint
+	page string
 }
 
 // IdentityOf reads only ID() and the dynamic type; it never calls other window methods.
 func IdentityOf(window application.Window) WindowIdentity {
-	return WindowIdentity{kind: reflect.TypeOf(window), id: window.ID()}
+	return WindowIdentity{kind: reflect.TypeOf(window), id: window.ID(), page: ""}
 }
 
 // ContextScope supplies host-issued provenance at a binding boundary.

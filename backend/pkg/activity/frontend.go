@@ -19,14 +19,16 @@ const (
 )
 
 type frontendSession struct {
-	window        invocation.WindowIdentity
+	caller        invocation.WindowIdentity
 	viewOwner     string
 	producerOwner string
 	lastHeartbeat time.Time
 }
 
 // FrontendService admits only native host-window calls. A subscription ID is also
-// an unguessable producer-session capability, bound to its issuing native window.
+// an unguessable producer-session capability, bound to its issuing caller: the native window,
+// or in server mode the browser document (invocation.CallerOf), which keeps its identity when its
+// events socket drops and returns and Wails makes it another window.
 // This keeps document reloads and different webviews from renewing each other's
 // report-only work. The capability never grants plugin producer authority.
 type FrontendService struct {
@@ -101,7 +103,7 @@ func (f *FrontendService) session(ctx context.Context, id string, renew bool) (f
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	session, ok := f.sessions[id]
-	if !ok || session.window != invocation.IdentityOf(window) {
+	if !ok || session.caller != invocation.CallerOf(ctx, window) {
 		return frontendSession{}, errors.New("activity session unavailable")
 	}
 	if time.Since(session.lastHeartbeat) > frontendProducerLease {
@@ -147,7 +149,7 @@ func (f *FrontendService) Subscribe(ctx context.Context) (sdk.Subscription, erro
 	}
 	producerOwner := "ui:" + newID()
 	f.sessions[subscription.ID] = frontendSession{
-		window:        invocation.IdentityOf(window),
+		caller:        invocation.CallerOf(ctx, window),
 		viewOwner:     owner,
 		producerOwner: producerOwner,
 		lastHeartbeat: time.Now(),

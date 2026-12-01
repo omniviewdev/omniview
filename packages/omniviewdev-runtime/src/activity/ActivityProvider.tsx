@@ -1,5 +1,6 @@
 import React from 'react';
 import { parseAppError } from '../errors/parseAppError';
+import { onEventsReconnect } from '../eventsReconnect';
 import { activityClient } from './client';
 import {
   ActivityActionsContext,
@@ -104,6 +105,11 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
         heartbeating = false;
       }
     };
+    // Nothing is replayed to a socket that opens again: what the host told while the page's events socket was down is lost to the page, so the records are read again each time one
+    // opens (the runtime hears the sockets made after its first subscriber: the first read of the page is connect()'s). Whether the host is there is the heartbeat's to say.
+    const stopReconnect = onEventsReconnect(() => {
+      void activityClient.snapshot().then(store.applySnapshot, () => undefined);
+    });
     void connect();
     void heartbeat();
     const timer = setInterval(() => {
@@ -114,6 +120,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
       clearInterval(timer);
       observer.abort();
       stopErrors();
+      stopReconnect();
     };
   }, [store]);
   const setCollapsed = React.useCallback(

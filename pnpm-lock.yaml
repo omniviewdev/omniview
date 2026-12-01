@@ -168,7 +168,7 @@ overrides:
   '@opentelemetry/api': 1.9.1
 
 patchedDependencies:
-  '@wailsio/runtime@3.1.0': c07536c6a63634b99b63cb3f02b0fc2e21063066b96ae8aa9dfa3069810ea862
+  '@wailsio/runtime@3.1.0': e8988d2c8be56443fa04955ca1b75e66be7adfcb43586906e917e12eed0573b9
   monaco-editor@0.52.2: c9b4df6cf0c9f7250a4cac07c32e978eff7b3e8a3972ccf4e016e437eac285e0
   vite@7.3.7: 55ffb6ad9b36f4688de4e8af70aefe91c183768ceb21076b7886a0e597cf599b
 
@@ -383,7 +383,7 @@ importers:
         version: 5.0.5(vitest@5.0.5)
       '@wailsio/runtime':
         specifier: 3.1.0
-        version: 3.1.0(patch_hash=c07536c6a63634b99b63cb3f02b0fc2e21063066b96ae8aa9dfa3069810ea862)
+        version: 3.1.0(patch_hash=e8988d2c8be56443fa04955ca1b75e66be7adfcb43586906e917e12eed0573b9)
       '@welldone-software/why-did-you-render':
         specifier: 10.0.1
         version: 10.0.1(react@19.3.1)
@@ -567,7 +567,7 @@ importers:
     dependencies:
       '@wailsio/runtime':
         specifier: 3.1.0
-        version: 3.1.0(patch_hash=c07536c6a63634b99b63cb3f02b0fc2e21063066b96ae8aa9dfa3069810ea862)
+        version: 3.1.0(patch_hash=e8988d2c8be56443fa04955ca1b75e66be7adfcb43586906e917e12eed0573b9)
     devDependencies:
       '@types/node':
         specifier: 26.6.5
@@ -598,7 +598,7 @@ importers:
     dependencies:
       '@wailsio/runtime':
         specifier: 3.1.0
-        version: 3.1.0(patch_hash=c07536c6a63634b99b63cb3f02b0fc2e21063066b96ae8aa9dfa3069810ea862)
+        version: 3.1.0(patch_hash=e8988d2c8be56443fa04955ca1b75e66be7adfcb43586906e917e12eed0573b9)
       lodash.get:
         specifier: 4.4.2
         version: 4.4.2
@@ -6860,7 +6860,7 @@ snapshots:
 
   '@vscode/l10n@0.0.18': {}
 
-  '@wailsio/runtime@3.1.0(patch_hash=c07536c6a63634b99b63cb3f02b0fc2e21063066b96ae8aa9dfa3069810ea862)': {}
+  '@wailsio/runtime@3.1.0(patch_hash=e8988d2c8be56443fa04955ca1b75e66be7adfcb43586906e917e12eed0573b9)': {}
 
   '@webcontainer/env@1.1.1': {}
 

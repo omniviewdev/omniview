@@ -1215,7 +1215,7 @@ async function readAvailability(kubeconfig) {
 // INV4: a host whose plugin connects to a cluster that has an API group that cannot answer (unavailable-group.yaml: an APIService whose Service has no endpoints, Available=False, registered BEFORE the plugin connects, which is how
 // the demo met it with a metrics-server that was down). Before plugin #281 the first Pods page of such a connection failed, "Connection admission requires complete discovered support.", and Retry worked. Now:
 //   the page, opened from the plugin list and never helped by a press on Retry, lists the Pods `kubectl get pods -A` lists               ParityError PAGE_MISMATCH
-//   no request the page made was refused by the host (its own cancelled query apart, unavailable.mjs)                                    ParityError REQUEST_REFUSED
+//   no request the page made was refused by the host                                                                                     ParityError REQUEST_REFUSED
 //   the host's facts for the connection name the group: `kubernetes.unavailable_api_groups` (read as the page's hook reads it)          ParityError FACT_MISMATCH
 // and before any of it, the cluster must hold the group (GROUP_MISSING: the control that runs on a cluster without it) and the fixture (FIXTURE_MISSING). When the page fails to agree, the requests the host refused are in its message.
 export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, timeoutMs = 45_000, factsMs = 15_000 }) {
@@ -1252,8 +1252,6 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
     if (refused.length > 0) {
       throw new ParityError('REQUEST_REFUSED', `the page's first load made requests the host refused: ${refused.join(' | ')}`, { refused });
     }
-    // What the check let through: the page's own cancelled queries (unavailable.mjs). The test reports how many, so that a run says whether the allowance was used.
-    const cancelled = requests.failures.length - refused.length;
 
     const { context, id } = await expectedLane({ baseURL, kubeconfig });
     if (id === undefined || id === '') {
@@ -1264,7 +1262,7 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
       const facts = await readConnectionMetadata(baseURL, id);
       const problems = compareFacts(facts);
       if (problems.length === 0) {
-        return { ...agreed, facts, connectionID: id, cancelled };
+        return { ...agreed, facts, connectionID: id };
       }
       if (Date.now() >= deadline) {
         throw new ParityError('FACT_MISMATCH', problems.join('; '), { problems, facts, connectionID: id });
