@@ -625,6 +625,76 @@ describe('what the host does after a choice', () => {
   });
 });
 
+// What the live line says when the options change while the popup is open. The host reads the values of a dimension after the picker opened (`onOpen`), so the line said how many options there were when the popup mounted ("Zones: 0") of a list that
+// is drawn a moment later (SC1): how many there are is said again when their number changes. What a choice, a state or a reason said is said once and stays: a count does not take its place.
+describe('what it says when the options change while it is open', () => {
+  const southwest: ShellPickerOption = { id: 'southwest', label: 'southwest', state: { role: 'healthy', word: 'Connected' } };
+
+  /** The picker open with nothing to pick: where a window's first open is until the host has answered. */
+  async function openEmpty() {
+    const picker = make({ options: [], current: undefined });
+    const view = render(laneOf(picker));
+    const user = userEvent.setup();
+    await user.click(face());
+    return { picker, view, user };
+  }
+
+  it('says how many options there are when the host gives them after it opened, and again each time their number changes', async () => {
+    const { picker, view } = await openEmpty();
+    expect(said()).toBe('Connections: 0');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS }));
+    expect(said()).toBe('Connections: 3');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS.slice(0, 2) }));
+    expect(said()).toBe('Connections: 2');
+  });
+
+  it('says how many of the new list a query leaves, whether it left none or some', async () => {
+    const { picker, view, user } = await openEmpty();
+    await user.keyboard('so');
+    expect(said()).toBe('No matches for "so"');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS }));
+    expect(said()).toBe('Connections: 1 of 3');
+
+    view.rerender(laneOf({ ...picker, options: [...OPTIONS, southwest] }));
+    expect(said()).toBe('Connections: 2 of 4');
+  });
+
+  it('says what an option gained, and not the count, when the number of options changes in the same answer', async () => {
+    const picker = make();
+    const view = render(laneOf(picker));
+    await userEvent.setup().click(face());
+    expect(said()).toBe('Connections: 3');
+
+    const answer = OPTIONS.filter((option) => option.id !== 'east').map((option) => (option.id === 'south' ? { ...option, reason: 'connection refused', state: { role: 'error' as const, word: 'Connection failed' } } : option));
+    view.rerender(laneOf({ ...picker, options: answer }));
+
+    expect(said()).toBe('south: connection refused');
+  });
+
+  it('says what a choice did, and not the count, when the host answers it with another number of options: a value typed in is an option from then on', async () => {
+    function Answering() {
+      const [chosen, setChosen] = useState<readonly string[]>([]);
+      const typed = chosen.filter((id) => !OPTIONS.some((option) => option.id === id)).map((id): ShellPickerOption => ({ id, label: id, state: { role: 'info', word: 'Chosen' } }));
+      return laneOf(make({ title: 'Zones', placeholder: 'Search zones', empty: 'No zones', current: undefined, options: [...OPTIONS, ...typed], many: { all: 'All zones', chosen, accept: true, onChange: setChosen } }), 'Zones');
+    }
+
+    const user = userEvent.setup();
+    render(<Answering />);
+    await user.click(face());
+    expect(said()).toBe('Zones: 3');
+
+    await user.keyboard('zzz{Enter}');
+    expect(screen.getByRole('option', { name: /^zzz/ })).toBeInTheDocument();
+    expect(said()).toBe('zzz chosen');
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(said()).toBe('north chosen');
+  });
+});
+
 describe('where it stands', () => {
   it('asks for a place with the rectangle of the face and the size it measured, and draws it there', async () => {
     const rects = new Map<string, DOMRect>();
