@@ -213,6 +213,19 @@ describe('the values of a dimension', () => {
     expect(state(store)).toMatchObject({ status: 'failed', code });
   });
 
+  // The answer the real host gave a page for a plugin whose catalog does not declare the dimension, as the seam phase `scope` measured it (422 on the wire): the runtime rejects with the body, whose `message` is the host's error as text and whose `cause` is the same error as an object.
+  it('are failed with the code of the error the real host answers, as the runtime rejects with it', async () => {
+    const { read, calls } = reader();
+    const store = createScopeValues(read);
+    const done = ask(store);
+    const answer = { type: 'omniview:not-implemented', title: 'Unsupported operation', status: 501, detail: 'Scope discovery dimension is not declared on this route.', code: 'UNSUPPORTED', requestId: '00000000-0000-4000-8000-000000000000', recovery: 'refreshContract' };
+
+    calls[0]?.answer.reject({ message: JSON.stringify(answer), cause: answer, kind: 'RuntimeError' });
+    await done;
+
+    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'UNSUPPORTED' });
+  });
+
   it('are failed with no code when the refusal has none', async () => {
     const { read, calls } = reader();
     const store = createScopeValues(read);
