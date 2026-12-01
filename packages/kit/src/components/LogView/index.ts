@@ -6,6 +6,7 @@ export type {
   LogFeed,
   LogFeedBatch,
   LogFeedCause,
+  LogFeedDimension,
   LogFeedLevel,
   LogFeedLine,
   LogFeedOrigin,

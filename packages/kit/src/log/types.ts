@@ -69,13 +69,21 @@ export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecti
  */
 export type LogFeedSourceReplay = 'replaying' | 'live' | 'unknown';
 
+/** A key the sources of a feed vary by, as a feed declares it: `{ key: 'group', label: 'Group' }`. */
+export type LogFeedDimension = {
+  /** The key of the values in `LogFeedSource.labels`. */
+  readonly key: string;
+  /** What a person calls the dimension (a picker's facet): text. */
+  readonly label: string;
+};
+
 /** A source a feed follows, as the feed lists it. */
 export type LogFeedSource = {
   /** What a line's `source` says. */
   readonly id: string;
   /**
-   * What the view says for the source when it has nothing better, and what a tooltip and a copy say: a name that is text and is cut from its start when it does not fit (`app`, `sidecar`). The id when the feed
-   * gives none.
+   * The full name of the source: what its tooltip, a copy and the marker of a source that joined late say. The id when the feed gives none. The Source column says the values of the dimensions that vary (see
+   * `labels`), and this name for a source that has no such value.
    */
   readonly label?: string | undefined;
   /** What the source is doing now. Absent: the feed does not say. */
@@ -83,8 +91,9 @@ export type LogFeedSource = {
   /** The producer's last word about the source: why it waits, the attempt to reconnect, the failure. */
   readonly message?: string | undefined;
   /**
-   * The values the source has for the dimensions a set of sources varies by (a group and a part of it, a host), keyed by dimension, the keys in the order of the dimensions: the order decides which dimension
-   * the view tells sources apart by first, and which values its column says. Absent or empty: the source has none, and the view says its label.
+   * The values the source has for the dimensions its feed's sources vary by (a group and a part of it, a host), keyed by dimension (`LogFeedDimension.key`). The first dimension that varies across the sources the
+   * view has heard of gives each value a hue, and the values of the dimensions that vary are what the Source column says, in the order of the dimensions. Absent or empty: the source has none, and the view says its
+   * name and gives it a hue of its own.
    */
   readonly labels?: Readonly<Record<string, string>> | undefined;
   /** Where the source stands in its replay. Absent: the feed does not say. */
@@ -103,6 +112,11 @@ export type LogFeedSnapshot = {
    * read from its lines. The runtime's stream lists them (`LogStreamSnapshot.sources`), and what it lists satisfies this as it is.
    */
   readonly sources?: readonly LogFeedSource[] | undefined;
+  /**
+   * The keys the feed's sources vary by, in the order that matters: the first that varies across the sources decides the hue (one hue to a value) and comes first in what the Source column says. Absent: the order is
+   * the key order of the `labels` of the first source that has some, and then of the sources after it.
+   */
+  readonly dimensions?: readonly LogFeedDimension[] | undefined;
 };
 
 /** The feed's counters. They change with every batch and are not part of the snapshot. */
