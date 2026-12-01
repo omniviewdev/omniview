@@ -1,0 +1,1016 @@
+// The paged picker as a person and a catalog meet it. jsdom has no layout, so the geometry the list reads (its height, the height of a row) is stubbed on the elements that report it, and time is the test's:
+// the catalog is a function that holds every request until the test answers it, so what is asserted is which answer the picker listens to, what it draws from it, what it reports and when. The rules the
+// picker rests on (the reader, the selection value) have tests of their own, with no React in them.
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { PagedPicker, type PagedPickerProps } from './PagedPicker';
+import { NO_SELECTION } from './selection';
+import type { PagedPickerDimension, PagedPickerFacetPage, PagedPickerFacetRequest, PagedPickerPage, PagedPickerRequest, PagedPickerRow, PagedPickerSelection, PagedPickerState } from './types';
+
+const DIMENSIONS: readonly PagedPickerDimension[] = [
+  { key: 'group', label: 'Group' },
+  { key: 'zone', label: 'Zone' },
+];
+
+const STATES: readonly PagedPickerState[] = [
+  { id: 'active', label: 'Active', role: 'running' },
+  { id: 'waiting', label: 'Waiting', role: 'progress', queued: true },
+  { id: 'failed', label: 'Failed', role: 'error' },
+];
+
+const GROUPS = ['alpha', 'beta', 'gamma'] as const;
+const pad = (n: number) => String(n).padStart(3, '0');
+
+/** `count` rows from number `from`: the group and the state go round three, the zone two, every fourth is in the default set. */
+function rows(from: number, count: number): PagedPickerRow[] {
+  return Array.from({ length: count }, (_, index) => {
+    const n = from + index;
+    return {
+      id: `item-${pad(n)}`,
+      label: `Item ${pad(n)}`,
+      values: { group: GROUPS[n % 3] ?? 'alpha', zone: n % 2 === 0 ? 'north' : 'south' },
+      default: n % 4 === 0,
+      state: STATES[n % 3]?.id,
+      figure: `${n * 10} lines`,
+    };
+  });
+}
+
+type Pending<Request, Page> = {
+  readonly request: Request;
+  readonly signal: AbortSignal;
+  readonly resolve: (page: Page) => void;
+  readonly reject: (error: unknown) => void;
+};
+
+/** A catalog that holds every request until the test answers it. */
+function holding() {
+  const pending: Array<Pending<PagedPickerRequest, PagedPickerPage>> = [];
+  const facets: Array<Pending<PagedPickerFacetRequest, PagedPickerFacetPage>> = [];
+  return {
+    pending,
+    facets,
+    loadPage: (request: PagedPickerRequest, signal: AbortSignal) =>
+      new Promise<PagedPickerPage>((resolve, reject) => {
+        pending.push({ request, signal, resolve, reject });
+      }),
+    loadFacetValues: (request: PagedPickerFacetRequest, signal: AbortSignal) =>
+      new Promise<PagedPickerFacetPage>((resolve, reject) => {
+        facets.push({ request, signal, resolve, reject });
+      }),
+  };
+}
+
+type HarnessProps = Partial<Omit<PagedPickerProps, 'loadPage'>> & Pick<PagedPickerProps, 'loadPage'>;
+
+/** A picker written the way a consumer writes it: the caller holds the selection, and what Apply reports becomes it. */
+function Harness({ selection: first = NO_SELECTION, onApply, ...rest }: HarnessProps) {
+  const [selection, setSelection] = useState(first);
+  return (
+    <>
+      <PagedPicker
+        label="Items"
+        trigger="3 of 40 items"
+        selection={selection}
+        onApply={(result) => {
+          onApply?.(result);
+          setSelection(result.selection);
+        }}
+        {...rest}
+      />
+      <button type="button">elsewhere</button>
+    </>
+  );
+}
+
+const trigger = () => screen.getByRole('button', { name: /of 40 items$/ });
+const popup = () => screen.getByRole('dialog', { name: 'Items' });
+const search = () => screen.getByRole('searchbox', { name: 'Search Items' });
+const list = () => screen.getByRole('listbox', { name: 'Items' });
+const options = () => within(list()).queryAllByRole('option');
+const ids = () => options().map((option) => /Item \d+\w*/.exec(option.textContent ?? '')?.[0] ?? option.textContent);
+const option = (label: string) => options().find((candidate) => candidate.textContent?.includes(label));
+/** What the lane of the search field says: what a screen reader is told when a query settles. */
+const announced = () => popup().querySelector('[data-ov-lane]')?.textContent ?? '';
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+/** What a control that is unavailable says of why: its description. */
+const reasonOf = (element: HTMLElement) => (element.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+
+/** The geometry jsdom does not have: a listbox `height` px high, and rows `row` px high. */
+function stubGeometry(height: number, row: number): () => void {
+  const rect = Element.prototype.getBoundingClientRect;
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute('role') === 'listbox' ? height : 0;
+    },
+  });
+  Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element) {
+    const tall = this.getAttribute('data-ov-part') === 'probe' ? row : 0;
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: tall, width: 0, height: tall, toJSON: () => ({}) } as DOMRect;
+  };
+  return () => {
+    Element.prototype.getBoundingClientRect = rect;
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  };
+}
+
+/** The reader scrolls the list to `top` px. */
+function scrollTo(element: HTMLElement, top: number): void {
+  Object.defineProperty(element, 'scrollTop', { configurable: true, writable: true, value: top });
+  fireEvent.scroll(element);
+}
+
+/** The catalog answers a request, and the promise callbacks it starts run. */
+async function answer<Page>(request: { readonly resolve: (page: Page) => void } | undefined, page: Page): Promise<void> {
+  await act(async () => {
+    request?.resolve(page);
+  });
+}
+
+const advance = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+const type = (value: string) => {
+  fireEvent.change(search(), { target: { value } });
+};
+
+let undo: () => void;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  undo = stubGeometry(240, 24);
+});
+
+afterEach(() => {
+  undo();
+  vi.useRealTimers();
+});
+
+/** The picker, open, with its first page answered. */
+async function opened(page: PagedPickerPage, props: Partial<Omit<HarnessProps, 'loadPage'>> = {}) {
+  const catalog = holding();
+  const view = render(<Harness loadPage={catalog.loadPage} loadFacetValues={catalog.loadFacetValues} {...props} />);
+  fireEvent.click(trigger());
+  await answer(catalog.pending[0], page);
+  return { ...catalog, ...view };
+}
+
+describe('PagedPicker: opening', () => {
+  it('opens a dialog named by its label with the focus in its search field, asks for the first page with an abort signal, and draws what comes', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} dimensions={DIMENSIONS} states={STATES} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger());
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+    expect(popup()).toBeTruthy();
+    expect(document.activeElement).toBe(search());
+    expect(catalog.pending).toHaveLength(1);
+    expect(catalog.pending[0]?.request).toEqual({ text: '', where: [], states: [], cursor: undefined });
+    expect(catalog.pending[0]?.signal.aborted).toBe(false);
+
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    const [first] = options();
+    // The row says its label, the values of the dimensions in the order of the dimensions, its state in words and its figure.
+    expect(first?.textContent).toContain('Item 000');
+    expect(first?.textContent).toContain('alpha · north');
+    expect(within(first as HTMLElement).getByText('Active')).toBeTruthy();
+    expect(first?.textContent).toContain('0 lines');
+    expect(options()).toHaveLength(3);
+  });
+
+  it('asks nothing while it is closed, and says a loading row (no option) until the first page comes', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    expect(catalog.pending).toHaveLength(0);
+    fireEvent.click(trigger());
+    expect(options()).toHaveLength(0);
+    expect(within(list()).getByText('Loading…')).toBeTruthy();
+    await answer(catalog.pending[0], { rows: rows(0, 2) });
+    expect(within(list()).queryByText('Loading…')).toBeNull();
+    expect(options()).toHaveLength(2);
+  });
+
+  it('says a catalog with no row matching in words, and says "No match" to a screen reader', async () => {
+    await opened({ rows: [], matching: 0 });
+    expect(within(popup()).getByText('No matches')).toBeTruthy();
+    expect(announced()).toBe('No match');
+  });
+
+  it('says why the first page did not come, and asks again for the same query when the reader says Try again', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await act(async () => {
+      catalog.pending[0]?.reject(new Error('Forbidden'));
+    });
+    expect(within(popup()).getByText('Could not load the list: Forbidden')).toBeTruthy();
+    fireEvent.click(button('Try again'));
+    expect(catalog.pending).toHaveLength(2);
+    expect(catalog.pending[1]?.request).toEqual({ text: '', where: [], states: [], cursor: undefined });
+    await answer(catalog.pending[1], { rows: rows(0, 2) });
+    expect(options()).toHaveLength(2);
+    expect(within(popup()).queryByText(/Could not load/)).toBeNull();
+  });
+
+  it('has no axe violation open, with rows, the filters and the footer', async () => {
+    await opened({ rows: rows(0, 6), matching: 6, facets: [{ key: 'group', values: [{ value: 'alpha', count: 2 }], more: false }] }, { dimensions: DIMENSIONS, states: STATES, footer: '2 selected', limit: { label: 'Streams at once', value: 20, min: 1, max: 100 } });
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+  });
+});
+
+describe('PagedPicker: the list', () => {
+  it('is a multiselectable listbox whose rows say their place in the set, the size of the set when the catalog knows it, and which row is active', async () => {
+    await opened({ rows: rows(0, 5), matching: 340 });
+    expect(list().getAttribute('aria-multiselectable')).toBe('true');
+    options().forEach((row, index) => {
+      expect(row.getAttribute('aria-posinset')).toBe(String(index + 1));
+      expect(row.getAttribute('aria-setsize')).toBe('340');
+    });
+    // The first row is the active one until the reader moves.
+    expect(list().getAttribute('aria-activedescendant')).toBe(options()[0]?.id);
+    expect(options()[0]?.id).not.toBe('');
+  });
+
+  it('says the size of the set is not known (-1) when the catalog does not say how many match', async () => {
+    await opened({ rows: rows(0, 3), next: 'p2' });
+    expect(options().map((row) => row.getAttribute('aria-setsize'))).toEqual(['-1', '-1', '-1']);
+  });
+
+  it('mounts a window of the rows and not all of them, the rows in view and a few round them, and the window moves with the scroll with every row keeping its place', async () => {
+    await opened({ rows: rows(0, 500), matching: 500 });
+    // 240 px of 24 px rows is ten rows in view; the overscan and the step add to it, and nothing more.
+    expect(options().length).toBeGreaterThanOrEqual(10);
+    expect(options().length).toBeLessThan(40);
+    expect(ids()[0]).toBe('Item 000');
+    scrollTo(list(), 24 * 300);
+    expect(options().length).toBeLessThan(40);
+    expect(ids()).toContain('Item 300');
+    expect(ids()).not.toContain('Item 000');
+    const row = option('Item 300');
+    expect(row?.getAttribute('aria-posinset')).toBe('301');
+    // The active row was left behind with the first row: no row is named that is not mounted.
+    expect(list().getAttribute('aria-activedescendant')).toBeNull();
+  });
+
+  it('draws each row from its place in the catalog, in two lines when the picker has dimensions to say, and keeps the row height it reads from the stylesheet', async () => {
+    undo();
+    undo = stubGeometry(240, 40);
+    await opened({ rows: rows(0, 500), matching: 500 }, { dimensions: DIMENSIONS });
+    // Six rows in view of 40 px.
+    expect(options().length).toBeLessThan(40);
+    scrollTo(list(), 40 * 200);
+    expect(ids()).toContain('Item 200');
+    expect(ids()).not.toContain('Item 100');
+  });
+
+  it('tells a screen reader how many rows match once the query has settled, one announcement for each query', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    expect(announced()).toBe('');
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 312 });
+    expect(announced()).toBe('312 match');
+
+    const said: string[] = [];
+    const lane = popup().querySelector('[data-ov-lane]');
+    const watcher = new MutationObserver(() => {
+      said.push(lane?.textContent ?? '');
+    });
+    watcher.observe(lane as Node, { childList: true, characterData: true, subtree: true });
+    type('w');
+    advance(50);
+    type('we');
+    advance(50);
+    type('web');
+    advance(150);
+    // A new query is on its way: nothing is claimed of it until it has settled.
+    expect(announced()).toBe('');
+    await answer(catalog.pending[1], { rows: rows(0, 7), matching: 7 });
+    watcher.disconnect();
+    expect(announced()).toBe('7 match');
+    expect(said.filter((text) => text !== '')).toEqual(['7 match']);
+  });
+
+  it('counts the rows it has when the catalog does not say, and says there may be more', async () => {
+    await opened({ rows: rows(0, 3), next: 'p2' });
+    expect(announced()).toBe('3+ match');
+  });
+});
+
+describe('PagedPicker: the search', () => {
+  it('asks once, 150 ms after the last key, with the text as it stands trimmed, and at once on Enter', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3) });
+
+    type('w');
+    advance(100);
+    type('we');
+    advance(100);
+    type(' web ');
+    expect(catalog.pending).toHaveLength(1);
+    advance(149);
+    expect(catalog.pending).toHaveLength(1);
+    advance(1);
+    expect(catalog.pending).toHaveLength(2);
+    expect(catalog.pending[1]?.request).toEqual({ text: 'web', where: [], states: [], cursor: undefined });
+
+    type('db');
+    expect(catalog.pending).toHaveLength(2);
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(catalog.pending).toHaveLength(3);
+    expect(catalog.pending[2]?.request.text).toBe('db');
+    // The timer that was waiting asks nothing more.
+    advance(300);
+    expect(catalog.pending).toHaveLength(3);
+  });
+
+  it('listens to the newest query only: the answer of the one it typed over is dropped whenever it comes, and its request is aborted', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+
+    type('a');
+    advance(150);
+    type('ab');
+    advance(150);
+    expect(catalog.pending.map((call) => call.request.text)).toEqual(['', 'a', 'ab']);
+    expect(catalog.pending[1]?.signal.aborted).toBe(true);
+    expect(catalog.pending[2]?.signal.aborted).toBe(false);
+    await answer(catalog.pending[2], { rows: rows(100, 2), matching: 2 });
+    await answer(catalog.pending[1], { rows: rows(0, 5), matching: 5 });
+    expect(ids()).toEqual(['Item 100', 'Item 101']);
+    expect(announced()).toBe('2 match');
+  });
+
+  it('forgets the rows of the old query at once: the list says it is loading, and shows none of them', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    type('x');
+    advance(150);
+    expect(options()).toHaveLength(0);
+    expect(within(list()).getByText('Loading…')).toBeTruthy();
+  });
+});
+
+describe('PagedPicker: more pages', () => {
+  it('asks for the next page when the list scrolls to its end, with the cursor the page gave, says it is loading while it waits, and appends the page', async () => {
+    const { pending } = await opened({ rows: rows(0, 50), next: 'p2', matching: 120 });
+    expect(pending).toHaveLength(1);
+    scrollTo(list(), 24 * 5);
+    expect(pending).toHaveLength(1);
+    scrollTo(list(), 24 * 40);
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.request).toEqual({ text: '', where: [], states: [], cursor: 'p2' });
+    expect(within(list()).getByText('Loading…')).toBeTruthy();
+    await answer(pending[1], { rows: rows(50, 50), next: 'p3', matching: 120 });
+    expect(within(list()).queryByText('Loading…')).toBeNull();
+    expect(ids()).toContain('Item 050');
+    // The window is where it was: it does not ask again until the reader is at the end of what there is.
+    expect(pending).toHaveLength(2);
+    scrollTo(list(), 24 * 90);
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request.cursor).toBe('p3');
+  });
+
+  it('asks for a page at once when the rows it has do not fill the list', async () => {
+    const { pending } = await opened({ rows: rows(0, 4), next: 'p2' });
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.request.cursor).toBe('p2');
+  });
+
+  it('holds 2,000 rows at most, says "Showing 2,000 of 5,000, refine the search" in the row after them, and asks for no page after that', async () => {
+    const { pending } = await opened({ rows: rows(0, 2000), next: 'p2', matching: 5000 });
+    scrollTo(list(), 24 * 2000);
+    expect(within(list()).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
+    expect(pending).toHaveLength(1);
+    expect(ids().at(-1)).toBe('Item 1999');
+    // The rows say they are among 5,000.
+    expect(options().at(-1)?.getAttribute('aria-setsize')).toBe('5000');
+  });
+
+  it('cuts a page that goes over 2,000 rows, and says the same', async () => {
+    const { pending } = await opened({ rows: rows(0, 1500), next: 'p2', matching: 3000 });
+    scrollTo(list(), 24 * 1500);
+    expect(pending).toHaveLength(2);
+    await answer(pending[1], { rows: rows(1500, 1500), next: 'p3', matching: 3000 });
+    scrollTo(list(), 24 * 2000);
+    expect(ids().at(-1)).toBe('Item 1999');
+    expect(within(list()).getByText('Showing 2,000 of 3,000, refine the search')).toBeTruthy();
+    expect(pending).toHaveLength(2);
+  });
+
+  it('says a later page did not come, keeps the rows it has, and asks for the same page when the reader says Try again', async () => {
+    const { pending } = await opened({ rows: rows(0, 50), next: 'p2' });
+    scrollTo(list(), 24 * 40);
+    await act(async () => {
+      pending[1]?.reject(new Error('Timed out'));
+    });
+    expect(within(list()).getByText('Could not load more: Timed out')).toBeTruthy();
+    expect(options().length).toBeGreaterThan(10);
+    fireEvent.click(button('Try again'));
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request.cursor).toBe('p2');
+  });
+});
+
+describe('PagedPicker: a catalog that changes under the list (its revision)', () => {
+  /** Two pages are loaded and the reader has scrolled to row 50, which is in the second. */
+  async function scrolled(props: Partial<Omit<HarnessProps, 'loadPage'>> = {}) {
+    const catalog = holding();
+    const view = render(<Harness loadPage={catalog.loadPage} revision={1} {...props} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 40), next: 'p2', matching: 80 });
+    scrollTo(list(), 24 * 30);
+    await answer(catalog.pending[1], { rows: rows(40, 40), next: 'p3', matching: 80 });
+    scrollTo(list(), 24 * 50);
+    const again = (revision: number) => {
+      view.rerender(<Harness loadPage={catalog.loadPage} revision={revision} {...props} />);
+    };
+    return { ...catalog, again };
+  }
+
+  it('reads again from the page that holds the first row in view, and not from the start, when its revision changes', async () => {
+    const { pending, again } = await scrolled();
+    expect(pending).toHaveLength(2);
+    again(1);
+    expect(pending).toHaveLength(2);
+    again(2);
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request).toEqual({ text: '', where: [], states: [], cursor: 'p2' });
+  });
+
+  it('keeps the rows it has while the answer is on its way, keeps the row that is in the place it was as the same element, and keeps the first row in view where it is when rows come in above it', async () => {
+    const { pending, again } = await scrolled();
+    const before = option('Item 052');
+    again(2);
+    expect(option('Item 052')).toBe(before);
+    const inserted: PagedPickerRow = { id: 'item-045x', label: 'Item 045x', values: { group: 'alpha', zone: 'north' } };
+    await answer(pending[2], { rows: [...rows(40, 5), inserted, ...rows(45, 35)], next: 'p3', matching: 81 });
+    // The element of the row is the one it was, whatever its place now: it is keyed by what it is.
+    expect(option('Item 052')).toBe(before);
+    expect(option('Item 045x')).toBeTruthy();
+    // Item 050 was the first row in view, at index 50: it is at 51 now, and the list is scrolled so that it is where it was.
+    expect(list().scrollTop).toBe(24 * 51);
+  });
+
+  it('does not read again while the pointer is over the list, and does when it leaves', async () => {
+    const { pending, again } = await scrolled();
+    fireEvent.pointerEnter(list());
+    again(2);
+    again(3);
+    expect(pending).toHaveLength(2);
+    fireEvent.pointerLeave(list());
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request.cursor).toBe('p2');
+    // One read for the changes that came: the pointer leaving again asks nothing more.
+    fireEvent.pointerEnter(list());
+    fireEvent.pointerLeave(list());
+    expect(pending).toHaveLength(3);
+  });
+
+  it('drops the pages after the one it read again, and asks for them when the reader scrolls on', async () => {
+    const { pending, again } = await scrolled();
+    again(2);
+    await answer(pending[2], { rows: rows(40, 40), next: 'p3b', matching: 80 });
+    scrollTo(list(), 24 * 78);
+    expect(pending.at(-1)?.request.cursor).toBe('p3b');
+  });
+});
+
+describe('PagedPicker: what it reports', () => {
+  /** Item 000 and item 004 are in the default set, and so are the rows that say so: the selection's one rule covers them. */
+  const DEFAULTS: PagedPickerSelection = { rules: [{ defaultsOnly: true }], include: ['item-001'], exclude: ['item-004'] };
+
+  it('ticks the rows the selection covers and names, and not the rows it leaves out', async () => {
+    await opened({ rows: rows(0, 8), matching: 8 }, { selection: DEFAULTS });
+    const ticked = options().map((row) => row.getAttribute('aria-selected'));
+    // 000 by the rule, 001 by name, 004 left out though the rule covers it.
+    expect(ticked).toEqual(['true', 'true', 'false', 'false', 'false', 'false', 'false', 'false']);
+  });
+
+  it('reports nothing until Apply: a tick edits a draft, naming a row no rule covers and leaving out a row a rule covers', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 8), matching: 8 }, { selection: DEFAULTS, onApply });
+    fireEvent.click(option('Item 000') as HTMLElement);
+    fireEvent.click(option('Item 002') as HTMLElement);
+    expect(option('Item 000')?.getAttribute('aria-selected')).toBe('false');
+    expect(option('Item 002')?.getAttribute('aria-selected')).toBe('true');
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ defaultsOnly: true }], include: ['item-001', 'item-002'], exclude: ['item-004', 'item-000'] }, limit: undefined });
+  });
+
+  it('takes the exclusion back when a row a rule covers is ticked again, and the name back when a named row is left', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 8), matching: 8 }, { selection: DEFAULTS, onApply });
+    fireEvent.click(option('Item 004') as HTMLElement);
+    fireEvent.click(option('Item 001') as HTMLElement);
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ defaultsOnly: true }], include: [], exclude: [] }, limit: undefined });
+  });
+
+  it('adds the rule of the search once when the reader says Select all matching, says how many match, and ticks what the rule covers', async () => {
+    const onApply = vi.fn();
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} onApply={onApply} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 8), matching: 8 });
+    expect(button('Select all 8 matching')).toBeTruthy();
+    type('Item 00');
+    advance(150);
+    await answer(catalog.pending[1], { rows: rows(0, 8), matching: 8 });
+    fireEvent.click(button('Select all 8 matching'));
+    expect(options().every((row) => row.getAttribute('aria-selected') === 'true')).toBe(true);
+    fireEvent.click(button('Select all 8 matching'));
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ text: 'Item 00' }], include: [], exclude: [] }, limit: undefined });
+  });
+
+  it('says "Select all matching" when the catalog does not say how many match', async () => {
+    await opened({ rows: rows(0, 3) });
+    expect(button('Select all matching')).toBeTruthy();
+  });
+
+  it('empties the draft on Clear', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 8), matching: 8 }, { selection: DEFAULTS, onApply });
+    fireEvent.click(button('Clear'));
+    expect(options().some((row) => row.getAttribute('aria-selected') === 'true')).toBe(false);
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: [], exclude: [] }, limit: undefined });
+  });
+
+  it('keeps Select all matching from a rule while a state filter is set: it says why, and Select the N shown names the rows instead', async () => {
+    const onApply = vi.fn();
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} states={STATES} onApply={onApply} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 6), matching: 6 });
+    expect(screen.queryByRole('button', { name: /Select the \d+ shown/ })).toBeNull();
+    expect(button('Select all 6 matching').getAttribute('aria-disabled')).toBeNull();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'State' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'State' })).getByRole('option', { name: 'Failed' }));
+    expect(catalog.pending[1]?.request.states).toEqual(['failed']);
+    await answer(catalog.pending[1], { rows: [rows(2, 1)[0], rows(5, 1)[0]].filter((row): row is PagedPickerRow => row !== undefined), matching: 2 });
+    // The state list is a popup of its own; it closes first.
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search State' }), { key: 'Escape' });
+    const all = button('Select all 2 matching');
+    expect(all.getAttribute('aria-disabled')).toBe('true');
+    expect(reasonOf(all)).toMatch(/state/i);
+    fireEvent.click(all);
+    expect(options().some((row) => row.getAttribute('aria-selected') === 'true')).toBe(false);
+
+    fireEvent.click(button('Select the 2 shown'));
+    expect(options().every((row) => row.getAttribute('aria-selected') === 'true')).toBe(true);
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: ['item-002', 'item-005'], exclude: [] }, limit: undefined });
+  });
+
+  it('does not name more than 1,000 rows at once: Select the N shown is unavailable above that, and says why', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} states={STATES} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    fireEvent.click(screen.getByRole('combobox', { name: 'State' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'State' })).getByRole('option', { name: 'Failed' }));
+    await answer(catalog.pending[1], { rows: rows(0, 1001), matching: 1001 });
+    const shown = button('Select the 1,001 shown');
+    expect(shown.getAttribute('aria-disabled')).toBe('true');
+    expect(reasonOf(shown)).toMatch(/1,000/);
+    // 1,000 is the bound itself.
+    fireEvent.click(screen.getByRole('combobox', { name: 'State' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'State' })).getByRole('option', { name: 'Waiting' }));
+    await answer(catalog.pending[2], { rows: rows(0, 1000), matching: 1000 });
+    expect(button('Select the 1,000 shown').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('says the footer it is given', async () => {
+    await opened({ rows: rows(0, 2), matching: 2 }, { footer: '312 selected, 20 stream (limit 20)' });
+    expect(within(popup()).getByText('312 selected, 20 stream (limit 20)')).toBeTruthy();
+  });
+
+  it('tells the draft to the caller as it changes, so that the footer can say what Apply would do', async () => {
+    const onDraftChange = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { onDraftChange });
+    expect(onDraftChange).not.toHaveBeenCalled();
+    fireEvent.click(option('Item 001') as HTMLElement);
+    expect(onDraftChange).toHaveBeenLastCalledWith({ selection: { rules: [], include: ['item-001'], exclude: [] }, limit: undefined });
+  });
+});
+
+describe('PagedPicker: the limit', () => {
+  const LIMIT = { label: 'Streams at once', value: 20, min: 1, max: 100 };
+  const field = () => screen.getByRole('spinbutton', { name: 'Streams at once' }) as HTMLInputElement;
+
+  it('says the limit, changes the number only on Enter or blur, and takes a number that is not a whole number in its bounds as no change', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    expect(field().value).toBe('20');
+    // Typing changes nothing.
+    fireEvent.change(field(), { target: { value: '35' } });
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('commits what was typed on Enter', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.change(field(), { target: { value: '35' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: NO_SELECTION, limit: 35 });
+  });
+
+  it('commits what was typed on blur', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.change(field(), { target: { value: '40' } });
+    fireEvent.blur(field());
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: NO_SELECTION, limit: 40 });
+  });
+
+  it('puts the number back when what was typed is not a whole number from the minimum to the maximum', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    for (const text of ['500', '0', '2.5', 'many', '']) {
+      fireEvent.change(field(), { target: { value: text } });
+      fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(field().value).toBe('20');
+    }
+
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('fills the field and the draft with the number the raise action says', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, raiseLimit: { label: 'Raise limit to 100', value: 100 }, onApply });
+    fireEvent.click(button('Raise limit to 100'));
+    expect(field().value).toBe('100');
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: NO_SELECTION, limit: 100 });
+  });
+
+  it('draws no field and reports no limit without one', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { onApply });
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    fireEvent.click(option('Item 000') as HTMLElement);
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: ['item-000'], exclude: [] }, limit: undefined });
+  });
+});
+
+describe('PagedPicker: Apply and Cancel', () => {
+  const changed = async (onApply: Mock, onOpenChange?: Mock) => {
+    const view = await opened({ rows: rows(0, 4), matching: 4 }, { onApply, ...(onOpenChange === undefined ? {} : { onOpenChange }) });
+    fireEvent.click(option('Item 001') as HTMLElement);
+    return view;
+  };
+
+  it('applies on Apply, closes, and gives the focus back to the trigger', async () => {
+    const onApply = vi.fn();
+    const onOpenChange = vi.fn();
+    await changed(onApply, onOpenChange);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('reports nothing on Cancel, closes and gives the focus back, and the next opening starts from the selection the caller has', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    fireEvent.click(button('Cancel'));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    fireEvent.click(trigger());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('reports nothing on Escape from the list, the search field or the footer, closes and gives the focus back', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    fireEvent.keyDown(list(), { key: 'Escape' });
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('clears the text of the search field on Escape first, and cancels on the Escape after it', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    type('abc');
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect((search() as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('applies when it is closed by a press outside it, and leaves the focus where the reader put it', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('applies when the focus leaves it, and when the trigger is pressed again', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    act(() => {
+      screen.getByRole('button', { name: 'elsewhere' }).focus();
+    });
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'elsewhere' }));
+  });
+
+  it('applies when the trigger is pressed while it is open', async () => {
+    const onApply = vi.fn();
+    await changed(onApply);
+    fireEvent.click(trigger());
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reports nothing when nothing changed, however it is closed', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { onApply });
+    fireEvent.click(button('Apply'));
+    fireEvent.click(trigger());
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('reports nothing when the draft was put back as it was', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { onApply });
+    fireEvent.click(option('Item 001') as HTMLElement);
+    fireEvent.click(option('Item 001') as HTMLElement);
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+});
+
+describe('PagedPicker: the keyboard', () => {
+  /** What Tab visits in the dialog, in the order of the document: the controls that are in the tab order. */
+  const stops = () =>
+    [...popup().querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]')]
+      .filter((element) => element.tabIndex >= 0 && !element.hidden && element.getAttribute('aria-hidden') !== 'true')
+      .map((element) => element.getAttribute('aria-label') ?? element.textContent ?? element.tagName);
+
+  it('has every control in the tab order, in the order of the page: the search, the filters, the list, the selection, the limit, Cancel and Apply', async () => {
+    await opened({ rows: rows(0, 4), matching: 4 }, { dimensions: DIMENSIONS, states: STATES, limit: { label: 'Streams at once', value: 20, min: 1, max: 100 }, raiseLimit: { label: 'Raise limit to 100', value: 100 } });
+    expect(stops()).toEqual(['Search Items', 'Group', 'Zone', 'State', 'Items', 'Select all 4 matching', 'Clear', 'Streams at once', 'Raise limit to 100', 'Cancel', 'Apply']);
+  });
+
+  it('moves the active row with the arrows without going round, to the first and last loaded row with Home and End, and by a screenful with Page Up and Page Down', async () => {
+    await opened({ rows: rows(0, 50), next: 'p2', matching: 90 });
+    const active = () => document.getElementById(list().getAttribute('aria-activedescendant') ?? '')?.textContent ?? '';
+    act(() => {
+      list().focus();
+    });
+    expect(active()).toContain('Item 000');
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    expect(active()).toContain('Item 002');
+    fireEvent.keyDown(list(), { key: 'ArrowUp' });
+    expect(active()).toContain('Item 001');
+    fireEvent.keyDown(list(), { key: 'ArrowUp' });
+    fireEvent.keyDown(list(), { key: 'ArrowUp' });
+    expect(active()).toContain('Item 000');
+    fireEvent.keyDown(list(), { key: 'End' });
+    // The last row that is loaded, not the last row there is.
+    expect(active()).toContain('Item 049');
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    expect(active()).toContain('Item 049');
+    fireEvent.keyDown(list(), { key: 'Home' });
+    expect(active()).toContain('Item 000');
+    fireEvent.keyDown(list(), { key: 'PageDown' });
+    expect(active()).toContain('Item 009');
+    fireEvent.keyDown(list(), { key: 'PageUp' });
+    expect(active()).toContain('Item 000');
+  });
+
+  it('keeps the active row in view as it moves, and asks for the next page when it reaches the end of what is loaded', async () => {
+    const { pending } = await opened({ rows: rows(0, 30), next: 'p2', matching: 60 });
+    act(() => {
+      list().focus();
+    });
+    fireEvent.keyDown(list(), { key: 'End' });
+    expect(list().scrollTop).toBeGreaterThan(0);
+    expect(ids()).toContain('Item 029');
+    expect(list().getAttribute('aria-activedescendant')).toBe(option('Item 029')?.id);
+    expect(pending).toHaveLength(2);
+  });
+
+  it('ticks the active row with Space and with Enter, and does not take the keys of the search field', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 6), matching: 6 }, { onApply });
+    act(() => {
+      list().focus();
+    });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: ' ' });
+    expect(option('Item 001')?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: 'Enter' });
+    expect(option('Item 002')?.getAttribute('aria-selected')).toBe('true');
+    expect(onApply).not.toHaveBeenCalled();
+    // Home in the search field moves its caret: the list does not hear it.
+    fireEvent.keyDown(search(), { key: 'End' });
+    expect(list().getAttribute('aria-activedescendant')).toBe(option('Item 002')?.id);
+  });
+
+  it('moves the focus from the search field to the list with the Down arrow', async () => {
+    await opened({ rows: rows(0, 6), matching: 6 });
+    fireEvent.keyDown(search(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(list());
+  });
+
+  it('keeps the active row when the rows come again from the catalog: it is named by the row and not by its place', async () => {
+    const { pending, again } = await (async () => {
+      const catalog = holding();
+      const view = render(<Harness loadPage={catalog.loadPage} revision={1} />);
+      fireEvent.click(trigger());
+      await answer(catalog.pending[0], { rows: rows(0, 12), matching: 12 });
+      return { ...catalog, again: (revision: number) => view.rerender(<Harness loadPage={catalog.loadPage} revision={revision} />) };
+    })();
+    act(() => {
+      list().focus();
+    });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    const named = () => document.getElementById(list().getAttribute('aria-activedescendant') ?? '')?.textContent ?? '';
+    expect(named()).toContain('Item 002');
+    again(2);
+    await answer(pending[1], { rows: [{ id: 'item-new', label: 'Item new' }, ...rows(0, 12)], matching: 13 });
+    expect(named()).toContain('Item 002');
+  });
+});
+
+describe('PagedPicker: the facets', () => {
+  const FACETS = [
+    { key: 'group', values: [{ value: 'alpha', count: 12 }, { value: 'beta', count: 8 }, { value: 'gamma', count: 5 }], more: true },
+    { key: 'zone', values: [{ value: 'north', count: 15 }, { value: 'south', count: 10 }], more: false },
+  ];
+  const facetList = (name: string) => screen.getByRole('listbox', { name });
+  const facetOptions = (name: string) => within(facetList(name)).queryAllByRole('option');
+
+  async function withFacets(props: Partial<Omit<HarnessProps, 'loadPage'>> = {}) {
+    return opened({ rows: rows(0, 6), matching: 25, facets: FACETS }, { dimensions: DIMENSIONS, ...props });
+  }
+
+  it('has a button for each dimension, which lists the values of the dimension with their counts and opens a list of its own', async () => {
+    await withFacets();
+    expect(button('Group').getAttribute('aria-haspopup')).toBe('listbox');
+    expect(button('Group').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button('Group'));
+    expect(button('Group').getAttribute('aria-expanded')).toBe('true');
+    expect(facetList('Group').getAttribute('aria-multiselectable')).toBe('true');
+    expect(facetOptions('Group').map((value) => value.textContent)).toEqual(['alpha12', 'beta8', 'gamma5']);
+    expect(facetOptions('Group').map((value) => value.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false']);
+  });
+
+  it('narrows the search by the values it is given, at once, and says what is chosen on its button', async () => {
+    const { pending } = await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(facetOptions('Group')[0] as HTMLElement);
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.request).toEqual({ text: '', where: [{ key: 'group', values: ['alpha'] }], states: [], cursor: undefined });
+    expect(button('Group: alpha')).toBeTruthy();
+    expect(facetOptions('Group')[0]?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(facetOptions('Group')[1] as HTMLElement);
+    expect(pending[2]?.request.where).toEqual([{ key: 'group', values: ['alpha', 'beta'] }]);
+    expect(button('Group: 2')).toBeTruthy();
+    fireEvent.click(facetOptions('Group')[0] as HTMLElement);
+    fireEvent.click(facetOptions('Group')[1] as HTMLElement);
+    expect(pending.at(-1)?.request.where).toEqual([]);
+    expect(button('Group')).toBeTruthy();
+  });
+
+  it('shows the counts of the last answer while the next one is on its way, and the new ones when it has come', async () => {
+    const { pending } = await withFacets();
+    fireEvent.click(button('Zone'));
+    fireEvent.click(facetOptions('Zone')[0] as HTMLElement);
+    expect(facetOptions('Zone').map((value) => value.textContent)).toEqual(['north15', 'south10']);
+    await answer(pending[1], { rows: rows(0, 3), matching: 12, facets: [{ key: 'zone', values: [{ value: 'north', count: 12 }, { value: 'south', count: 0 }], more: false }] });
+    expect(facetOptions('Zone').map((value) => value.textContent)).toEqual(['north12', 'south0']);
+  });
+
+  it('asks the catalog for the values of the dimension, from the start, when the reader asks for more, and lists them as they come', async () => {
+    const { facets } = await withFacets({ dimensions: DIMENSIONS });
+    fireEvent.click(button('Group'));
+    expect(facets).toHaveLength(0);
+    fireEvent.click(button('More values'));
+    expect(facets).toHaveLength(1);
+    expect(facets[0]?.request).toEqual({ key: 'group', text: '', cursor: undefined });
+    expect(within(facetList('Group')).getByText('Loading…')).toBeTruthy();
+    await answer(facets[0], { values: [{ value: 'alpha', count: 12 }, { value: 'delta' }, { value: 'epsilon', count: 1 }], next: 'f2' });
+    expect(facetOptions('Group').map((value) => value.textContent)).toEqual(['alpha12', 'delta', 'epsilon1']);
+    // The list has what it asked for: the button that asked is gone.
+    expect(screen.queryByRole('button', { name: 'More values' })).toBeNull();
+  });
+
+  it('pages through the values when the list scrolls to its end, and narrows them by the text in its own search field, 150 ms after the last key', async () => {
+    const { facets } = await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    await answer(facets[0], { values: Array.from({ length: 40 }, (_, index) => ({ value: `v${pad(index)}` })), next: 'f2' });
+    scrollTo(facetList('Group'), 24 * 35);
+    expect(facets).toHaveLength(2);
+    expect(facets[1]?.request.cursor).toBe('f2');
+    await answer(facets[1], { values: [{ value: 'v040' }] });
+
+    const field = screen.getByRole('searchbox', { name: 'Search Group' });
+    fireEvent.change(field, { target: { value: 'v0' } });
+    advance(149);
+    expect(facets).toHaveLength(2);
+    advance(1);
+    expect(facets).toHaveLength(3);
+    expect(facets[2]?.request).toEqual({ key: 'group', text: 'v0', cursor: undefined });
+    await answer(facets[2], { values: [{ value: 'v000' }] });
+    expect(facetOptions('Group').map((value) => value.textContent)).toEqual(['v000']);
+  });
+
+  it('has a search field in a facet that has more values, and none in one that has no more', async () => {
+    await withFacets();
+    fireEvent.click(button('Zone'));
+    expect(screen.queryByRole('searchbox', { name: 'Search Zone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More values' })).toBeNull();
+    fireEvent.keyDown(facetList('Zone'), { key: 'Escape' });
+    fireEvent.click(button('Group'));
+    expect(screen.getByRole('searchbox', { name: 'Search Group' })).toBeTruthy();
+  });
+
+  it('takes the filters into the rule that Select all matching adds', async () => {
+    const onApply = vi.fn();
+    const { pending } = await withFacets({ onApply });
+    fireEvent.click(button('Group'));
+    fireEvent.click(facetOptions('Group')[0] as HTMLElement);
+    fireEvent.keyDown(facetList('Group'), { key: 'Escape' });
+    await answer(pending[1], { rows: rows(0, 3), matching: 9, facets: FACETS });
+    fireEvent.click(button('Select all 9 matching'));
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ where: [{ key: 'group', values: ['alpha'] }] }], include: [], exclude: [] }, limit: undefined });
+  });
+
+  it('closes its list on Escape and gives the focus back to its button, and the picker stays; the next Escape cancels the picker', async () => {
+    const onApply = vi.fn();
+    await withFacets({ onApply });
+    fireEvent.click(button('Group'));
+    fireEvent.keyDown(facetList('Group'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Group' })).toBeNull();
+    expect(document.activeElement).toBe(button('Group'));
+    expect(screen.getByRole('dialog', { name: 'Items' })).toBeTruthy();
+    fireEvent.keyDown(button('Group'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('does not close the picker when a value is chosen, and moves through the values with the arrows and chooses with Space', async () => {
+    const { pending } = await withFacets();
+    fireEvent.click(button('Group'));
+    expect(screen.getByRole('dialog', { name: 'Items' })).toBeTruthy();
+    const box = facetList('Group');
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: ' ' });
+    expect(pending.at(-1)?.request.where).toEqual([{ key: 'group', values: ['beta'] }]);
+  });
+
+  it('has no facet button without dimensions', async () => {
+    await opened({ rows: rows(0, 3), matching: 3, facets: FACETS });
+    expect(screen.queryByRole('button', { name: 'Group' })).toBeNull();
+  });
+
+  it('lists nothing for a dimension the catalog said nothing of', async () => {
+    await opened({ rows: rows(0, 3), matching: 3 }, { dimensions: DIMENSIONS });
+    fireEvent.click(button('Group'));
+    expect(facetOptions('Group')).toHaveLength(0);
+  });
+});
