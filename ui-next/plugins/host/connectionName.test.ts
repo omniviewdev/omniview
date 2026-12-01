@@ -833,6 +833,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
     const found = declared.find((each) => each.dimension === name);
     return found === undefined ? undefined : { text: found.dimension === 'zone' ? 'north' : 'gold', picker: found.dimension === 'zone' ? picker : { ...picker, title: 'Tiers' } };
   };
+
   const zoneFace = (patch: Record<string, unknown> = {}): ShellScopeFace => ({ label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes', ...patch });
 
   it('makes the face of a declared dimension a control: its text is the one the window made, its dimension and its cue are kept, and its picker is the one made for it', () => {

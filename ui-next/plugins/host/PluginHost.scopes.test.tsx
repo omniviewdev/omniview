@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TabsState } from '../../shell';
+import type { TabsState } from '../../shell/core/tabs';
 import { openSession, SESSION_VERSION, type AttachOptions, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '../contract/v1';
@@ -359,6 +359,7 @@ describe('the scope a person chose, told to the sidebar', () => {
   });
 });
 
+// A page that is not on screen is hidden by React (`Activity`, `shell/tabs/PageHost.tsx`): its effects are released, so it holds no subscription and its renders wait. It is told what was chosen when it is shown, and not before: what it says then is what was chosen, whichever tab chose it.
 describe('the scope a person chose, when the window has several tabs', () => {
   const places: readonly Place[] = [
     { plugin: 'acme', page: 'widgets', connection: 'north' },
@@ -380,31 +381,59 @@ describe('the scope a person chose, when the window has several tabs', () => {
     return { ...world, told, ...view };
   }
 
-  it('draws again the pages and the sidebar of that plugin in that connection, in every tab, and nothing else', async () => {
+  /** What the pages that are on screen say, as a person reads them: the pages kept hidden are in the document and are not seen. */
+  const pageSays = (text: string) => screen.queryAllByText(text).filter((node) => node.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none');
+
+  it('draws again the page on screen and the sidebar of that plugin in that connection, and nothing else, for a choice made in it', async () => {
     const { selection, told } = await drawnAll();
 
     act(() => {
       selection.set('acme', 'north', zones, ['inner']);
     });
 
-    // The page on screen and the page of the same connection that is kept in the background, and the sidebar they share; not the other connection's page, nor the other plugin's.
-    expect(whoWasTold(told)).toEqual(['page acme gadgets north', 'page acme widgets north', 'sidebar acme widgets north']);
+    expect(whoWasTold(told)).toEqual(['page acme widgets north', 'sidebar acme widgets north']);
     expect(told.every(({ context }) => context.scope?.[0]?.match === 'oneOf')).toBe(true);
+    expect(pageSays('zones inner')).toHaveLength(1);
   });
 
-  it('draws again nothing that is on screen for a choice made in a connection that is not: only the pages of that connection', async () => {
-    const { selection, told } = await drawnAll();
+  it('tells the page of the same connection that is kept in the background when it is shown, and not the pages of another connection or another plugin: they say every value', async () => {
+    const { selection, told, user } = await drawnAll();
+    act(() => {
+      selection.set('acme', 'north', zones, ['inner']);
+    });
+    told.length = 0;
+
+    await user.click(tab(1));
+    expect(lastPage(told)?.route).toMatchObject({ page: 'gadgets', connection: 'north' });
+    expect(lastPage(told)?.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+    expect(pageSays('zones inner')).toHaveLength(1);
+
+    await user.click(tab(2));
+    expect(pageSays('every zone')).toHaveLength(1);
+    expect(pageSays('zones inner')).toHaveLength(0);
+
+    await user.click(tab(3));
+    expect(pageSays('every zone')).toHaveLength(1);
+    expect(pageSays('zones inner')).toHaveLength(0);
+  });
+
+  it('draws again nothing that is on screen for a choice made in a connection that is not, and the page of that connection says it when it is shown', async () => {
+    const { selection, told, user } = await drawnAll();
 
     act(() => {
       selection.set('acme', 'south', zones, ['outer']);
     });
-    expect(whoWasTold(told)).toEqual(['page acme widgets south']);
-
-    told.length = 0;
+    expect(told).toEqual([]);
     act(() => {
       selection.set('beta', 'north', zones, ['middle']);
     });
-    expect(whoWasTold(told)).toEqual(['page beta widgets north']);
+    expect(told).toEqual([]);
+    expect(pageSays('every zone')).toHaveLength(1);
+
+    await user.click(tab(2));
+    expect(pageSays('zones outer')).toHaveLength(1);
+    await user.click(tab(3));
+    expect(pageSays('zones middle')).toHaveLength(1);
   });
 });
 
@@ -530,7 +559,8 @@ describe('the choice, through the storage the window was given', () => {
     const first = await stores();
     const { user, unmount } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes: first.scopes });
     await user.click(control('All zones'));
-    await user.keyboard('outer{Enter}');
+    first.reads[0]?.answer.resolve(['outer', 'inner']);
+    await user.click(await screen.findByRole('option', { name: /^outer/ }));
     expect(control('outer')).toBeInTheDocument();
 
     unmount();
@@ -562,7 +592,7 @@ describe('the choice, through the storage the window was given', () => {
 
 describe('the identity of a tab', () => {
   it('does not change with the choice: the choice opens no tab, changes no tab\'s key or place, makes no entry for Back, and the page is not drawn again from scratch', async () => {
-    const { scopes, selection } = await stores();
+    const { scopes, selection, reads } = await stores();
     const told: Told[] = [];
     const places: readonly Place[] = [
       { plugin: 'acme', page: 'widgets', connection: 'north' },
@@ -576,7 +606,9 @@ describe('the identity of a tab', () => {
     expect(before.keys).toHaveLength(2);
 
     await user.click(control('All zones'));
-    await user.keyboard('outer{Enter}');
+    reads[0]?.answer.resolve(['outer', 'inner']);
+    await user.click(await screen.findByRole('option', { name: /^outer/ }));
+    expect(control('outer')).toBeInTheDocument();
     act(() => {
       selection.set('acme', 'north', zones, ['inner']);
       selection.set('acme', 'south', zones, ['middle']);
@@ -587,7 +619,7 @@ describe('the identity of a tab', () => {
     expect(held.state().active).toBe(before.active);
     expect(names()).toEqual(before.names);
     expect(tabs()).toHaveLength(2);
-    expect(within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
     expect(pagesTold(told).at(-1)?.instance).toBe(before.instance);
   });
 });
