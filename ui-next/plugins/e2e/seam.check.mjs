@@ -1055,6 +1055,11 @@ const RUNTIME_ALLOW = [
     test: (failure) => failure.status === 422 && failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.ScopeValues"`) && failure.asked.includes(`["${CONNECTIONS_ID}",{"connection":"${NORTH_KEY}"},"zone"]`) && failure.answered.includes('omniview:not-implemented') && failure.answered.includes('UNSUPPORTED'),
   },
   {
+    phases: [SCOPE_GROUP],
+    reason: "scenario aa draws the Zones face of the scope fixture, whose plugin implements no watch of the values: the window asks the host to be told of a change of the zones (`WatchScopeValues`, once for each load of the page: the scenario counts them) and the host refuses it as unsupported (`omniview:not-implemented`, 501 in the body, 422 on the wire: measured, `Scope value watching is not supported.`), which leaves nothing listening, and the values are read when the picker opens, as without a watch. Only that method, only for the fixture's plugin and its north connection and the dimension `zone`: any other refused call, and any other answer to this one, stays a failure",
+    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.WatchScopeValues"`) && failure.asked.includes(`["${CONNECTIONS_ID}",{"connection":"${NORTH_KEY}"},"zone"]`) && failure.answered.includes('omniview:not-implemented') && failure.answered.includes('UNSUPPORTED'),
+  },
+  {
     phases: [RENAME_GROUP],
     reason: "scenario y presses the connections fixture's Rename with two names the host does not accept (one with a bidirectional control, one of 121 characters): the host answers RenameConnection with a 422 whose body is its validation (`omniview:validation`, `INVALID_REQUEST`, \"Name not accepted\") and the page says the host's own sentence, which is what the scenario asserts. Only that method, only the answer of the host's validation, and only the two calls the scenario recorded as refused on purpose (REFUSED_ON_PURPOSE, by the id the runtime gave each call): a rename the host refuses for another reason (UNAVAILABLE: the plugin is restarting, the names cannot be saved), another method, or a rename the scenario did not mean to be refused stays a failure",
     test: (failure) =>
@@ -17050,6 +17055,13 @@ async function checkScope(browser, engine, binary, work) {
       const request = response.request();
       if (request.url().endsWith('/wails/runtime') && (request.postData() ?? '').includes(`"methodName":"${RESOURCE_SERVICE}.ScopeValues"`)) answered.push({ status: response.status(), text: await response.text().catch(() => '') });
     });
+    /** The calls of the page's `WatchScopeValues`, in the order they were made: the window asks the host to be told of a change of the zones once for each load of the page, and not again when the tab goes from a page of the connection to another. */
+    const watched = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/wails/runtime') && (request.postData() ?? '').includes(`"methodName":"${RESOURCE_SERVICE}.WatchScopeValues"`)) watched.push(request.url());
+    });
+    /** The page has drawn what its last change asked: an effect that a draw made has run before the next frame is. */
+    const drawn = async () => page.evaluate(async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await open(page, host.base, `#${CONNECTIONS_ID}/items?connection=${NORTH_KEY}`);
     await tabNamed(page, 'Items, north').waitFor({ timeout: 30_000 });
 
@@ -17111,6 +17123,8 @@ async function checkScope(browser, engine, binary, work) {
     await tabNamed(page, 'Items, north').click();
     await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
     await says(`${engine}: the list of the first tab has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);
+    await drawn();
+    assert.equal(watched.length, 1, `${engine}: the window asked the host to watch the zones once, and not again when the tab went to another page of the connection and back (it asked ${String(watched.length)} times)`);
 
     // 6. A reload, once the host holds the choice and the two tabs: both say it again.
     await waitUntil('the host to hold the choice in the slot scopes of the window and the two tabs in its session', async () => {
@@ -17124,6 +17138,8 @@ async function checkScope(browser, engine, binary, work) {
     await says(`${engine}: after a reload the list has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);
     await tabNamed(page, 'Overview, north').click();
     await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
+    await drawn();
+    assert.equal(watched.length, 2, `${engine}: after a reload the window asked the host to watch the zones once more, and not again when the tab went to another page of the connection (it asked ${String(watched.length)} times in all)`);
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     console.log(`${engine}: a zone typed in the picker of the face was chosen with the picker kept open (a wider, a longest and a shorter face text too); the lane drew the whole text of each face and of the cue at 1440x900 and 1280x800, the popup closed when the window was resized and sat under its face when opened again; the face and the list of north said the choice, no tab opened or changed, a second tab of north said it when shown, and a reload restored it`);
   } finally {
