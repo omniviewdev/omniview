@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -107,6 +107,19 @@ export function DataTable<TRow>({
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
+  // WebKit counts a control inside the region as in view while a pinned column covers it, so a control the keyboard focuses is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
+  // A press is left alone: a table that moves under the pointer loses the click. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const { currentTarget: region, target } = event;
+    if (coverStart + coverEnd === 0 || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null || !target.matches(':focus-visible')) {
+      return;
+    }
+
+    const box = target.getBoundingClientRect();
+    const left = region.getBoundingClientRect().left;
+    const end = left + region.clientWidth - coverEnd;
+    region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
+  };
 
   const onBodyClick = (event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
@@ -153,6 +166,7 @@ export function DataTable<TRow>({
           setScrolled(next);
         }
       }}
+      onFocus={onFocus}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
       <table
