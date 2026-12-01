@@ -2,14 +2,14 @@
 // buffer holds no index of its own; a filtered one holds the ordinals that pass, kept in step with the buffer as lines come and the head goes.
 import { describe, expect, it } from 'vitest';
 import { LineBuffer } from './lineBuffer';
-import { LineView, LEVEL_RANK } from './lineView';
-import type { GapEntry, LineEntry, LogLevel } from './types';
+import { LineView, LEVEL_RANK, type SourceMask } from './lineView';
+import type { GapEntry, LineEntry, LogEntry, LogLevel, MarkerEntry } from './types';
 
 const line = (n: number, level?: LogLevel): LineEntry => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text: `line ${n}`, level, runs: undefined });
 const gap = (n: number): GapEntry => ({ kind: 'gap', n, dropped: 5 });
 
 /** Pushes entries through the buffer and the view the way the model does: the buffer first, then the view learns of the entry and of the eviction. */
-function feed(buffer: LineBuffer, view: LineView, entries: ReadonlyArray<(n: number) => LineEntry | GapEntry>) {
+function feed(buffer: LineBuffer, view: LineView, entries: ReadonlyArray<(n: number) => LogEntry>) {
   for (const make of entries) {
     const evicted = buffer.push(make(buffer.next));
     view.pushed(buffer.at(buffer.length - 1), evicted);
@@ -310,5 +310,95 @@ describe('reset (the toolbar\'s Clear)', () => {
     view.reset();
     feed(buffer, view, [(n) => line(n)]);
     expect([view.length, view.indexSize, view.ordinalAt(0), view.lowerBound(3)]).toEqual([1, 0, 3, 0]);
+  });
+});
+
+// A view without some sources (LOGS-MS 4.3): the entries of a source the reader hides are not in the list, the rest are, and the index that says so is built in one pass and kept in step as lines come and the head goes.
+describe('a view without some sources', () => {
+  const sourced = (n: number, index: number | undefined, level?: LogLevel): LineEntry => ({ ...line(n, level), sourceIndex: index });
+  const marker = (n: number, index: number | undefined): MarkerEntry => ({ kind: 'marker', n, text: 'joined', sourceIndex: index });
+  const maskOf = (...hidden: number[]): SourceMask => ({ count: hidden.length, has: (index) => hidden.includes(index) });
+
+  /** Sources 0, 1 and 2 write in turn; a line that names none is every fourth. */
+  const turns: ReadonlyArray<(n: number) => LineEntry> = Array.from({ length: 8 }, (_, index) => (n: number) => sourced(n, index % 4 === 3 ? undefined : index % 4));
+
+  it('shows the entries of the sources that are not hidden and every line that names none, in one pass over the buffer', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, turns);
+    expect(ordinals(view)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    view.setHidden(maskOf(1));
+    // Source 1 wrote 2 and 6; the lines that name none (4 and 8) are nobody's to hide.
+    expect(ordinals(view)).toEqual([1, 3, 4, 5, 7, 8]);
+    expect(view.length).toBe(6);
+    expect(view.lineCount).toBe(6);
+    view.setHidden(maskOf(0, 1, 2));
+    expect(ordinals(view)).toEqual([4, 8]);
+    view.setHidden(undefined);
+    expect(ordinals(view)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(view.indexSize).toBe(0);
+  });
+
+  it('is the whole buffer again, with no index of its own, when the mask hides nothing', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, turns);
+    view.setHidden(maskOf(0));
+    expect(view.indexSize).toBeGreaterThan(0);
+    view.setHidden(maskOf());
+    expect(view.indexSize).toBe(0);
+    expect(view.length).toBe(8);
+  });
+
+  it('learns of the lines that come after the mask was set, and hides those of a hidden source', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    view.setHidden(maskOf(2));
+    feed(buffer, view, turns);
+    expect(ordinals(view)).toEqual([1, 2, 4, 5, 6, 8]);
+  });
+
+  it('drops the ordinals of evicted entries from its head, and counts the lines it shows through the evictions', () => {
+    const buffer = new LineBuffer(4);
+    const view = new LineView(buffer);
+    view.setHidden(maskOf(1));
+    feed(buffer, view, turns);
+    // The buffer holds 5..8: sources 1, 2, none (7 is source 2, 8 none), and 6 is source 1, hidden.
+    expect(ordinals(view)).toEqual([5, 7, 8]);
+    expect(view.lineCount).toBe(3);
+    expect(view.at(0).n).toBe(5);
+  });
+
+  it('shows an entry only when it passes the level and the sources together, and the marker of drops always', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, [(n) => sourced(n, 0, 'error'), (n) => sourced(n, 1, 'error'), (n) => sourced(n, 0, 'debug'), (n) => gap(n), (n) => sourced(n, 1, 'debug')]);
+    view.setMinRank(3);
+    view.setHidden(maskOf(1));
+    expect(ordinals(view)).toEqual([1, 4]);
+    view.setMinRank(0);
+    expect(ordinals(view)).toEqual([1, 3, 4]);
+    view.setHidden(undefined);
+    expect(ordinals(view)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('hides the marker of a source with the source, and keeps the others', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, [(n) => sourced(n, 0), (n) => marker(n, 1), (n) => sourced(n, 1), (n) => marker(n, undefined)]);
+    view.setHidden(maskOf(1));
+    expect(ordinals(view)).toEqual([1, 4]);
+  });
+
+  it('says whether it shows an entry, as the index it keeps does', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    view.setHidden(maskOf(1));
+    view.setMinRank(2);
+    expect(view.shows(sourced(1, 0, 'error'))).toBe(true);
+    expect(view.shows(sourced(1, 1, 'error'))).toBe(false);
+    expect(view.shows(sourced(1, 0, 'info'))).toBe(false);
+    expect(view.shows(gap(1))).toBe(true);
+    expect(view.shows(sourced(1, undefined, 'error'))).toBe(true);
   });
 });
