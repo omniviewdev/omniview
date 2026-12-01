@@ -804,3 +804,75 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	assert.Zero(t, watches)
 	assert.Zero(t, interests)
 }
+
+// deafScopeWatchProvider is a plugin whose watch never looks at the context it was given: it returns only when the test lets it.
+type deafScopeWatchProvider struct {
+	*mockProvider
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *deafScopeWatchProvider) WatchScopeValues(_ context.Context, _ resource.AccessRoute, _ string, _ func()) error {
+	p.entered <- struct{}{}
+	<-p.release
+	return nil
+}
+
+// A plugin that ignores the context it was given cannot hold the host's watch: the host's own cancel (its last interest let go) ends the pass and the loop with the plugin's call still running, and is no outage.
+func TestScopeValuesWatch_ALetGoDoesNotWaitForAPluginThatIgnoresItsContext(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	deaf := &deafScopeWatchProvider{mockProvider: &mockProvider{CatalogFunc: scopeValuesCatalog("zone")}, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	registerMockPlugin(f.ctrl, "p1", deaf)
+	t.Cleanup(func() { close(deaf.release) })
+	window := newWindow()
+	id := f.watch(t, window)
+	watch := f.watchOf(zoneKey())
+	waitFor(t, deaf.entered, "the plugin's watch")
+
+	f.unwatch(t, window, id)
+
+	waitFor(t, watch.done, "the end of the host's watch, with the plugin's call still running")
+	assert.Empty(t, f.clock.asked, "the host's own end is no outage")
+	assert.Zero(t, f.changes())
+}
+
+// The wait before a watch that keeps ending is opened again grows to the longest and stays there: one, five, fifteen and fifteen seconds for four ends in a row, and the outage is told once.
+func TestScopeValuesWatch_EndsInARowAreWaitedOutLongerUpToTheLongestWait(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	f.watch(t, newWindow())
+
+	for end, wait := range []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, 15 * time.Second} {
+		f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		assert.Equal(t, wait, f.waitAsked(t), "the wait after end %d", end+1)
+		f.fire(t)
+	}
+	assert.Equal(t, 1, f.changes(), "one outage is one event")
+}
+
+// givesUpOnInterest is a context that reports itself cancelled from the moment the registry holds an interest: its caller gave up right after the host took the interest, however the two are timed.
+type givesUpOnInterest struct {
+	context.Context
+	watches *scopeValuesWatches
+}
+
+func (c *givesUpOnInterest) Err() error {
+	c.watches.mu.Lock()
+	defer c.watches.mu.Unlock()
+	if len(c.watches.interests) > 0 {
+		return context.Canceled
+	}
+	return c.Context.Err()
+}
+
+// A caller that gives up right after the host took its interest is answered an error, and the id of the interest never reaches anybody who could let it go with: the interest must not outlive the call.
+func TestScopeValuesWatch_ACallerThatGivesUpAfterTheInterestWasTakenLeavesNoInterest(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	caller := &givesUpOnInterest{Context: windowContext(newWindow()), watches: f.ctrl.scopeWatches}
+
+	_, err := f.ctrl.WatchScopeValues(caller, "p1", zoneRoute(), "zone")
+
+	require.Error(t, err)
+	watches, interests := f.registered()
+	assert.Zero(t, watches, "no watch is left for an interest nobody can let go of")
+	assert.Zero(t, interests)
+}
