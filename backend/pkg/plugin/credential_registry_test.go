@@ -93,7 +93,8 @@ type bookedSubscription struct {
 }
 
 // leaseBook is the lease source of these tests: credentials that hold a lease each, in memory, with a count of what is asked
-// of it and the bytes of the material of every lease it makes, for a test to look at.
+// of it and the bytes of the material of every lease it makes, for a test to look at. It owns each lease it makes: it wipes
+// it when the lease is given back (Release), or itself when the call that made it fails.
 type leaseBook struct {
 	mu          sync.Mutex
 	credentials map[credentialhost.CredentialID]*bookedLease
@@ -102,6 +103,11 @@ type leaseBook struct {
 	leases      int
 	rejects     int
 	open        int
+	// released is how many times the lease whose material starts at that byte was given back, releases how many leases were
+	// given back in all, and intact how many of those still had their material when they were given back.
+	released map[*byte]int
+	releases int
+	intact   int
 	// requesters is who the source was asked for, by whom, and how often.
 	requesters map[credentialhost.Requester]int
 	// leaseGate, when set, parks the first Lease after it has made its lease.
@@ -112,6 +118,7 @@ func newLeaseBook() *leaseBook {
 	return &leaseBook{
 		credentials: make(map[credentialhost.CredentialID]*bookedLease),
 		faults:      make(map[credentialhost.CredentialID]error),
+		released:    make(map[*byte]int),
 		requesters:  make(map[credentialhost.Requester]int),
 	}
 }
@@ -171,12 +178,46 @@ func (b *leaseBook) Lease(_ context.Context, who credentialhost.Requester, id cr
 	}
 	switch {
 	case fault != nil:
-		return lease, fault
+		lease.Wipe()
+		return credential.Lease{}, fault
 	case c == nil:
 		return credential.Lease{}, credentialhost.ErrNotConfigured
 	default:
 		return lease, nil
 	}
+}
+
+// Release is given a lease back: it counts it, by the bytes of its material, notes whether anybody wiped it before, and wipes
+// it.
+func (b *leaseBook) Release(lease credential.Lease) {
+	b.mu.Lock()
+	b.releases++
+	if token := lease.Material["token"]; len(token) > 0 {
+		b.released[&token[0]]++
+		if !allZero(token) {
+			b.intact++
+		}
+	}
+	b.mu.Unlock()
+	lease.Wipe()
+}
+
+// givenBackIntact is how many of the leases that were given back had their material still: the source is the one that wipes.
+func (b *leaseBook) givenBackIntact() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.intact
+}
+
+// givenBack is how many leases were given back, and the most that any one lease was given back: one lease is given back once.
+func (b *leaseBook) givenBack() (int, int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	most := 0
+	for _, count := range b.released {
+		most = max(most, count)
+	}
+	return b.releases, most
 }
 
 func (b *leaseBook) Current(_ context.Context, _ credentialhost.Requester, id credentialhost.CredentialID) (credentialhost.LeaseIdentity, bool) {
@@ -270,13 +311,19 @@ func allZero(b []byte) bool {
 
 var _ credentialhost.LeaseSource = (*leaseBook)(nil)
 
-// countingService is the callback service of a bind with a count of the calls that reached it, to say which ones did.
+// countingService is the callback service of a bind with a count of the calls that reached it, to say which ones did. It
+// forwards the release of a lease, as a service that wraps the registry must or the SDK never calls it.
 type countingService struct {
 	credential.HostService
-	gets, invalidations, watches, prompts atomic.Int32
+	gets, invalidations, watches, prompts, releases atomic.Int32
 	// readerGate, when set, holds the reader of every watch it is given until the test lets it read, which is what a
 	// plugin that does not read does to the adapter's own queue.
 	readerGate chan struct{}
+	// afterRelease, when set, runs in ReleaseLease once the lease was given back: the SDK has read the host's value and
+	// copied what it sends, and has not published the reply yet, which is where a test holds a reply that the registry
+	// returned. It is guarded by mu.
+	mu           sync.Mutex
+	afterRelease func()
 }
 
 func (s *countingService) calls() int32 {
@@ -307,6 +354,27 @@ func (s *countingService) Prompt(ctx context.Context, operation string, prompt c
 	return s.HostService.Prompt(ctx, operation, prompt)
 }
 
+func (s *countingService) ReleaseLease(lease credential.Lease) {
+	s.releases.Add(1)
+	if releaser, releases := s.HostService.(credential.LeaseReleaser); releases {
+		releaser.ReleaseLease(lease)
+	}
+	s.mu.Lock()
+	after := s.afterRelease
+	s.mu.Unlock()
+	if after != nil {
+		after()
+	}
+}
+
+// holdReleases makes the releases of the leases that follow run hold once the lease was given back, which a test does to
+// hold the reply of a Get that the registry returned.
+func (s *countingService) holdReleases(hold func()) {
+	s.mu.Lock()
+	s.afterRelease = hold
+	s.mu.Unlock()
+}
+
 // heldStream is a stream whose reader waits for the gate before it reads.
 type heldStream struct {
 	credential.ReplacementStream
@@ -326,6 +394,8 @@ type registryHarness struct {
 	client  *credential.PluginClient
 	gen     *credentialhost.Generation
 	service *countingService
+	// stop is the stop of the bind, which the harness runs with the test.
+	stop    func()
 	results string
 	token   string
 	read    int
@@ -363,7 +433,8 @@ func startRegistryHarness(t *testing.T, source credentialhost.LeaseSource) *regi
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	return &registryHarness{
-		t: t, pm: pm, client: client, gen: gen, service: service, results: results, token: credentialPluginID + ".token/v1",
+		t: t, pm: pm, client: client, gen: gen, service: service, stop: stop, results: results,
+		token: credentialPluginID + ".token/v1",
 	}
 }
 
@@ -611,8 +682,8 @@ func TestARegistryClosedUnderAnOpenWatchEndsItOverTheSDKsAdapter(t *testing.T) {
 
 // A plugin that loses its callback connection retires its side of the bind, and the SDK on the host's side retires its own.
 // Nothing the plugin asks after that reaches the registry: the SDK refuses it before the registry is asked, and nothing is
-// returned. (The host has no signal for the loss, so that the plugin's process and its entry in the holder stay until the
-// next retirement or the next use, and the bind fails closed.)
+// returned. (What the host does about the loss, which this harness has no manager to do, is watchCredential's: see
+// credential_lifetime_child_test.go.)
 func TestABindThePluginHasLostCannotYieldMaterialThroughTheHostOverTheSDKsAdapter(t *testing.T) {
 	book := newLeaseBook()
 	book.set("cred-1", 1, "handle-1", "material-1")
@@ -702,7 +773,8 @@ func TestRetiringABindFencesItsRegistryBeforeTheStopOfItsServiceBegins(t *testin
 
 	// Retirement has returned, whatever the stop of the SDK is doing: every reference is dead, the open watch has ended and
 	// its subscription with it, and a call that arrives now obtains nothing from the registry. A Get that had passed its
-	// re-check before the retirement is outside what this checks: retireCredential says why.
+	// re-check before the retirement is outside what this checks: the SDK refuses its reply, which
+	// TestAReplyTheRegistryHasReturnedIsRefusedByTheSDKOnceTheHostHasRetiredTheBind checks.
 	for _, ref := range refs {
 		_, getErr := gen.Get(context.Background(), ref)
 		require.Equal(t, codes.PermissionDenied, status.Code(getErr))
