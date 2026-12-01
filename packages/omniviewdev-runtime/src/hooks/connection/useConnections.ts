@@ -34,6 +34,8 @@ function follow(client: QueryClient, plugin: string): void {
   const key = connectionListQueryKey(plugin);
   const hash = hashKey(key);
   const stopEvents = Events.On(`${plugin}/connection/sync`, (event: Events.WailsEvent) => {
+    // A read that began before the host told this list would answer after it with the older one.
+    void client.cancelQueries({ queryKey: key, exact: true });
     client.setQueryData(key, event.data as Connection[]);
   });
   const stopCache = client.getQueryCache().subscribe((event) => {
