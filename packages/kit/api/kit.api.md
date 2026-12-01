@@ -752,6 +752,12 @@ export type LogFeedCause = {
 };
 
 // @public
+export type LogFeedDimension = {
+    readonly key: string;
+    readonly label: string;
+};
+
+// @public
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 // @public
@@ -774,6 +780,7 @@ export type LogFeedSnapshot = {
     readonly paused: boolean;
     readonly cause: LogFeedCause | undefined;
     readonly sources?: readonly LogFeedSource[] | undefined;
+    readonly dimensions?: readonly LogFeedDimension[] | undefined;
 };
 
 // @public
