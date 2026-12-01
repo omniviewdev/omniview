@@ -994,14 +994,38 @@ func TestScopeValuesWatch_ASignalOfARetiredGenerationIsNotDelivered(t *testing.T
 	assert.Equal(t, 1, f.changes())
 }
 
+// How long a window of the stress test asks and lets go: the rounds after which it says it is warm, and the rounds it makes after the retirement has begun.
+const (
+	stressWarmupRounds = 5
+	stressRoundsAfter  = 10
+)
+
+// askAndLetGo is the rounds of one window of the stress test: it asks for the watch and lets go of it, calls warm once it has made the warmup rounds, and goes on until `retired` is set and then makes the rounds after it. It answers the error the
+// window was refused with, or nil when it never was.
+func (f *scopeWatchFixture) askAndLetGo(t *testing.T, window *invocation.Scope, warm func(), retired *atomic.Bool) error {
+	t.Helper()
+	after := 0
+	for round := 0; ; round++ {
+		if round == stressWarmupRounds {
+			warm()
+		}
+		if retired.Load() {
+			if after++; after > stressRoundsAfter {
+				return nil
+			}
+		}
+		id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
+		if err != nil {
+			return err
+		}
+		assert.NoError(t, f.ctrl.CloseScopeValuesWatch(windowContext(window), "p1", id))
+	}
+}
+
 // Windows ask and let go from many goroutines at once, and one of them retires among them: from then on it is refused (NOT_FOUND) and no other window ever is, and nothing is left over. The retirement begins when every window has made some rounds and
 // is not waited for: the others are asking and letting go while it runs, and each of them makes more rounds after it. The race detector has nothing to say.
 func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
-	const (
-		windowCount  = 4
-		warmupRounds = 5
-		roundsAfter  = 10
-	)
+	const windowCount = 4
 	f := newScopeWatchFixture(t)
 	windows := make([]*invocation.Scope, windowCount)
 	for i := range windows {
@@ -1018,23 +1042,7 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 			defer group.Done()
 			warm := sync.OnceFunc(warmed.Done)
 			defer warm()
-			after := 0
-			for round := 0; ; round++ {
-				if round == warmupRounds {
-					warm()
-				}
-				if retired.Load() {
-					if after++; after > roundsAfter {
-						return
-					}
-				}
-				id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
-				if err != nil {
-					refused[i] = err
-					return
-				}
-				assert.NoError(t, f.ctrl.CloseScopeValuesWatch(windowContext(window), "p1", id))
-			}
+			refused[i] = f.askAndLetGo(t, window, warm, &retired)
 		}()
 	}
 	group.Add(1)
