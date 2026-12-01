@@ -56,6 +56,11 @@ export enum Capability {
     CapabilityTools = "tools",
 
     /**
+     * CapabilityCredential enables credential type, issuer, or consumer slot declarations.
+     */
+    CapabilityCredential = "credential",
+
+    /**
      * CapabilityUI enables frontend components without requiring a backend process.
      */
     CapabilityUI = "ui",
