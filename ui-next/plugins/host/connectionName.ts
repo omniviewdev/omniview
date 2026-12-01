@@ -262,8 +262,8 @@ export function said(labels: readonly string[], key: string | undefined, name: s
  * The labels of a path with the connection said by its name. The host puts the connection right after the plugin (`describe`, `describeDetail`): the second crumb, when it is the key, or the name the page itself says the connection by (`own`: its lane's, in the frame the path was published
  * in) and is not the page itself, becomes the name, or is left out when none is known. No other crumb is read, because a list or a page may be called like the key or like that name. With no key, the labels as they are.
  */
-export function pathSaid(labels: readonly string[], key: string | undefined, name: string | undefined): string[] {
-  if (key === undefined || labels.length < 3 || labels[1] !== key) {
+export function pathSaid(labels: readonly string[], key: string | undefined, name: string | undefined, own?: string): string[] {
+  if (key === undefined || labels.length < 3 || (labels[1] !== key && labels[1] !== own)) {
     return [...labels];
   }
 
