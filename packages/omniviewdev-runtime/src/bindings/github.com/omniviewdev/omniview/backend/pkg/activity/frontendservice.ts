@@ -3,7 +3,9 @@
 
 /**
  * FrontendService admits only native host-window calls. A subscription ID is also
- * an unguessable producer-session capability, bound to its issuing native window.
+ * an unguessable producer-session capability, bound to its issuing caller: the native window,
+ * or in server mode the browser document (invocation.CallerOf), which keeps its identity when its
+ * events socket drops and returns and Wails makes it another window.
  * This keeps document reloads and different webviews from renewing each other's
  * report-only work. The capability never grants plugin producer authority.
  * @module

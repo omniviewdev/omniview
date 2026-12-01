@@ -7,6 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // A document's runtime call must not be attributed before its events socket is
@@ -115,5 +118,47 @@ func TestEventsSocketDropsACallWhoseCallerWentAwayWhileHeld(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), request)
 	if served.Load() {
 		t.Fatal("a call whose caller had gone away was served")
+	}
+}
+
+type callerWindow struct {
+	application.Window
+	id uint
+}
+
+func (w callerWindow) ID() uint { return w.id }
+
+// Which window Wails resolves a document's call to does not name the document: a call served after the hold gave up (the socket was slow
+// to register, as it is under load), or while the socket was down, or by the window of another connection of the same socket, is still a
+// call of the one document. A call that is not a document's stays a call of its window.
+func TestEventsSocketNamesADocumentByItsClientIDWhateverWindowWailsResolvesItTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		socketUp bool
+		mutate   func(*http.Request)
+		document bool
+	}{
+		"socket registered":    {socketUp: true, mutate: func(r *http.Request) { r.Header.Set("Origin", "http://example.test") }, document: true},
+		"hold gave up":         {socketUp: false, mutate: func(r *http.Request) { r.Header.Set("Origin", "http://example.test") }, document: true},
+		"no Origin (a script)": {socketUp: true, mutate: func(*http.Request) {}, document: false},
+		"names its window": {socketUp: true, mutate: func(r *http.Request) {
+			r.Header.Set("Origin", "http://example.test")
+			r.Header.Set("x-wails-window-id", "3")
+		}, document: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var served context.Context
+			handler := eventsSocketMiddleware(func(string) bool { return tc.socketUp }, 20*time.Millisecond)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				served = r.Context()
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			request := httptest.NewRequest(http.MethodPost, "/wails/runtime", nil)
+			request.Header.Set("x-wails-client-id", "document")
+			tc.mutate(request)
+			handler.ServeHTTP(httptest.NewRecorder(), request)
+			first, second := callerWindow{id: 1}, callerWindow{id: 2}
+			if same := invocation.CallerOf(served, first) == invocation.CallerOf(served, second); same != tc.document {
+				t.Fatalf("two windows were the same caller: %v, want %v", same, tc.document)
+			}
+		})
 	}
 }
