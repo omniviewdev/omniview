@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -33,6 +35,12 @@ import (
 // advertises when it runs cannot widen what the installed plugin was declared to do, and the host does nothing of this
 // for a plugin that does not declare the capability: it is not launched with a transport for it, dispensed a client of
 // it, or asked anything about it. It is launched and spoken to as it was before the host could bind one.
+//
+// A bind lasts as long as its process, and the host ends it whenever it stops, shuts down, reloads or recovers that process
+// (retireCredential). The SDK ends a bind on its own too, when the plugin closes its callback connection or either
+// connection of the bind is lost, and a bind that has ended cannot be had again: only a new process has one. Each bound
+// process has one goroutine that waits for that (watchCredential), and a plugin whose bind ended without the host ending
+// it is handed to the recovery that a crashed plugin gets.
 
 // credentialBindTimeout bounds the whole of a credential bind: its negotiation, the pin of the plugin's declarations
 // and the handshake of the callback service.
@@ -72,6 +80,8 @@ type credentialClient interface {
 	Declarations(ctx context.Context, owner string) (credential.Inventory, error)
 	ServeCredentials(ctx context.Context, service credential.HostService) (func(), error)
 	AttachSources(ctx context.Context, connection string, revision uint64, sources []credential.SourceRef) error
+	Fence()
+	BindDone() <-chan struct{}
 }
 
 var _ credentialClient = (*credential.PluginClient)(nil)
@@ -84,8 +94,8 @@ func credentialOffer() []protocol.Feature {
 	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots}
 }
 
-// credentialReason is why a credential bind failed, or why the stop of a retired one did. It is one of the codes below
-// and nothing else.
+// credentialReason is why a credential bind failed, why the stop of a retired one did, or why the host recovered a plugin
+// whose bind it had not ended. It is one of the codes below and nothing else.
 type credentialReason string
 
 const (
@@ -102,6 +112,9 @@ const (
 	bindTimedOut credentialReason = "credential_bind_timed_out"
 	// stopPanicked: the stop of a retired bind panicked. The host recovers it and keeps nothing of what was raised.
 	stopPanicked credentialReason = "credential_stop_panicked"
+	// bindLost: the bind ended while its process ran and the host did not end it: the plugin closed its callback
+	// connection, or one of the two connections of the bind was lost.
+	bindLost credentialReason = "credential_bind_lost"
 )
 
 // credentialBindError is the failure of a credential bind: a fixed sentence and its reason code. It holds nothing the
@@ -133,12 +146,14 @@ func credentialRefusal(id string, step credentialReason, err error) error {
 	return credentialFailure(id, step)
 }
 
-// credentialProcess is the bind of one plugin process: the generation of the bind, the client it was made with (the
-// process's only one: the SDK keeps the negotiation, the pin and the bind in it), the credential registry that serves
-// the bind's callbacks, the stop of its callback service, the names of the slots the plugin declared (the declarations
-// the bind pinned) and what the host has attached to its connections. attached is guarded by credentialBinds.mu.
+// credentialProcess is the bind of one plugin process: the generation of the bind, the process's backend (which a bind
+// that is lost is recovered for), the client the bind was made with (the process's only one: the SDK keeps the
+// negotiation, the pin and the bind in it), the credential registry that serves the bind's callbacks, the stop of its
+// callback service, the names of the slots the plugin declared (the declarations the bind pinned) and what the host has
+// attached to its connections. attached is guarded by credentialBinds.mu.
 type credentialProcess struct {
 	generation  string
+	backend     plugintypes.PluginBackend
 	client      credentialClient
 	credentials *credentialhost.Generation
 	stop        func()
@@ -151,6 +166,9 @@ type credentialProcess struct {
 type credentialBinds struct {
 	mu        sync.Mutex
 	processes map[string]credentialProcess
+	// recovering is the generation of the bind that the host lost, for each plugin whose recovery it is running, until
+	// that recovery ends (watchCredential). It is guarded by mu.
+	recovering map[string]string
 	// stopping counts the stops of retired binds that have not returned: only a test waits for it.
 	stopping sync.WaitGroup
 	// timeout is how long a bind may take. Zero is credentialBindTimeout: only a test holds another.
@@ -172,10 +190,11 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 }
 
 // bindCredential binds the plugin of a started process to the host, and does nothing for a plugin whose manifest does
-// not declare the credential capability: nothing is detected, dispensed or asked for it. For one that does, the bind is
-// required: a process that does not serve the capability, and any step that is refused or whose outcome is not known,
-// fails the load (the SDK ends the plugin's side of such a bind and the process must go with it, so the caller shuts
-// the process down). A backend that holds no client of the capability, as a built-in plugin's does not, fails it too.
+// not declare the credential capability: nothing is detected, dispensed or asked for it, and no goroutine is started. For
+// one that does, the bind is required: a process that does not serve the capability, and any step that is refused or whose
+// outcome is not known, fails the load (the SDK ends the plugin's side of such a bind and the process must go with it, so
+// the caller shuts the process down). A backend that holds no client of the capability, as a built-in plugin's does not,
+// fails it too. A bind that is made is kept, and watched for its end (watchCredential).
 func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, backend plugintypes.PluginBackend) error {
 	if !declaresCredential(metadata) {
 		return nil
@@ -208,42 +227,79 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 		return credentialRefusal(id, bindRefused, err)
 	}
 
+	process := credentialProcess{
+		generation: uuid.NewString(), backend: backend, client: client, credentials: credentials, stop: stop,
+		slots: declaredCredentialSlots(inventory), attached: make(map[string]credentialAttachment),
+	}
 	pm.credentialBinds.mu.Lock()
 	if pm.credentialBinds.processes == nil {
 		pm.credentialBinds.processes = make(map[string]credentialProcess)
 	}
-	pm.credentialBinds.processes[id] = credentialProcess{
-		generation: uuid.NewString(), client: client, credentials: credentials, stop: stop,
-		slots: declaredCredentialSlots(inventory), attached: make(map[string]credentialAttachment),
-	}
+	pm.credentialBinds.processes[id] = process
 	pm.credentialBinds.mu.Unlock()
+	go pm.watchCredential(id, process)
 	return nil
 }
 
-// retireCredential ends the bind of the plugin's process, if it has one. The bind leaves the holder and its credential
-// registry is closed first, and both are done when it returns: every later Get, Invalidate and Watch of the bind is
-// refused, every reference of it is revoked and every watch of it has ended, and a Get that is parked before it is
-// authorized, or inside a lease source, is refused when it goes on and the lease it was waiting for is wiped. Only then
-// is the callback service stopped, which does not wait for the plugin.
+// retireCredential ends the bind of the plugin's process, if it has one, in this order:
 //
-// One window is left, and it must be closed before a lease source is wired: a Get that has already passed its re-check
-// when the registry closes is still delivered, because the registry looks at nothing after that re-check and the SDK's own
-// bind, which decides whether the SDK delivers the lease, is fenced only by the asynchronous stop below, a few
-// microseconds later on an idle machine and with no bound. Nothing can be in that state while no lease source is wired.
+//  1. The bind leaves the holder. Nothing looks it up from now on, and the goroutine that waits for its end
+//     (watchCredential), which the next step wakes, finds that the host ended it and does nothing.
+//  2. The SDK's bind is fenced (Fence).
+//  3. The registry is closed.
+//  4. The callback service is stopped, on a goroutine of its own (endCredential).
 //
-// The stop runs on a goroutine of its own, because stopping the callback server of a process that is alive and does not
-// answer (a stopped or wedged one, as opposed to a dead one) waits on the multiplexed connection until its keepalive
-// gives the connection up, about 40 seconds: closing a stream does not end a read on it until the peer closes its end
-// or the session dies. The goroutine ends then, or as soon as the process is killed, which every path that retires a
-// bind goes on to do. Retiring twice is safe.
-func (pm *pluginManager) retireCredential(id string) {
+// Steps 1 to 3 are done when it returns, in the caller's goroutine, and none of them waits for the plugin, the peer or a
+// handler. What holds then: the SDK delivers nothing that has not passed its last check, which for a result (a reply of the
+// registry, a notification of a watch) is the one before the SDK publishes it, and for a request the one gRPC makes before it
+// writes the call. So a reply that the registry returned and the SDK has not published is refused and its lease is given back
+// to the lease source, no callback that arrives from now on reaches the registry, and no call to the plugin starts. The
+// registry refuses every later Get, Invalidate and Watch, every reference of the bind is revoked, every watch of it has
+// ended, and a Get that is parked before it is authorized, or inside the lease source, is refused when it goes on and its
+// lease is given back.
+//
+// What does not hold: what has passed the SDK's last check is not recalled, so a reply or a notification may be written after
+// this returns, with the material it carries, and is to be taken as delivered. A callback that the SDK admitted just before
+// the fence may enter the registry's handler after this returns: it is refused there if the registry is closed by then, and if
+// it got in before, it may ask the lease source for a lease (which is given back) or report a rejection to it, and its result
+// is refused all the same. And the stop is not done.
+//
+// The SDK is fenced before the registry is closed, as the SDK says a host should do. A reply then gets past the SDK's last
+// check only while the registry is still open, or is refused. With the registry closed first, a reply that had passed the
+// registry's re-check could get past that check after the registry had revoked its reference: the window that this order
+// closes. Neither call waits for the peer or a handler: the fence changes the SDK client's state under its own lock, and
+// closing the registry does the same under the registry's and ends the subscriptions at the lease source, whose cancel
+// functions must not block. The fence goes first because it is the one that a lease source cannot hold up. Neither is called
+// with a lock that a callback of the SDK or the release of a lease needs: the holder's mutex is not held.
+//
+// The stop goes on a goroutine of its own because stopping the callback server of a process that is alive and does not
+// answer (a stopped or a wedged one, as opposed to a dead one) waits on the multiplexed connection until its keepalive gives
+// the connection up: closing a stream does not end a read on it until the peer closes its end or the session dies. The
+// goroutine ends then, or as soon as the process is killed, which every path that retires a bind goes on to do. Retiring
+// twice is safe: the second call finds no bind, and returns before the first has done its steps.
+//
+// It reports whether the plugin has no bind to retire because the host lost it and is recovering the plugin
+// (watchCredential): a report of the crash of such a plugin is the report of the same loss, and does not start a second
+// recovery. The answer and the retirement are one step under the holder's mutex, so that a crash handler can ask before it
+// changes anything of the plugin: of a report and the loss that come together, the one that takes the bind is the one that
+// recovers the plugin, and the other finds that it has been taken.
+func (pm *pluginManager) retireCredential(id string) bool {
 	pm.credentialBinds.mu.Lock()
-	process, ok := pm.credentialBinds.processes[id]
+	process, bound := pm.credentialBinds.processes[id]
 	delete(pm.credentialBinds.processes, id)
+	_, recovering := pm.credentialBinds.recovering[id]
 	pm.credentialBinds.mu.Unlock()
-	if !ok {
-		return
+	if !bound {
+		return recovering
 	}
+	pm.endCredential(id, process)
+	return false
+}
+
+// endCredential ends a bind that has left the holder: the steps of retireCredential after the first, whoever ended it, the
+// host or the plugin.
+func (pm *pluginManager) endCredential(id string, process credentialProcess) {
+	process.client.Fence()
 	process.credentials.Close()
 	pm.credentialBinds.stopping.Add(1)
 	go func() {
@@ -251,6 +307,89 @@ func (pm *pluginManager) retireCredential(id string) {
 		defer pm.containCredentialStop(id)
 		process.stop()
 	}()
+}
+
+// lose takes the bind of the plugin out of the holder as a bind that the host did not end, and says that it is recovering
+// the plugin, in one step; it takes nothing, and says nothing, if the holder no longer has this very bind: the host ended
+// it, and has replaced it, or has not.
+func (b *credentialBinds) lose(id, generation string) (credentialProcess, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	process, held := b.processes[id]
+	if !held || process.generation != generation {
+		var none credentialProcess
+		return none, false
+	}
+	delete(b.processes, id)
+	if b.recovering == nil {
+		b.recovering = make(map[string]string)
+	}
+	b.recovering[id] = generation
+	return process, true
+}
+
+// recovered says that the recovery of the plugin for the bind it lost is over.
+func (b *credentialBinds) recovered(id, generation string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.recovering[id] == generation {
+		delete(b.recovering, id)
+	}
+}
+
+// watchCredential is the goroutine of one bound process that waits for its bind to end, and ends with it: a plugin with no
+// bind has none. It holds no lock while it waits for either of two things: the SDK saying that the bind ended (BindDone,
+// which closes for the host's own fence and stop as for the plugin closing its callback connection, the loss of either
+// connection of the bind and a changed agreement), and the close of the bind's registry, which every retirement of the host
+// does.
+//
+// It does nothing when the host ended the bind, which is every stop, reload, shutdown and handled crash: retireCredential
+// takes the bind out of the holder before it fences it, so the goroutine that the fence wakes finds the holder without it.
+// When the bind ended and the holder still has this very bind, the host did not end it, and the plugin runs on with a bind
+// that cannot be replaced: every start of its connections would fail until it is a new process. The bind is ended as the host
+// would end it (endCredential), and the plugin is handed to recovery on a goroutine of its own, as the reports of a crash
+// are, so that this one ends with the bind.
+func (pm *pluginManager) watchCredential(id string, process credentialProcess) {
+	select {
+	case <-process.credentials.Done():
+		return
+	case <-process.client.BindDone():
+	}
+	lost, held := pm.credentialBinds.lose(id, process.generation)
+	if !held {
+		return
+	}
+	pm.endCredential(id, lost)
+	go pm.recoverLostCredential(id, lost)
+}
+
+// recoverLostCredential hands a plugin whose bind was lost to the recovery that a crashed plugin gets: the one that the
+// failed health probe of a live process takes (handleProbedCrash), which marks the plugin as recovering, reloads it after a
+// backoff and counts the crash against its budget. A plugin whose recovery budget is spent is left as that recovery leaves
+// it. The loss can come at any time of the plugin's life, so the hand-off waits for the lock that a load, a reload, an
+// unload and a shutdown hold, and does nothing unless the process the bind was lost in is still the plugin's running one:
+// a bind lost while the host stops, reloads or shuts the plugin down ends with that, and a plugin that the host has
+// replaced is not recovered a second time. It holds no lock but the plugin's own, and not for the recovery.
+func (pm *pluginManager) recoverLostCredential(id string, lost credentialProcess) {
+	defer pm.credentialBinds.recovered(id, lost.generation)
+	lock := pm.pluginOpsLock(id)
+	lock.Lock()
+	pm.recordsMu.RLock()
+	record := pm.records[id]
+	current := record != nil && record.Phase == lifecycle.PhaseRunning && sameProcess(record.Backend, lost.backend)
+	pm.recordsMu.RUnlock()
+	if !current {
+		lock.Unlock()
+		return
+	}
+	pm.logger.Errorw(pm.ctx, "credential bind lost", "pluginID", id, "reason", string(bindLost))
+	pm.handlePluginCrash(id, &probedCrash{record: record, backend: lost.backend}, lock.Unlock)
+}
+
+// sameProcess reports whether two backends are the one process. A backend that cannot be compared is never taken for
+// another, as everywhere the manager identifies a process by its backend.
+func sameProcess(a, b plugintypes.PluginBackend) bool {
+	return a != nil && reflect.TypeOf(a).Comparable() && a == b
 }
 
 // containCredentialStop keeps a panic in the stop of a retired bind from ending the host: the stop runs on a goroutine

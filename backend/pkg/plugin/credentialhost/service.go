@@ -67,7 +67,12 @@ func (g *Generation) requester(b *binding) Requester {
 
 // Get returns the current lease of the credential the reference is bound to. The reference is authorized when the call
 // arrives and again when the lease source has answered, because it can be revoked while the source works: a lease that
-// was obtained for a reference that is no longer the Generation's is wiped, and the call is refused.
+// was obtained for a reference that is no longer the Generation's is given back to the source, which wipes it, and the
+// call is refused.
+//
+// The Generation keeps no copy of a lease and wipes none: a lease stays the source's. The one it returns is read, copied
+// and given back by the SDK (ReleaseLease); the one it refuses never reaches the SDK, so it gives that one back itself.
+// Each lease the source returns is given back once, by one of the two, and the source is the only owner of its bytes.
 func (g *Generation) Get(ctx context.Context, ref []byte) (credential.Lease, error) {
 	b := g.authorize(ref)
 	if b == nil {
@@ -75,14 +80,41 @@ func (g *Generation) Get(ctx context.Context, ref []byte) (credential.Lease, err
 	}
 	lease, err := g.source.Lease(ctx, g.requester(b), b.credentialID)
 	if verdict := g.recheck(b, &lease); verdict != nil {
-		lease.Wipe()
+		g.refuse(lease, err)
 		return credential.Lease{}, verdict
 	}
 	if err != nil {
-		lease.Wipe()
+		g.refuse(lease, err)
 		return credential.Lease{}, failure(b, err)
 	}
 	return lease, nil
+}
+
+// refuse gives back to the source a lease that Get does not pass on. A source that failed returned no lease, and nothing
+// is given back for it. One that returned a lease together with its error, which it is not to do, has that lease given
+// back all the same: nobody else would wipe it, and the Generation does not.
+func (g *Generation) refuse(lease credential.Lease, err error) {
+	if err == nil || holdsBytes(&lease) {
+		g.source.Release(lease)
+	}
+}
+
+// holdsBytes reports whether a lease carries bytes that somebody has to wipe: material, a handle or a parent's.
+func holdsBytes(lease *credential.Lease) bool {
+	return len(lease.Material) > 0 || len(lease.Handle) > 0 || len(lease.ParentLeases) > 0
+}
+
+var _ credential.LeaseReleaser = (*Generation)(nil)
+
+// ReleaseLease is the SDK's tell that it has finished with a lease that Get returned: it will not read the value again,
+// and what it sent is a copy of its own. The Generation gives the lease back to the source it came from, which wipes it.
+// The SDK calls it once for each Get that returned a lease, whether the reply was delivered, refused or withheld, and
+// after the Generation was closed as before it; it runs on the goroutine that serves the Get, with no lock of the SDK
+// held. A Generation with no lease source has returned no lease, so it has nothing to give back.
+func (g *Generation) ReleaseLease(lease credential.Lease) {
+	if g.source != nil {
+		g.source.Release(lease)
+	}
 }
 
 // recheck is the authorization of a Get after the lease source has answered: the reference is still the Generation's, and

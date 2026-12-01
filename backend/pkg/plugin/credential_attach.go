@@ -54,18 +54,57 @@ func declaredCredentialSlots(inventory credential.Inventory) map[string]struct{}
 	return slots
 }
 
-// HoldsCredentialSources reports whether the connections of the plugin are attached credential sources: it has a bind and
-// declares a slot for a source to take. It is all that a start of any other plugin asks of this file.
+// HoldsCredentialSources reports whether the connections of the plugin are attached credential sources. A bind in the holder
+// decides when the plugin has one: the plugin is attached its sources when it declares a slot for a source to take. That
+// holds before the manager has stored the record of the plugin, which it does when the load is done, after the controllers
+// have started the plugin, and a start can be issued from there. A plugin that has no bind is held to its sources when its
+// installed manifest declares the capability, which is also what decides whether a process of it is bound (bindCredential):
+// one whose bind was lost, or has not been made again, is not started without its sources, and the attach refuses the start
+// (AttachCredentialSources). It is all that a start of any other plugin asks of this file: a plugin whose record says that
+// its manifest does not declare the capability has no bind to look for, the record carrying the manifest that decided the
+// bind, so it is one read of its record, which calls nothing and allocates nothing.
 func (pm *pluginManager) HoldsCredentialSources(pluginID string) bool {
+	declares, recorded := pm.declaresCredentialSources(pluginID)
+	if recorded && !declares {
+		return false
+	}
 	pm.credentialBinds.mu.Lock()
 	process, bound := pm.credentialBinds.processes[pluginID]
 	pm.credentialBinds.mu.Unlock()
-	return bound && len(process.slots) != 0
+	if bound {
+		return len(process.slots) != 0
+	}
+	return declares
+}
+
+// declaresCredentialSources answers whether the installed manifest of the plugin, as the manager loaded it, declares the
+// credential capability, and whether the manager holds a record of the plugin to say so. It holds none while a load is
+// finishing: the old record is removed before the backend is started and the new one is stored after the controllers have
+// started the plugin.
+func (pm *pluginManager) declaresCredentialSources(pluginID string) (bool, bool) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	record := pm.records[pluginID]
+	if record == nil {
+		return false, false
+	}
+	return declaresCredential(record.Metadata), true
+}
+
+// attachWithoutBind is the answer of an attach for a plugin that has no bind. A plugin that does not declare the capability
+// is attached nothing, and its start is as it was. One that declares it has lost its bind, or has not been bound again: its
+// start is refused, and the provider is not asked.
+func (pm *pluginManager) attachWithoutBind(pluginID string) error {
+	if declares, _ := pm.declaresCredentialSources(pluginID); declares {
+		return resource.ErrCredentialRequired
+	}
+	return nil
 }
 
 // AttachCredentialSources makes the credential sources of the connection current, and acknowledged by its plugin, before
-// the connection is started. It returns nil at once for a plugin that has no bind, or declares no slot: nothing is
-// attached and the start is as it was.
+// the connection is started. It returns nil at once for a plugin that does not declare the capability, or declares no slot:
+// nothing is attached and the start is as it was. A plugin that declares it and has no bind fails the start
+// (resource.ErrCredentialRequired): nothing can be attached to it, and the start must not reach the provider without.
 //
 // What is attached is what the connection is bound to (credentialBinds.desired), which is nothing yet: the plugin is
 // attached the empty set, its SourceFor answers that a credential is required, and the start of a connection that needs
@@ -90,12 +129,18 @@ func (pm *pluginManager) HoldsCredentialSources(pluginID string) bool {
 // is not authenticated when either side of the bind is gone, and it answers so for a plugin that closed its side, for a
 // process that died and for a bind the host itself retired (a crash, a stop, a reload) alike: the host cannot tell them
 // apart by the class, and each of them is dealt with where it is found, so the attach neither retires the plugin, nor
-// closes the registry, nor calls off a recovery. A plugin whose bind is lost while its process lives keeps failing the
-// starts of its connections, which is to fail closed, until it is reloaded.
+// closes the registry, nor calls off a recovery. A bind that is lost while its process lives is found by the host itself
+// (watchCredential), which recovers the plugin as one that crashed. Until the recovery has replaced the process the plugin
+// has no bind, and the start of a connection of it is refused here, before its provider is asked: a plugin that declares
+// the capability is not started without its sources, whether or not it has a bind at the moment.
 func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, connectionID string, epoch uint64) error {
 	pm.credentialBinds.mu.Lock()
 	process, bound := pm.credentialBinds.processes[pluginID]
-	if !bound || len(process.slots) == 0 {
+	if !bound {
+		pm.credentialBinds.mu.Unlock()
+		return pm.attachWithoutBind(pluginID)
+	}
+	if len(process.slots) == 0 {
 		pm.credentialBinds.mu.Unlock()
 		return nil
 	}
