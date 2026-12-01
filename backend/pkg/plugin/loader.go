@@ -356,6 +356,10 @@ func (pm *pluginManager) startBackend(
 		pm.storeFailedRecord(id, record, err)
 		return nil, err
 	}
+	if err := pm.bindCredential(id, metadata, backend); err != nil {
+		pm.storeFailedRecord(id, record, err)
+		return nil, err
+	}
 	defer func() {
 		if !succeeded {
 			pm.retireConnectionSharing(id)
@@ -584,14 +588,17 @@ func (pm *pluginManager) createBackend(
 		cmd.Env = append(cmd.Env, pluginTelemetryEnv(cfg)...)
 	}
 
+	// A plugin whose installed manifest declares the credential capability is launched with the transport of its
+	// process (credentialLaunch); any other is launched, and spoken to, exactly as it was before the host could bind one.
+	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), sdk.GRPCDialOptions())
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: metadata.GenerateHandshakeConfig(),
 		// Every protocol number up to a ceiling, so that go-plugin names the protocol of any plugin instead of refusing it with a string, and the host decides from the number (protocol.go).
-		VersionedPlugins: versionedPlugins(),
+		VersionedPlugins: plugins,
 		// Reuse the process listener for callback services. Separate broker
 		// listeners use the host's TMPDIR, whose profile-scoped path can exceed
 		// Unix socket limits even when the plugin has a verified short socket root.
-		// Activity and host-connection bindings complete sequentially before admission.
+		// Activity, host-connection and credential bindings complete sequentially before admission.
 		GRPCBrokerMultiplex: true,
 		// AutoMTLS makes go-plugin generate a throwaway certificate for this
 		// launch, hand its public half to the child in PLUGIN_CLIENT_CERT, and
@@ -609,7 +616,7 @@ func (pm *pluginManager) createBackend(
 		// host. This does not contain a hostile plugin. Brokered callback
 		// connections use the same certificates.
 		AutoMTLS:         true,
-		GRPCDialOptions:  sdk.GRPCDialOptions(),
+		GRPCDialOptions:  dialOptions,
 		Cmd:              cmd,
 		SkipHostEnv:      true,
 		StartTimeout:     pm.loaderStartTimeout(),
@@ -948,6 +955,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireCredential(pluginID)
 
 	var errs []error
 	for name, manager := range pm.managers {
@@ -982,6 +990,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireCredential(pluginID)
 
 	ctx := context.Background()
 	shutdownStarted := time.Now()
