@@ -1,5 +1,5 @@
 import { LinkProvider, MenuHost, type LinkHandler } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit, openable } from '../../contract/admit';
@@ -151,6 +151,43 @@ describe('the connections fixture with a landing', () => {
     cleanup();
     mount('landing');
     expect(screen.queryByRole('button', { name: 'Rename…' })).toBeNull();
+  });
+
+  it('keeps what a person went on with while a rename waited for the host: the answer closes the field that was sent, and no other', async () => {
+    const asked: Array<PromiseWithResolvers<ConnectionVerbResultV1>> = [];
+    const rename = vi.fn<NonNullable<ConnectionsHostV1['rename']>>(async () => {
+      const answer = Promise.withResolvers<ConnectionVerbResultV1>();
+      asked.push(answer);
+      return answer.promise;
+    });
+    const { user } = mount('landing', { rename });
+    const cardOf = (index: number) => within(screen.getByRole('list', { name: 'Connections' })).getAllByRole('listitem')[index];
+    const field = () => screen.getByRole('textbox', { name: 'New name' });
+    // The host answers, and the page has taken the answer in once the timers have run.
+    const answer = async (index: number) =>
+      act(async () => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        asked[index]?.resolve({ ok: true });
+        setTimeout(resolve, 0);
+        await promise;
+      });
+
+    await user.click(within(cardOf(0)).getByRole('button', { name: 'Rename…' }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.type(field(), '!');
+    await answer(0);
+    expect(screen.getByText('rename: done.')).toBeInTheDocument();
+    expect(field()).toHaveValue('north!');
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(within(cardOf(1)).getByRole('button', { name: 'Rename…' }));
+    await answer(1);
+    expect(rename).toHaveBeenLastCalledWith(north.key, 'north!');
+    expect(field()).toHaveValue('south');
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await answer(2);
+    expect(screen.queryByRole('textbox', { name: 'New name' })).toBeNull();
   });
 
   it('draws the page of all of them as the rows of a table in a data view, and links back to the landing', async () => {

@@ -154,6 +154,36 @@ describe('describe', () => {
     expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'north' });
   });
 
+  it('keeps the name the host gave when the page\'s lane says it has none and the list drops the connection: a lane that says none puts out only a name that was learned', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    names.learn('acme', key, 'north');
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [{ label: 'Cluster', icon: 'server', text: ' ', role: 'connection' }] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: '' });
+
+    const store = connectionStore([connection('acme', key, 'North prod')]);
+    names.follow(store);
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+
+    store.set({ connections: [] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+  });
+
+  it('says the name the host gives in the path a page published where the page named the connection as its lane does, and leaves a crumb of the plugin\'s own as it is', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    const lane = [{ label: 'Connection', icon: 'server' as const, text: 'north' }];
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Pods', 'north'], scope: lane });
+    names.follow(connectionStore([connection('acme', key, 'North prod')]));
+
+    expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Pods', 'north'] });
+
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'Pods'], scope: lane });
+    expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'Pods']);
+  });
+
   it('puts the name where a path a page published has the key as a crumb, and leaves the crumb out when no name is known', () => {
     const { contributions, frames } = world([ready()]);
     const at = route('acme', 'widgets', { connection: 'north-0123456789' });

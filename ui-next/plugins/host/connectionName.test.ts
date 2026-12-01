@@ -241,6 +241,13 @@ describe('connectionNameOf', () => {
     expect(connectionNameOf([face('Cluster', ' ', 'connection')], learned(), 'acme', KEY)).toBeUndefined();
   });
 
+  it('is the name the host gave when the lane says it has none: the lane\'s silence does not take the host\'s name back', () => {
+    const names = learned();
+    names.give('acme', KEY, 'North prod');
+
+    expect(connectionNameOf([face('Cluster', ' ', 'connection')], names, 'acme', KEY)).toBe('North prod');
+  });
+
   it('is none when nothing says it: no lane and no connection, or a connection the window has not learned the name of', () => {
     expect(connectionNameOf(undefined, learned(), 'acme', undefined)).toBeUndefined();
     expect(connectionNameOf(undefined, learned(), 'acme', OTHER_KEY)).toBeUndefined();
@@ -353,6 +360,20 @@ describe('a face a saved tab comes back with', () => {
     expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
     expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', 'North prod', 'Widgets']);
     expect(restored.facets).toEqual(['North prod']);
+    expect(names.named('acme', KEY)).toBe('North prod');
+    expect(restoredFace(restored, at(KEY), names)).toBe(restored);
+  });
+
+  it('says the name the host\'s list gives where the face says no connection (it was saved before the connection had one), keeping the scope\'s id, and is the same face once it says it', () => {
+    const names = new ConnectionNames();
+    const nameless = restoredFace(keyed(), at(KEY), names);
+    expect(nameless.scope).toEqual({ id: KEY, label: '' });
+    expect(restoredFace(nameless, at(KEY), names)).toBe(nameless);
+
+    names.follow(connectionStore([connection('acme', KEY, 'North prod')]));
+    const restored = restoredFace(nameless, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
     expect(names.named('acme', KEY)).toBe('North prod');
     expect(restoredFace(restored, at(KEY), names)).toBe(restored);
   });
@@ -565,6 +586,14 @@ describe('what a plugin\'s lane and a saved face can hold that is not a name (C1
     expect(pathSaid(['Acme', 'Widgets'], undefined, NAME)).toEqual(['Acme', 'Widgets']);
     const saved = keyed({ path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: 'Widgets' })]) });
     expect(restoredFace(saved, at('Widgets'), new ConnectionNames()).path.map((crumb) => crumb.label)).toEqual(['Acme', 'Widgets']);
+  });
+
+  it('puts the name where the second crumb is the name the page itself gave the connection, and in no other crumb: a resource or a list may be called like it', () => {
+    expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Widgets']);
+    expect(pathSaid(['Acme', 'north', 'Pods', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Pods', 'north']);
+    expect(pathSaid(['Acme', 'Clusters', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'Clusters', 'north']);
+    expect(pathSaid(['Acme', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'north']);
+    expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod')).toEqual(['Acme', 'north', 'Widgets']);
   });
 
   it('does not take a label clipped to fit for a name: a key longer than a label may be is the key still', () => {

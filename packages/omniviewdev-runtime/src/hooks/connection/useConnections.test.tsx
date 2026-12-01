@@ -66,6 +66,21 @@ describe('the connections a plugin page reads', () => {
     expect(host.list).toHaveBeenCalledTimes(1);
   });
 
+  it('say the name the host told while the list was being read, and not the older answer of that read when it comes', async () => {
+    const older = Promise.withResolvers<Connection[]>();
+    host.list.mockReturnValueOnce(older.promise);
+    const page = renderHook(() => useConnections({ plugin: 'cloud' }), { wrapper });
+    await waitFor(() => expect(host.list).toHaveBeenCalledTimes(1));
+
+    await told(named('North prod'));
+    act(() => {
+      older.resolve(named('north'));
+    });
+    await waitFor(() => expect(page.result.current.connections.fetchStatus).toBe('idle'));
+
+    expect(said(page.result.current.connections.data)).toEqual(['North prod']);
+  });
+
   it('follow the host once for each plugin of a window, however many pages read them, and again for another window', async () => {
     const first = renderHook(() => [useConnections({ plugin: 'cloud' }), useConnections({ plugin: 'cloud' })], { wrapper });
     await waitFor(() => expect(first.result.current[0].connections.data).toBeDefined());
