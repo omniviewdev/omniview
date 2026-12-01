@@ -239,8 +239,21 @@ describe('a log of several sources', () => {
     // Every line is shown, and the sources that keep time are in the order of their clocks.
     expect(rows).toHaveLength(32);
     expect(rows.filter((text) => text.startsWith('x') || text.startsWith('y'))).toEqual(written);
-    // The source that runs ahead waits for the others: it is shown after the last line of both.
-    expect(rows.indexOf('ahead0')).toBeGreaterThan(rows.indexOf('y7'));
+    // The source that runs ahead does not wait for the others: its first line is shown when it is due, long before the last lines of the others are.
+    expect(rows.indexOf('ahead0')).toBeLessThan(rows.indexOf('y7'));
+  });
+
+  it('shows a line of a source whose clock is ten minutes ahead when it is due, though the others go on writing: it waits the hold and a frame, and the others are not held up by it', () => {
+    const { clock, feed, model } = setup({}, [{ id: 'x' }, { id: 'y' }, { id: 'ahead' }]);
+    for (let step = 0; step < 16; step += 1) {
+      const t = 10_000 + step * FRAME_MS;
+      feed.push([line('x', t, `x${String(step)}`), line('y', t + 4, `y${String(step)}`), ...(step === 0 ? [line('ahead', t + 600_000, 'ahead0')] : [])]);
+      clock.advance(FRAME_MS);
+    }
+
+    // The frame that read it was at 16 ms: it is due at 166 ms, and the clock is at 256.
+    expect(shown(model)).toContain('ahead0');
+    expect(shown(model).filter((text) => text !== 'ahead0').slice(0, 4)).toEqual(['x0', 'y0', 'x1', 'y1']);
   });
 
   it('wakes with one timer when lines are held and no frame is coming, and with none when nothing is held', () => {

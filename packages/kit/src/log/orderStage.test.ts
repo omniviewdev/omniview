@@ -146,7 +146,7 @@ describe('the order of the lines', () => {
 });
 
 describe('a source whose clock is not the others\'', () => {
-  it('does not set the bound when it runs more than 150 ms ahead of the median: the lines of the others are released in order, and its own wait for them', () => {
+  it('does not set the bound when it runs more than 150 ms ahead of the median: the lines of the others are released in order and are not hurried, and its own go when they are due, after theirs', () => {
     expect(SKEW_MS).toBe(150);
     const stage = new OrderStage();
     stage.ingest(line(1, 1000, 'x1'), 1, 0, false, false);
@@ -154,11 +154,66 @@ describe('a source whose clock is not the others\'', () => {
     stage.ingest(line(3, 6000, 'z1, five seconds ahead'), 3, 0, false, false);
     stage.ingest(line(1, 1100, 'x2'), 1, 100, false, false);
     stage.ingest(line(2, 1120, 'y2'), 2, 100, false, false);
-    // x1 and y1 are due; z1 is too, and its clock would release x2 and y2 before they are due and before a line between them can come.
-    expect(release(stage, HOLD_MS)).toEqual(['x1', 'y1']);
-    expect(stage.held).toBe(3);
-    // x2 and y2 are due now, and the others hold nothing more once they go: z1 is the median of what is left and is released.
-    expect(release(stage, 100 + HOLD_MS)).toEqual(['x2', 'y2', 'z1, five seconds ahead']);
+    // x1 and y1 are due; z1 is too, and its clock would release x2 and y2 before they are due and before a line between them can come, so it does not set the bound. It goes because it is due, after the lines that go by the bound.
+    expect(release(stage, HOLD_MS)).toEqual(['x1', 'y1', 'z1, five seconds ahead']);
+    expect(stage.held).toBe(2);
+    expect(release(stage, 100 + HOLD_MS)).toEqual(['x2', 'y2']);
+    expect(stage.held).toBe(0);
+  });
+
+  describe('under load', () => {
+    const FRAME = 16;
+
+    /** Three sources write a line each every frame, the clock of the third ten minutes ahead; what the stage releases is noted with the time of the pass: how long each line waited, from its read to its release. */
+    function simulate(options: ConstructorParameters<typeof OrderStage>[0]) {
+      const stage = new OrderStage(options);
+      const readAt = new Map<string, number>();
+      const releasedAt = new Map<string, number>();
+      const pass = (now: number) => {
+        for (const text of release(stage, now)) {
+          releasedAt.set(text, now);
+        }
+      };
+
+      for (let step = 0; step < 80; step += 1) {
+        const now = step * FRAME;
+        for (const [slot, offset] of [[1, 0], [2, 7], [3, 600_000]] as const) {
+          const text = `s${String(slot)}#${String(step)}`;
+          stage.ingest(line(slot, now + offset, text), slot, now, false, false);
+          readAt.set(text, now);
+        }
+
+        pass(now);
+      }
+
+      for (let now = 80 * FRAME; now <= 80 * FRAME + HOLD_MS + FRAME; now += FRAME) {
+        pass(now);
+      }
+
+      const waited = (slot: number) => [...readAt].filter(([text]) => text.startsWith(`s${String(slot)}#`)).map(([text, at]) => (releasedAt.get(text) ?? Number.NaN) - at);
+      return { waited, lines: readAt.size, released: releasedAt.size };
+    }
+
+    it('holds no line of a source that runs ten minutes ahead for more than the hold and a frame, and the others wait the hold and no less', () => {
+      const { waited, lines, released } = simulate({});
+      expect(released).toBe(lines);
+      for (const slot of [1, 2, 3]) {
+        for (const wait of waited(slot)) {
+          expect(wait).toBeGreaterThanOrEqual(HOLD_MS);
+          expect(wait).toBeLessThanOrEqual(HOLD_MS + FRAME);
+        }
+      }
+    });
+
+    it('does not let the cap push out the lines of the others before they are due: the lines of the source ahead do not pile up to reach it', () => {
+      // The lines that are held at any moment are those of the last 160 ms: 33 of them.
+      const { waited } = simulate({ cap: 40 });
+      for (const slot of [1, 2]) {
+        for (const wait of waited(slot)) {
+          expect(wait).toBeGreaterThanOrEqual(HOLD_MS);
+        }
+      }
+    });
   });
 
   it('keeps the lines of the others in order while the ahead source goes on writing', () => {
