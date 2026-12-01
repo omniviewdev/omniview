@@ -382,3 +382,28 @@ describe('rowMenu', () => {
     expect(bodyRow(0).hasAttribute('data-ov-menu')).toBe(false);
   });
 });
+
+describe('commands at the end of the row (LH7)', () => {
+  const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
+  const atEnd = () => [...screen.getByRole('region').querySelectorAll('[data-ov-pin="end"]')].map((cell) => cell.tagName);
+  afterEach(() => {
+    VIEWPORT.width = 1117;
+  });
+
+  it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row', () => {
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual(['TH', 'TD', 'TD', 'TD']);
+  });
+
+  it('are not pinned while the table fits', () => {
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual([]);
+  });
+
+  it('are not commands when the column has a word to sort by', () => {
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, { ...open, sortKey: (row) => row.name }]} onSortChange={() => undefined} />);
+    expect(atEnd()).toEqual([]);
+  });
+});

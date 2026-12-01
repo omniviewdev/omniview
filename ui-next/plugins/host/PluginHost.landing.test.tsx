@@ -215,6 +215,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       <button
         type="button"
         onClick={() => {
+          setAnswer(`room: ${String(context.inspector?.hasRoom?.())}`);
+        }}
+      >
+        Ask for room
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           // A record the host does not admit: a title that is nothing once cleaned.
           context.inspector?.show({ title: ' ' });
         }}
@@ -1006,6 +1014,24 @@ describe('a custom page that shows a quick view', () => {
         expect(calls.closed).toEqual(['alpha']);
       });
       expect(screen.queryByRole('complementary')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+    }
+  });
+
+  it('tells the page, before it shows anything, whether the window is wide enough to draw the region, as the window is when it asks', async () => {
+    const wide = window.innerWidth;
+    try {
+      const { user } = mount(entry(true), { link: link(undefined) });
+      const asking = async (width: number) => {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+        await user.click(await screen.findByRole('button', { name: 'Ask for room' }));
+        return screen.getByLabelText('Last answer').textContent;
+      };
+
+      expect([await asking(1024), await asking(1023)]).toEqual(['room: true', 'room: false']);
+      expect(screen.queryByRole('complementary')).toBeNull();
+      expect(calls.closed).toEqual([]);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
     }

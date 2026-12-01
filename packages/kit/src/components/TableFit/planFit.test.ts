@@ -114,6 +114,28 @@ describe('pinning (13 T4, T7)', () => {
   });
 });
 
+describe('the commands that end a row (LH7)', () => {
+  const commands: FitInput = { ...fixed('open', 184), trailing: true };
+  const row = (last: FitInput) => [fixed('select', 46, true), identity(), fixed('status', 157), fixed('region', 120), last];
+
+  it('stay at the end edge while the table scrolls, with the identity pinned beside them while 96 px are left between', () => {
+    const plan = planFit(row(commands), 600);
+    expect(plan.scroll).toBe(true);
+    expect([plan.end, plan.pinned]).toEqual([4, [true, true, false, false, false]]);
+  });
+
+  it('are not pinned while the table fits, or when no column says it ends the row', () => {
+    expect(planFit(row(commands), 752).end).toBe(-1);
+    expect(planFit(row(fixed('open', 184)), 600).end).toBe(-1);
+  });
+
+  it('keep the end edge and give up the start pins when both would leave under 96 px, and pin nothing when they alone would', () => {
+    const tight = planFit(row(commands), 500);
+    expect([tight.end, tight.pinned.some(Boolean)]).toEqual([4, false]);
+    expect(planFit(row(commands), 250).end).toBe(-1);
+  });
+});
+
 describe('no room to measure yet', () => {
   it('an unknown or empty container gives the natural widths and does not scroll', () => {
     const plan = planFit(narrow, 0);
