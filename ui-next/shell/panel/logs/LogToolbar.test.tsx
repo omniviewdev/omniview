@@ -392,6 +392,8 @@ describe('Copy', () => {
       feed.push(1, 'orders-api/sidecar');
       vi.advanceTimersByTime(16);
     });
+    // Lines of several sources are held 150 ms after the frame that read them.
+    frames(10);
     fireEvent.click(button('Copy'));
     await settle();
     expect(written).toHaveLength(1);
