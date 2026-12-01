@@ -208,6 +208,10 @@ export const RetryConnectionSources = (pluginID: string, route: AccessRoute) =>
   invoke<void>('RetryConnectionSources', pluginID, route);
 export const ScopeValues = (pluginID: string, route: AccessRoute, dimension: string) =>
   invoke<string[]>('ScopeValues', pluginID, route, dimension);
+export const WatchScopeValues = (pluginID: string, route: AccessRoute, dimension: string) =>
+  invoke<string>('WatchScopeValues', pluginID, route, dimension);
+export const CloseScopeValuesWatch = (pluginID: string, watchID: string) =>
+  invoke<void>('CloseScopeValuesWatch', pluginID, watchID);
 
 // Connection lifecycle remains independent of the resource domain.
 export {
