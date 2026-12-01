@@ -590,7 +590,7 @@ describe('what a plugin\'s lane and a saved face can hold that is not a name (C1
 
   it('puts the name where the second crumb is the name the page itself gave the connection, and in no other crumb: a resource or a list may be called like it', () => {
     expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Widgets']);
-    expect(pathSaid(['Acme', 'north', 'Pods', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Pods', 'north']);
+    expect(pathSaid(['Acme', 'north', 'Gadgets', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Gadgets', 'north']);
     expect(pathSaid(['Acme', 'Clusters', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'Clusters', 'north']);
     expect(pathSaid(['Acme', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'north']);
     expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod')).toEqual(['Acme', 'north', 'Widgets']);

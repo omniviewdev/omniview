@@ -175,10 +175,10 @@ describe('describe', () => {
     const key = 'north-0123456789';
     const at = route('acme', 'widgets', { connection: key });
     const lane = [{ label: 'Connection', icon: 'server' as const, text: 'north' }];
-    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Pods', 'north'], scope: lane });
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Gadgets', 'north'], scope: lane });
     names.follow(connectionStore([connection('acme', key, 'North prod')]));
 
-    expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Pods', 'north'] });
+    expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Gadgets', 'north'] });
 
     frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'north'], scope: lane });
     expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'north']);
