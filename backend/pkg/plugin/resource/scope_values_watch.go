@@ -386,22 +386,10 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- watcher.WatchScopeValues(opened, key.route, key.dimension, changed) }()
-	// tell is a signal the plugin gave: the windows are told unless the pass is not current any more, and the first one told is when the watch showed it was live. The time is read before they are told: whoever sees the event
-	// sees a watch that is already live.
-	tell := func() error {
-		at := now()
-		if staleErr := c.deliverScopeValuesChanged(opened, key, generation); staleErr != nil {
-			return staleErr
-		}
-		if liveSince.IsZero() {
-			liveSince = at
-		}
-		return nil
-	}
 	for {
 		select {
 		case <-signalled:
-			if staleErr := tell(); staleErr != nil {
+			if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
 				return generation, liveSince, staleErr
 			}
 		case endErr := <-ended:
@@ -409,7 +397,7 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 			// the same checks as any signal: after an outage that was told already nothing else tells the windows, and one that was never told of it reads it only when a picker opens.
 			select {
 			case <-signalled:
-				if staleErr := tell(); staleErr != nil {
+				if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
 					return generation, liveSince, staleErr
 				}
 			default:
@@ -419,6 +407,19 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 			return generation, liveSince, ctx.Err()
 		}
 	}
+}
+
+// tellScopeValuesSignal is a signal the plugin gave: the windows are told unless the pass is not current any more (deliverScopeValuesChanged), and the first signal told is when the watch showed it was live, which is left in
+// liveSince. The time is read before the windows are told: whoever sees the event sees a watch that is already live.
+func (c *controller) tellScopeValuesSignal(opened context.Context, key scopeValuesKey, generation *pluginState, now func() time.Time, liveSince *time.Time) error {
+	at := now()
+	if err := c.deliverScopeValuesChanged(opened, key, generation); err != nil {
+		return err
+	}
+	if liveSince.IsZero() {
+		*liveSince = at
+	}
+	return nil
 }
 
 // deliverScopeValuesChanged tells the windows that the values changed, unless the watch is not current any more: its generation is gone or its connection's

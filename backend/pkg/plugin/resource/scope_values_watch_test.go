@@ -1050,7 +1050,7 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	require.Error(t, refused[0], "the retired window was never refused")
 	assert.Equal(t, "NOT_FOUND", resource.ErrorCode(refused[0]))
 	for i := 1; i < windowCount; i++ {
-		assert.NoError(t, refused[i], "window %d was not retired and was refused", i)
+		require.NoError(t, refused[i], "window %d was not retired and was refused", i)
 	}
 	// Nothing is left over, and this is read before any window that is left is retired for cleanup: that would hide an interest one of them did not let go of.
 	watches, interests := f.registered()
