@@ -77,7 +77,7 @@ func (w *windowRecorder) Emit(topic string, data ...any) {
 }
 
 // holdBack makes every Emit wait for the returned release: the window stops taking events.
-func (w *windowRecorder) holdBack() (release func()) {
+func (w *windowRecorder) holdBack() func() {
 	gate := make(chan struct{})
 	w.mu.Lock()
 	w.gate = gate
@@ -352,7 +352,7 @@ func newFakeProvider(t testing.TB) *fakeProvider {
 	return &fakeProvider{t: t, sessions: map[string]*sdklogs.Session{}}
 }
 
-func (p *fakeProvider) record(name, session string, ctx context.Context, pc *sdktypes.PluginContext, arg any) {
+func (p *fakeProvider) record(ctx context.Context, name, session string, pc *sdktypes.PluginContext, arg any) {
 	connection := ""
 	if pc != nil && pc.Connection != nil {
 		connection = pc.Connection.ID
@@ -389,14 +389,14 @@ func (p *fakeProvider) callCount() int {
 }
 
 func (p *fakeProvider) GetSupportedResources(pc *sdktypes.PluginContext) ([]sdklogs.ResourceInfo, error) {
-	p.record("GetSupportedResources", "", pluginContext(pc), pc, nil)
+	p.record(pluginContext(pc), "GetSupportedResources", "", pc, nil)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.resources), p.resourcesErr
 }
 
 func (p *fakeProvider) CreateSession(pc *sdktypes.PluginContext, opts sdklogs.CreateSessionOptions) (*sdklogs.Session, error) {
-	p.record("CreateSession", opts.SessionID, pluginContext(pc), pc, opts)
+	p.record(pluginContext(pc), "CreateSession", opts.SessionID, pc, opts)
 	p.mu.Lock()
 	hook := p.create
 	p.mu.Unlock()
@@ -416,12 +416,12 @@ func (p *fakeProvider) CreateSession(pc *sdktypes.PluginContext, opts sdklogs.Cr
 func (p *fakeProvider) UpdateSelection(
 	pc *sdktypes.PluginContext, sessionID string, selection sdklogs.SourceSelection, limit int32,
 ) (sdklogs.SelectionResult, error) {
-	p.record("UpdateSelection", sessionID, pluginContext(pc), pc, selection)
+	p.record(pluginContext(pc), "UpdateSelection", sessionID, pc, selection)
 	return sdklogs.SelectionResult{Revision: 7, Limit: limit}, nil
 }
 
 func (p *fakeProvider) ListSources(pc *sdktypes.PluginContext, sessionID string, req sdklogs.ListSourcesRequest) (*sdklogs.SourcePage, error) {
-	p.record("ListSources", sessionID, pluginContext(pc), pc, req)
+	p.record(pluginContext(pc), "ListSources", sessionID, pc, req)
 	p.mu.Lock()
 	page := p.sourcePage
 	p.mu.Unlock()
@@ -434,12 +434,12 @@ func (p *fakeProvider) ListSources(pc *sdktypes.PluginContext, sessionID string,
 func (p *fakeProvider) ListFacetValues(
 	pc *sdktypes.PluginContext, sessionID string, req sdklogs.FacetValuesRequest,
 ) (*sdklogs.FacetValuePage, error) {
-	p.record("ListFacetValues", sessionID, pluginContext(pc), pc, req)
+	p.record(pluginContext(pc), "ListFacetValues", sessionID, pc, req)
 	return &sdklogs.FacetValuePage{Next: "after:" + req.Cursor}, nil
 }
 
 func (p *fakeProvider) GetSession(pc *sdktypes.PluginContext, sessionID string) (*sdklogs.Session, error) {
-	p.record("GetSession", sessionID, pluginContext(pc), pc, nil)
+	p.record(pluginContext(pc), "GetSession", sessionID, pc, nil)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	session, ok := p.sessions[sessionID]
@@ -450,7 +450,7 @@ func (p *fakeProvider) GetSession(pc *sdktypes.PluginContext, sessionID string) 
 }
 
 func (p *fakeProvider) ListSessions(pc *sdktypes.PluginContext) ([]*sdklogs.Session, error) {
-	p.record("ListSessions", "", pluginContext(pc), pc, nil)
+	p.record(pluginContext(pc), "ListSessions", "", pc, nil)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []*sdklogs.Session
@@ -470,7 +470,7 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 func (p *fakeProvider) CloseSession(pc *sdktypes.PluginContext, sessionID string) error {
-	p.record("CloseSession", sessionID, pluginContext(pc), pc, nil)
+	p.record(pluginContext(pc), "CloseSession", sessionID, pc, nil)
 	p.mu.Lock()
 	hook := p.closeSession
 	delete(p.sessions, sessionID)
@@ -551,7 +551,7 @@ func (p *fakeProvider) streamsOpened() int {
 }
 
 // streamEnded reports whether the context of the open stream has ended, and whether its input has closed.
-func (p *fakeProvider) streamEnded() (ctxDone bool) {
+func (p *fakeProvider) streamEnded() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.streamCtx != nil && p.streamCtx.Err() != nil

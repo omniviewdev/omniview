@@ -35,11 +35,11 @@ func TestTheHostHasTheClientOfTheV2LogContractForEveryProtocolItRuns(t *testing.
 }
 
 // startedAndStopped says how often each controller was started and stopped for a plugin that registered the capabilities, when the plugin starts, stops and shuts down.
-func startedAndStopped(t *testing.T, registered []string) (v1, v2 *trackingController) {
+func startedAndStopped(t *testing.T, registered []string) (*trackingController, *trackingController) {
 	t.Helper()
 	pm := newTestManager(t)
 	pm.ctx = context.Background()
-	v1, v2 = &trackingController{}, &trackingController{}
+	v1, v2 := &trackingController{}, &trackingController{}
 	pm.connlessControllers[sdktypes.CapabilityLog] = v1
 	pm.connlessControllers[sdktypes.CapabilityLogV2] = v2
 

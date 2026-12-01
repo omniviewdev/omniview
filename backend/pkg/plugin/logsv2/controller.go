@@ -187,7 +187,7 @@ func dispenseProvider(backend internaltypes.PluginBackend) (sdklogs.Provider, er
 
 // OnPluginStart takes the plugin's provider, learns what it supports and opens its one stream. A plugin that is started again is retired first.
 func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend internaltypes.PluginBackend) error {
-	ctx, span := tracer.Start(context.Background(), "logs.v2.OnPluginStart")
+	ctx, span := startSpan(context.Background(), "logs.v2.OnPluginStart")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID))
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
@@ -221,7 +221,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 		return err
 	}
 	stream := &pluginStream{
-		id: pluginID, provider: provider, resources: resources, cancel: cancel, in: in, done: make(chan struct{}),
+		id: pluginID, provider: provider, resources: resources, cancel: cancel, in: in, done: make(chan struct{}), down: false,
 	}
 	c.mu.Lock()
 	c.plugins[pluginID] = stream

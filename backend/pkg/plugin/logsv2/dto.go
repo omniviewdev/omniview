@@ -123,7 +123,7 @@ func optionKindName(k sdklogs.OptionKind) string {
 	case sdklogs.OptionTail:
 		return "tail"
 	}
-	return "unknown"
+	return nameUnknown
 }
 
 func sourcesOf(infos []sdklogs.SourceInfo) []SourceInfo {
@@ -141,9 +141,9 @@ func statusName(s sdklogs.SessionStatus) string {
 	case sdklogs.SessionActive:
 		return "active"
 	case sdklogs.SessionEnded:
-		return "ended"
+		return nameEnded
 	}
-	return "unknown"
+	return nameUnknown
 }
 
 // sessionOf is a snapshot as the window receives it, with the plugin and connection the controller knows it by.
@@ -312,7 +312,7 @@ func sourceStateOf(name string) (sdklogs.SourceState, bool) {
 		return sdklogs.StateStreaming, true
 	case "reconnecting":
 		return sdklogs.StateReconnecting, true
-	case "ended":
+	case nameEnded:
 		return sdklogs.StateEnded, true
 	case "failed":
 		return sdklogs.StateFailed, true

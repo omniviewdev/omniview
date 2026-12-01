@@ -60,7 +60,8 @@ var _ sink = (*windowSink)(nil)
 func newWindowSink(c *controller, pluginID, sessionID string) *windowSink {
 	w := &windowSink{
 		ctrl: c, pluginID: pluginID, id: sessionID, wake: make(chan struct{}, 1),
-		table: make(map[uint32]entryJSON),
+		mu: sync.Mutex{}, table: make(map[uint32]entryJSON), unsent: nil, lines: nil, textSize: 0, flush: nil, flushGen: 0,
+		queue: nil, pendingN: 0, pendingSz: 0, dropped: nil, stopped: false, warned: false,
 	}
 	go w.run()
 	return w

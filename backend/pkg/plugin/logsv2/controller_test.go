@@ -382,7 +382,7 @@ func TestCloseSessionIsNotCancelledWithTheCallerThatAskedForIt(t *testing.T) {
 
 	closed := h.provider.callsOf("CloseSession")
 	require.Len(t, closed, 1)
-	assert.NoError(t, closed[0].ctxErr, "the plugin is asked to close the session even when the window that asked has gone")
+	require.NoError(t, closed[0].ctxErr, "the plugin is asked to close the session even when the window that asked has gone")
 	assert.False(t, h.indexed(id))
 }
 

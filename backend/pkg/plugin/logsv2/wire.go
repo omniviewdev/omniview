@@ -15,13 +15,19 @@ const (
 func topicLines(sessionID string) string { return linesTopicPrefix + sessionID }
 func topicEvent(sessionID string) string { return eventTopicPrefix + sessionID }
 
+// Names the window is given for more than one kind of value: a source's state and a session's status can both be ended, and a value this host does not know is unknown whatever its kind.
+const (
+	nameEnded   = "ended"
+	nameUnknown = "unknown"
+)
+
 // The types of event on the event topic of a session.
 const (
 	eventSourceState = "source_state"
 	eventCaughtUp    = "caught_up"
 	eventSummary     = "summary"
 	eventReady       = "ready"
-	eventEnded       = "ended"
+	eventEnded       = nameEnded
 )
 
 // entryJSON is a row of the table of sources of a session: what the lines of an n belong to.
@@ -132,27 +138,40 @@ type eventPayload struct {
 }
 
 // eventPayloadOf is an event of the plugin as the window is sent it; ok is false for a type of event this host does not know.
-func eventPayloadOf(ev *sdklogs.Event) (payload eventPayload, ok bool) {
+func eventPayloadOf(ev *sdklogs.Event) (eventPayload, bool) {
 	switch ev.Type {
 	case sdklogs.EventSourceState:
 		source := sourceInfoOf(&ev.Source)
-		return eventPayload{Type: eventSourceState, Source: &source}, true
+		payload := newEventPayload(eventSourceState)
+		payload.Source = &source
+		return payload, true
 	case sdklogs.EventSourceCaughtUp:
-		return eventPayload{Type: eventCaughtUp, Ref: &SourceRef{Origin: ev.Ref.Origin, ID: ev.Ref.ID}}, true
+		payload := newEventPayload(eventCaughtUp)
+		payload.Ref = &SourceRef{Origin: ev.Ref.Origin, ID: ev.Ref.ID}
+		return payload, true
 	case sdklogs.EventSummary:
 		summary := summaryOf(&ev.Summary)
-		return eventPayload{Type: eventSummary, Summary: &summary}, true
+		payload := newEventPayload(eventSummary)
+		payload.Summary = &summary
+		return payload, true
 	case sdklogs.EventSessionReady:
-		return eventPayload{Type: eventReady}, true
+		return newEventPayload(eventReady), true
 	case sdklogs.EventSessionEnded:
 		return endedPayload(ev.Cause, ev.Message), true
 	}
-	return eventPayload{}, false
+	return newEventPayload(""), false
+}
+
+// newEventPayload is an event of a type with nothing else set.
+func newEventPayload(kind string) eventPayload {
+	return eventPayload{Type: kind, Source: nil, Ref: nil, Summary: nil, Cause: "", Message: ""}
 }
 
 // endedPayload is the end of a session, with its cause.
 func endedPayload(cause sdklogs.EndCause, message string) eventPayload {
-	return eventPayload{Type: eventEnded, Cause: causeName(cause), Message: message}
+	payload := newEventPayload(eventEnded)
+	payload.Cause, payload.Message = causeName(cause), message
+	return payload
 }
 
 // stateName is the name of a source's state. A state this host does not know is "unknown".
@@ -171,13 +190,13 @@ func stateName(s sdklogs.SourceState) string {
 	case sdklogs.StateReconnecting:
 		return "reconnecting"
 	case sdklogs.StateEnded:
-		return "ended"
+		return nameEnded
 	case sdklogs.StateFailed:
 		return "failed"
 	case sdklogs.StateRemoved:
 		return "removed"
 	}
-	return "unknown"
+	return nameUnknown
 }
 
 // waitingReasonName is why a waiting source has no slot: empty for a source that is not waiting, "unknown" for a reason this host does not know.
@@ -190,7 +209,7 @@ func waitingReasonName(w sdklogs.WaitingReason) string {
 	case sdklogs.WaitingBreaker:
 		return "breaker"
 	}
-	return "unknown"
+	return nameUnknown
 }
 
 // The causes a session ends with, as the window is told. The host ends a session with the second and the third when its plugin stops or its stream breaks, because the plugin cannot say it itself.
@@ -200,7 +219,7 @@ const (
 	causePluginStopped  = "plugin-stopped"
 	causeConnectionLost = "connection-lost"
 	causeFailed         = "failed"
-	causeUnknown        = "unknown"
+	causeUnknown        = nameUnknown
 )
 
 // What the window is told when the host ends a session itself.

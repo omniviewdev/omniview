@@ -68,8 +68,8 @@ func TestWhenAPluginStopsEverySessionOfItIsEndedWithItsCauseAndLeavesTheIndex(t 
 
 	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
 
-	events := h.awaitEnded(first)
-	events = h.awaitEnded(second)
+	h.awaitEnded(first)
+	events := h.awaitEnded(second)
 	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, first), "the end comes after the lines that were held for the window")
 	assert.Equal(t, []string{"held"}, textsOf(linesOf(t, events, first)))
 	assert.Equal(t, []string{"ended"}, kindsOf(t, events, second))
@@ -135,8 +135,8 @@ func TestWhenTheStreamOfAPluginBreaksEverySessionOfItEndsAsAConnectionLost(t *te
 
 	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
 
-	events := h.awaitEnded(first)
-	events = h.awaitEnded(second)
+	h.awaitEnded(first)
+	events := h.awaitEnded(second)
 	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, first))
 	for _, id := range []string{first, second} {
 		assert.Equal(t, []theEnd{{cause: "connection-lost", message: "The connection to the plugin was lost."}}, endsOf(t, events, id))
