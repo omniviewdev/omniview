@@ -41,6 +41,12 @@ export enum Capability {
     CapabilityLog = "log",
 
     /**
+     * CapabilityLogV2 enables log streaming for a set of sources, contract v2 (package
+     * pkg/v2/logs). A plugin registers it beside "log", or instead of it.
+     */
+    CapabilityLogV2 = "log.v2",
+
+    /**
      * CapabilityMetric enables metric queries.
      */
     CapabilityMetric = "metric",

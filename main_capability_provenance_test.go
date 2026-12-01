@@ -110,7 +110,7 @@ func TestCapabilityConnectionAdmissionPreservesUIAndNativeOrigins(t *testing.T) 
 
 			var metrics pluginmetric.Controller
 			if tc.ui {
-				_, _, _, metrics = newUICapabilityControllers(logger, nil, resources, realm)
+				_, _, _, _, metrics = newUICapabilityControllers(logger, nil, resources, realm)
 			} else {
 				metrics = pluginmetric.NewController(logger, nil, resources)
 			}
@@ -157,7 +157,7 @@ func TestProductionHeadlessLogsPreserveExternalAuthority(t *testing.T) {
 		return nil
 	}))
 	resources := hostresource.NewController(logger, nil, state.PluginStore, boundary)
-	_, _, logs, _ := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
+	_, _, logs, _, _ := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
 	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
 	_, err := logs.ReadResourceLogs(ctx, "plugin", sdklogs.CreateSessionOptions{
 		ResourceKey: "pod", ResourceID: "pod",
@@ -185,7 +185,7 @@ func TestCapabilityHeadlessMetricsPreserveExternalAuthority(t *testing.T) {
 	}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(authorize))
 	resources := hostresource.NewController(logger, nil, state.PluginStore, boundary)
-	_, _, _, metrics := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
+	_, _, _, _, metrics := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
 	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
 	_, err := metrics.ReadResourceMetrics(ctx, "plugin", sdkmetric.QueryRequest{
 		ResourceKey: "pod", ResourceID: "pod", MetricIDs: []string{"cpu"},
