@@ -36,9 +36,10 @@ import (
 //     is any other end.
 //   - Any other end, and a nil return while an interest holds it: the windows are told once for the outage (a signal may have been lost) and the watch is opened
 //     again after a wait that grows from one second to fifteen. The wait is the injected clock. A reopened watch says when it is live, which tells the windows
-//     again, so a window reads after a reopen. An outage is over only when a watch that was live stayed open as long as the longest wait (the injected clock
-//     again): one that ends sooner is the outage going on, whatever it said, so a plugin that signals and ends over and over is waited out longer and longer
-//     and told once, and a reset after a signal is pinned again once, not for ever.
+//     again, so a window reads after a reopen. An outage is over only when a watch that was live stayed open as long as the longest wait, counted from its first
+//     signal that was told (the injected clock again) and not from before its opening, which may have been slow: one that ends sooner is the outage going on,
+//     whatever it said, so a plugin that signals and ends over and over is waited out longer and longer and told once, and a reset after a signal is pinned again
+//     once, not for ever.
 //
 // Crash recovery is never called from here: whether a plugin is dead is for its connection and its lifecycle to say.
 
@@ -271,12 +272,11 @@ func (w *scopeValuesWatches) run(ctx context.Context, watch *scopeValuesWatch) {
 		case <-watch.wake:
 		default:
 		}
-		opened := w.now()
-		generation, live, err := w.ctrl.openScopeValuesWatch(ctx, watch.key)
+		generation, liveSince, err := w.ctrl.openScopeValuesWatch(ctx, watch.key, w.now)
 		if ctx.Err() != nil {
 			return
 		}
-		if live && w.now().Sub(opened) >= scopeValuesReopenSlowest {
+		if !liveSince.IsZero() && w.now().Sub(liveSince) >= scopeValuesReopenSlowest {
 			outage = scopeValuesOutage{waits: 0, repinned: false, told: false}
 		}
 		if !w.settle(ctx, watch, generation, err, &outage) {
@@ -363,16 +363,17 @@ func (c *controller) prepareScopeValuesWatch(ctx context.Context, pluginID strin
 	return watcher, generation, resourcev2.WithCatalogRevision(ctx, catalog.Revision), cleanup, nil
 }
 
-// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. It answers the generation the watch was opened on (when it was) and
-// whether the watch signalled.
-func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey) (*pluginState, bool, error) {
+// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. It answers the generation the watch was opened on (when it was) and when
+// the watch showed it was live: the time, by now, of the first signal that was told (the zero time when none was).
+func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey, now func() time.Time) (*pluginState, time.Time, error) {
+	var liveSince time.Time
 	admitted, err := c.admit(ctx, "resource.WatchScopeValues", scopeValuesTarget(key.pluginID, key.route, key.dimension))
 	if err != nil {
-		return nil, false, err
+		return nil, liveSince, err
 	}
 	watcher, generation, opened, cleanup, err := c.prepareScopeValuesWatch(admitted, key.pluginID, key.route, key.dimension)
 	if err != nil {
-		return generation, false, err
+		return generation, liveSince, err
 	}
 	defer cleanup()
 	// The plugin's callback never blocks, whatever goroutine it runs on: it leaves one mark, and a signal that finds a mark is the same signal.
@@ -385,20 +386,40 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- watcher.WatchScopeValues(opened, key.route, key.dimension, changed) }()
-	live := false
 	for {
 		select {
 		case <-signalled:
-			live = true
-			if staleErr := c.deliverScopeValuesChanged(opened, key, generation); staleErr != nil {
-				return generation, live, staleErr
+			if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
+				return generation, liveSince, staleErr
 			}
 		case endErr := <-ended:
-			return generation, live, endErr
+			// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending here, and a select that finds both ready may take the end first. It is told before the end is handled, through
+			// the same checks as any signal: after an outage that was told already nothing else tells the windows, and one that was never told of it reads it only when a picker opens.
+			select {
+			case <-signalled:
+				if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
+					return generation, liveSince, staleErr
+				}
+			default:
+			}
+			return generation, liveSince, endErr
 		case <-ctx.Done():
-			return generation, live, ctx.Err()
+			return generation, liveSince, ctx.Err()
 		}
 	}
+}
+
+// tellScopeValuesSignal is a signal the plugin gave: the windows are told unless the pass is not current any more (deliverScopeValuesChanged), and the first signal told is when the watch showed it was live, which is left in
+// liveSince. The time is read before the windows are told: whoever sees the event sees a watch that is already live.
+func (c *controller) tellScopeValuesSignal(opened context.Context, key scopeValuesKey, generation *pluginState, now func() time.Time, liveSince *time.Time) error {
+	at := now()
+	if err := c.deliverScopeValuesChanged(opened, key, generation); err != nil {
+		return err
+	}
+	if liveSince.IsZero() {
+		*liveSince = at
+	}
+	return nil
 }
 
 // deliverScopeValuesChanged tells the windows that the values changed, unless the watch is not current any more: its generation is gone or its connection's
@@ -452,7 +473,8 @@ func (c *controller) WatchScopeValues(ctx context.Context, pluginID string, rout
 	return interest.id, nil
 }
 
-// CloseScopeValuesWatch lets go of an interest. An id that is none, another plugin's, or another window's, is no error and no effect, as for a source view.
+// CloseScopeValuesWatch lets go of an interest. An id that is none, another plugin's, or another window's, is no error and no effect, as for a source view. It is admitted as CloseSourceView is: against the interest's own target, and before the
+// owner is compared, so a policy that refuses that target refuses the let go whoever asks (the realm allows every window), and the ids are random UUIDs.
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) CloseScopeValuesWatch(ctx context.Context, pluginID, watchID string) (retErr error) {

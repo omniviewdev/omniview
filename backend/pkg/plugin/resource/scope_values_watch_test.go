@@ -32,7 +32,8 @@ func zoneKey() scopeValuesKey {
 	return scopeValuesKey{pluginID: "p1", route: zoneRoute(), dimension: "zone"}
 }
 
-// scopeWatchCall is one call of the provider's WatchScopeValues, as the plugin's side of it: what the host gave it (the context, with the revision of the catalog it pinned, and the callback to signal with) and the way to end it.
+// scopeWatchCall is one call of the provider's WatchScopeValues, as the plugin's side of it: what the host gave it (the context, with the revision of the catalog it pinned, and the callback to signal with), the way to end it, and `returned`,
+// which closes when the plugin's call has returned.
 type scopeWatchCall struct {
 	ctx       context.Context
 	route     resource.AccessRoute
@@ -40,6 +41,7 @@ type scopeWatchCall struct {
 	revision  string
 	changed   func()
 	end       chan error
+	returned  chan struct{}
 }
 
 // scopeWatchProvider is a provider that watches the values of a scope dimension. A plugin over the wire ends a watch the host cancelled with its own CANCELLED, which is no context error (`wire`).
@@ -63,7 +65,8 @@ func (p *scopeWatchProvider) cancelled(ctx context.Context) error {
 
 func (p *scopeWatchProvider) WatchScopeValues(ctx context.Context, route resource.AccessRoute, dimension string, changed func()) error {
 	revision, _ := resource.CatalogRevisionFromContext(ctx)
-	call := &scopeWatchCall{ctx: ctx, route: route, dimension: dimension, revision: revision, changed: changed, end: make(chan error, 1)}
+	call := &scopeWatchCall{ctx: ctx, route: route, dimension: dimension, revision: revision, changed: changed, end: make(chan error, 1), returned: make(chan struct{})}
+	defer close(call.returned)
 	select {
 	case p.calls <- call:
 	case <-ctx.Done():
@@ -254,7 +257,8 @@ func TestScopeValuesWatch_OneWatchServesEveryInterestAndEndsWithTheLast(t *testi
 // A burst of signals must not hold the plugin's callback: the SDK calls it on the goroutine that reads the stream. The consumer of the signals is held in the event here, as it is when the app delivers events slowly.
 func TestScopeValuesWatch_ChangedNeverBlocksTheProvider(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	held := &heldEmitter{inner: f.events, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	held := newHeldEmitter(t, f.events)
+	held.holding.Store(true)
 	f.ctrl.emitter = held
 	f.watch(t, newWindow())
 	call := f.provider.next(t)
@@ -270,21 +274,162 @@ func TestScopeValuesWatch_ChangedNeverBlocksTheProvider(t *testing.T) {
 	}()
 	waitFor(t, burst, "a burst of signals")
 
-	close(held.release)
+	held.letGoOfAll()
 	f.waitChanges(t, 2)
 	assert.Equal(t, 2, f.changes(), "the burst while an event was held is one more event, not a thousand")
 }
 
+// heldEmitter holds each event it is given while `holding` is set, until the test lets it go: a send on `release` lets one go, and letGoOfAll lets every one go from then on. It registers letGoOfAll as a cleanup of the test, so a test that fails
+// with an event held does not leave the consumer of the signals blocked in it for good, and the plugin's callback behind it.
 type heldEmitter struct {
 	inner   *recordingEmitter
+	holding atomic.Bool
 	entered chan struct{}
 	release chan struct{}
+	letGo   sync.Once
+}
+
+func newHeldEmitter(t *testing.T, inner *recordingEmitter) *heldEmitter {
+	t.Helper()
+	held := &heldEmitter{inner: inner, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	t.Cleanup(held.letGoOfAll)
+	return held
+}
+
+func (e *heldEmitter) letGoOfAll() {
+	e.holding.Store(false)
+	e.letGo.Do(func() { close(e.release) })
 }
 
 func (e *heldEmitter) Emit(key string, data ...any) {
-	e.entered <- struct{}{}
-	<-e.release
+	if e.holding.Load() {
+		e.entered <- struct{}{}
+		<-e.release
+	}
 	e.inner.Emit(key, data...)
+}
+
+// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending when the host sees the end, and a select that finds both ready takes either. The change is told before the end is handled: after an
+// outage that was told already nothing else tells the windows, and a window that was never told of a change reads it only when a picker opens. Which of the two the host looks at first is chance, so each pass is a throw, and every one must tell.
+func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndIsToldBeforeTheEndIsHandled(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	f.watch(t, newWindow())
+
+	// An outage that is told already: what the end of a later pass says is told to nobody.
+	f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+	assert.Equal(t, time.Second, f.waitAsked(t))
+	told := f.changes()
+	f.fire(t)
+
+	for pass := 1; pass <= 32; pass++ {
+		call := f.provider.next(t)
+		// The first signal is told, and the consumer is held in it. The plugin signals again and ends while it is held, and the end has been handed over before the consumer is let go: both are waiting when the host looks again.
+		held.holding.Store(true)
+		call.changed()
+		waitFor(t, held.entered, "the first signal in the consumer")
+		call.changed()
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		waitFor(t, call.returned, "the return of the plugin's watch")
+		held.holding.Store(false)
+		held.release <- struct{}{}
+
+		f.waitAsked(t)
+		told += 2
+		require.Equal(t, told, f.changes(), "pass %d: the change signalled just before the end is told", pass)
+		f.fire(t)
+	}
+}
+
+// passResult is what one pass of a watch answers: when it showed it was live (the zero time when it never did), and how it ended.
+type passResult struct {
+	liveSince time.Time
+	err       error
+}
+
+// runPass runs one pass of the watch of zone on its own, with no loop around it, so that what it answers and what it tells are all there is to see. Its result is sent when it ends.
+func (f *scopeWatchFixture) runPass() <-chan passResult {
+	done := make(chan passResult, 1)
+	go func() {
+		_, liveSince, err := f.ctrl.openScopeValuesWatch(invocation.HostContext(context.Background()), zoneKey(), f.clock.now)
+		done <- passResult{liveSince: liveSince, err: err}
+	}()
+	return done
+}
+
+func waitPass(t *testing.T, done <-chan passResult) passResult {
+	t.Helper()
+	select {
+	case result := <-done:
+		return result
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pass did not end")
+		return passResult{}
+	}
+}
+
+// What was signalled just before the end of a watch goes through the checks any signal does: the end of a generation that was retired says nothing, whichever of the change and the end the host looks at first.
+func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndOfARetiredGenerationIsNotTold(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	provider := f.provider
+
+	for throw := 1; throw <= 32; throw++ {
+		done := f.runPass()
+		call := provider.next(t)
+		// The first signal is told, and the consumer is held in it. The generation is retired meanwhile, which cancels the plugin's watch, and the plugin signals again: a change of a generation that is gone and an end are both waiting when the host looks again.
+		held.holding.Store(true)
+		call.changed()
+		waitFor(t, held.entered, "the first signal in the consumer")
+		provider = f.retire()
+		waitFor(t, call.returned, "the return of the plugin's cancelled watch")
+		call.changed()
+		held.holding.Store(false)
+		held.release <- struct{}{}
+
+		result := waitPass(t, done)
+		require.Error(t, result.err, "throw %d", throw)
+		assert.False(t, result.liveSince.IsZero(), "throw %d: the first signal was told, so the watch was live", throw)
+		require.Equal(t, throw, f.changes(), "throw %d: only the first signal is told, and nothing of the generation that was retired", throw)
+	}
+}
+
+// A watch is live from the moment it signalled, and not from when the windows were told: the consumer of the events can be slow, and what it takes is no time the watch was not live.
+func TestScopeValuesWatch_AWatchIsLiveFromTheMomentItSignalledNotFromWhenTheWindowsWereTold(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	signalledAt := f.clock.now()
+	done := f.runPass()
+	call := f.provider.next(t)
+	held.holding.Store(true)
+	call.changed()
+	waitFor(t, held.entered, "the first signal in the consumer")
+
+	f.clock.advance(time.Minute)
+	held.letGoOfAll()
+	call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+	assert.Equal(t, signalledAt, waitPass(t, done).liveSince)
+}
+
+// A signal that is stale (its connection's configuration moved on) says nothing, and so it does not show that the watch was live either.
+func TestScopeValuesWatch_AStaleFirstSignalDoesNotShowTheWatchWasLive(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	done := f.runPass()
+	call := f.provider.next(t)
+	f.ctrl.pluginsMu.Lock()
+	f.ctrl.plugins["p1"].sourceEpoch = map[string]uint64{"conn-1": 7}
+	f.ctrl.pluginsMu.Unlock()
+
+	call.changed()
+
+	result := waitPass(t, done)
+	assert.Equal(t, "RESET_REQUIRED", resource.ErrorCode(result.err))
+	assert.True(t, result.liveSince.IsZero(), "the watch was never live")
+	assert.Zero(t, f.changes())
 }
 
 func TestScopeValuesWatch_OpensNothingWhereThePluginStatesNoWatch(t *testing.T) {
@@ -540,6 +685,87 @@ func TestScopeValuesWatch_OnlyAWatchThatStayedLiveAsLongAsTheLongestWaitIsANewBe
 	}
 }
 
+// slowToPrepare makes the preparation of the next pass of a watch (it reads the route's catalog) take all but one second of the longest wait on the fixture's clock, once, when `slow` is set.
+func (f *scopeWatchFixture) slowToPrepare(slow *atomic.Bool) func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	return func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+		if slow.CompareAndSwap(true, false) {
+			f.clock.advance(scopeValuesReopenSlowest - time.Second)
+		}
+		return scopeValuesCatalog("zone")(ctx, request)
+	}
+}
+
+// A watch is live from its first signal, and that is where "as long as the longest wait" is counted from: a pass whose opening was slow (the plugin took its time to answer the catalog) and whose watch then ends a second after it signalled was
+// live for a second, and the outage goes on. Counted from before the opening it would be a new beginning: the waits would start again at one second, the outage would be told again, and a reset would be pinned again at once.
+func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotFromBeforeItsOpening(t *testing.T) {
+	t.Run("an ordinary end goes on waiting longer and is not told again", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		var slow atomic.Bool
+		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.watch(t, newWindow())
+
+		// An outage: told once, and its first wait is over.
+		f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		assert.Equal(t, time.Second, f.waitAsked(t))
+		assert.Equal(t, 1, f.changes())
+		slow.Store(true)
+		f.fire(t)
+
+		// The next pass takes 14 s to prepare, its watch signals, and it ends a second later.
+		call := f.provider.next(t)
+		call.changed()
+		f.waitChanges(t, 2)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+		assert.Equal(t, 5*time.Second, f.waitAsked(t), "the outage goes on")
+		assert.Equal(t, 2, f.changes(), "and is not told again")
+	})
+	t.Run("a reset after the stale pin is waited out and is not pinned again at once", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		var slow atomic.Bool
+		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.watch(t, newWindow())
+
+		// The first reset of an outage is a stale pin: pinned again at once, with no wait and nothing told. The next pass is the slow one: it is armed once this one is open.
+		first := f.provider.next(t)
+		slow.Store(true)
+		first.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
+		call := f.provider.next(t)
+		assert.Empty(t, f.clock.asked)
+		assert.Zero(t, f.changes())
+
+		// That pass takes 14 s to prepare, its watch signals, and it is reset a second later: the pin was used.
+		call.changed()
+		f.waitChanges(t, 1)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("RESET_REQUIRED", "The catalog revision is stale.")
+
+		assert.Equal(t, time.Second, f.waitAsked(t), "the second reset of the outage waits")
+		assert.Equal(t, 2, f.changes(), "and is told")
+	})
+	t.Run("a watch that signalled again later was live from its first signal", func(t *testing.T) {
+		f := newScopeWatchFixture(t)
+		f.watch(t, newWindow())
+		f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+		assert.Equal(t, time.Second, f.waitAsked(t))
+		f.fire(t)
+
+		// It signals when it is live, and again 14 s later, and it ends a second after that: it stayed live for the whole of the longest wait.
+		call := f.provider.next(t)
+		call.changed()
+		f.waitChanges(t, 2)
+		f.clock.advance(scopeValuesReopenSlowest - time.Second)
+		call.changed()
+		f.waitChanges(t, 3)
+		f.clock.advance(time.Second)
+		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+
+		assert.Equal(t, time.Second, f.waitAsked(t), "a new beginning waits as the first outage did")
+		assert.Equal(t, 4, f.changes(), "and is told as a new outage")
+	})
+}
+
 // Whether an end is the host's own is for the host's context to say. The plugin's CANCELLED, which a stopped connection ends its watch with, is an error like another over the wire; and the plugin's answer to
 // a watch the host cancelled is that CANCELLED too, which is no outage.
 func TestScopeValuesWatch_OnlyTheHostsOwnContextMakesAnEndItsOwn(t *testing.T) {
@@ -768,22 +994,43 @@ func TestScopeValuesWatch_ASignalOfARetiredGenerationIsNotDelivered(t *testing.T
 	assert.Equal(t, 1, f.changes())
 }
 
-// Windows ask and let go from many goroutines at once, and a window retires among them: nothing is left over, and the race detector has nothing to say.
+// Windows ask and let go from many goroutines at once, and one of them retires among them: from then on it is refused (NOT_FOUND) and no other window ever is, and nothing is left over. The retirement begins when every window has made some rounds and
+// is not waited for: the others are asking and letting go while it runs, and each of them makes more rounds after it. The race detector has nothing to say.
 func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
+	const (
+		windowCount  = 4
+		warmupRounds = 5
+		roundsAfter  = 10
+	)
 	f := newScopeWatchFixture(t)
-	windows := make([]*invocation.Scope, 4)
+	windows := make([]*invocation.Scope, windowCount)
 	for i := range windows {
 		windows[i] = newWindow()
 	}
+	var warmed sync.WaitGroup
+	warmed.Add(windowCount)
+	var retired atomic.Bool
+	refused := make([]error, windowCount)
 	var group sync.WaitGroup
-	for _, window := range windows {
+	for i, window := range windows {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for range 50 {
+			warm := sync.OnceFunc(warmed.Done)
+			defer warm()
+			after := 0
+			for round := 0; ; round++ {
+				if round == warmupRounds {
+					warm()
+				}
+				if retired.Load() {
+					if after++; after > roundsAfter {
+						return
+					}
+				}
 				id, err := f.ctrl.WatchScopeValues(windowContext(window), "p1", zoneRoute(), "zone")
 				if err != nil {
-					assert.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
+					refused[i] = err
 					return
 				}
 				assert.NoError(t, f.ctrl.CloseScopeValuesWatch(windowContext(window), "p1", id))
@@ -793,13 +1040,19 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	group.Add(1)
 	go func() {
 		defer group.Done()
+		warmed.Wait()
 		f.ctrl.RetireSourceOwner(windows[0].Principal().Owner())
+		retired.Store(true)
 	}()
 	group.Wait()
-	for _, window := range windows {
-		f.ctrl.RetireSourceOwner(window.Principal().Owner())
-	}
 
+	// Only the window that was retired is refused, and with NOT_FOUND: every other window made all its rounds, before and after the retirement.
+	require.Error(t, refused[0], "the retired window was never refused")
+	assert.Equal(t, "NOT_FOUND", resource.ErrorCode(refused[0]))
+	for i := 1; i < windowCount; i++ {
+		require.NoError(t, refused[i], "window %d was not retired and was refused", i)
+	}
+	// Nothing is left over, and this is read before any window that is left is retired for cleanup: that would hide an interest one of them did not let go of.
 	watches, interests := f.registered()
 	assert.Zero(t, watches)
 	assert.Zero(t, interests)
