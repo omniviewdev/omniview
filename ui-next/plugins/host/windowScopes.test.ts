@@ -121,6 +121,35 @@ describe('loadScopesWithin', () => {
     expect(loaded.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['a'] }]);
   });
 
+  it('discards an answer that comes after the deadline: what the place says late is not what the window drew, and it starts no saving', async () => {
+    const late = Promise.withResolvers<string | undefined>();
+    const written: string[] = [];
+    const options = quiet();
+    const pending = loadScopesWithin(
+      {
+        read: async () => late.promise,
+        write: async (text) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+      { ...options, deadline: 50 },
+    );
+    await vi.advanceTimersByTimeAsync(50);
+    const loaded = await pending;
+    const stop = loaded.attach({ lifecycle: { onHide: () => () => undefined } });
+
+    late.resolve(JSON.stringify({ version: 1, choices: [{ plugin: 'acme', connection: 'north', dimension: 'zone', values: ['late'] }] }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    loaded.store.set('acme', 'north', zones, ['b']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    stop();
+
+    expect(loaded.store.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['b'] }]);
+    expect(written).toEqual([]);
+    expect(options.log).toHaveBeenCalledTimes(1);
+  });
+
   it('makes a store of its own for each window that starts so: one window\'s choice is no other\'s', async () => {
     const never = { read: async () => Promise.withResolvers<string | undefined>().promise, write: async () => Promise.resolve() };
     const one = loadScopesWithin(never, { ...quiet(), deadline: 10 });

@@ -5,7 +5,7 @@ import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
 import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopeFace, type ShellScopePicker } from '../../shell';
 import type { FrameV1, ScopeDimensionV1 } from '../contract/v1';
 import { acme } from '../testing';
-import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
+import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
@@ -861,6 +861,13 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
     }
 
     expect(lane).toHaveLength(5);
+  });
+
+  it('draws the default glyph for a face whose glyph the kit does not have, as the rail does for an entry: a plain face and the control of a dimension, so that no face can make the kit throw where the lane draws it', () => {
+    const lane = laneFor([{ label: 'Cluster', icon: 'nowhere', text: 'north' } as unknown as ShellScopeFace, zoneFace({ icon: 'nowhere' }), zoneFace({ icon: 'layers' })], undefined, undefined, scoped());
+
+    expect(lane?.map((each) => each.icon)).toEqual([DEFAULT_FACE_ICON, DEFAULT_FACE_ICON, 'layers']);
+    expect(lane?.[1]).toMatchObject({ dimension: 'zone', label: 'Zones', text: 'All zones' });
   });
 
   it('asks the window for the name of a dimension and for nothing else: a face that names none, or names what is no text, is no question', () => {

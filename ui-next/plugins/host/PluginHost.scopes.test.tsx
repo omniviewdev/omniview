@@ -35,7 +35,6 @@ beforeEach(() => {
   shown = document.createElement('style');
   shown.textContent = '[popover] { display: block !important; }';
   document.head.append(shown);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -192,9 +191,13 @@ function watched(session: LoadedSession) {
 
 const link = (plugin: string, page: string, connection?: string, params: Record<string, string> = {}): PageLink => ({ plugin, page, connection, params });
 
+/** The host's list of shells, which is not what these tests are about: none, and no question to a host that is not there (the window asks it for the terminal's menu, and would print that it cannot). */
+const NONE: readonly never[] = [];
+const NO_SHELLS = { subscribe: () => () => undefined, getSnapshot: () => NONE };
+
 function mount(initial: readonly PluginEntry[], over: Partial<PluginHostProps> = {}) {
   const plugins = { getSnapshot: () => initial, subscribe: () => () => undefined };
-  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), ...over };
+  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: NO_SHELLS }, ...over };
   const view = render(<PluginHost {...props} />);
   return {
     ...view,
@@ -626,38 +629,41 @@ describe('the identity of a tab', () => {
   });
 });
 
+/** The host's list of one plugin's connections, which the test changes: a plugin that stops, or a connection removed, is a list without it (`<plugin>/connection/sync`). `answered` counts the reads the host made of it. */
+function listing(first: ReadonlyArray<{ readonly id: string; readonly name: string }>) {
+  let current = first;
+  let answered = 0;
+  const heard = new Set<() => void>();
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => {
+      const listed: Record<string, StateRecord[]> = { acme: current.map((connection) => ({ connection, readiness: 'CONNECTED' })) };
+      answered += 1;
+      return Promise.resolve(listed);
+    },
+    start: async () => Promise.resolve({ status: 'CONNECTED' }),
+    onStatus: () => () => undefined,
+    onSync: (_plugin, listener) => {
+      heard.add(listener);
+      return () => {
+        heard.delete(listener);
+      };
+    },
+  };
+  return {
+    api,
+    answered: () => answered,
+    change: (next: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
+      current = next;
+      for (const listener of [...heard]) {
+        listener();
+      }
+    },
+  };
+}
+
 // A connection the host's list drops (SC1): what both stores cached for it is let go, with the plugin and key the list gave it. The choice saved for it stays.
 describe('a connection that leaves the window\'s list', () => {
-  /** The host's list of one plugin's connections, which the test changes: a plugin that stops, or a connection removed, is a list without it (`<plugin>/connection/sync`). */
-  function listing(first: ReadonlyArray<{ readonly id: string; readonly name: string }>) {
-    let current = first;
-    const heard = new Set<() => void>();
-    const api: ConnectionsApi = {
-      ...unusedVerbs,
-      states: async () => {
-        const listed: Record<string, StateRecord[]> = { acme: current.map((connection) => ({ connection, readiness: 'CONNECTED' })) };
-        return Promise.resolve(listed);
-      },
-      start: async () => Promise.resolve({ status: 'CONNECTED' }),
-      onStatus: () => () => undefined,
-      onSync: (_plugin, listener) => {
-        heard.add(listener);
-        return () => {
-          heard.delete(listener);
-        };
-      },
-    };
-    return {
-      api,
-      change: (next: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
-        current = next;
-        for (const listener of [...heard]) {
-          listener();
-        }
-      },
-    };
-  }
-
   it('is let go of in both stores with the plugin and the key the list gave it, and not the one that stays, while the choice saved for it stays', async () => {
     const { scopes, selection } = await stores();
     selection.set('acme', 'south', zones, ['inner']);
@@ -675,5 +681,51 @@ describe('a connection that leaves the window\'s list', () => {
     expect(selectionForgot.mock.calls).toEqual([['acme', 'south']]);
     expect(valuesForgot.mock.calls).toEqual([['acme', 'south']]);
     expect(selection.get('acme', 'south', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+  });
+});
+
+// A page, the sidebar and the lane are read in a connection: the one the route names, else the plugin's only connection (`panelConnectionOf`, as the panel's ports are), so that a plugin with one connection and no landing has the control and the
+// scope on every route, and not only on the ones a link from Home names. With several connections nothing says which, and the host does not guess.
+describe('a route that names no connection', () => {
+  const north = { id: 'north', name: 'north' };
+  const south = { id: 'south', name: 'south' };
+
+  it('is read in the only connection the plugin has: the page, the sidebar and the lane are told and drawn for it, and the read the picker makes is its own', async () => {
+    const { scopes, selection, reads } = await stores();
+    selection.set('acme', 'north', zones, ['inner']);
+    const told: Told[] = [];
+    const { user } = mount([plugin('acme', told)], { link: link('acme', 'widgets'), scopes, connections: listing([north]).api });
+
+    await waitFor(() => {
+      expect(told.at(-1)?.context.scope).toBeDefined();
+    });
+    const chosen = selection.get('acme', 'north', [zones]);
+    expect(told.filter((each) => each.where === 'page').at(-1)?.context.scope).toBe(chosen);
+    expect(told.filter((each) => each.where === 'sidebar').at(-1)?.context.scope).toBe(chosen);
+    expect(told.at(-1)?.context.route.connection).toBeUndefined();
+    await user.click(control('inner'));
+    expect(reads.map((read) => [read.plugin, read.connection, read.dimension])).toEqual([['acme', 'north', 'zone']]);
+  });
+
+  it('is read in no connection when the plugin has several: the page and the sidebar are told nothing, and the face stays the text the plugin wrote', async () => {
+    const { scopes, selection } = await stores();
+    selection.set('acme', 'north', zones, ['inner']);
+    const told: Told[] = [];
+    const host = listing([north, south]);
+    mount([plugin('acme', told)], { link: link('acme', 'widgets'), scopes, connections: host.api });
+    await waitFor(() => {
+      expect(host.answered()).toBeGreaterThan(0);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(told.length).toBeGreaterThan(0);
+    for (const each of told) {
+      expect('scope' in each.context).toBe(false);
+    }
+
+    expect(noControl()).toBeNull();
   });
 });

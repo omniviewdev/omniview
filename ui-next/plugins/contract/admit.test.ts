@@ -801,10 +801,10 @@ describe('admit: the scope dimensions (SC1, a minor addition to version 1)', () 
     }
   });
 
-  it('admits each text at its limit: a name and a glyph of 64 characters, a label of 40, a word of every value of 24, of several of 20, of the search and of none of 40', () => {
+  it('admits each text at its limit: a name of 64 characters, a label of 40, a word of every value of 24, of several of 20, of the search and of none of 40', () => {
     const words = { all: 'a'.repeat(24), other: 'o'.repeat(20), search: 's'.repeat(40), empty: 'e'.repeat(40) };
 
-    expect(problemsOf(withScopes([zones({ dimension: 'z'.repeat(64), label: 'l'.repeat(40), icon: 'i'.repeat(64), words })]))).toEqual([]);
+    expect(problemsOf(withScopes([zones({ dimension: 'z'.repeat(64), label: 'l'.repeat(40), words })]))).toEqual([]);
   });
 
   // Both directions of the contract. The older contract has no `scopes`: a bundle written against it is admitted by this host and drawn as before. A bundle written against this one is the older contract and one member more, which a host that predates it never reads.
@@ -871,6 +871,8 @@ describe('admit: the scope dimensions (SC1, a minor addition to version 1)', () 
     ['a dimension whose label is too long', [zones({ label: 'l'.repeat(41) })], 'scopes[0].label is not a non-empty string of at most 40 characters'],
     ['a dimension with no glyph', [zones({ icon: undefined })], 'scopes[0].icon is not a glyph name of at most 64 characters'],
     ['a dimension whose glyph name is too long', [zones({ icon: 'i'.repeat(65) })], 'scopes[0].icon is not a glyph name of at most 64 characters'],
+    ['a dimension whose glyph the kit does not have: the kit draws only its own, and a glyph it does not know throws where the lane draws it', [zones({ icon: 'nowhere' })], 'scopes[0].icon "nowhere" is not a glyph the kit has'],
+    ['a dimension whose glyph is a name of 64 characters that the kit does not have', [zones({ icon: 'i'.repeat(64) })], `scopes[0].icon "${'i'.repeat(64)}" is not a glyph the kit has`],
     ['a dimension with no words', [zones({ words: undefined })], 'scopes[0].words is not an object'],
     ['words that are a list', [zones({ words: [] })], 'scopes[0].words is not an object'],
     ['no word for every value', [zones({ words: { ...WORDS, all: undefined } })], 'scopes[0].words.all is not a non-empty string of at most 24 characters'],

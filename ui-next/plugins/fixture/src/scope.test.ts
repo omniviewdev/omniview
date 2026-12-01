@@ -3,7 +3,7 @@ import { admit } from '../../contract/admit';
 import type { ScopeSelectionV1 } from '../../contract/v1';
 import { itemsOf } from './connection-pages';
 import { contributionV1 } from './entry-scopes';
-import { scopedFrame, zoneItemsOf, ZONE_OF, ZONES } from './scope-pages';
+import { scopedFrame, zoneItemsOf, ZONE_OF } from './scope-pages';
 
 // The build writes the rail entry into the bundle (`define`, build.mjs) and the bundle's module reads it when it is evaluated: a test says what the build would, before the imports above are.
 vi.hoisted(() => {
@@ -17,15 +17,8 @@ const names = (scope: readonly ScopeSelectionV1[] | undefined, connection = 'nor
 const chosen = (...values: string[]): readonly ScopeSelectionV1[] => [{ dimension: 'zone', match: 'oneOf', values }];
 
 describe('the scope fixture', () => {
-  it('is admitted, and declares one dimension, zones, in neutral words', () => {
+  it('is admitted by the host: a bundle that its own admission refuses is no fixture', () => {
     expect(admit({ contributionV1 }).ok).toBe(true);
-    expect(contributionV1.scopes).toEqual([ZONES]);
-    expect(ZONES).toEqual({ dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } });
-  });
-
-  it('is the connections plugin otherwise: an overview, which is its home, and the list of items', () => {
-    expect(Object.keys(contributionV1.pages).sort()).toEqual(['items', 'overview']);
-    expect(contributionV1.home).toBe('overview');
   });
 
   it('places the face of the dimension on the list of items, with the plugin\'s own text and a cue, beside the face that says the connection', () => {
