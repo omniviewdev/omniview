@@ -741,6 +741,7 @@ export type LogFeed = {
 export type LogFeedBatch = {
     readonly lines: readonly LogFeedLine[];
     readonly dropped: number;
+    readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
     readonly held: number;
 };
 
@@ -811,6 +812,14 @@ export type LogFeedStats = {
 };
 
 // @public
+export type LogSourceCounts = {
+    readonly retained: number;
+    readonly evicted: number;
+    readonly dropped: number;
+    readonly exact: boolean;
+};
+
+// @public
 export type LogTimestamps = 'local' | 'utc';
 
 // @public
@@ -824,6 +833,8 @@ export type LogViewControls = {
     readonly pause: (on: boolean) => void;
     readonly clear: () => void;
     readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
+    readonly sourceCounts: (id: string) => LogSourceCounts | undefined;
+    readonly subscribeCounts: (listener: () => void) => () => void;
 };
 
 // @public

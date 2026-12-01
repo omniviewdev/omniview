@@ -23,10 +23,10 @@ import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch'
 import { LineView } from './lineView';
 import { OpeningHold, type OpeningProgress } from './openingHold';
 import { OrderStage, type StageSink } from './orderStage';
-import { SourceCounters, type SourceCounts } from './sourceCounts';
+import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, type SourceTag } from './sources';
 import { formatStamp } from './time';
-import type { LogEntry, LogFeed, LogFeedState, LogTimestamps } from './types';
+import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogTimestamps } from './types';
 import { windowOf, type RowWindow } from './window';
 
 /** The most entries a view keeps unless it is told otherwise: the cap of the old viewer (HLT-4, MNR-L2). */
@@ -284,6 +284,14 @@ export class LogViewModel {
   private added = 0;
   /** The reader changed which sources show: the next frame builds the view again. */
   private filterDirty = false;
+  /** What the counts of each source said when they were last read, by slot, and the tell they were read at: a reader is given the same object until the strip's next tell. */
+  private readonly countsKept: Array<LogSourceCounts | undefined> = [];
+  private readonly countsKeptAt: number[] = [];
+  /** How many times the strip has been told: what moves the counts on for a reader. */
+  private countsTick = 0;
+  /** The version of the counters that the listeners of the counts were last told of. */
+  private countsToldAt = 0;
+  private readonly countsListeners = new Set<() => void>();
 
   private rowHeight = 24;
   private viewport = 0;
@@ -371,6 +379,17 @@ export class LogViewModel {
   };
 
   readonly getControls = (): LogViewState => this.controls;
+
+  /**
+   * Told when the counts of the sources (`sourceCounts`) moved, at the pace of the strip: at most every STATS_INTERVAL_MS, in the frame that tells the strip, and only when a count moved. The picker and the strip of
+   * sources read the counts when it says.
+   */
+  readonly subscribeCounts = (listener: () => void): (() => void) => {
+    this.countsListeners.add(listener);
+    return () => {
+      this.countsListeners.delete(listener);
+    };
+  };
 
   /**
    * The entry at `index` of the list; the index must be inside it. For tests and tools: NEVER read it during a render. A render that reads the model by index is
@@ -587,12 +606,26 @@ export class LogViewModel {
   }
 
   /**
-   * What the view says of the lines of one source: held, evicted and dropped before they were read (the last is an estimate: see `SourceCounters.drop`). Undefined for a source the view has not heard of; '' is the
-   * lines that name no source.
+   * What the view says of the lines of one source: held, evicted and dropped before they were read, and whether the dropped count is the feed's word or an estimate (`LogSourceCounts.exact`). The counts move at the
+   * pace of the strip: between two tells of it (at most every STATS_INTERVAL_MS) a reader is given the same object, which changes only when a count moved, so a store can read it. Undefined for a source the view has not
+   * heard of; '' is the lines that name no source.
    */
-  sourceCounts(id: string): SourceCounts | undefined {
+  sourceCounts(id: string): LogSourceCounts | undefined {
     const slot = this.sources.slotIfKnown(id);
-    return slot === undefined ? undefined : this.counters.at(slot);
+    if (slot === undefined) {
+      return undefined;
+    }
+
+    const kept = this.countsKept[slot];
+    if (kept !== undefined && this.countsKeptAt[slot] === this.countsTick) {
+      return kept;
+    }
+
+    const now = this.counters.at(slot);
+    const same = kept?.retained === now.retained && kept.evicted === now.evicted && kept.dropped === now.dropped && kept.exact === now.exact;
+    this.countsKept[slot] = same ? kept : now;
+    this.countsKeptAt[slot] = this.countsTick;
+    return this.countsKept[slot];
   }
 
   // ---- the level filter ----
@@ -834,8 +867,7 @@ export class LogViewModel {
         held = batch.held;
         if (batch.dropped > 0) {
           this.unread += batch.dropped;
-          // The feed does not say whose lines it dropped: the source of the line that follows the gap is the best guess there is.
-          this.counters.drop(batch.lines[0] === undefined ? 0 : this.sources.slotOf(batch.lines[0].source), batch.dropped);
+          this.countDropped(batch);
           // What the stage holds was read before the gap: it goes first, so the marker stands where the lines were lost.
           if (this.ordering) {
             if (this.openUp()) {
@@ -951,6 +983,7 @@ export class LogViewModel {
     if (this.statsDue || at - this.statsAt >= STATS_INTERVAL_MS) {
       this.statsDue = false;
       this.statsAt = at;
+      this.tellCounts();
       if (this.tellStats() || (this.rateKnown && this.lastRate > 0) || this.stream.getSnapshot().paused) {
         this.requestStats();
       }
@@ -1424,6 +1457,37 @@ export class LogViewModel {
     }
 
     return true;
+  }
+
+  /**
+   * Tells the counters whose lines a batch says were dropped: those the feed names (`droppedBySource`), exactly, and the rest of the drop, or the whole of it when the feed names none, to the source of the line that
+   * follows the gap, as an estimate: the lines a feed drops are the oldest it holds, from whichever source, and the one most likely to be filling it is the source that is still writing.
+   */
+  private countDropped(batch: LogFeedBatch): void {
+    let named = 0;
+    for (const [id, lines] of Object.entries(batch.droppedBySource ?? {})) {
+      if (lines > 0) {
+        this.counters.drop(this.sources.slotOf(id), lines, true);
+        named += lines;
+      }
+    }
+
+    if (named < batch.dropped) {
+      this.counters.drop(batch.lines[0] === undefined ? 0 : this.sources.slotOf(batch.lines[0].source), batch.dropped - named, false);
+    }
+  }
+
+  /** The strip is told, and with it the counts of the sources move on for a reader; whoever watches them is told when a count moved since the last time. */
+  private tellCounts(): void {
+    this.countsTick += 1;
+    if (this.counters.version === this.countsToldAt) {
+      return;
+    }
+
+    this.countsToldAt = this.counters.version;
+    for (const listener of [...this.countsListeners]) {
+      listener();
+    }
   }
 
   /**

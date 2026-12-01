@@ -32,7 +32,8 @@ export type LogViewProps = {
    */
   readonly timestamps?: LogTimestamps | undefined;
   /**
-   * The hands of the view, for a toolbar beside it (`createLogViewControls`): Follow, Pause, Clear and Copy, and the few facts they read. The view binds itself to them before it is drawn and lets go when it goes
+   * The hands of the view, for a toolbar beside it (`createLogViewControls`): Follow, Pause, Clear and Copy, and the few facts they read, and the counts of the lines of each source (`sourceCounts`) for the picker and the strip
+   * of sources. The view binds itself to them before it is drawn and lets go when it goes
    * (a view that is hidden by React's `Activity` releases its effects, and so lets go too: a hidden toolbar is not drawn again for it). Absent: the view has no hands but its own.
    */
   readonly controls?: LogViewControls | undefined;

@@ -94,6 +94,8 @@ export class SyntheticFeed implements LogFeed {
   private received = 0;
   private droppedTotal = 0;
   private droppedSinceRead = 0;
+  /** Of the lines dropped since the last read, how many the caller said were each source's (`drop`). */
+  private droppedBySourceSinceRead: Record<string, number> | undefined;
   private notified = false;
   private drained: Array<{ readonly callback: () => void; live: boolean }> = [];
   private status: LogFeedSnapshot;
@@ -151,8 +153,10 @@ export class SyntheticFeed implements LogFeed {
     }
 
     const dropped = take > 0 ? this.droppedSinceRead : 0;
+    const droppedBySource = take > 0 ? this.droppedBySourceSinceRead : undefined;
     if (take > 0) {
       this.droppedSinceRead = 0;
+      this.droppedBySourceSinceRead = undefined;
     }
 
     if (this.count === 0 && this.drained.length > 0) {
@@ -169,7 +173,7 @@ export class SyntheticFeed implements LogFeed {
       }, 0);
     }
 
-    return { lines, dropped, held: this.size };
+    return { lines, dropped, ...(droppedBySource === undefined ? {} : { droppedBySource }), held: this.size };
   };
 
   // Every line this feed makes is live, and it counts one when it accepts it, as a stream that marks its replays does: `live` is `received` for a feed that is marked, and not there for one that is not.
@@ -299,13 +303,22 @@ export class SyntheticFeed implements LogFeed {
 
   /**
    * The next read will report that `count` lines were dropped before its first line. The lines the drop stands for are numbered and counted as received, as the runtime's stream does
-   * and as a late tick does (`start`): the line after the gap has a `seq` that jumps over them.
+   * and as a late tick does (`start`): the line after the gap has a `seq` that jumps over them. With `bySource` (an id and how many of the lines were its) the read says whose they were
+   * (`LogFeedBatch.droppedBySource`), as a feed that knows does; without it the feed says nothing of it.
    */
-  drop(count: number): void {
+  drop(count: number, bySource?: Readonly<Record<string, number>>): void {
     this.seq += count;
     this.received += count;
     this.droppedSinceRead += count;
     this.droppedTotal += count;
+    if (bySource !== undefined) {
+      const split = this.droppedBySourceSinceRead ?? {};
+      for (const [id, lines] of Object.entries(bySource)) {
+        split[id] = (split[id] ?? 0) + lines;
+      }
+
+      this.droppedBySourceSinceRead = split;
+    }
   }
 
   /** A line of text the caller chose, with a level and the source that wrote it (default: the first source the feed has); numbered and stamped as a made one. */

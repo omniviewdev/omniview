@@ -53,6 +53,12 @@ export type LogFeedBatch = {
   readonly lines: readonly LogFeedLine[];
   /** How many lines the feed dropped for want of room, between the previous batch and `lines[0]`. */
   readonly dropped: number;
+  /**
+   * Of `dropped`, how many were each source's, by the id its lines carry (`LogFeedLine.source`; '' for the lines that name none), when the feed knows. The per-source count of dropped lines that the controls give
+   * (`LogViewControls.sourceCounts`) is then exact. A feed that does not say, or whose split does not account for all of `dropped`, leaves the rest to an estimate: the source of the line that follows the gap, which the
+   * counts say they are. Absent: the feed does not say.
+   */
+  readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
   /** How many lines are still held after this batch. A reader that stopped at `max` reads again while this is above 0. */
   readonly held: number;
 };
