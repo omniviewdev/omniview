@@ -288,7 +288,9 @@ type providerCall struct {
 	session    string
 	connection string
 	ctx        context.Context
-	arg        any
+	// ctxErr is the error of the call's context when the call was made: the context of a call that is over has been cancelled by whoever made it.
+	ctxErr error
+	arg    any
 }
 
 // fakeProvider is a plugin of contract v2. Every call answers what its hook says, or a plain default; its stream is written by the test.
@@ -323,7 +325,7 @@ func (p *fakeProvider) record(name, session string, ctx context.Context, pc *sdk
 		connection = pc.Connection.ID
 	}
 	p.mu.Lock()
-	p.calls = append(p.calls, providerCall{name: name, session: session, connection: connection, ctx: ctx, arg: arg})
+	p.calls = append(p.calls, providerCall{name: name, session: session, connection: connection, ctx: ctx, ctxErr: ctx.Err(), arg: arg})
 	p.mu.Unlock()
 }
 

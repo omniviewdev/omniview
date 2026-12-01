@@ -1,0 +1,75 @@
+package logsv2
+
+import (
+	"context"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/telemetry"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
+)
+
+// pluginStream is what the controller holds for a plugin that serves contract v2: its provider, what it supports and its one stream. A plugin has one stream for all its sessions, so one goroutine reads it.
+type pluginStream struct {
+	id        string
+	provider  sdklogs.Provider
+	resources []sdklogs.ResourceInfo
+	cancel    context.CancelFunc
+	// in is the input of the stream: closing it, as cancelling the context does, ends the stream and with it every session of the plugin.
+	in   chan sdklogs.StreamInput
+	done chan struct{} // closed when the goroutine that reads the stream has returned
+}
+
+// stop ends the stream and waits for the goroutine that reads it.
+func (p *pluginStream) stop() {
+	p.cancel()
+	close(p.in)
+	<-p.done
+}
+
+// readStream reads the stream of a plugin until it ends and hands each frame to the session it is about. It never waits for a consumer: a frame is handed to the sink of its session, which keeps it or drops it.
+func (c *controller) readStream(ctx context.Context, stream *pluginStream, out <-chan sdklogs.StreamOutput) {
+	defer close(stream.done)
+	logger := c.logger.With(logging.Any("pluginID", stream.id))
+	for {
+		select {
+		case <-ctx.Done():
+			logger.Debugw(ctx, "log provider stream closed", "closeReason", "canceled")
+			return
+		case frame, ok := <-out:
+			if !ok {
+				if ctx.Err() == nil {
+					logger.Warnw(ctx, "log provider stream closed unexpectedly")
+					telemetry.RecordPluginStreamEvent(ctx, stream.id, "logs", "closed_error")
+				}
+				return
+			}
+			if frame.Err != nil {
+				logger.Warnw(ctx, "log provider stream broke", "errorClass", telemetryutil.ErrorClass(frame.Err))
+				telemetry.RecordPluginStreamEvent(ctx, stream.id, "logs", "closed_error")
+				return
+			}
+			c.route(ctx, stream, frame)
+		}
+	}
+}
+
+// route hands a frame to its session. A frame of a session the controller does not hold, one that was closed or retired, is expected after the close and is dropped; so is one of a session that belongs to
+// another plugin, which a plugin has no business sending, and one that carries a payload this host does not know.
+func (c *controller) route(ctx context.Context, stream *pluginStream, frame sdklogs.StreamOutput) {
+	c.mu.RLock()
+	s := c.sessions[frame.SessionID]
+	c.mu.RUnlock()
+	if s == nil || s.pluginID != stream.id {
+		if frame.Batch != nil || frame.Event != nil {
+			c.logger.Debugw(ctx, "dropped log output for unknown session", "sessionID", frame.SessionID, "errorClass", "NOT_FOUND")
+		}
+		return
+	}
+	switch {
+	case frame.Batch != nil:
+		s.sink.batch(frame.Batch)
+	case frame.Event != nil:
+		s.sink.event(frame.Event)
+	}
+}

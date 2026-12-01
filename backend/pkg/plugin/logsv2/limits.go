@@ -1,0 +1,37 @@
+package logsv2
+
+import "time"
+
+// The bounds of the output a session holds for its window. A payload to the window carries at most batchLines lines, and waits at most flushAfter for company. What the session has sealed and the window has
+// not taken is bounded in batches and in bytes: when a bound is hit the oldest lines are dropped (see windowSink).
+const (
+	// batchLines is the most lines of a payload to the window.
+	batchLines = 100
+	// batchBytes is the text a payload to the window may reach before it is sent without waiting; a line that alone reaches it travels alone.
+	batchBytes = 1 << 20
+	// flushAfter is the longest a line waits for company before its payload is sent.
+	flushAfter = 50 * time.Millisecond
+	// pendingBatches is the most payloads of lines a session holds for a window that has not taken them.
+	pendingBatches = 256
+	// pendingBytes is the most text those payloads hold.
+	pendingBytes = 8 << 20
+)
+
+// limits are the bounds of one controller; a test gives a controller smaller ones.
+type limits struct {
+	batchLines   int
+	batchBytes   int
+	flushAfter   time.Duration
+	pendingCount int
+	pendingBytes int
+}
+
+func defaultLimits() limits {
+	return limits{
+		batchLines:   batchLines,
+		batchBytes:   batchBytes,
+		flushAfter:   flushAfter,
+		pendingCount: pendingBatches,
+		pendingBytes: pendingBytes,
+	}
+}

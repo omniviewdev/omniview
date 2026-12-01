@@ -292,7 +292,7 @@ func TestACreationThatTheCallerAbandonedIsClosedAtThePlugin(t *testing.T) {
 	assert.False(t, h.indexed(id))
 	closed := h.provider.callsOf("CloseSession")
 	require.Len(t, closed, 1, "a session nobody will use is not left running at the plugin")
-	assert.NoError(t, closed[0].ctx.Err(), "the close is not cancelled with the creation it cleans up")
+	assert.NoError(t, closed[0].ctxErr, "the close is not cancelled with the creation it cleans up")
 }
 
 func TestACreationOnAConnectionThatIsGoneNeverReachesThePlugin(t *testing.T) {
@@ -382,7 +382,7 @@ func TestCloseSessionIsNotCancelledWithTheCallerThatAskedForIt(t *testing.T) {
 
 	closed := h.provider.callsOf("CloseSession")
 	require.Len(t, closed, 1)
-	assert.NoError(t, closed[0].ctx.Err(), "the plugin is asked to close the session even when the window that asked has gone")
+	assert.NoError(t, closed[0].ctxErr, "the plugin is asked to close the session even when the window that asked has gone")
 	assert.False(t, h.indexed(id))
 }
 
