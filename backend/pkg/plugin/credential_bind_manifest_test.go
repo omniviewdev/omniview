@@ -203,6 +203,6 @@ func TestRetiringABindDoesNotWaitForAProcessThatDoesNotAnswer(t *testing.T) {
 
 	killProcess(pid)
 	requireProcessEnds(t, pid)
-	pm.credentialBinds.stopping.Wait()
+	requireStopsReturn(t, pm)
 	requireGoroutinesBackTo(t, before, "the stop ends with the process, and nothing of the bind is left", credentialBindCreators()...)
 }

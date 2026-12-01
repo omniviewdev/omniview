@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devdiag"
@@ -410,15 +411,15 @@ func TestAPluginThatAdvertisesTheCredentialCapabilityIsBoundBeforeItRuns(t *test
 	require.True(t, running, "a plugin that is bound runs")
 }
 
-// recordedDenial is the host's callback service with a count of the challenges the plugin asked it to present.
-type recordedDenial struct {
-	credentialDenied
+// recordedPrompts is the host's callback service with a count of the challenges the plugin asked it to present.
+type recordedPrompts struct {
+	credential.HostService
 	prompts atomic.Int32
 }
 
-func (r *recordedDenial) Prompt(ctx context.Context, operation string, prompt credential.Prompt) (credential.PromptDisposition, error) {
+func (r *recordedPrompts) Prompt(ctx context.Context, operation string, prompt credential.Prompt) (credential.PromptDisposition, error) {
 	r.prompts.Add(1)
-	return r.credentialDenied.Prompt(ctx, operation, prompt)
+	return r.HostService.Prompt(ctx, operation, prompt)
 }
 
 // The host offers no operation that makes a plugin call it, so this negotiates the roles and the prompt too: the
@@ -443,7 +444,7 @@ func TestTheHostsCallbackServiceRefusesWhatABoundPluginAsksOfIt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
-	service := &recordedDenial{}
+	service := &recordedPrompts{HostService: credentialhost.NewGeneration(credentialPluginID, nil)}
 	stop, err := client.ServeCredentials(ctx, service)
 	require.NoError(t, err)
 	defer stop()
@@ -453,8 +454,8 @@ func TestTheHostsCallbackServiceRefusesWhatABoundPluginAsksOfIt(t *testing.T) {
 	require.EqualValues(t, 1, service.prompts.Load(), "by the service, which the plugin reached over the bind")
 }
 
-func TestTheHostsCallbackServiceRefusesEveryCallWithThePermissionDeniedClass(t *testing.T) {
-	service := credentialDenied{}
+func TestTheHostsCallbackServiceRefusesEveryCallWithThePermissionDeniedClassWhenItHoldsNothing(t *testing.T) {
+	service := credentialhost.NewGeneration(credentialPluginID, nil)
 	_, err := service.Get(t.Context(), []byte("reference"))
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	require.Equal(t, codes.PermissionDenied, status.Code(service.Invalidate(t.Context(), []byte("reference"), []byte("handle"), 1, credential.TargetRejected)))
@@ -480,6 +481,11 @@ type credentialClientFake struct {
 	// negotiate, declarations and serve answer the call of their name when set: an error fails it, and they may wait
 	// for the end of the context.
 	negotiate, declarations, serve func(ctx context.Context) error
+	// stopHook, when set, runs first in the stop of the bind the client made, which is a test's way to see what is true when
+	// the stop begins, or to make it fail.
+	stopHook func()
+	// served is the callback service the bind was given.
+	served credential.HostService
 }
 
 // enter records a call and the deadline of its context. A call that has none fails at once instead of waiting for an
@@ -531,11 +537,14 @@ func (f *credentialClientFake) ServeCredentials(ctx context.Context, service cre
 	if err := f.enter(ctx, "serve"); err != nil {
 		return nil, err
 	}
-	if _, denies := service.(credentialDenied); denies {
+	if _, serves := service.(*credentialhost.Generation); serves {
 		f.mu.Lock()
 		f.services++
 		f.mu.Unlock()
 	}
+	f.mu.Lock()
+	f.served = service
+	f.mu.Unlock()
 	if f.serve != nil {
 		if err := f.serve(ctx); err != nil {
 			return nil, err
@@ -543,9 +552,21 @@ func (f *credentialClientFake) ServeCredentials(ctx context.Context, service cre
 	}
 	return func() {
 		f.mu.Lock()
+		hook := f.stopHook
+		f.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		f.mu.Lock()
 		f.stops++
 		f.mu.Unlock()
 	}, nil
+}
+
+func (f *credentialClientFake) serving() credential.HostService {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.served
 }
 
 func (f *credentialClientFake) stopped() int {
@@ -611,7 +632,7 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	require.Equal(t, []string{"negotiate", "declarations", "serve"}, fake.called(), "in the order the SDK needs")
 	require.Equal(t, credentialPluginID, fake.owner, "the declarations are pinned to the plugin that was installed")
 	require.ElementsMatch(t, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback}, fake.offered)
-	require.Equal(t, 1, fake.services, "the service the bind was given refuses everything")
+	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
 	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "the client is dispensed once, and kept")
 	require.Same(t, fake, requireBoundCredential(t, pm, credentialPluginID).client)
@@ -928,8 +949,9 @@ func TestRetiringABindDoesNotWaitForItsStop(t *testing.T) {
 	started := make(chan struct{})
 	released := make(chan struct{})
 	pm.credentialBinds.processes = map[string]credentialProcess{credentialPluginID: {
-		generation: "generation",
-		client:     &credentialClientFake{},
+		generation:  "generation",
+		client:      &credentialClientFake{},
+		credentials: credentialhost.NewGeneration(credentialPluginID, nil),
 		stop: func() {
 			stops.Add(1)
 			_, _ = boundCredentialOf(pm, credentialPluginID)
@@ -948,13 +970,33 @@ func TestRetiringABindDoesNotWaitForItsStop(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		require.FailNow(t, "the retirement of a bind waited for its stop")
 	}
-	<-started
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the stop of a retired bind never started")
+	}
 	_, bound := boundCredentialOf(pm, credentialPluginID)
 	require.False(t, bound, "the bind is gone from the holder while its stop is still running")
 	pm.retireCredential(credentialPluginID)
 	close(released)
 	pm.credentialBinds.stopping.Wait()
 	require.EqualValues(t, 1, stops.Load(), "a second retirement stopped nothing")
+}
+
+// requireStopsReturn waits for the stops of the binds that were retired to return. The time it gives is only the backstop
+// that fails the test: a stop that does not return is a test that fails, and does not hang.
+func requireStopsReturn(t *testing.T, pm *pluginManager) {
+	t.Helper()
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		pm.credentialBinds.stopping.Wait()
+	}()
+	select {
+	case <-returned:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the stop of a retired bind did not return")
+	}
 }
 
 func TestABindThatTheHostCannotCompleteInTimeFailsTheLoadAsTimedOut(t *testing.T) {
