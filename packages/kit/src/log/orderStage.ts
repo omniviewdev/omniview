@@ -7,9 +7,9 @@
 //
 //   key      the line's time in ms. A line with no time, or older than the line before it in its source, takes that line's key; a source's first line with no time takes the key of the line read before it. No key is
 //            ever compared with the local clock: only with the other keys.
-//   bound    the largest key among the lines that are due, from the sources that do not run ahead of the others. A source whose newest key is more than 150 ms after the median of the sources that hold
-//            lines does not set it: a clock that is seconds fast would release the lines of every other source before the lines that come between can arrive. Its own lines go when the bound reaches them, or when
-//            the others hold nothing, and the cap is what bounds the wait.
+//   bound    the largest key among the lines that are due, from the sources that do not run ahead of the others. A source whose newest key is more than 150 ms after the median of the sources that hold lines (the upper
+//            median, the source itself among them: with two sources none is ever ahead) does not set it: a clock that is seconds fast would release the lines of every other source before the lines that come between
+//            can arrive. Its own lines are released when they are due, after the merge, in the order of their keys, so no line waits more than the hold and a frame, whatever clock it carries.
 //   ties     the source of the line released last, then the line read first.
 //   cap      8,000 lines: past it the oldest by key go, due or not.
 //   replay   a source that joins after the log began and has no line in the log yet (`late`) sends the lines it already holds first, flagged as its replay. They are not merged with the live lines: they are held until the
@@ -117,6 +117,8 @@ export class OrderStage {
   private readonly live: Queue[] = [];
   private readonly heap: Queue[] = [];
   private readonly tails: number[] = [];
+  /** The sources that run ahead of the others in this pass, and have lines that are due. */
+  private readonly ahead: Queue[] = [];
 
   constructor(options: StageOptions = {}) {
     this.holdMs = options.hold ?? HOLD_MS;
@@ -243,7 +245,7 @@ export class OrderStage {
 
   /**
    * When, on the clock of `ingest`, the next held line is due, or a replay that is being collected has waited long enough: the time a release can do something with no new line. Undefined when there is none
-   * (nothing is held, the stage holds for the first screen, or what is held waits for lines of other sources).
+   * (nothing is held, or the stage holds for the first screen).
    */
   wake(): number | undefined {
     if (this.holding || this.count === 0) {
@@ -373,6 +375,50 @@ export class OrderStage {
         }
       }
 
+      // The lines of a source that runs ahead go when they are due. They set no bound, and what waited for the clocks of the others would wait for a clock that is not theirs: after the merge, by key.
+      const ahead = this.ahead;
+      if (ahead.length > 0) {
+        heap.length = 0;
+        for (const queue of ahead) {
+          // The merge may have taken the lines of it that were due: what is due is what is left between its head and `dueEnd`.
+          if (queue.head < queue.dueEnd) {
+            heap.push(queue);
+          }
+        }
+
+        for (let index = (heap.length >> 1) - 1; index >= 0; index -= 1) {
+          this.siftDown(index);
+        }
+
+        for (;;) {
+          const queue = heap.at(0);
+          if (queue === undefined) {
+            break;
+          }
+
+          if (released >= limit) {
+            this.tidy();
+            return true;
+          }
+
+          this.take(queue, sink);
+          released += 1;
+          if (queue.length === 0) {
+            emptied = true;
+          }
+
+          if (queue.head < queue.dueEnd) {
+            this.siftDown(0);
+          } else {
+            const last = heap.pop();
+            if (last !== undefined && heap.length > 0) {
+              heap[0] = last;
+              this.siftDown(0);
+            }
+          }
+        }
+      }
+
       if (!emptied) {
         break;
       }
@@ -384,7 +430,7 @@ export class OrderStage {
     return false;
   }
 
-  /** The bound of this pass: the largest key among the lines that are due, from the sources that do not run ahead of the median; what a flush asks for counts too. */
+  /** The bound of this pass: the largest key among the lines that are due, from the sources that do not run ahead of the median; what a flush asks for counts too. The sources that run ahead, and have lines that are due, are noted. */
   private boundOf(live: readonly Queue[], now: number): number {
     const tails = this.tails;
     tails.length = 0;
@@ -398,6 +444,8 @@ export class OrderStage {
 
     const median = tails[tails.length >> 1] ?? 0;
     let bound = this.flushBound;
+    const ahead = this.ahead;
+    ahead.length = 0;
     for (const queue of live) {
       let due = Math.max(queue.dueEnd, queue.head);
       while (due < queue.lines.length && (queue.due[due] ?? Number.POSITIVE_INFINITY) <= now) {
@@ -405,8 +453,12 @@ export class OrderStage {
       }
 
       queue.dueEnd = due;
-      if (due > queue.head && queue.newest <= median + this.skew) {
-        bound = Math.max(bound, queue.keys[due - 1] ?? bound);
+      if (due > queue.head) {
+        if (queue.newest <= median + this.skew) {
+          bound = Math.max(bound, queue.keys[due - 1] ?? bound);
+        } else {
+          ahead.push(queue);
+        }
       }
     }
 

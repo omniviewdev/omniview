@@ -161,6 +161,18 @@ describe('a source whose clock is not the others\'', () => {
     expect(stage.held).toBe(0);
   });
 
+  it('releases a line of the source that runs ahead only when it is due, though the merge has just released an older line of it that was', () => {
+    const stage = new OrderStage();
+    stage.ingest(line(1, 1000, 'x1'), 1, 0, false, false);
+    stage.ingest(line(2, 1010, 'y1'), 2, 0, false, false);
+    stage.ingest(line(3, 900, 'z1, old'), 3, 0, false, false);
+    stage.ingest(line(3, 700_000, 'z2, ten minutes ahead'), 3, 100, false, false);
+    // z1 is before the bound and goes with the others; z2 is the line that makes the source run ahead, and is not due.
+    expect(release(stage, HOLD_MS)).toEqual(['z1, old', 'x1', 'y1']);
+    expect(stage.held).toBe(1);
+    expect(release(stage, 100 + HOLD_MS)).toEqual(['z2, ten minutes ahead']);
+  });
+
   describe('under load', () => {
     const FRAME = 16;
 
