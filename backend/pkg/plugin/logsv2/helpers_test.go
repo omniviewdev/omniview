@@ -15,6 +15,7 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	logrecord "github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -38,6 +39,8 @@ type windowRecorder struct {
 	changed chan struct{}
 	// gate, when set, is waited on by every Emit: a window that does not take what it is sent.
 	gate chan struct{}
+	// waiting is how many Emit calls are waiting on the gate.
+	waiting int
 }
 
 type emitted struct {
@@ -50,9 +53,17 @@ func newWindowRecorder() *windowRecorder { return &windowRecorder{changed: make(
 func (w *windowRecorder) Emit(topic string, data ...any) {
 	w.mu.Lock()
 	gate := w.gate
+	if gate != nil {
+		w.waiting++
+		close(w.changed)
+		w.changed = make(chan struct{})
+	}
 	w.mu.Unlock()
 	if gate != nil {
 		<-gate
+		w.mu.Lock()
+		w.waiting--
+		w.mu.Unlock()
 	}
 	payload := ""
 	if len(data) == 1 {
@@ -73,6 +84,26 @@ func (w *windowRecorder) holdBack() (release func()) {
 	w.mu.Unlock()
 	var once sync.Once
 	return func() { once.Do(func() { close(gate) }) }
+}
+
+// awaitHeld returns once n Emit calls are waiting for the window to take them.
+func (w *windowRecorder) awaitHeld(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.NewTimer(awaitLimit)
+	defer deadline.Stop()
+	for {
+		w.mu.Lock()
+		held, changed := w.waiting, w.changed
+		w.mu.Unlock()
+		if held == n {
+			return
+		}
+		select {
+		case <-changed:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %d emits held back; %d are", n, held)
+		}
+	}
 }
 
 func (w *windowRecorder) all() []emitted {
@@ -543,12 +574,17 @@ type host struct {
 	clock    *fakeClock
 	provider *fakeProvider
 	conns    *fakeConnections
+	logged   *logrecord.RecordingSink
 }
 
 func newHost(t *testing.T) *host {
 	t.Helper()
-	h := &host{t: t, window: newWindowRecorder(), clock: newFakeClock(), provider: newFakeProvider(t), conns: &fakeConnections{}}
-	ctrl, ok := NewController(logging.NewNop(), h.conns).(*controller)
+	h := &host{
+		t: t, window: newWindowRecorder(), clock: newFakeClock(), provider: newFakeProvider(t), conns: &fakeConnections{},
+		logged: &logrecord.RecordingSink{},
+	}
+	logger := logging.New(logging.Config{Backend: logging.NewSinkBackend(h.logged)})
+	ctrl, ok := NewController(logger, h.conns).(*controller)
 	require.True(t, ok, "NewController returns the controller")
 	ctrl.emitter = h.window
 	ctrl.clock = h.clock

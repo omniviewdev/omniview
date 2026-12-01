@@ -15,6 +15,8 @@ const (
 	pendingBatches = 256
 	// pendingBytes is the most text those payloads hold.
 	pendingBytes = 8 << 20
+	// lineOverhead is what a line of a payload costs against pendingBytes beyond its text: the fields of its frame.
+	lineOverhead = 64
 )
 
 // limits are the bounds of one controller; a test gives a controller smaller ones.
