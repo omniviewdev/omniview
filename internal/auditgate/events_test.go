@@ -37,6 +37,8 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		// Logs are allowed by decision: the remote browser can read them.
 		"core/logs/lines/session-1",
 		"core/logs/event/session-1",
+		"core/logs2/lines/session-1",
+		"core/logs2/event/session-1",
 		"plugin/process/log",
 		"internal/log/update:ui",
 		"core/metrics/data/sub-1",
