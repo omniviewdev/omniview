@@ -146,8 +146,16 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
     entry.running = running;
     entry.shown = { status: 'loading', values: entry.settled.values, kept: isListed(entry.settled) };
     running.done = answer(entry, running, plugin, connection, dimension).then((due) => {
-      if (due) {
+      if (!due) {
+        return;
+      }
+
+      // A tick lies between the end of the read and here, and in it the connection can be forgotten, the store disposed or the last follower let go of. `refresh` finds the entry by its key, so it would bring back the entry of a forgotten connection and read for a
+      // key that nobody follows: the one more read is made only while the entry is the one the store holds and is followed. `answer` told nobody what the read found, as the next read was to tell `loading`: when there is none, it is told now.
+      if (entries.get(keyOf(plugin, connection, dimension)) === entry && entry.followers.size > 0) {
         void refresh(plugin, connection, dimension);
+      } else {
+        notify();
       }
     });
     notify();

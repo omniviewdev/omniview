@@ -572,10 +572,23 @@ describe('the read that follows a change told while a read ran', () => {
     }
   };
 
-  const actions: ReadonlyArray<readonly [string, (store: ReturnType<typeof createScopeValues>, stop: () => void) => void]> = [
-    ['the connection is forgotten', (store) => { store.forget('acme', 'k1'); }],
-    ['the store is disposed', (store) => { store.dispose(); }],
-    ['the last follower lets go', (_store, stop) => { stop(); }],
+  type Act = (store: ReturnType<typeof createScopeValues>, stop: () => void) => void;
+  const forgets: Act = (store) => {
+    store.forget('acme', 'k1');
+  };
+
+  const disposes: Act = (store) => {
+    store.dispose();
+  };
+
+  const lets: Act = (_store, stop) => {
+    stop();
+  };
+
+  const actions: ReadonlyArray<readonly [string, Act]> = [
+    ['the connection is forgotten', forgets],
+    ['the store is disposed', disposes],
+    ['the last follower lets go', lets],
   ];
 
   it.each(actions)('is not asked for, and brings nothing back, when %s before it is asked for', async (_name, act) => {
@@ -617,6 +630,29 @@ describe('the read that follows a change told while a read ran', () => {
     }
   });
 
+  // While one more read is due, `answer` tells nobody what the read found (the next read tells `loading`): when that read is not made, the listeners are told then, or a picker that was drawn `loading` stays so.
+  it('tells the listeners what the read found when the one more read is not made because the last follower let go', async () => {
+    for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
+      const { read, calls } = reader();
+      const { watch, asked } = watcher();
+      const store = createScopeValues(read, watch);
+      const stop = store.follow('acme', 'k1', 'zone');
+      let heard = state(store);
+      store.subscribe(() => {
+        heard = state(store);
+      });
+      asked[0]?.told();
+      asked[0]?.told();
+
+      calls[0]?.answer.resolve(['north']);
+      await ticks(wait);
+      stop();
+      await ticks(10);
+
+      expect(heard, `the last follower let go ${String(wait)} ticks after the answer`).toEqual(state(store));
+    }
+  });
+
   it('is still made for a key that is followed: the guard is no reason to leave a change unread', async () => {
     const { read, calls } = reader();
     const { watch, asked } = watcher();
@@ -626,12 +662,12 @@ describe('the read that follows a change told while a read ran', () => {
     asked[0]?.told();
 
     calls[0]?.answer.resolve(['north']);
-    await vi.waitFor(() => {
-      expect(calls).toHaveLength(2);
-    });
+    await ticks(10);
+    expect(calls).toHaveLength(2);
+    expect(state(store)).toMatchObject({ status: 'loading', values: ['north'] });
+
     calls[1]?.answer.resolve(['north', 'south']);
-    await vi.waitFor(() => {
-      expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
-    });
+    await ticks(10);
+    expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
   });
 });
