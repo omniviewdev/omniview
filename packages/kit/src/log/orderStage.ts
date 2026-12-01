@@ -10,7 +10,8 @@
 //   bound    the largest key among the lines that are due, from the sources that do not run ahead of the others. A source whose newest key is more than 150 ms after the median of the sources that hold lines (the upper
 //            median, the source itself among them: with two sources none is ever ahead) does not set it: a clock that is seconds fast would release the lines of every other source before the lines that come between
 //            can arrive. Its own lines are released when they are due, after the merge, in the order of their keys, so no line waits more than the hold and a frame, whatever clock it carries.
-//   ties     the source of the line released last, then the line read first.
+//   ties     among lines with the same key the source of the line released last goes first (what it wrote in the same millisecond stays together), then the line read first. A line with no time of its own has taken the
+//            key of another and gives its source no such right: the lines that tie with it go in the order they were read.
 //   cap      8,000 lines: past it the oldest by key go, due or not.
 //   replay   a source that joins after the log began and has no line in the log yet (`late`) sends the lines it already holds first, flagged as its replay. They are not merged with the live lines: they are held until the
 //            source says they are over (`settle`), or a line that is live comes, or 3 s, or the cap; then they go as ONE block, after a marker, ahead of everything that waits. The block is the flagged lines, from the first
@@ -51,17 +52,20 @@ export type StageSink = {
 /** `collecting`: its replay is coming and is held back from the merge. `pinned`: it is complete and goes next, as one block. `done`: the replay has been dealt with. */
 type Block = 'none' | 'collecting' | 'pinned' | 'done';
 
-/** The lines held for one source, oldest first, with each line's key and the time it is due. */
+/** The lines held for one source, oldest first, with each line's key, whether that key is its own (the line had a time) and the time it is due. */
 class Queue {
   /** Slots of the lines that were released are cleared, so the stage keeps no line it has let go of. */
   lines: Array<LogFeedLine | undefined> = [];
   keys: number[] = [];
+  /** Whether each line has a time of its own: a line that has none takes the key of another, and a tie it is in is settled by arrival. */
+  stamps: boolean[] = [];
   due: number[] = [];
   /** The index of the oldest held line. */
   head = 0;
-  /** The key and the arrival number of the oldest held line: what a merge compares. */
+  /** The key, the arrival number and whether the key is its own, of the oldest held line: what a merge compares. */
   headKey = Number.POSITIVE_INFINITY;
   headSeq = 0;
+  headStamped = false;
   /** Every line before this index is due, as far as the last pass looked: the lines of a queue are in the order they were read, so they are due in that order. */
   dueEnd = 0;
   /** The key of the newest line the source ever had in the stage. */
@@ -170,6 +174,7 @@ export class OrderStage {
 
     queue.lines.push(line);
     queue.keys.push(key);
+    queue.stamps.push(instant !== undefined);
     queue.due.push(immediate ? readAt : readAt + this.holdMs);
     this.count += 1;
     if (first) {
@@ -225,6 +230,7 @@ export class OrderStage {
     for (const queue of this.active) {
       queue.lines.length = 0;
       queue.keys.length = 0;
+      queue.stamps.length = 0;
       queue.due.length = 0;
       queue.head = 0;
       queue.dueEnd = 0;
@@ -338,20 +344,15 @@ export class OrderStage {
 
       const bound = this.boundOf(live, now);
       let forced = Math.max(0, this.count - this.cap);
-      const heap = this.heap;
-      heap.length = 0;
-      for (const queue of live) {
-        heap.push(queue);
-      }
-
-      for (let index = (heap.length >> 1) - 1; index >= 0; index -= 1) {
-        this.siftDown(index);
-      }
-
       let emptied = false;
+
+      // The merge, by key. The queue of the line released last is kept in hand and out of the heap: it goes on while its next line is not after the lines of the others (a source that wrote several lines in one ms is not cut
+      // by another's), and the heap, which orders the others by key and arrival alone, is never made stale by the source of the last line changing.
+      let hand = this.arrange(live, false);
       for (;;) {
-        const queue = heap.at(0);
-        if (queue === undefined || (forced <= 0 && queue.headKey > bound)) {
+        const top = this.heap.at(0);
+        const from = hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
+        if (from === undefined || (forced <= 0 && from.headKey > bound)) {
           break;
         }
 
@@ -360,39 +361,27 @@ export class OrderStage {
           return true;
         }
 
-        this.take(queue, sink);
+        if (from !== hand) {
+          this.handOver(hand);
+          hand = from;
+        }
+
+        this.take(from, sink);
         released += 1;
         forced -= 1;
-        if (queue.length === 0) {
+        if (from.length === 0) {
           emptied = true;
-          const last = heap.pop();
-          if (last !== undefined && heap.length > 0) {
-            heap[0] = last;
-            this.siftDown(0);
-          }
-        } else {
-          this.siftDown(0);
+          hand = undefined;
         }
       }
 
       // The lines of a source that runs ahead go when they are due. They set no bound, and what waited for the clocks of the others would wait for a clock that is not theirs: after the merge, by key.
-      const ahead = this.ahead;
-      if (ahead.length > 0) {
-        heap.length = 0;
-        for (const queue of ahead) {
-          // The merge may have taken the lines of it that were due: what is due is what is left between its head and `dueEnd`.
-          if (queue.head < queue.dueEnd) {
-            heap.push(queue);
-          }
-        }
-
-        for (let index = (heap.length >> 1) - 1; index >= 0; index -= 1) {
-          this.siftDown(index);
-        }
-
+      if (this.ahead.length > 0) {
+        hand = this.arrange(this.ahead, true);
         for (;;) {
-          const queue = heap.at(0);
-          if (queue === undefined) {
+          const top = this.heap.at(0);
+          const from = hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
+          if (from === undefined) {
             break;
           }
 
@@ -401,20 +390,19 @@ export class OrderStage {
             return true;
           }
 
-          this.take(queue, sink);
+          if (from !== hand) {
+            this.handOver(hand);
+            hand = from;
+          }
+
+          this.take(from, sink);
           released += 1;
-          if (queue.length === 0) {
+          if (from.length === 0) {
             emptied = true;
           }
 
-          if (queue.head < queue.dueEnd) {
-            this.siftDown(0);
-          } else {
-            const last = heap.pop();
-            if (last !== undefined && heap.length > 0) {
-              heap[0] = last;
-              this.siftDown(0);
-            }
+          if (from.head >= from.dueEnd) {
+            hand = undefined;
           }
         }
       }
@@ -485,6 +473,7 @@ export class OrderStage {
   private refresh(queue: Queue): void {
     queue.headKey = queue.keys[queue.head] ?? Number.POSITIVE_INFINITY;
     queue.headSeq = queue.lines[queue.head]?.seq ?? 0;
+    queue.headStamped = queue.stamps[queue.head] ?? false;
   }
 
   private complete(queue: Queue): void {
@@ -512,6 +501,7 @@ export class OrderStage {
       if (queue.length === 0) {
         queue.lines.length = 0;
         queue.keys.length = 0;
+        queue.stamps.length = 0;
         queue.due.length = 0;
         queue.head = 0;
         queue.dueEnd = 0;
@@ -521,6 +511,7 @@ export class OrderStage {
       if (queue.head >= 512 && queue.head * 2 >= queue.lines.length) {
         queue.lines = queue.lines.slice(queue.head);
         queue.keys = queue.keys.slice(queue.head);
+        queue.stamps = queue.stamps.slice(queue.head);
         queue.due = queue.due.slice(queue.head);
         queue.dueEnd = Math.max(0, queue.dueEnd - queue.head);
         queue.head = 0;
@@ -533,21 +524,80 @@ export class OrderStage {
     this.active.length = kept;
   }
 
-  /** Whether the queue `a` goes before `b`: the earlier key; at a tie, the source of the line released last, then the line read first. */
-  private before(a: Queue, b: Queue): boolean {
-    if (a.headKey !== b.headKey) {
-      return a.headKey < b.headKey;
+  /**
+   * Makes the heap of the queues that are to be merged, in the order of their keys and then of arrival, and says which of them is in hand: the queue of the line released last, which is kept out of the heap. With `due`,
+   * only the queues that have a line that is due are taken.
+   */
+  private arrange(queues: readonly Queue[], due: boolean): Queue | undefined {
+    const heap = this.heap;
+    heap.length = 0;
+    let hand: Queue | undefined;
+    for (const queue of queues) {
+      if (due && queue.head >= queue.dueEnd) {
+        continue;
+      }
+
+      if (queue.slot === this.lastSlot) {
+        hand = queue;
+      } else {
+        heap.push(queue);
+      }
     }
 
-    if (a.slot === this.lastSlot) {
-      return true;
+    for (let index = (heap.length >> 1) - 1; index >= 0; index -= 1) {
+      this.siftDown(index);
     }
 
-    if (b.slot === this.lastSlot) {
-      return false;
+    return hand;
+  }
+
+  /** The queue at the top of the heap is about to go on in hand: it leaves the heap, and the queue that had the hand, if there is one, joins the others. */
+  private handOver(old: Queue | undefined): void {
+    const heap = this.heap;
+    const last = heap.pop();
+    if (heap.length > 0 && last !== undefined) {
+      heap[0] = last;
+      this.siftDown(0);
     }
 
-    return a.headSeq < b.headSeq;
+    if (old !== undefined) {
+      heap.push(old);
+      this.siftUp(heap.length - 1);
+    }
+  }
+
+  /**
+   * Whether the queue in hand goes before `other`, which is in the heap: the earlier key; at a tie, a line with a time of its own goes on with the source of the line released last, and any other goes by arrival,
+   * the line read first. A line with no time of its own has taken the key of another, and no source has the right to go on with it.
+   */
+  private leads(hand: Queue, other: Queue): boolean {
+    if (hand.headKey !== other.headKey) {
+      return hand.headKey < other.headKey;
+    }
+
+    return hand.headStamped || hand.headSeq < other.headSeq;
+  }
+
+  /** Whether the queue `a` goes before `b` among those in the heap: the earlier key, then the line read first. */
+  private earlier(a: Queue, b: Queue): boolean {
+    return a.headKey !== b.headKey ? a.headKey < b.headKey : a.headSeq < b.headSeq;
+  }
+
+  private siftUp(from: number): void {
+    const heap = this.heap;
+    let index = from;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      const above = heap.at(parent);
+      const current = heap.at(index);
+      if (above === undefined || current === undefined || !this.earlier(current, above)) {
+        return;
+      }
+
+      heap[parent] = current;
+      heap[index] = above;
+      index = parent;
+    }
   }
 
   private siftDown(from: number): void {
@@ -561,10 +611,10 @@ export class OrderStage {
       }
 
       const second = heap.at(left + 1);
-      const right = second !== undefined && this.before(second, first);
+      const right = second !== undefined && this.earlier(second, first);
       const child = right ? second : first;
       const current = heap.at(index);
-      if (current === undefined || !this.before(child, current)) {
+      if (current === undefined || !this.earlier(child, current)) {
         return;
       }
 

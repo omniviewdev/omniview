@@ -473,3 +473,65 @@ describe('the replay of a source that joins after the log began', () => {
     expect(sink.out).toEqual(['w1', 'w2', '[s2 joined, 3]', 'r100', 'r110', 'r120']);
   });
 });
+
+describe('whatever the sources write', () => {
+  /** A small seeded generator (mulberry32): the same seed makes the same input. */
+  function seeded(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('releases each line once, and the lines of each source in the order they were read, though the clocks are skewed, some lines have no time, the release is cut in slices and the stage is flushed (seed %i)', (seed) => {
+    const random = seeded(seed);
+    const sources = 2 + Math.floor(random() * 5);
+    // One clock in three is far off: ten minutes fast, or three seconds slow.
+    const offsets = Array.from({ length: sources }, () => (random() < 0.33 ? (random() < 0.5 ? 600_000 : -3000) : Math.floor(random() * 200) - 100));
+    const stage = new OrderStage({ cap: 40 });
+    const read = new Map<number, string[]>();
+    const out: Array<{ readonly slot: number; readonly text: string }> = [];
+    const sink: StageSink = {
+      line: (given, slot) => {
+        out.push({ slot, text: given.text });
+      },
+      joined: () => undefined,
+    };
+    const drain = (now: number) => {
+      while (stage.release(now, sink, 1 + Math.floor(random() * 7))) {
+        // The slice stopped the pass: the next frame asks again.
+      }
+    };
+
+    for (let frame = 0; frame < 150; frame += 1) {
+      const now = frame * 16;
+      const count = Math.floor(random() * 14);
+      for (let index = 0; index < count; index += 1) {
+        const slot = 1 + Math.floor(random() * sources);
+        const ms = random() < 0.1 ? undefined : now + (offsets[slot - 1] ?? 0) + Math.floor(random() * 40);
+        const text = `${String(slot)}:${String(frame)}.${String(index)}`;
+        stage.ingest(line(slot, ms, text), slot, now, random() < 0.1, false);
+        read.set(slot, [...(read.get(slot) ?? []), text]);
+      }
+
+      if (random() < 0.04) {
+        stage.flush();
+      }
+
+      drain(now);
+    }
+
+    stage.flush();
+    drain(150 * 16 + HOLD_MS);
+    expect(stage.held).toBe(0);
+    for (const [slot, texts] of read) {
+      expect(out.filter((released) => released.slot === slot).map((released) => released.text)).toEqual(texts);
+    }
+
+    expect(out).toHaveLength([...read.values()].reduce((sum, texts) => sum + texts.length, 0));
+  });
+});
