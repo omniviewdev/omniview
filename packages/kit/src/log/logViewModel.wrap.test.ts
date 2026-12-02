@@ -1205,6 +1205,57 @@ describe('a wrapped list with markers and several sources', () => {
   });
 });
 
+describe('a wrapped list whose oldest entry is the marker of lines that were dropped, when the head of the buffer reaches it', () => {
+  /** A line of 5 rows at 80 columns: 24 px and four lines of 18, 96 px. */
+  const five = (n: number) => `${String(n)}:${'x'.repeat(380)}`;
+  const MAX = 20;
+
+  /** A full buffer of 20: the marker of 5 dropped lines first and 19 lines of 96 px after it, with a reader scrolled back to the 11th line of them, 10 px into it. The marker is a row of 24 px. */
+  function scrolledBack() {
+    const world = setup({ maxLines: MAX });
+    world.feed.drop(5);
+    world.push(Array.from({ length: MAX - 1 }, (_, index) => five(index)));
+    expect(world.model.entryAt(0).kind).toBe('gap');
+    expect(world.model.getSnapshot().count).toBe(MAX);
+    const top = 24 + 10 * 96 + 10;
+    world.model.onScroll(top);
+    expect(world.model.getSnapshot().following).toBe(false);
+    return { ...world, top };
+  }
+
+  it('keeps a reader on their line when the head goes and the marker becomes the first row of the list: the marker did not leave, and the line that went with it did', () => {
+    const { model, push, top } = scrolledBack();
+    // Two lines come in one frame: the first takes the place of the marker, which stays as the first row, and the second takes the place of the first line, which leaves with its 96 px.
+    push([five(100), five(101)]);
+    expect(model.getSnapshot().count).toBe(MAX + 1);
+    expect(model.entryAt(1).kind).toBe('line');
+    expect(commanded(model)).toBe(top - 96);
+    // The line the reader was looking at, the 11th, is the 10th row of lines after the marker: 24 px and nine lines above it, and the 10 px into it.
+    expect(commanded(model)).toBe(24 + 9 * 96 + 10);
+  });
+
+  it('keeps a reader on their line when the buffer is made smaller and the marker becomes the first row of the list', () => {
+    const { model, top } = scrolledBack();
+    // The two oldest entries go: the marker, which stays as the first row, and the first line.
+    model.setMaxLines(MAX - 2);
+    expect(model.getSnapshot().count).toBe(MAX - 1);
+    expect(commanded(model)).toBe(top - 96);
+    expect(commanded(model)).toBe(24 + 9 * 96 + 10);
+  });
+});
+
+describe('a list that begins to wrap over lines with wide characters', () => {
+  it('asks the DOM to measure the lines the list held before: a tab, a wide character and a combining mark are found when wrap is turned on, and the line of ASCII beside them is not asked', () => {
+    const { model, push } = setup({ wrap: false });
+    const wide = [`a\t${'x'.repeat(100)}`, `デプロイ${'x'.repeat(100)}`, `e\u0301${'x'.repeat(100)}`];
+    push([...wide, `plain ${'x'.repeat(100)}`]);
+    model.setWrap(true);
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    const asked = model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    expect(asked).toEqual(wide);
+  });
+});
+
 describe('a wrapped list that is built again for a change of what shows or of what it keeps', () => {
   afterEach(() => {
     vi.restoreAllMocks();

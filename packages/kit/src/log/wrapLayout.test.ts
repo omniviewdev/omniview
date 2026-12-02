@@ -218,6 +218,51 @@ describe('the index of a buffer that is full', () => {
     expect(layout.shape(tabbed)).toMatchObject({ rows: 2, measure: true });
   });
 
+  it('gives a row that takes the slot of a line that left the buffer nothing of what the DOM said of that line: a line of ASCII is its characters over the columns, and a line with a tab is asked to be measured as any is', () => {
+    // 4 rows are 4 slots: the fifth entry takes the slot of the first, and the sixth the slot of the second.
+    const { layout, push, buffer } = world(4);
+    const tabbed = (n: number) => line(n, `a\t${'x'.repeat(200)}`);
+    push(tabbed(1));
+    push(tabbed(2));
+    layout.measure(0, tabbed(1), 18 * 9);
+    layout.measure(1, tabbed(2), 18 * 7);
+    push(lineOf(5, 3));
+    push(lineOf(5, 4));
+    const plain = lineOf(5, 5);
+    const wide = tabbed(6);
+    push(plain);
+    push(wide);
+    expect(buffer.first).toBe(3);
+    // The rows of `plain` are one, and the rows of `wide` are the three its 202 characters make at 80 columns: not the nine and the seven the DOM said of the lines that were in their slots.
+    expect(layout.shape(plain)).toMatchObject({ rows: 1, height: 24, measure: false });
+    expect(layout.shape(wide)).toMatchObject({ rows: 3, height: 60, measure: true });
+    expect(layout.heightAt(2)).toBe(24);
+    expect(layout.heightAt(3)).toBe(60);
+  });
+
+  it('keeps what it holds of each line in a slot of its own when the capacity passes a power of two: the lines that come after a line with a tab, 128 ordinals apart, do not wipe what the DOM said of it', () => {
+    // 100 rows are 128 slots, and 300 are 512: a line and the line 128 after it share a slot in the ring of 128 and no slot in the ring of 512.
+    const { layout, push, buffer, everyRow } = world(100);
+    const tabbed = line(1, `a\t${'x'.repeat(200)}`);
+    push(tabbed);
+    for (let n = 2; n <= 100; n += 1) {
+      push(lineOf(5, n));
+    }
+
+    buffer.resize(300);
+    expect(layout.grow(300)).toBe(true);
+    layout.rebuild(buffer, everyRow, true);
+    expect(layout.shape(tabbed)).toMatchObject({ rows: 3, measure: true });
+    layout.measure(0, tabbed, 18 * 9);
+    for (let n = 101; n <= 260; n += 1) {
+      push(lineOf(5, n));
+    }
+
+    expect(buffer.first).toBe(1);
+    expect(layout.shape(tabbed)).toMatchObject({ rows: 9, height: 24 + 8 * 18, measure: false });
+    expect(layout.heightAt(0)).toBe(24 + 8 * 18);
+  });
+
   it('is built by a start, each entry told in order and a finish, as `rebuild` builds it: the same rows and cap, and the buffer read once, in the second pass, when the rows do not fit', () => {
     const make = () => {
       const world300 = world(300, { maxHeight: 200_000 });
