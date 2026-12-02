@@ -414,6 +414,54 @@ describe('what the view keeps across a reading', () => {
   });
 });
 
+describe('what the strip says of a source across a reading (D9: a source keeps its words while the set of known values does not change)', () => {
+  // The two sources are instances of one set: their names share a long start, which the strip leaves out of each of them while both are known (`q28cq`, `t7v6w`), and says whole when one is.
+  const NAMES = { off: 'levels-58878c5d56-q28cq', on: 'levels-58878c5d56-t7v6w' };
+  const dimensions = [{ key: 'member', label: 'Member' }];
+  const instance = (name: string, state: LogSourceListing['state']): LogSourceListing => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
+  const words = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.textContent);
+  const both = (): LogSourceListing[] => [instance(NAMES.off, 'streaming'), instance(NAMES.on, 'streaming')];
+
+  it('says the same of the source that stays after the reader turned its sibling off and read the log again: the new feed lists the sibling as available and has heard of one source only', () => {
+    const next = running({ sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')], dimensions });
+    const first = running({ sources: both(), dimensions });
+    mount([first, next]);
+    first.push(1, `${NAMES.off}/app`);
+    first.push(1, `${NAMES.on}/app`);
+    frames();
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+    // The chip of the first instance is turned off: the strip reports it 300 ms after the press.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+    choose('Last 5 minutes');
+    next.push(1, `${NAMES.on}/app`);
+    frames();
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+  });
+
+  it('says the same while the new feed has listed nothing yet and the strip goes on with the listing of the feed that went, and when the new feed lists its own', () => {
+    const next = running();
+    const first = running({ sources: both(), dimensions });
+    mount([first, next]);
+    first.push(1, `${NAMES.off}/app`);
+    first.push(1, `${NAMES.on}/app`);
+    frames();
+    choose('Last 5 minutes');
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+    act(() => {
+      next.set({ sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')], dimensions });
+    });
+    frames();
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+    next.push(1, `${NAMES.on}/app`);
+    frames();
+    expect(words()).toEqual(['q28cq', 't7v6w']);
+  });
+});
+
 describe('what the choice of sources keeps across a reading', () => {
   const sourcesOf = (): LogSourceListing[] => ['a', 'b', 'c'].map((id) => ({ id, label: id, state: 'streaming', selected: true }));
   const catalogOf = (select: LogSourceCatalog['select']): LogSourceCatalog => ({

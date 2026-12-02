@@ -124,3 +124,70 @@ describe('LogView: the sources slot', () => {
     expect(chips(view)[1]?.getAttribute('data-ov-hue')).toBe('purple');
   });
 });
+
+describe('LogView: the words of a source across the feeds of one log', () => {
+  // A log that is read again is the same log to the reader (D9, LOGS-MS 4.4): a source keeps its words while the set of values it is told apart by does not change, whether its sibling is on or off, and whether the new feed
+  // has listed it yet. The instances of one set share a long start, so the column leaves it out of each of them while two are known, and says the whole name when one is.
+  const MEMBER: readonly LogFeedDimension[] = [{ key: 'member', label: 'Member' }];
+  const member = (name: string, state: LogFeedSource['state']): LogFeedSource => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
+  const OFF = 'levels-58878c5d56-q28cq';
+  const ON = 'levels-58878c5d56-t7v6w';
+  const stripOf = (listing: readonly LogFeedSource[]) => (
+    <SourceChips
+      label="Sources"
+      sources={listing}
+      dimensions={MEMBER}
+      shown={new Set(listing.filter((entry) => entry.state !== 'available').map((entry) => entry.id))}
+      onShownChange={() => undefined}
+      picker={<PagedPicker label="Sources" trigger="2 of 2 sources" selection={{ rules: [], include: [], exclude: [] }} onApply={() => undefined} loadPage={async () => ({ rows: [] })} />}
+    />
+  );
+  const speaking = (listing: readonly LogFeedSource[]): SyntheticFeed => {
+    const feed = new SyntheticFeed({ rate: 0, sources: listing, dimensions: MEMBER });
+    feed.push(listing.filter((entry) => entry.state !== 'available').map((entry) => feed.line(`line of ${entry.id}`, 'info', entry.id)));
+    return feed;
+  };
+  const words = (view: ReturnType<typeof render>) => chips(view).map((chip) => chip.textContent);
+
+  it('says the same of a source whose sibling the reader turned off before the log was read again: the new feed lists the sibling as available, and has heard of one source', () => {
+    const both = [member(OFF, 'streaming'), member(ON, 'streaming')];
+    const view = render(<LogView label="levels" feed={speaking(both)} sources={stripOf(both)} />);
+    frame();
+    expect(words(view)).toEqual(['q28cq', 't7v6w']);
+    const after = [member(OFF, 'available'), member(ON, 'streaming')];
+    view.rerender(<LogView label="levels" feed={speaking(after)} sources={stripOf(after)} />);
+    frame();
+    expect(words(view)).toEqual(['q28cq', 't7v6w']);
+  });
+
+  it('says the same while the new feed has listed nothing yet and the strip goes on with the listing of the feed that went', () => {
+    const both = [member(OFF, 'streaming'), member(ON, 'streaming')];
+    const view = render(<LogView label="levels" feed={speaking(both)} sources={stripOf(both)} />);
+    frame();
+    const waiting = new SyntheticFeed({ rate: 0, dimensions: MEMBER });
+    view.rerender(<LogView label="levels" feed={waiting} sources={stripOf(both)} />);
+    frame();
+    expect(words(view)).toEqual(['q28cq', 't7v6w']);
+  });
+
+  it('keeps what it knows through a second reading: the sibling that was off in the first reading is still a known value in the second', () => {
+    const both = [member(OFF, 'streaming'), member(ON, 'streaming')];
+    const view = render(<LogView label="levels" feed={speaking(both)} sources={stripOf(both)} />);
+    frame();
+    const after = [member(OFF, 'available'), member(ON, 'streaming')];
+    view.rerender(<LogView label="levels" feed={speaking(after)} sources={stripOf(after)} />);
+    frame();
+    view.rerender(<LogView label="levels" feed={speaking(after)} sources={stripOf(after)} />);
+    frame();
+    expect(words(view)).toEqual(['q28cq', 't7v6w']);
+  });
+
+  it('does not know a source that the log never heard of: a catalog member that was only listed as available has no say, as in a log that is not read again', () => {
+    const first = [member(ON, 'streaming'), member('batch-3a-zzzzz', 'available')];
+    const view = render(<LogView label="levels" feed={speaking(first)} sources={stripOf(first)} />);
+    frame();
+    view.rerender(<LogView label="levels" feed={speaking(first)} sources={stripOf(first)} />);
+    frame();
+    expect(words(view)).toEqual([`${ON}/app`, 'batch-3a-zzzzz/app']);
+  });
+});
