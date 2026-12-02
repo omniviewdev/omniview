@@ -103,10 +103,11 @@ type HarnessProps = {
   readonly menuItems?: (source: LogFeedSource) => readonly MenuItem[];
   readonly onOpenChange?: (open: boolean) => void;
   readonly total?: number | undefined;
+  readonly partial?: boolean | undefined;
 };
 
 /** The strip written the way a host writes it: the host holds what is shown, and what the strip reports becomes it. */
-function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'], onShownChange, menuItems, onOpenChange, total }: HarnessProps) {
+function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'], onShownChange, menuItems, onOpenChange, total, partial }: HarnessProps) {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set(first));
   return (
     <MenuHost>
@@ -117,6 +118,7 @@ function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/
         dimensions={DIMENSIONS}
         shown={shown}
         total={total}
+        partial={partial}
         onShownChange={(change) => {
           onShownChange?.(change);
           setShown((previous) => new Set([...previous, ...change.on].filter((id) => !change.off.includes(id))));
@@ -419,6 +421,30 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     counted.unmount();
     render(<Harness sources={one} shown={['worker-1/app']} total={5} />);
     expect(summary()).toBeTruthy();
+  });
+
+  it('is the one summary button, whatever room the box has, when the producer says the listing is only part of its catalog and does not say how many sources it has in all', () => {
+    boxWidth = 10_000;
+    render(<Harness partial />);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    expect(summary().getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('is the summary for a part of a catalog of unknown size that lists one source or none: the picker is the way to the rest', () => {
+    boxWidth = 10_000;
+    const alone = render(<Harness sources={[source('worker-1', 'app')]} shown={['worker-1/app']} partial />);
+    expect(summary()).toBeTruthy();
+    alone.unmount();
+    render(<Harness sources={[]} partial />);
+    expect(summary()).toBeTruthy();
+  });
+
+  it('goes back to the chips when the producer no longer says the listing is part of the catalog, with the room to spare', () => {
+    boxWidth = 10_000;
+    const view = render(<Harness partial />);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    view.rerender(<Harness />);
+    expect(chips()).toHaveLength(3);
   });
 });
 
