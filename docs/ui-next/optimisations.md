@@ -1063,7 +1063,7 @@ One entry per requirement, grouped by area. "Rows" names the register rows that 
 
 | ID | Must hold | Rows | Guard | Slice |
 |---|---|---|---|---|
-| MNR-L1 | The log list mounts only the viewport plus its overscan at 100,000 lines, with measured row heights for wrapped lines | 3.1 rows (windowing) | G-existing: `bench/render/log-viewer.bench.tsx:33` "scroll 100k-line buffer, 30 pages" (a time, not a count). G-new: a mounted-row ceiling at 100,000 lines | logs panel |
+| MNR-L1 | The log list mounts only the viewport plus its overscan at 100,000 lines, with computed heights for monospace text, measured only for rows with wide characters or tabs; a line shows at most 50 visual rows until expanded (LOGS-MS D11) | 3.1 rows (windowing) | G-existing: `bench/render/log-viewer.bench.tsx:33` "scroll 100k-line buffer, 30 pages" (a time, not a count). G-new: a mounted-row ceiling at 100,000 lines | logs panel |
 | MNR-L2 | The buffer is bounded (100,000 lines, head eviction) and renders at most once per animation frame; each backend batch is parsed once and each line once | 3.1 rows (buffer, ingest) | G-existing: bench "mount + stream 10k lines". G-new: 100 batches of 100 lines make at most 100 renders | logs panel |
 | MNR-L3 | Appending lines renders only the new rows (reference-equality row memo, static classes) | 3.1 rows (row) | G-new: a Profiler count on an append | logs panel |
 | MNR-L4 | Search scans only appended lines, re-scans only on a new query, eviction or array change, and is bounded (10,000 matches, a 100 ms budget checked every 512 lines) | 3.1 rows (search) | G-existing: unit tests assert results only. G-new: a scan counter | logs panel |
