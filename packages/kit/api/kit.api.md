@@ -854,6 +854,7 @@ export type LogViewProps = {
     readonly controls?: LogViewControls | undefined;
     readonly hiddenSources?: ReadonlySet<string> | undefined;
     readonly onSourcesChange?: (() => void) | undefined;
+    readonly readOptions?: ReactNode | undefined;
     readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
     readonly emptyNotice?: string | undefined;
     readonly statusNote?: string | undefined;

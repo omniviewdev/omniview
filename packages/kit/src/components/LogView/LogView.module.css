@@ -132,6 +132,17 @@
     background-color: var(--ov-segment-focused-bg);
   }
 
+  /* ---- the controls of what the feed is read with (the `readOptions` slot): the host's Since and Previous, one group between the level filter and the strip of sources, 8 px apart. The group takes what its controls
+     need, and the strip after it takes the room that is left (`flex: 1 1 0`) ---- */
+  .readOptions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    max-width: 100%;
+  }
+
   /* ---- the list: the one scroller, and the one tab stop (arrows, Page, Home, End) ---- */
   .main {
     position: relative;

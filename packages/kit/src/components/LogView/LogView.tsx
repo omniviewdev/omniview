@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
@@ -52,7 +52,13 @@ export type LogViewProps = {
    */
   readonly onSourcesChange?: (() => void) | undefined;
   /**
-   * The strip of sources (`SourceChips`), which sits last in the filter row and takes the room the row leaves, so that Since and Previous can sit in the same row before it. The view gives it the tag of each source it
+   * The controls of what the feed is read with (the host's Since and Previous, LOGS-MS 4.5): they sit in the filter row after the level filter, in one group, and before the strip of sources, which takes the room they leave. The
+   * view draws them as they are and owns nothing of them: a control that reads the log again changes the `feed`, and another feed is another view, which starts empty and with the level and the search the reader had. Absent:
+   * the row has no such group.
+   */
+  readonly readOptions?: ReactNode | undefined;
+  /**
+   * The strip of sources (`SourceChips`), which sits last in the filter row and takes the room the row leaves, so that the controls of `readOptions` can sit in the same row before it. The view gives it the tag of each source it
    * has (the hue and the words the Source column says), so that a chip and a row of one source agree. Absent: the row is the find bar and the level filter.
    */
   readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
@@ -85,7 +91,7 @@ const OPENING_SAID_MS = 1000;
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, sources, emptyNotice, statusNote, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
@@ -121,6 +127,20 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   });
   useEffect(() => {
     applySearch();
+  }, [model]);
+
+  // A new model (another feed) starts with the level the reader chose, as it starts with the search the reader typed: a feed the host reads again is the same log to the reader. The reader's level is what the level filter and
+  // the button of the empty list set, so it is kept as they set it, and told to the model that has none of it before anything is drawn.
+  const level = useRef(0);
+  const chooseLevel = (rank: number) => {
+    level.current = rank;
+    model.setMinRank(rank);
+  };
+
+  useLayoutEffect(() => {
+    if (level.current !== 0) {
+      model.setMinRank(level.current);
+    }
   }, [model]);
 
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -167,12 +187,12 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
           model={model}
           listRef={listRef}
         />
-        <LevelFilter
-          rank={snapshot.minRank}
-          onChange={(rank) => {
-            model.setMinRank(rank);
-          }}
-        />
+        <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
+        {readOptions === undefined ? null : (
+          <div className={styles.readOptions} data-ov-part="read-options">
+            {readOptions}
+          </div>
+        )}
         {sources === undefined ? null : <SourceTagsContext.Provider value={snapshot.sourceTags}>{sources}</SourceTagsContext.Provider>}
       </div>
       <div className={styles.main}>
@@ -190,7 +210,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
                   <Button
                     size="compact"
                     onClick={() => {
-                      model.setMinRank(0);
+                      chooseLevel(0);
                       // The button goes with the filter that put it there: the focus it held goes to the list, whose keys work on the lines that come back.
                       listRef.current?.focus();
                     }}

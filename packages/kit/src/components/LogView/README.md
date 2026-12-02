@@ -34,6 +34,10 @@ A line may name its source (`LogFeedLine.source`, an id such as `orders-api/app`
 
 `sources` is the filter row's last place, for the strip of sources (`<LogView sources={<SourceChips … />} />`; LOGS-MS 4.4): the view does not choose sources itself (`hiddenSources` and `onSourcesChange` are the host's), and the slot lets the host put the strip in the row, in the room the row's other controls leave. The slot is typed as a `SourceChips` element and is drawn after the level filter. The view gives it its own tags (`ViewSnapshot.sourceTags`, from the registry that makes the Source column), so a chip says the words and has the hue of the column's chip for the same source. A view with no `sources` draws the row as it did.
 
+## The readOptions slot
+
+`readOptions` is a place in the filter row for the controls of what the feed is read with (the host's Since and Previous, LOGS-MS 4.5): the view does not offer them and owns nothing of them. They sit in one group (`data-ov-part="read-options"`, the controls 8 px apart) after the level filter and before the strip of sources, which takes the room the group leaves; a view with no `readOptions` draws no group. A control that reads the log again does it by giving the view another `feed`: another feed is another view, which starts empty (its lines are the feed's own), and starts with what the reader set, the search they typed and the level they chose (the host keeps the sources it hides, `hiddenSources`).
+
 ## What the host may say
 
 The view cannot know why nothing streams, how a session ended, or that a change of sources the reader asked for was refused: the host can, and says it in two places, each one sentence the host writes (LOGS-MS S4b).
