@@ -289,7 +289,7 @@ describe('the log after it was read again', () => {
     const next = running({ sources: listing });
     mount([first, next]);
     // The chip of `a` is turned off: the strip reports it 300 ms after the press.
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
     act(() => {
       vi.advanceTimersByTime(300);
     });
@@ -311,7 +311,7 @@ describe('the log after it was read again', () => {
     };
     const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
     const { open } = mount([running({ sources: listing, catalog }), running({ sources: listing, catalog })]);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -407,7 +407,7 @@ describe('while the sources are being changed', () => {
     const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
     const { open } = mount([running({ sources: listing, catalog }), running({ sources: listing, catalog })]);
     expect(previous().getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -519,7 +519,7 @@ describe('what an earlier change of the sources left behind', () => {
   it('does not stand in front of the news of a reading that was refused: the refusal of a change of the sources was about another thing the reader asked, and the newest news is what the strip says', async () => {
     const refusing = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.reject(new Error('The sources are read only'))));
     mount([running({ sources: sourcesOf(), catalog: refusing }), new Error('Not now')]);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -533,7 +533,7 @@ describe('what an earlier change of the sources left behind', () => {
     const answering = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 })));
     mount([running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } }), running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } })]);
     const pressed = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.getAttribute('aria-pressed'));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });

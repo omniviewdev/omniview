@@ -547,16 +547,16 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       return entry === undefined
         ? undefined
         : {
-            id: entry.target,
-            plugin: entry.plugin,
-            resource: entry.resource,
-            snapshot: entry.feed.getSnapshot(),
-            selection: entry.selection,
-            limit: entry.limit,
-            since: entry.since,
-            previous: entry.previous,
-            options: entry.options,
-          };
+          id: entry.target,
+          plugin: entry.plugin,
+          resource: entry.resource,
+          snapshot: entry.feed.getSnapshot(),
+          selection: entry.selection,
+          limit: entry.limit,
+          since: entry.since,
+          previous: entry.previous,
+          options: entry.options,
+        };
     },
 
     statusOf: (session) => entries.get(session)?.status,
