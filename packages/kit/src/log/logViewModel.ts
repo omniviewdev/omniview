@@ -953,6 +953,10 @@ export class LogViewModel {
       return;
     }
 
+    if (this.scrollWithin(move)) {
+      return;
+    }
+
     const top = this.effectiveTop();
     // The rows in view are the rows the viewport touches, one cut by its top or its bottom included (the mock's `visibleRows`: a page is that many less one), not the rows that fit whole.
     const rows = this.rowsInView(top, this.firstRow(top));
@@ -1584,6 +1588,11 @@ export class LogViewModel {
       return;
     }
 
+    this.scrollTo(next);
+  }
+
+  /** Scrolls to `next` (clamped to the content); following ends when that leaves the end of the log, and begins when it reaches it. */
+  private scrollTo(next: number): void {
     this.scrollTop = this.clampTop(next);
     if (this.scrollTop >= this.maxTop() - 1) {
       this.following = true;
@@ -1594,6 +1603,45 @@ export class LogViewModel {
     }
 
     this.publish(this.scrollTop);
+  }
+
+  /**
+   * An arrow or a page key while the active line is taller than the view and is in it: the view moves down or up inside the line, by a line of text for an arrow and by a page less a line (the context) for a page key, and the active line stays until the
+   * edge of the line that the key goes to is in view; the key then moves to the next line, or the previous. Without it a page of a line of 924 px in a view of 600 px is one line, and the middle of the line is skipped. True when the view moved.
+   */
+  private scrollWithin(move: ActiveMove): boolean {
+    const layout = this.layout;
+    const focus = this.selection?.focus;
+    if (layout === undefined || focus === undefined || move === 'home' || move === 'end' || this.viewport <= 0) {
+      return false;
+    }
+
+    const place = this.view.lowerBound(focus);
+    if (place >= this.view.length || this.view.ordinalAt(place) !== focus) {
+      return false;
+    }
+
+    const height = this.heightOf(place);
+    const top = this.effectiveTop();
+    const rowTop = this.topOf(place);
+    if (height <= this.viewport || rowTop >= top + this.viewport || rowTop + height <= top) {
+      return false;
+    }
+
+    const step = typeof move === 'number' ? layout.lineHeight : Math.max(layout.lineHeight, this.viewport - layout.lineHeight);
+    const down = typeof move === 'number' ? move > 0 : move === 'pageDown';
+    // Down while the bottom of the line is below the view, up while its top is above it (by the edge, which is the viewport's own, a px of nothing): the view goes by a step, and not past the edge it goes to.
+    if (down && rowTop + height > top + this.viewport + BOTTOM_EDGE) {
+      this.scrollTo(Math.min(top + step, rowTop + height - this.viewport));
+      return true;
+    }
+
+    if (!down && rowTop < top - BOTTOM_EDGE) {
+      this.scrollTo(Math.max(top - step, rowTop));
+      return true;
+    }
+
+    return false;
   }
 
   /** Where the reader is, for a change of the rows to put them back: the line first in view, and how far into it. Undefined while they follow the end (the end is where they stay) and for a list with no row. */
