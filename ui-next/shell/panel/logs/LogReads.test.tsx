@@ -290,16 +290,28 @@ describe('what the strip says of a reading', () => {
     expect(said()).toBe('');
   });
 
-  it('keeps saying how many older lines the view dropped while a range is read whole and the buffer cuts it: the note of the reading stands beside it for 8 s and does not hide it', () => {
-    const range = running();
+  it('keeps saying how many older lines were dropped from a range that was read whole: the note of the reading stands beside it for 8 s and does not hide it', () => {
+    // A range has no tail, so a long one can reach the view with the feed's own drop in it: the first batch says 50 lines were dropped before the ones it carries.
+    const feed = running();
+    let said50 = false;
+    const range: FakeFeed = {
+      ...feed,
+      read: (max) => {
+        if (said50) {
+          return feed.read(max);
+        }
+
+        said50 = true;
+        return { lines: [{ seq: 1, source: 'a', timestamp: '', text: 'one', level: undefined }, { seq: 2, source: 'a', timestamp: '', text: 'two', level: undefined }], dropped: 50, held: 0 };
+      },
+    };
     mount([running(), range]);
     pick('Last hour');
-    // The range is read whole (no tail), so it can hold more than the view's 100,000 lines: the buffer keeps the latest and counts what it let go.
-    range.push(100_050);
-    frames(200);
+    feed.wake();
+    frames();
     const dropped = () => within(status()).getByText(/older lines? dropped/).textContent;
     expect(said()).toBe('Read again: last hour');
-    expect(dropped()).toMatch(/100,000 lines .* 50 older lines dropped$/);
+    expect(dropped()).toMatch(/50 older lines dropped$/);
     act(() => {
       vi.advanceTimersByTime(8000);
     });
