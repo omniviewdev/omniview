@@ -56,7 +56,7 @@ const chipAt = (index: number): HTMLElement => {
 
 describe('the examples of the strip of sources', () => {
   it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row, a listing that is part of a bigger catalog and the log that holds it', () => {
-    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'PartOfACatalog', 'States']);
+    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'PartOfTheCatalog', 'States']);
   });
 
   it('FewSources: the sources are chips, the first two on', () => {
@@ -83,8 +83,8 @@ describe('the examples of the strip of sources', () => {
     expect(screen.getByRole('dialog', { name: 'Sources' })).toBeTruthy();
   });
 
-  it('PartOfACatalog: a listing of the three sources that are on, of 340, is the summary at a width where three chips fit, and the picker leads to the rest', () => {
-    show(examples.PartOfACatalog, 2000);
+  it('PartOfTheCatalog: a listing of the three sources that are on, of 340, is the summary at a width where three chips fit, and the picker leads to the rest', () => {
+    show(examples.PartOfTheCatalog, 2000);
     expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
     const summary = screen.getByRole('button', { name: '3 of 340 sources' });
     fireEvent.click(summary);

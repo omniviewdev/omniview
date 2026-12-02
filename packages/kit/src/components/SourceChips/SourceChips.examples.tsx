@@ -108,7 +108,7 @@ const CATALOG = Array.from({ length: 340 }, (_, index) => source(`instance-${Str
  * A catalog of 340 sources of which three are on. A catalog of more than 50 sources lists only the sources that are selected, so the listing the strip is given holds three sources and `total` says there are 340: the strip is
  * the summary ("3 of 340 sources") though three chips would fit, since the chips would be all it had and the picker is the way to the rest. Apply a selection in the picker and the listing follows it.
  */
-export const PartOfACatalog = () => <Scene sources={CATALOG} on={CATALOG.slice(0, 3).map((entry) => entry.id)} width="roomy" partial />;
+export const PartOfTheCatalog = () => <Scene sources={CATALOG} on={CATALOG.slice(0, 3).map((entry) => entry.id)} width="roomy" partial />;
 
 const STATE_SOURCES: readonly LogFeedSource[] = [
   source('api-1', 'app', { state: 'connecting' }),

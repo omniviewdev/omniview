@@ -23,4 +23,4 @@ The strip measures its own box and shows chips when all of them fit and the summ
 
 ## Examples
 
-`SourceChips.examples.tsx` has `FewSources`, `Narrow`, `ManySources`, `PartOfACatalog` (340 sources of which three are on: the listing is part of the catalog, so the strip is the summary at any width), `States` (a source in each state), `FailedAndWaiting` (with a Try again in the failed chip's menu) and `InLogView`. Each sits in a stand-in for the filter row at the width it is named for; the parts page lays the examples out in 200 px columns, so a scene scrolls sideways in its column.
+`SourceChips.examples.tsx` has `FewSources`, `Narrow`, `ManySources`, `PartOfTheCatalog` (340 sources of which three are on: the listing is part of the catalog, so the strip is the summary at any width), `States` (a source in each state), `FailedAndWaiting` (with a Try again in the failed chip's menu) and `InLogView`. Each sits in a stand-in for the filter row at the width it is named for; the parts page lays the examples out in 200 px columns, so a scene scrolls sideways in its column.

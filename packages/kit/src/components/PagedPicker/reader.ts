@@ -54,7 +54,7 @@ type Read<T, M> = { readonly page: ReaderPage<T, M> } | { readonly failure: stri
 type Fetched<T, M> = { readonly cursor: string | undefined; readonly page: ReaderPage<T, M> };
 
 /** What a re-read gives: every page it asked for, or why it failed; nothing when it was superseded. */
-type Reread<T, M> = { readonly pages: readonly Fetched<T, M>[] } | { readonly failure: string } | undefined;
+type Reread<T, M> = { readonly pages: ReadonlyArray<Fetched<T, M>> } | { readonly failure: string } | undefined;
 
 function say(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -213,6 +213,7 @@ export class PagedReader<T, Q, M> {
       });
       return page;
     };
+
     const from = pageOf(first);
     const start = this.starts[from];
     if (start === undefined) {

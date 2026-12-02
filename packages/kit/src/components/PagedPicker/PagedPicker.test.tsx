@@ -305,6 +305,7 @@ describe('PagedPicker: placement', () => {
     const size = (value: number) => {
       Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value });
     };
+
     size(height);
     Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
     const geometry = Element.prototype.getBoundingClientRect;
@@ -1407,6 +1408,7 @@ describe('PagedPicker: the keyboard', () => {
       },
     };
   }
+
   const named = () => document.getElementById(list().getAttribute('aria-activedescendant') ?? '')?.textContent ?? '';
 
   it('goes on from the place of the active row when a re-read drops it: the row that is last now is the active one, and the next arrow key does not go back to the top of the list', async () => {
@@ -1687,6 +1689,7 @@ describe('PagedPicker: what axe finds in the states of the list of a dimension',
     fireEvent.click(button('More values'));
     return view;
   };
+
   const facetList = () => screen.getByRole('listbox', { name: 'Group' });
 
   it('finds nothing while the values are loading, and the list says it is busy', async () => {

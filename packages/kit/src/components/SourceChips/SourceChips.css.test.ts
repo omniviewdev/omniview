@@ -53,10 +53,10 @@ describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draw
     return Number(match[1]);
   };
 
-  /** The sides of a shorthand with one, two, three or four lengths, as top, right, bottom, left. */
-  const sides = (shorthand: string | undefined): [string, string, string, string] => {
-    const [top, right = top, bottom = top, left = right] = (shorthand ?? '').split(/\s+/);
-    return [top ?? '', right, bottom, left];
+  /** The right and the left side of a padding shorthand of one, two, three or four lengths. */
+  const insets = (shorthand: string | undefined): { readonly right: string; readonly left: string } => {
+    const [top = '', right = top, , left = right] = (shorthand ?? '').split(/\s+/);
+    return { right, left };
   };
 
   const chip = declarationsOf('.chip');
@@ -64,16 +64,16 @@ describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draw
 
   it('draws a chip with the chrome that the strip counts: the edge and the inset on both sides, the swatch and its gap', () => {
     const edge = px(chip.border?.split(/\s+/)[0]);
-    const [, right, , left] = sides(chip.padding);
-    expect(2 * edge + px(left) + px(right) + px(swatch['flex']?.split(/\s+/).at(-1)) + px(chip.gap)).toBe(CHIP_CHROME);
+    const { right, left } = insets(chip.padding);
+    expect(2 * edge + px(left) + px(right) + px(swatch.flex?.split(/\s+/).at(-1)) + px(chip.gap)).toBe(CHIP_CHROME);
   });
 
   it('draws the swatch as wide as the space it is given, so that the chrome is what it says', () => {
-    expect(px(swatch.width)).toBe(px(swatch['flex']?.split(/\s+/).at(-1)));
+    expect(px(swatch.width)).toBe(px(swatch.flex?.split(/\s+/).at(-1)));
   });
 
   it('draws the glyph of a state with the width that the strip counts, and the gap before it', () => {
-    expect(px(declarationsOf('.mark')['flex']?.split(/\s+/).at(-1)) + px(chip.gap)).toBe(MARK_WIDTH);
+    expect(px(declarationsOf('.mark').flex?.split(/\s+/).at(-1)) + px(chip.gap)).toBe(MARK_WIDTH);
   });
 
   it('cuts a chip at the width the strip caps it at', () => {
