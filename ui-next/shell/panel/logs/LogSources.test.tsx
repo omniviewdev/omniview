@@ -125,7 +125,7 @@ const APP_2 = 'worker-2/app';
 const SOURCES: readonly LogSourceListing[] = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')];
 // A chip says its source's label until the source has written a line: then it says what the log's Source column says (the values of the dimensions that vary), as the kit's strip does.
 const NAMES = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'];
-const WORDS: Readonly<Record<string, string>> = { '1 · app': 'worker-1/app', '1 · proxy': 'worker-1/proxy', '2 · app': 'worker-2/app' };
+const WORDS: Readonly<Record<string, string>> = { 'worker-1 · app': 'worker-1/app', 'worker-1 · proxy': 'worker-1/proxy', 'worker-2 · app': 'worker-2/app' };
 
 const summaryOf = (patch: Partial<LogSummary> = {}): LogSummary => ({ total: 3, selected: 3, streaming: 3, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false, ...patch });
 
@@ -320,15 +320,15 @@ describe('the strip of sources', () => {
   it('says a state in words and in a glyph, never in colour alone, in the chip\'s tip: waiting says why in the feed\'s words, and a failed one how it failed', () => {
     const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', code: 'FORBIDDEN' }), source('worker-2', 'app', { state: 'waiting', waitingReason: 'limit' })], undefined, summaryOf({ waiting: 1, failed: 1, streaming: 1 }));
     mount(feed);
-    expect(chip('1 · proxy').getAttribute('data-ov-tip')).toContain('Failed: Forbidden');
-    expect(chip('2 · app').getAttribute('data-ov-tip')).toContain('Waiting: limit 20 reached');
+    expect(chip('worker-1 · proxy').getAttribute('data-ov-tip')).toContain('Failed: Forbidden');
+    expect(chip('worker-2 · app').getAttribute('data-ov-tip')).toContain('Waiting: limit 20 reached');
   });
 
   it('says why a source is held back after failures in the tip of its chip, in the host\'s words when the feed gave none, and says the feed\'s own words when it gave some', () => {
     const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'waiting', waitingReason: 'breaker' }), source('worker-2', 'app', { state: 'waiting', waitingReason: 'breaker', message: 'Held back by the plugin' })], undefined, summaryOf({ waiting: 2, streaming: 1 }));
     mount(feed);
-    expect(chip('1 · proxy').getAttribute('data-ov-tip')).toContain('Waiting: held back until the failures stop');
-    expect(chip('2 · app').getAttribute('data-ov-tip')).toContain('Waiting: Held back by the plugin');
+    expect(chip('worker-1 · proxy').getAttribute('data-ov-tip')).toContain('Waiting: held back until the failures stop');
+    expect(chip('worker-2 · app').getAttribute('data-ov-tip')).toContain('Waiting: Held back by the plugin');
   });
 });
 
@@ -336,7 +336,7 @@ describe('a chip pressed', () => {
   it('leaves the source out at once, and asks the feed to select the sources without it: it is added to the selection\'s exclusions', () => {
     const { feed, calls } = setFeed();
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     expect(pressed()).toEqual(['true', 'true', 'false']);
     expect(calls.select).toHaveBeenCalledTimes(1);
     expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [APP_2] }, undefined);
@@ -345,9 +345,9 @@ describe('a chip pressed', () => {
   it('takes the source back by taking it out of the exclusions, and shows it on at once', async () => {
     const { feed, calls } = setFeed();
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later();
-    press('2 · app');
+    press('worker-2 · app');
     expect(pressed()).toEqual(['true', 'true', 'true']);
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [] }, undefined);
   });
@@ -355,7 +355,7 @@ describe('a chip pressed', () => {
   it('pins a source that no rule takes when it is turned on: it is listed, not selected and not left out', () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')]);
     mount(feed);
-    press('1 · proxy');
+    press('worker-1 · proxy');
     expect(pressed()).toEqual(['true', 'true', 'true']);
     expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
   });
@@ -363,10 +363,10 @@ describe('a chip pressed', () => {
   it('names what a fixed selection streams: a source is left out of it by forgetting its name, and taken by naming it', async () => {
     const { feed, calls } = setFeed();
     mount(feed, { selection: { rules: [], include: [APP_1, PROXY_1, APP_2], exclude: [] } });
-    press('1 · proxy');
+    press('worker-1 · proxy');
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [], include: [APP_1, APP_2], exclude: [] }, undefined);
     await later();
-    press('1 · proxy');
+    press('worker-1 · proxy');
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [], include: [APP_1, APP_2, PROXY_1], exclude: [] }, undefined);
   });
 
@@ -375,7 +375,7 @@ describe('a chip pressed', () => {
     const answer = Promise.withResolvers<{ revision: number; limit: number }>();
     calls.select.mockReturnValueOnce(answer.promise);
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later(500);
     expect(pressed()).toEqual(['true', 'true', 'false']);
     // The feed lists the source as it was until it has applied the selection.
@@ -393,7 +393,7 @@ describe('a chip pressed', () => {
   it('shows what the feed says once its summary has the revision the answer named, even when that is not what was asked', async () => {
     const { feed } = setFeed();
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     // The feed answered with revision 2 but kept the source: its listing is the truth after the revision.
     act(() => {
@@ -406,7 +406,7 @@ describe('a chip pressed', () => {
     const { feed, calls } = setFeed();
     calls.select.mockRejectedValueOnce(new Error('The plugin cannot change the sources'));
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     expect(pressed()).toEqual(['true', 'true', 'false']);
     await later();
     expect(pressed()).toEqual(['true', 'true', 'true']);
@@ -417,10 +417,10 @@ describe('a chip pressed', () => {
     const { feed, calls } = setFeed();
     calls.select.mockRejectedValueOnce(new Error('no'));
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     expect(said()).toBe('The sources were not changed: no.');
-    press('1 · proxy');
+    press('worker-1 · proxy');
     expect(said()).toBe('');
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [PROXY_1] }, undefined);
   });
@@ -429,11 +429,11 @@ describe('a chip pressed', () => {
     const { feed } = setFeed();
     mount(feed);
     const box = document.querySelector('[data-ov-part="source-chips"]');
-    const target = chip('2 · app');
+    const target = chip('worker-2 · app');
     target.focus();
-    press('2 · app');
+    press('worker-2 · app');
     expect(document.querySelector('[data-ov-part="source-chips"]')).toBe(box);
-    expect(document.activeElement).toBe(chip('2 · app'));
+    expect(document.activeElement).toBe(chip('worker-2 · app'));
   });
 });
 
@@ -441,7 +441,7 @@ describe('the menu of a chip', () => {
   it('has "Show only this", which selects that one source, pinned, and nothing else', () => {
     const { feed, calls } = setFeed();
     mount(feed);
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     fireEvent.click(entry('Show only this'));
     expect(calls.select).toHaveBeenCalledTimes(1);
     expect(calls.select).toHaveBeenCalledWith({ rules: [], include: [PROXY_1], exclude: [] }, undefined);
@@ -451,19 +451,19 @@ describe('the menu of a chip', () => {
   it('has "Show all", which keeps the pins and the rules of the selection, adds the default rule and forgets the exclusions: a source that was turned on is not dropped from the selection by it', async () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')]);
     mount(feed);
-    press('1 · proxy');
+    press('worker-1 · proxy');
     await later();
     // The feed applied the pin: the source is selected and named.
     act(() => {
       feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { pinned: true }), source('worker-2', 'app')], summary: summaryOf({ revision: 2 }) });
     });
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     act(() => {
       feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { pinned: true }), source('worker-2', 'app', { state: 'available', selected: false })], summary: summaryOf({ selected: 2, streaming: 2, revision: 3 }) });
     });
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     fireEvent.click(entry('Show all'));
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
     expect(pressed()).toEqual(['true', 'true', 'true']);
@@ -473,7 +473,7 @@ describe('the menu of a chip', () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')]);
     mount(feed);
     expect(pressed()).toEqual(['true', 'false', 'true']);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     fireEvent.click(entry('Show all'));
     expect(pressed()).toEqual(['true', 'true', 'true']);
     expect(calls.select).toHaveBeenCalledTimes(1);
@@ -483,7 +483,7 @@ describe('the menu of a chip', () => {
   it('has "Show all" disabled, and says why, while every source is shown: it would change nothing', () => {
     const { feed, calls } = setFeed();
     mount(feed);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     const all = entry('Show all');
     expect(all.getAttribute('aria-disabled')).toBe('true');
     expect(all.getAttribute('data-ov-tip')).toBe('Every source is shown');
@@ -501,7 +501,7 @@ describe('the menu of a chip', () => {
     });
     frames();
     expect(cells()).toHaveLength(6);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     fireEvent.click(entry('Show only this'));
     frames();
     expect(cells()).toHaveLength(2);
@@ -516,12 +516,12 @@ describe('the menu of a chip', () => {
       feed.push(2, APP_2);
     });
     frames();
-    press('1 · proxy');
-    press('2 · app');
+    press('worker-1 · proxy');
+    press('worker-2 · app');
     frames();
     expect(cells()).toHaveLength(2);
     await later();
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     fireEvent.click(entry('Show all'));
     frames();
     expect(cells()).toHaveLength(6);
@@ -530,24 +530,24 @@ describe('the menu of a chip', () => {
   it('is what the kit says it is when a presses leave one source on: that is a press, not "only this", and leaves the rules and the exclusions of the sources it turned off', () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy')], undefined, summaryOf({ total: 2, streaming: 2, selected: 2 }));
     mount(feed);
-    press('1 · app');
+    press('worker-1 · app');
     expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [APP_1] }, undefined);
   });
 
   it('has "Retry" for a source that failed, and not for the others', () => {
     const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', code: 'FORBIDDEN' }), source('worker-2', 'app')], undefined, summaryOf({ failed: 1, streaming: 2 }));
     mount(feed);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     expect(entry('Retry')).toBeTruthy();
   });
 
   it('pins a failed source again when "Retry" is chosen: the pin is what asks for another try', () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', code: 'FORBIDDEN' }), source('worker-2', 'app')], undefined, summaryOf({ failed: 1, streaming: 2 }));
     mount(feed);
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     fireEvent.click(entry('Retry'));
     expect(calls.select).toHaveBeenCalledTimes(1);
     expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
@@ -557,7 +557,7 @@ describe('the menu of a chip', () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', pinned: true }), source('worker-2', 'app')], undefined, summaryOf({ failed: 1, streaming: 2 }));
     const fixed: LogSourceSelection = { rules: [], include: [APP_1, PROXY_1, APP_2], exclude: [] };
     mount(feed, { selection: fixed });
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     fireEvent.click(entry('Retry'));
     await later();
     // The first call is the host's own, when it opened the target with the selection it had; then the pin is taken away, and put back.
@@ -578,7 +578,7 @@ describe('the menu of a chip', () => {
     calls.select.mockResolvedValueOnce({ revision: 2, limit: 20 }).mockReturnValueOnce(unpin.promise).mockReturnValueOnce(pin.promise);
     mount(feed, { selection: fixed });
     await later();
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     fireEvent.click(entry('Retry'));
     act(() => {
       unpin.resolve({ revision: 3, limit: 20 });
@@ -611,12 +611,12 @@ describe('the lines of the sources that are turned off', () => {
     });
     frames();
     expect(cells()).toHaveLength(6);
-    press('2 · app');
+    press('worker-2 · app');
     frames();
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(cells()).toHaveLength(3);
     await later();
-    press('2 · app');
+    press('worker-2 · app');
     frames();
     expect(cells()).toHaveLength(6);
   });
@@ -628,9 +628,9 @@ describe('the lines of the sources that are turned off', () => {
       feed.push(2, APP_1);
     });
     frames();
-    press('1 · app');
-    press('1 · proxy');
-    press('2 · app');
+    press('worker-1 · app');
+    press('worker-1 · proxy');
+    press('worker-2 · app');
     frames();
     expect(cells()).toHaveLength(0);
     const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No lines from the shown sources'));
@@ -663,8 +663,8 @@ describe('the lines of the sources that are turned off', () => {
       feed.set({ sources: [source('worker-2', 'app')], summary: summaryOf({ total: 340, streaming: 1, selected: 1, revision: 3 }) });
     });
     frames();
-    // Only the instance varies among the sources the view has heard of, so that is what the Source column says: the instances start `worker-`, which the column leaves out (rewritten for the first real run of LOGS-MS, evidence 24).
-    expect(new Set(cells())).toEqual(new Set(['2']));
+    // Only the instance varies among the sources the view has heard of, so that is what the Source column says.
+    expect(new Set(cells())).toEqual(new Set(['worker-2']));
   });
 
   it('stay drawn when a source that is still selected is no longer listed: a catalog of four hundred lists a part of its sources, and one that left the list is not turned off by that', () => {
@@ -693,8 +693,7 @@ describe('the lines of the sources that are turned off', () => {
       feed.push(2, 'worker-3/app');
     });
     frames();
-    // The chip says only the instance, without the `worker-` the instances start with (rewritten for the first real run of LOGS-MS, evidence 24).
-    press('2');
+    press('worker-2');
     await later();
     act(() => {
       feed.set({ sources: [source('worker-1', 'app'), source('worker-3', 'app')], summary: summaryOf({ total: 3, selected: 2, streaming: 2, revision: 2 }) });
@@ -713,14 +712,14 @@ describe('the lines of the sources that are turned off', () => {
     frames();
     expect(cells()).toHaveLength(4);
     expect(pressed()).toEqual(['true', 'true', 'true']);
-    press('1 · proxy');
+    press('worker-1 · proxy');
     frames();
     expect(cells()).toHaveLength(2);
     // It is left out of the selection, so that it stays off if it comes back with the same id. There is nothing to stop.
     expect(calls.select).toHaveBeenCalledTimes(1);
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [PROXY_1] }, undefined);
     await later();
-    press('1 · proxy');
+    press('worker-1 · proxy');
     frames();
     expect(cells()).toHaveLength(4);
     // It stops being left out, and is never pinned: it is gone from the catalog, and it is shown for what it wrote.
@@ -736,7 +735,7 @@ describe('the lines of the sources that are turned off', () => {
       feed.push(2, APP_1);
     });
     frames();
-    press('1 · proxy');
+    press('worker-1 · proxy');
     await later();
     // It comes back, and the selection leaves it out: the feed lists it as not selected.
     act(() => {
@@ -745,7 +744,7 @@ describe('the lines of the sources that are turned off', () => {
     frames();
     expect(pressed()).toEqual(['true', 'false', 'true']);
     expect(cells()).toHaveLength(2);
-    press('1 · proxy');
+    press('worker-1 · proxy');
     await later();
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [] }, undefined);
     act(() => {
@@ -770,11 +769,11 @@ describe('a feed with several sources and no calls to change them', () => {
     });
     frames();
     expect(cells()).toHaveLength(4);
-    press('2 · app');
+    press('worker-2 · app');
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
-    press('2 · app');
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
+    press('worker-2 · app');
     frames();
     expect(cells()).toHaveLength(4);
   });
@@ -782,10 +781,10 @@ describe('a feed with several sources and no calls to change them', () => {
   it('has "Show only this" and "Show all", and no "Retry": there is no one to retry with', () => {
     const feed = noCatalog();
     mount(feed);
-    fireEvent.contextMenu(chip('1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
+    fireEvent.contextMenu(chip('worker-1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this' }));
     expect(pressed()).toEqual(['false', 'true', 'false']);
-    fireEvent.contextMenu(chip('1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
+    fireEvent.contextMenu(chip('worker-1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
     expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show all' }));
     expect(pressed()).toEqual(['true', 'true', 'true']);
@@ -794,7 +793,7 @@ describe('a feed with several sources and no calls to change them', () => {
   it('shows a source that the feed lists later, as on', () => {
     const feed = noCatalog();
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     act(() => {
       feed.set({ sources: [...SOURCES, source('worker-3', 'app')] });
     });
@@ -863,7 +862,7 @@ describe('a feed with several sources and no calls to change them', () => {
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply' }));
       await later();
       frames();
-      expect(new Set(cells())).toEqual(new Set(['1 · app']));
+      expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
       expect(summaryButton().textContent).toBe('2 of 3 sources');
       fireEvent.click(summaryButton());
       await later(10);
@@ -1273,7 +1272,7 @@ describe('when the session ended', () => {
     const { feed, calls } = setFeed();
     calls.select.mockRejectedValueOnce(new Error('The plugin cannot change the sources'));
     mount(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     expect(said()).toBe('The sources were not changed: The plugin cannot change the sources.');
     act(() => {
@@ -1303,13 +1302,13 @@ describe('when the session is over', () => {
       feed.set({ state: 'ended', endMessage: 'The read ended.' });
     });
     frames();
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(said()).toBe('The read ended.');
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     frames();
     expect(pressed()).toEqual(['true', 'true', 'true']);
@@ -1326,11 +1325,11 @@ describe('when the session is over', () => {
       streams.stopOf(session.id)?.();
     });
     frames();
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(calls.select).not.toHaveBeenCalled();
     expect(said()).toBe('');
   });
@@ -1343,11 +1342,11 @@ describe('when the session is over', () => {
       store.syncPlugins([]);
     });
     frames();
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(calls.select).not.toHaveBeenCalled();
   });
 
@@ -1359,11 +1358,11 @@ describe('when the session is over', () => {
       feed.set({ state: 'failed', cause: { stage: 'session', message: 'The plugin stopped.' } });
     });
     frames();
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(calls.select).not.toHaveBeenCalled();
   });
 
@@ -1374,11 +1373,11 @@ describe('when the session is over', () => {
       feed.set({ state: 'ended' });
     });
     frames();
-    contextMenu('1 · proxy');
+    contextMenu('worker-1 · proxy');
     expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
     fireEvent.click(entry('Show only this'));
     expect(pressed()).toEqual(['false', 'true', 'false']);
-    contextMenu('1 · app');
+    contextMenu('worker-1 · app');
     fireEvent.click(entry('Show all'));
     expect(pressed()).toEqual(['true', 'true', 'true']);
     expect(calls.select).not.toHaveBeenCalled();
@@ -1388,7 +1387,7 @@ describe('when the session is over', () => {
     const { feed, calls } = setFeed();
     mount(feed);
     written(feed);
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     // The feed applied it: it lists the source as not selected.
     act(() => {
@@ -1401,8 +1400,8 @@ describe('when the session is over', () => {
     });
     frames();
     expect(pressed()).toEqual(['true', 'true', 'false']);
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
-    press('2 · app');
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
+    press('worker-2 · app');
     frames();
     expect(pressed()).toEqual(['true', 'true', 'true']);
     expect(cells()).toHaveLength(4);
@@ -1415,8 +1414,8 @@ describe('when the session is over', () => {
     calls.select.mockReturnValueOnce(answer.promise);
     mount(feed);
     written(feed);
-    press('1 · app');
-    press('2 · app');
+    press('worker-1 · app');
+    press('worker-2 · app');
     act(() => {
       feed.set({ state: 'ended', endMessage: 'The read ended.' });
     });
@@ -1449,7 +1448,7 @@ describe('when the session is over', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply' }));
     await later();
     frames();
-    expect(new Set(cells())).toEqual(new Set(['1 · app']));
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
     expect(summaryButton().textContent).toBe('2 of 3 sources');
     expect(calls.select).not.toHaveBeenCalled();
   });
@@ -1472,10 +1471,10 @@ describe('when the feed stopped following its catalog', () => {
     calls.select.mockRejectedValueOnce(new Error('no'));
     mount(feed);
     expect(said()).toBe('The list of sources is no longer updated.');
-    press('2 · app');
+    press('worker-2 · app');
     await later();
     expect(said()).toBe('The sources were not changed: no.');
-    press('2 · app');
+    press('worker-2 · app');
     expect(said()).toBe('The list of sources is no longer updated.');
   });
 

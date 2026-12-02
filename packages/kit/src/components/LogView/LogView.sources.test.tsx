@@ -98,16 +98,15 @@ describe('LogView: the sources slot', () => {
     feed.push([feed.line('first line', 'info', 'worker-2/app'), feed.line('second line', 'info', 'worker-1/app')]);
     const view = render(<LogView label="worker" feed={feed} sources={strip()} />);
     frame();
-    // Rewritten for the first real run of LOGS-MS (evidence 24): the instances start `worker-`, which the column leaves out, in the rows and in the chips alike.
     expect(cells(view).map((cell) => [cell.textContent, cell.querySelector('[data-ov-hue]')?.getAttribute('data-ov-hue')])).toEqual([
-      ['2 · app', 'blue'],
-      ['1 · app', 'purple'],
+      ['worker-2 · app', 'blue'],
+      ['worker-1 · app', 'purple'],
     ]);
     // A source that has not spoken has no hue and no words but its name yet.
     expect(chips(view).map((chip) => [chip.textContent, chip.getAttribute('data-ov-hue')])).toEqual([
-      ['1 · app', 'purple'],
+      ['worker-1 · app', 'purple'],
       ['worker-1/proxy', null],
-      ['2 · app', 'blue'],
+      ['worker-2 · app', 'blue'],
     ]);
   });
 
@@ -121,7 +120,7 @@ describe('LogView: the sources slot', () => {
       feed.push([feed.line('proxy is here', 'info', 'worker-1/proxy')]);
     });
     frame();
-    expect(chips(view)[1]?.textContent).toBe('1 · proxy');
+    expect(chips(view)[1]?.textContent).toBe('worker-1 · proxy');
     expect(chips(view)[1]?.getAttribute('data-ov-hue')).toBe('purple');
   });
 });
