@@ -99,6 +99,8 @@ type reopenClock struct {
 	fire  chan time.Time
 	mu    sync.Mutex
 	at    time.Time
+	// reads, once tellReads has been called, is told of every read of the time.
+	reads chan struct{}
 }
 
 func (c *reopenClock) after(wait time.Duration) <-chan time.Time {
@@ -109,7 +111,21 @@ func (c *reopenClock) after(wait time.Duration) <-chan time.Time {
 func (c *reopenClock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.reads != nil {
+		select {
+		case c.reads <- struct{}{}:
+		default:
+		}
+	}
 	return c.at
+}
+
+// tellReads is the channel that is told of every read of the time from now on: the reads that find it full are not told.
+func (c *reopenClock) tellReads() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads = make(chan struct{}, 16)
+	return c.reads
 }
 
 func (c *reopenClock) advance(by time.Duration) {
@@ -764,6 +780,36 @@ func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotF
 		assert.Equal(t, time.Second, f.waitAsked(t), "a new beginning waits as the first outage did")
 		assert.Equal(t, 4, f.changes(), "and is told as a new outage")
 	})
+}
+
+// How long a watch stayed live is counted to where the plugin's call returned, and not to when the host got round to its end, which a consumer of the events that is slow can put long after: a watch that signalled and ended a second later was
+// live for a second, however long the consumer held the host in the event, and the outage goes on. Counted to when the host got round to the end, it would be a new beginning: the waits would start again at one second and the outage
+// would be told again.
+func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedToWhereItsCallReturnedNotToWhenTheHostGotRoundToTheEnd(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	held := newHeldEmitter(t, f.events)
+	f.ctrl.emitter = held
+	f.watch(t, newWindow())
+
+	// An outage: told once, and its first wait is over.
+	f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+	assert.Equal(t, time.Second, f.waitAsked(t))
+	f.fire(t)
+
+	// The next pass signals, and the consumer of the event is held in it. The plugin's call returns a second later, and the consumer is let go fifteen seconds after that.
+	call := f.provider.next(t)
+	held.holding.Store(true)
+	call.changed()
+	waitFor(t, held.entered, "the signal in the consumer")
+	reads := f.clock.tellReads()
+	f.clock.advance(time.Second)
+	call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
+	waitFor(t, reads, "the host's read of the time where the plugin's call returned")
+	f.clock.advance(scopeValuesReopenSlowest)
+	held.letGoOfAll()
+
+	assert.Equal(t, 5*time.Second, f.waitAsked(t), "the outage goes on")
+	assert.Equal(t, 2, f.changes(), "and is not told again")
 }
 
 // Whether an end is the host's own is for the host's context to say. The plugin's CANCELLED, which a stopped connection ends its watch with, is an error like another over the wire; and the plugin's answer to
