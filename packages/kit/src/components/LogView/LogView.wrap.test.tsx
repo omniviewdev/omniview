@@ -1,0 +1,704 @@
+// The log view with `wrap` (LOGS-MS D11, MNR-L1): a long line takes the rows its characters make at the columns of the message cell instead of scrolling sideways. jsdom has no layout, so the geometry the list
+// reads is stubbed on the elements that report it: the probe of the row height, and the three probes of the message cell (its width, a character cell, a line of its text), which the view measures once and
+// again when they resize. What is asserted is what the DOM holds: the rows and their heights, the text a row draws of a line that is cut, the control that expands it and that it is a Tab stop, the
+// rows the DOM is asked to measure, where the list scrolls to when the width changes, and that a view without `wrap` is the DOM it always was (the structure below was recorded from the view before wrap existed).
+import { act, fireEvent, render, within, type RenderResult } from '@testing-library/react';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Profiler, type ReactElement } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { LogView } from './LogView';
+import { SyntheticFeed } from './syntheticFeed';
+
+const LIST = { height: 625, header: 25, row: 24 };
+const CLOCK = () => Date.parse('2024-01-15T10:30:00.000Z');
+/** What the message cell measures: 640 px of width, a character cell of 8 px and a line of text of 18 px are 80 columns. The tests change it, and fire the observers. */
+const CELL = { width: 640, char: 8, line: 18 };
+/** The DOM's height of the text of a line, by the line's `data-n`, in px; and the `data-n` of every row whose text was measured. */
+const bodies = new Map<number, number>();
+const bodyReads: number[] = [];
+
+const isList = (element: Element) => element.getAttribute('role') === 'grid';
+const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+    return isList(this) ? LIST.height : 0;
+  } });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
+    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+  } });
+  Element.prototype.getBoundingClientRect = function rect(this: Element) {
+    let width = 0;
+    let height = isProbe(this) ? LIST.row : 0;
+    const probe = this.getAttribute('data-ov-probe');
+    if (probe === 'width') {
+      width = CELL.width;
+    } else if (probe === 'char') {
+      // The probe is 100 characters wide.
+      width = CELL.char * 100;
+    } else if (probe === 'line') {
+      height = CELL.line;
+    } else if (this.hasAttribute('data-ov-body')) {
+      const n = Number(this.closest('[data-n]')?.getAttribute('data-n'));
+      bodyReads.push(n);
+      height = bodies.get(n) ?? 0;
+    }
+
+    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
+  };
+});
+
+/** The resize observers the list made, with what they watch: the test says when something resized. */
+const observers = new Set<ResizeObserverCallback>();
+
+beforeEach(() => {
+  CELL.width = 640;
+  CELL.char = 8;
+  CELL.line = 18;
+  bodies.clear();
+  bodyReads.length = 0;
+  observers.clear();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.add(callback);
+      }
+
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = () => {
+        observers.delete(this.callback);
+      };
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** Something the list watches resized (the width of the message cell, or the font): every observer is told. */
+const resized = () => {
+  act(() => {
+    for (const callback of [...observers]) {
+      callback([], undefined as unknown as ResizeObserver);
+    }
+  });
+};
+
+const frame = (count = 1) => {
+  act(() => {
+    vi.advanceTimersByTime(16 * count);
+  });
+};
+
+/** A change the feed makes, and the frames that follow it. */
+const run = (change: () => void, frames = 1) => {
+  act(() => {
+    change();
+    vi.advanceTimersByTime(16 * frames);
+  });
+};
+
+/** The list's scroll offset and content height are the test's, as in LogView.test.tsx: a write to `scrollTop` is kept, and a scroll event says the reader moved. */
+function stubScroll(list: HTMLElement) {
+  let top = 0;
+  let height = 0;
+  Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => {
+    top = value;
+  } });
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => height });
+  return {
+    setContent: (value: number) => {
+      height = value;
+    },
+    scrollTo: (value: number) => {
+      act(() => {
+        top = value;
+        fireEvent.scroll(list);
+      });
+    },
+    top: () => top,
+  };
+}
+
+function mount(options: { readonly texts?: readonly string[]; readonly wrap?: boolean | undefined; readonly feed?: SyntheticFeed; readonly defaultQuery?: string; readonly onCommit?: () => void } = {}) {
+  const feed = options.feed ?? new SyntheticFeed({ rate: 0, clock: CLOCK });
+  if (options.texts !== undefined) {
+    feed.push(options.texts.map((text) => feed.line(text, 'info')));
+  }
+
+  const ui = (wrap: boolean | undefined = options.wrap): ReactElement => (
+    <Profiler id="log" onRender={() => options.onCommit?.()}>
+      {wrap === undefined ? <LogView label="worker-0 · app" feed={feed} defaultQuery={options.defaultQuery} /> : <LogView label="worker-0 · app" feed={feed} wrap={wrap} defaultQuery={options.defaultQuery} />}
+    </Profiler>
+  );
+  const view = render(ui());
+  frame(2);
+  const list = view.getByRole('grid');
+  const scroll = stubScroll(list);
+  return { view, feed, list, scroll, ui };
+}
+
+const rowsOf = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n]')] as HTMLElement[];
+const row = (view: RenderResult, n: number): HTMLElement => {
+  const found = rowsOf(view).find((candidate) => candidate.getAttribute('data-n') === String(n));
+  if (found === undefined) {
+    throw new Error(`no row ${String(n)}`);
+  }
+
+  return found;
+};
+const custom = (element: HTMLElement, name: string) => element.style.getPropertyValue(name);
+/** The two blocks the rows sit in, from the first row: the window (moved to the first mounted row) and the sizer (as high as every row). */
+const blocksOf = (view: RenderResult) => {
+  const window = rowsOf(view)[0]?.parentElement;
+  const sizer = window?.parentElement;
+  if (window === null || window === undefined || sizer === null || sizer === undefined) {
+    throw new Error('no rows');
+  }
+
+  return { window, sizer };
+};
+
+/** The rule: a line of N characters is ceil(N / columns) rows, the density's 24 px for the first and 18 for each after it. */
+const heightAt = (text: string, columns: number) => 24 + (Math.max(1, Math.ceil(text.length / columns)) - 1) * 18;
+const varied = (count: number, from = 0): string[] => Array.from({ length: count }, (_, index) => `${String(from + index)}:${'x'.repeat(((from + index) * 53) % 440)}`);
+const placed = (texts: readonly string[], columns: number) => {
+  const tops: number[] = [];
+  let total = 0;
+  for (const text of texts) {
+    tops.push(total);
+    total += heightAt(text, columns);
+  }
+
+  return { tops, total };
+};
+
+/** The elements of a tree, one to a line with its attributes in order, the text of each, and the children indented: what a person's DOM is, without the pixels, the hashes of the class names, the ids and the zone of the clock. */
+function structureOf(element: Element, depth = 0): string {
+  const attributes = [...element.attributes]
+    .map((attribute) => {
+      let value = attribute.value;
+      if (attribute.name === 'id' || attribute.name === 'aria-activedescendant') {
+        value = '#';
+      }
+
+      if (attribute.name === 'class') {
+        value = value
+          .split(' ')
+          .map((name) => name.replace(/^[A-Za-z]*_([A-Za-z]+)_\w+$/, '$1'))
+          .join(' ');
+      }
+
+      return `${attribute.name}=${JSON.stringify(value)}`;
+    })
+    .sort();
+  const own = [...element.childNodes]
+    .filter((node) => node.nodeType === 3)
+    .map((node) => (node.textContent ?? '').replace(/^\d\d:\d\d:\d\d\.\d{3}Z?$/, '<clock>'))
+    .join('');
+  const lines = [`${'  '.repeat(depth)}<${element.tagName.toLowerCase()}${attributes.map((attribute) => ` ${attribute}`).join('')}>${own === '' ? '' : ` ${JSON.stringify(own)}`}`];
+  // A glyph is a picture: its paths are not the structure.
+  if (element.tagName.toLowerCase() !== 'svg') {
+    for (const child of element.children) {
+      lines.push(structureOf(child, depth + 1));
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/** The list of `recorded`, as the view drew it before wrap existed (the pixels, the hashes of the names of the classes, the ids and the zone of the clock are not in it). */
+const GOLDEN_PLAIN = [
+  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" role="grid" tabindex="0">',
+  '  <div class="canvas">',
+  '    <div aria-rowindex="1" class="header" role="row">',
+  '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
+  '      <span class="head" data-ov-column="level" role="columnheader"> "Level"',
+  '      <span class="head" data-ov-column="message" role="columnheader"> "Message"',
+  '    <div class="sizer" style="--_count: 6;">',
+  '      <div class="window" style="--_start: 0;">',
+  '        <div aria-rowindex="2" class="marker" data-n="1" data-ov-kind="gap" id="#" role="row">',
+  '          <span aria-colspan="3" class="markerCell" role="gridcell"> "5 lines dropped"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '        <div aria-rowindex="3" class="row" data-n="2" data-ov-level="info" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "INFO"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "first line"',
+  '        <div aria-rowindex="4" class="row" data-n="3" data-ov-level="error" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "ERROR"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-error" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "second  line"',
+  '            <span data-ov-hue="red"> "red"',
+  '        <div aria-rowindex="5" class="row" data-n="4" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell">',
+  '            <span aria-label="No level" class="root" role="img"> "—"',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "third line"',
+  '        <div aria-rowindex="6" class="row" data-n="5" data-ov-level="warn" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "WARN"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"',
+  '        <div aria-rowindex="7" class="row" data-n="6" data-ov-level="info" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "INFO"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "after the gap"',
+  '  <div aria-hidden="true" class="probe">',
+].join('\n');
+
+const GOLDEN_SOURCES = [
+  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" role="grid" tabindex="0">',
+  '  <div class="canvas">',
+  '    <div aria-rowindex="1" class="header" role="row">',
+  '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
+  '      <span class="head" data-ov-column="level" role="columnheader"> "Level"',
+  '      <span class="head" data-ov-column="source" role="columnheader"> "Source"',
+  '      <span class="head" data-ov-column="message" role="columnheader"> "Message"',
+  '    <div class="sizer" style="--_count: 2;">',
+  '      <div class="window" style="--_start: 0;">',
+  '        <div aria-rowindex="2" class="row" data-n="1" data-ov-level="info" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "INFO"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="source" role="gridcell">',
+  '            <span class="chip" data-ov-hue="blue">',
+  '              <span class="root" data-ov-clip="" data-ov-shape="plain"> "app"',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "first line"',
+  '        <div aria-rowindex="3" class="row" data-n="2" data-ov-level="warn" id="#" role="row">',
+  '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
+  '          <span class="level" role="gridcell"> "WARN"',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 16 16">',
+  '          <span class="source" role="gridcell">',
+  '            <span class="chip" data-ov-hue="purple">',
+  '              <span class="root" data-ov-clip="" data-ov-shape="plain"> "sidecar"',
+  '          <span class="text" data-ov-selectable="true" role="gridcell"> "second line"',
+  '  <div aria-hidden="true" class="probe">',
+].join('\n');
+
+/** The log the structures were recorded from: four lines (the second with an escape for colour, the third with no level), a marker where five were dropped, and a line after it. */
+function recorded(wrap: boolean | undefined) {
+  const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
+  feed.push([feed.line('first line', 'info'), feed.line('second \u001b[31mred\u001b[0m line', 'error'), feed.line('third line'), feed.line('y'.repeat(60), 'warn')]);
+  feed.drop(5);
+  feed.push([feed.line('after the gap', 'info')]);
+  return mount({ feed, wrap });
+}
+
+describe('a view without wrap', () => {
+  it('is the DOM it was before wrap existed: the same rows, cells, attributes and the same two custom properties of the block that holds them', () => {
+    const { list } = recorded(undefined);
+    expect(structureOf(list)).toBe(GOLDEN_PLAIN);
+  });
+
+  it('is that DOM when wrap is false', () => {
+    const { list } = recorded(false);
+    expect(structureOf(list)).toBe(GOLDEN_PLAIN);
+  });
+
+  it('is that DOM with a Source column, too', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK, sources: [{ id: 'orders/app', label: 'app' }, { id: 'orders/sidecar', label: 'sidecar' }] });
+    feed.push([feed.line('first line', 'info', 'orders/app'), feed.line('second line', 'warn', 'orders/sidecar')]);
+    const { list } = mount({ feed });
+    frame(30);
+    expect(structureOf(list)).toBe(GOLDEN_SOURCES);
+  });
+
+  it('has no wrap in it: no probe of the message cell, no attribute that says so, no custom property on a row, and no control', () => {
+    const { view, list } = mount({ texts: ['x'.repeat(9000), 'short'] });
+    expect(list.hasAttribute('data-ov-wrap')).toBe(false);
+    expect(list.querySelector('[data-ov-probe]')).toBeNull();
+    expect(rowsOf(view).every((candidate) => !candidate.hasAttribute('style'))).toBe(true);
+    expect(view.queryByRole('button', { name: /Show (more|less)/ })).toBeNull();
+    expect(list.querySelector('[data-ov-body]')).toBeNull();
+    expect(custom(blocksOf(view).sizer, '--_count')).toBe('2');
+  });
+});
+
+describe('a view with wrap', () => {
+  it('says so on its list, and has the probes of the message cell that the model is told its columns by', () => {
+    const { list } = mount({ texts: ['short'], wrap: true });
+    expect(list.getAttribute('data-ov-wrap')).toBe('true');
+    const probes = [...list.querySelectorAll('[data-ov-probe]')].map((probe) => probe.getAttribute('data-ov-probe'));
+    expect(probes).toEqual(['width', 'char', 'line']);
+    // They are in a row that no one reads and that takes no room.
+    expect(list.querySelector('[data-ov-probe="width"]')?.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('has a row as high as the rows its text makes at 80 columns, and a block as high as all of them', () => {
+    const texts = ['short', 'x'.repeat(200), 'y'.repeat(80), 'z'.repeat(81)];
+    const { view } = mount({ texts, wrap: true });
+    const rows = rowsOf(view);
+    expect(rows.map((candidate) => custom(candidate, '--_h'))).toEqual(['24', '60', '24', '42']);
+    expect(rows.map((candidate) => custom(candidate, '--_rows'))).toEqual(['1', '3', '1', '2']);
+    const { window, sizer } = blocksOf(view);
+    expect(custom(sizer, '--_total')).toBe('150');
+    expect(custom(window, '--_top')).toBe('0');
+    expect(custom(window, '--_cols')).toBe('80');
+    // No count and no first row: a wrapped list is not windowed by them.
+    expect(custom(sizer, '--_count')).toBe('');
+    expect(custom(window, '--_start')).toBe('');
+  });
+
+  it('draws the text of a line in a block of its own in the message cell, and nothing else of the row changes', () => {
+    const { view } = mount({ texts: ['first line'], wrap: true });
+    const cells = [...row(view, 1).querySelectorAll(':scope > [role="gridcell"]')];
+    expect(cells.length).toBe(3);
+    const message = cells.at(-1);
+    expect(message?.hasAttribute('data-ov-selectable')).toBe(true);
+    expect(message?.querySelector('[data-ov-body]')?.textContent).toBe('first line');
+    expect(message?.textContent).toBe('first line');
+    expect(row(view, 1).getAttribute('aria-rowindex')).toBe('2');
+  });
+
+  it('gives a marker one row, as it always was: no custom property, no body', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
+    feed.push([feed.line('x'.repeat(300), 'info')]);
+    feed.drop(7);
+    feed.push([feed.line('y'.repeat(300), 'info')]);
+    const { view } = mount({ feed, wrap: true });
+    const marker = rowsOf(view).find((candidate) => candidate.getAttribute('data-ov-kind') === 'gap');
+    expect(marker?.hasAttribute('style')).toBe(false);
+    expect(marker?.querySelector('[data-ov-body]')).toBeNull();
+    expect(marker?.textContent).toBe('7 lines dropped');
+    expect(custom(blocksOf(view).sizer, '--_total')).toBe(String(78 + 24 + 78));
+  });
+
+  it('is the structure of a view without wrap again when wrap is taken away, and wrapped again when it is given back', () => {
+    const { view, list, ui } = mount({ texts: ['x'.repeat(300), 'short'], wrap: true });
+    expect(list.hasAttribute('data-ov-wrap')).toBe(true);
+    view.rerender(ui(false));
+    frame(2);
+    expect(list.hasAttribute('data-ov-wrap')).toBe(false);
+    expect(list.querySelector('[data-ov-probe]')).toBeNull();
+    expect(rowsOf(view).every((candidate) => !candidate.hasAttribute('style'))).toBe(true);
+    expect(custom(blocksOf(view).sizer, '--_count')).toBe('2');
+    view.rerender(ui(true));
+    frame(2);
+    expect(list.hasAttribute('data-ov-wrap')).toBe(true);
+    expect(rowsOf(view).map((candidate) => custom(candidate, '--_h'))).toEqual(['78', '24']);
+  });
+});
+
+describe('a line of more than 50 rows', () => {
+  const long = 'k'.repeat(8000);
+
+  it('draws 50 rows of its text, and nothing more of it, and a control after them', () => {
+    const { view } = mount({ texts: ['before', long, 'after'], wrap: true });
+    const cut = row(view, 2);
+    expect(custom(cut, '--_h')).toBe('924');
+    expect(custom(cut, '--_rows')).toBe('50');
+    expect(cut.querySelector('[data-ov-body]')?.textContent).toBe('k'.repeat(4000));
+    const control = within(cut).getByRole('button', { name: 'Show more' });
+    expect(control.getAttribute('aria-expanded')).toBe('false');
+    expect(row(view, 1).querySelector('button')).toBeNull();
+  });
+
+  it('is a Tab stop: a button that is not taken out of the order of Tab, and a name that says what it does', () => {
+    const { view } = mount({ texts: [long], wrap: true });
+    const control = view.getByRole('button', { name: 'Show more' }) as HTMLButtonElement;
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.type).toBe('button');
+    expect(control.tabIndex).toBe(0);
+    expect(control.hasAttribute('tabindex')).toBe(false);
+    control.focus();
+    expect(document.activeElement).toBe(control);
+  });
+
+  it('is expanded by its control: all of its text, 100 rows and a control that says "Show less", and cut again by it', () => {
+    const { view } = mount({ texts: ['before', long, 'after'], wrap: true });
+    fireEvent.click(view.getByRole('button', { name: 'Show more' }));
+    const open = row(view, 2);
+    expect(custom(open, '--_h')).toBe(String(24 + 99 * 18 + 18));
+    expect(custom(open, '--_rows')).toBe('100');
+    expect(open.querySelector('[data-ov-body]')?.textContent).toBe(long);
+    const control = within(open).getByRole('button', { name: 'Show less' });
+    expect(control.getAttribute('aria-expanded')).toBe('true');
+    expect(custom(blocksOf(view).sizer, '--_total')).toBe(String(24 + 1824 + 24));
+    // The same element, so the focus a reader had on it is still on it.
+    fireEvent.click(control);
+    expect(custom(row(view, 2), '--_h')).toBe('924');
+    expect(row(view, 2).querySelector('[data-ov-body]')?.textContent).toBe('k'.repeat(4000));
+    expect(within(row(view, 2)).getByRole('button', { name: 'Show more' })).toBe(control);
+  });
+
+  it('does not select the row it is in: the control is its own', () => {
+    const { view } = mount({ texts: [long], wrap: true });
+    fireEvent.click(view.getByRole('button', { name: 'Show more' }));
+    expect(rowsOf(view).some((candidate) => candidate.getAttribute('aria-selected') === 'true')).toBe(false);
+    // A click on the text still selects the line.
+    fireEvent.click(row(view, 1).querySelector('[data-ov-body]') as HTMLElement);
+    expect(row(view, 1).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the control with the line when the head goes, and draws no control for a line that fits', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
+    feed.push([feed.line('a', 'info'), feed.line(long, 'info'), feed.line('b', 'info')]);
+    const { view } = mount({ feed, wrap: true });
+    expect(view.getAllByRole('button', { name: 'Show more' }).length).toBe(1);
+    expect(row(view, 1).querySelector('button')).toBeNull();
+    expect(row(view, 3).querySelector('button')).toBeNull();
+  });
+
+  it('draws the colours of a line that is cut up to the cut, and marks the match in what is drawn', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
+    feed.push([feed.line(`\u001b[31m${'r'.repeat(3000)}\u001b[0m${'g'.repeat(5000)} needle`, 'info')]);
+    const { view } = mount({ feed, wrap: true, defaultQuery: 'rrr' });
+    frame(4);
+    const body = row(view, 1).querySelector('[data-ov-body]') as HTMLElement;
+    expect(body.textContent?.length).toBe(4000);
+    expect(body.querySelector('[data-ov-hue="red"]')?.textContent?.length).toBeLessThanOrEqual(3000);
+    expect(body.querySelector('[data-ov-mark]')).not.toBeNull();
+  });
+});
+
+describe('a line the DOM is asked to measure', () => {
+  const tabbed = `a\tb ${'x'.repeat(100)}`;
+
+  it('is measured once, when its row mounts: the row is as high as the DOM says, and no read is made again however the row is drawn or mounted', () => {
+    bodies.set(2, 72);
+    const texts = ['plain', tabbed, ...varied(120)];
+    const { view, feed, scroll } = mount({ texts, wrap: true });
+    scroll.setContent(100_000);
+    expect(custom(row(view, 2), '--_h')).toBe('78');
+    expect(bodyReads.filter((n) => n === 2)).toEqual([2]);
+    // Drawn again, for a search, a selection and lines that arrive.
+    fireEvent.click(row(view, 2));
+    run(() => {
+      feed.push([feed.line('more', 'info')]);
+    });
+    expect(bodyReads.filter((n) => n === 2)).toEqual([2]);
+    // Scrolled out of the window and back into it: the row is mounted again, and the DOM is not asked.
+    scroll.scrollTo(100_000);
+    expect(rowsOf(view).some((candidate) => candidate.getAttribute('data-n') === '2')).toBe(false);
+    scroll.scrollTo(0);
+    expect(custom(row(view, 2), '--_h')).toBe('78');
+    expect(bodyReads.filter((n) => n === 2)).toEqual([2]);
+  });
+
+  it('asks nothing of a line of one-cell characters', () => {
+    const { view } = mount({ texts: ['plain', 'x'.repeat(200)], wrap: true });
+    expect(bodyReads).toEqual([]);
+    expect(rowsOf(view).map((candidate) => custom(candidate, '--_h'))).toEqual(['24', '60']);
+  });
+
+  it('is asked again when the columns change: its rows were for another width', () => {
+    bodies.set(1, 72);
+    const { view } = mount({ texts: [tabbed], wrap: true });
+    expect(custom(row(view, 1), '--_h')).toBe('78');
+    bodies.set(1, 54);
+    CELL.width = 400;
+    resized();
+    expect(bodyReads.filter((n) => n === 1)).toEqual([1, 1]);
+    expect(custom(row(view, 1), '--_h')).toBe('60');
+  });
+});
+
+describe('a view with wrap that is resized', () => {
+  it('is laid out again for the columns the message cell has now: a row is as high as its text makes at 50 columns', () => {
+    const { view } = mount({ texts: ['short', 'x'.repeat(200)], wrap: true });
+    expect(rowsOf(view).map((candidate) => custom(candidate, '--_h'))).toEqual(['24', '60']);
+    CELL.width = 400;
+    resized();
+    expect(rowsOf(view).map((candidate) => custom(candidate, '--_h'))).toEqual(['24', '78']);
+    expect(custom(blocksOf(view).window, '--_cols')).toBe('50');
+    expect(custom(blocksOf(view).sizer, '--_total')).toBe('102');
+  });
+
+  it('is laid out once for a change the observers tell of more than once, and not for a width that is not a column more', () => {
+    const commits = vi.fn();
+    const { view } = mount({ texts: ['x'.repeat(200)], wrap: true, onCommit: commits });
+    commits.mockClear();
+    CELL.width = 645;
+    resized();
+    expect(commits).not.toHaveBeenCalled();
+    expect(custom(blocksOf(view).window, '--_cols')).toBe('80');
+    CELL.width = 480;
+    resized();
+    expect(commits).toHaveBeenCalledTimes(1);
+    expect(custom(blocksOf(view).window, '--_cols')).toBe('60');
+  });
+
+  it('keeps a reader at the end at the end: the list is asked for it again when the content is another height', () => {
+    const texts = varied(200);
+    const { scroll } = mount({ texts, wrap: true });
+    scroll.setContent(5000);
+    CELL.width = 400;
+    resized();
+    expect(scroll.top()).toBe(5000);
+    scroll.setContent(7000);
+    CELL.width = 960;
+    resized();
+    expect(scroll.top()).toBe(7000);
+  });
+
+  it('keeps a reader who scrolled back on the line they were looking at, how far into it they were, when the width changes', () => {
+    const texts = varied(400);
+    const { view, scroll } = mount({ texts, wrap: true });
+    scroll.setContent(100_000);
+    const at = texts.findIndex((text, index) => index >= 200 && Math.ceil(text.length / 80) >= 4);
+    const before = placed(texts, 80);
+    scroll.scrollTo((before.tops[at] ?? 0) + 25);
+    expect(view.getByRole('grid').querySelector('[data-ov-wrap]')).not.toBeNull();
+    CELL.width = 320;
+    resized();
+    const after = placed(texts, 40);
+    expect(scroll.top()).toBe((after.tops[at] ?? 0) + Math.min(25, heightAt(texts[at] ?? '', 40) - 1));
+  });
+});
+
+describe('a view with wrap that is found in, followed and copied from', () => {
+  it('shows the line of the next match: the list scrolls to put it in the middle of the view', () => {
+    const texts = varied(400);
+    texts[250] = `${texts[250] ?? ''} needle`;
+    const { view, scroll } = mount({ texts, wrap: true, defaultQuery: 'needle' });
+    scroll.setContent(100_000);
+    frame(6);
+    fireEvent.click(view.getByRole('button', { name: 'Next match' }));
+    const all = placed(texts, 80);
+    const top = all.tops[250] ?? 0;
+    const height = heightAt(texts[250] ?? '', 80);
+    expect(scroll.top()).toBe(top + height / 2 - 600 / 2);
+  });
+
+  it('is copied as a view without wrap is: the lines the reader selected, whatever rows they are drawn in', () => {
+    const texts = varied(30);
+    const wrapped = mount({ texts, wrap: true });
+    const plain = mount({ texts, wrap: false });
+    const copied: string[] = [];
+    for (const { view, list } of [wrapped, plain]) {
+      fireEvent.click(row(view, 3));
+      fireEvent.click(row(view, 6), { shiftKey: true });
+      const setData = vi.fn();
+      fireEvent.copy(list, { clipboardData: { setData } });
+      copied.push(String(setData.mock.calls[0]?.[1]));
+    }
+
+    expect(copied[0]).toBe(copied[1]);
+    expect(copied[0]?.split('\n').length).toBe(4);
+  });
+});
+
+describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR-L3)', () => {
+  /** The `data-n` of every row a mutation touched: the rows that were drawn again, added or removed. */
+  function rowsTouched(view: RenderResult, work: () => void): Set<string> {
+    const changed = new Set<string>();
+    const note = (element: Element | null) => {
+      const n = element?.closest('[data-n]')?.getAttribute('data-n');
+      if (n != null) {
+        changed.add(n);
+      }
+    };
+    const record = (records: readonly MutationRecord[]) => {
+      for (const entry of records) {
+        note(entry.target instanceof Element ? entry.target : entry.target.parentElement);
+        for (const node of [...entry.addedNodes, ...entry.removedNodes]) {
+          if (node instanceof Element) {
+            note(node);
+            node.querySelectorAll('[data-n]').forEach(note);
+          }
+        }
+      }
+    };
+
+    const observer = new MutationObserver(record);
+    observer.observe(view.container, { subtree: true, childList: true, attributes: true, characterData: true });
+    work();
+    record(observer.takeRecords());
+    observer.disconnect();
+    return changed;
+  }
+
+  it('draws only the new rows for lines that are appended: the rows that were there are not touched', () => {
+    const texts = varied(8);
+    const { view, feed } = mount({ texts, wrap: true });
+    const touched = rowsTouched(view, () => {
+      run(() => {
+        feed.push([feed.line('new one', 'info'), feed.line('x'.repeat(250), 'info')]);
+      });
+    });
+    expect([...touched].sort()).toEqual(['10', '9']);
+  });
+
+  it('commits once for a frame however many batches arrive in it', () => {
+    const commits = vi.fn();
+    const { feed } = mount({ texts: varied(20), wrap: true, onCommit: commits });
+    commits.mockClear();
+    run(() => {
+      for (let batch = 0; batch < 20; batch += 1) {
+        feed.push(varied(50, 100 + batch * 50).map((text) => feed.line(text, 'info')));
+      }
+    });
+    expect(commits).toHaveBeenCalledTimes(1);
+  });
+
+  it('mounts the rows in view and a few more, whatever the log holds, at 100,000 lines', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
+    feed.emit(100_000);
+    const { view } = mount({ feed, wrap: true });
+    // 600 px of rows that are one or two lines (a line of the synthetic feed is a few dozen characters, a few hundred a few times in a thousand), and the overscan of 10 at each side, in steps of four.
+    expect(rowsOf(view).length).toBeLessThanOrEqual(26 + 2 * 10 + 2 * 3);
+    expect(rowsOf(view).length).toBeGreaterThan(20);
+  });
+});
+
+describe('the rules of a view with wrap', () => {
+  const css = readFile(path.join(import.meta.dirname, 'LogView.module.css'), 'utf8');
+  const rule = async (selector: string) => declarationsOf(await css, selector);
+
+  it('breaks a line anywhere, so that it takes the rows the arithmetic says: at the character, spaces kept, and no rule of punctuation in the way', async () => {
+    const text = await rule(".list[data-ov-wrap='true'] .text");
+    expect(text['white-space']).toBe('break-spaces');
+    expect(text['word-break']).toBe('break-all');
+    expect(text['line-break']).toBe('anywhere');
+    expect(text.flex).toBe('1 1 0');
+    expect(text['padding-block']).toBe('calc((var(--_row) - var(--ov-lh-18)) / 2)');
+  });
+
+  it('draws the text in a block that is exactly the columns wide, so that the browser breaks where the model counted, and no more rows than it was given', async () => {
+    const body = await rule(".list[data-ov-wrap='true'] .body");
+    expect(body.width).toBe('calc(var(--_cols) * 1ch + 0.5px)');
+    expect(body['max-height']).toBe('calc(var(--_rows) * var(--ov-lh-18))');
+    expect(body.overflow).toBe('hidden');
+  });
+
+  it('has the height of each row from the model, and the height of the content and the place of the window', async () => {
+    expect((await rule(".list[data-ov-wrap='true'] .row")).height).toBe('calc(var(--_h) * 1px)');
+    expect((await rule(".list[data-ov-wrap='true'] .sizer")).height).toBe('calc(var(--_total, 0) * 1px)');
+    expect((await rule(".list[data-ov-wrap='true'] .window"))['inset-block-start']).toBe('calc(var(--_top, 0) * 1px)');
+  });
+
+  it('does not scroll sideways, and keeps the room of the scrollbar so that its coming does not change the columns', async () => {
+    const list = await rule(".list[data-ov-wrap='true']");
+    expect(list['overflow-x']).toBe('hidden');
+    expect(list['scrollbar-gutter']).toBe('stable');
+    expect((await rule(".list[data-ov-wrap='true'] .canvas")).width).toBe('100%');
+  });
+
+  it('draws the control as a link in the interface\'s own type, one line high, with the focus ring of every control', async () => {
+    const more = await rule('.more');
+    expect(more.color).toBe('var(--ov-link)');
+    expect(more.height).toBe('var(--ov-lh-18)');
+    expect(more['font-family']).toBe('var(--ov-font-ui)');
+    expect((await rule('.more:focus-visible')).outline).toBe('2px solid var(--ov-accent)');
+  });
+
+  it('measures a character cell as 100 of its own width in the font of the message, and a line of text as the line height of it, in a row that takes no room', async () => {
+    expect((await rule('.charProbe')).width).toBe('100ch');
+    expect((await rule('.lineProbe')).height).toBe('var(--ov-lh-18)');
+    const probe = await rule('.wrapProbe');
+    expect(probe.visibility).toBe('hidden');
+    expect(probe.height).toBe('0');
+  });
+});
