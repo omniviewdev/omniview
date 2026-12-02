@@ -90,6 +90,8 @@ const CREATE_DEADLINE_MS = 120_000;
 const ACK_MS = 250;
 /** Past this many released slots, and once they are half of the array, the buffer is rebuilt without them. */
 const COMPACT_AFTER = 4096;
+/** How many removed sources the list keeps, as the plugin's own catalog keeps them (the ones that the selection pins stay, and count for none of them): past it the oldest to have been removed are forgotten. */
+const MAX_REMOVED = 1000;
 /** What a viewer that names no selection wants: the plugin's default sources. An absent selection would select nothing. */
 const DEFAULT_SELECTION: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
 /** What a resource supports before the plugin has been asked. */
@@ -118,6 +120,8 @@ type SourceRecord = {
   heard: Heard;
   /** A table entry has said whether the opening replays: the host's later word that replays are marked does not guess it again. */
   marked: boolean;
+  /** The number (`LogLine.seq`) of the latest line of this source that the session accepted, 0 for none: a removed source whose latest line is older than the oldest line held has no line held. */
+  lastSeq: number;
   view: LogSessionSource | undefined;
 };
 
@@ -220,6 +224,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let liveSources = 0;
   /** The lines accepted that are not flagged replay and came from a source that was `live`: what `stats().live` says once a source is live. */
   let liveLines = 0;
+  /** The sources that are removed, in the order they were removed. */
+  const removed = new Set<SourceRecord>();
 
   // The status.
   let phase: Phase = 'starting';
@@ -311,6 +317,37 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     return stalled !== undefined && stalled.failureClass === failureClass && stalled.failed === failed && stalled.message === message ? stalled : { failureClass, failed, message };
   };
 
+  /**
+   * Forgets the oldest of the removed sources past `MAX_REMOVED` (the ones that the selection pins stay, and count for none), but never one that has a line that is held: a view that reads that line looks its source up in the listing. A source that came back is not
+   * removed any more, and is none of them.
+   */
+  const pruneRemoved = (): void => {
+    if (removed.size <= MAX_REMOVED) {
+      return;
+    }
+    let surplus = -MAX_REMOVED;
+    for (const record of removed) {
+      surplus += Number(!record.pinned);
+    }
+    const oldestHeld = head < ring.length ? (ring[head] as LogLine).seq : Infinity;
+    let forgot = false;
+    for (const record of removed) {
+      if (surplus <= 0) {
+        break;
+      }
+      if (!record.pinned && record.lastSeq < oldestHeld) {
+        sources.delete(record.id);
+        caughtUp.delete(record.id);
+        removed.delete(record);
+        surplus--;
+        forgot = true;
+      }
+    }
+    if (forgot) {
+      lastN = -1;
+    }
+  };
+
   /** A new snapshot, and every listener told. The list of sources is rebuilt only when a source changed. */
   const publish = (): void => {
     clearTimeout(timer);
@@ -319,6 +356,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (listStale) {
       listStale = false;
       stalledStale = true;
+      pruneRemoved();
       sourceList = [...sources.values()].map(viewOf);
     }
     if (stalledStale) {
@@ -377,6 +415,11 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       const was = goesLive(record);
       const opens = !isOpening(record.state) && isOpening(state);
       record.state = state;
+      if (state === 'removed') {
+        removed.add(record);
+      } else {
+        removed.delete(record);
+      }
       liveSources += Number(goesLive(record)) - Number(was);
       record.view = undefined;
       listStale = true;
@@ -420,9 +463,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       pinned: next.pinned,
       heard,
       marked: false,
+      lastSeq: 0,
       view: undefined,
     };
     sources.set(next.id, record);
+    if (next.state === 'removed') {
+      removed.add(record);
+    }
     liveSources += Number(goesLive(record));
     lastN = -1;
     listStale = true;
@@ -580,6 +627,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     lastN = -1;
     lastRecord = undefined;
     sources.clear();
+    removed.clear();
     caughtUp.clear();
     liveSources = 0;
     liveLines = 0;
@@ -777,6 +825,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
           origin: (typeof raw.origin === 'number' ? ORIGINS[raw.origin] : undefined) ?? 'current',
           replay,
         });
+        if (lastRecord !== undefined) {
+          lastRecord.lastSeq = seq;
+        }
         heldChars += text.length;
         accepted++;
       }

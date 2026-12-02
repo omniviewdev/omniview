@@ -2100,7 +2100,7 @@ describe('the sources that were removed', () => {
     sourceState(session, removed(1001));
     vi.advanceTimersByTime(50);
     expect(ids(session)).toHaveLength(1000);
-    expect(ids(session).slice(0, 2)).toEqual(['pod-3/app', 'pod-4/app']);
+    expect(ids(session).slice(0, 2)).toEqual(['pod-2/app', 'pod-3/app']);
     void session.close();
   });
 
