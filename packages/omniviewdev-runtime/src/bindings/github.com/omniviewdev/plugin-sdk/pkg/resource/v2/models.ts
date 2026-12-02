@@ -603,6 +603,11 @@ export enum Feature {
     FeatureScopeValues = "scopeValues",
 
     /**
+     * FeatureScopeValuesWatch enables change signals for the values of a scope dimension.
+     */
+    FeatureScopeValuesWatch = "scopeValuesWatch",
+
+    /**
      * FeaturePresentation enables resource presentation metadata.
      */
     FeaturePresentation = "presentation",
