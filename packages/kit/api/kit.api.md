@@ -1488,6 +1488,7 @@ export type SourceChipsProps = {
     readonly onShownChange: (change: SourceChipsChange) => void;
     readonly picker: ReactElement<PagedPickerProps, typeof PagedPicker>;
     readonly menuItems?: ((source: LogFeedSource) => readonly MenuItem[]) | undefined;
+    readonly total?: number | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
