@@ -124,6 +124,10 @@ type pluginState struct {
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
 	evidence                 evidenceBounds
+	// credentialConfigs is the client configuration that the credential sources of each connection were attached under, as
+	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
+	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.
+	credentialConfigs map[string]types.Connection
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {
@@ -632,18 +636,25 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	call.releaseProfiles()
 
 	// The plugin holds the credential sources of the connection, and has acknowledged them, before it is asked to start
-	// the connection, when it holds any and the connection is one that this controller lists. The step runs under this
-	// call's registration with no lock held (credential_hook.go).
+	// the connection, when it holds any and the connection is one that this controller lists or has sources for. A client of
+	// the connection that runs on sources the attach replaces is stopped first, which moves the lifecycle epoch the start
+	// goes on under. The step runs under this call's registration with no lock held (credential_hook.go).
+	attachment := CredentialAttachmentNone
 	if credentials != nil {
-		if attachErr := c.attachCredentialSources(ctx, credentials, pluginID, connectionID, startEpoch); attachErr != nil {
+		var attachErr error
+		if startEpoch, attachment, attachErr = c.attachCredentialSources(
+			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch,
+		); attachErr != nil {
 			telemetryutil.RecordError(span, attachErr)
 			c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, attachErr)
 			return types.ConnectionStatus{}, attachErr
 		}
 	}
+	believed := attachment == CredentialAttachmentCurrent
 
 	conn, err := provider.StartConnection(ctx, connectionID)
 	if err != nil {
+		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, resource.ErrorCode(err))
 		telemetryutil.RecordError(span, err)
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
 		return types.ConnectionStatus{}, err
@@ -653,6 +664,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	// same place, with the public error of the status's class and nothing of the status's own text. The
 	// host's refusal is its answer when the start is no longer admitted, as for any other result of a start.
 	if code := answeredFailureCode(conn.Status); code != "" {
+		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		if refusal := c.publishAnsweredFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, conn, code); refusal != nil {
 			return types.ConnectionStatus{}, refusal
 		}
@@ -663,6 +675,13 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	}
 
 	if conn.Status == types.ConnectionStatusConnected && conn.Connection != nil {
+		// A start that attached the credential sources of the connection, or found them current, says what the plugin holds
+		// them under: the configuration of the client it made, which the plugin may have changed before the host was told. The
+		// host's own list entry says what the host last heard, and is not that. It is recorded where the host has no record,
+		// and never over one (rememberCredentialAttachment).
+		if attachment != CredentialAttachmentNone && conn.Connection.ID == connectionID {
+			c.rememberCredentialAttachment(pluginID, startGeneration, *conn.Connection)
+		}
 		// Stamp the refresh time so the frontend TTL check reflects the real state.
 		conn.Connection.LastRefresh = time.Now()
 		if conn.Connection.ExpiryTime == 0 {
@@ -744,11 +763,25 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	// already excludes new work on this route, and a profile transaction of this
 	// plugin waits for call.end. ctx is marked with this call, as in StartConnection.
 	call.releaseProfiles()
+
+	conn, err := c.stopNative(ctx, provider, pluginID, connectionID)
+	if err != nil {
+		telemetryutil.RecordError(span, err)
+		return types.Connection{}, err
+	}
+	return conn, nil
+}
+
+// stopNative is what a stop does once the route is fenced and the profile lock is let go: it closes the source interests of
+// the connection, asks the provider to stop it, and tells the list and the windows that it is disconnected. A start that
+// replaces the sources of a running client runs it too (stopFromStart).
+func (c *controller) stopNative(
+	ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string,
+) (types.Connection, error) {
 	c.sources.closeConnectionInterests(pluginID, connectionID)
 
 	conn, err := provider.StopConnection(ctx, connectionID)
 	if err != nil {
-		telemetryutil.RecordError(span, err)
 		return types.Connection{}, err
 	}
 
@@ -769,7 +802,6 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 
 	conn.Name = c.displayedName(pluginID, connectionID, conn.Name)
 	return conn, nil
-
 }
 
 func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID string) (_result types.ConnectionStatus, retErr error) {

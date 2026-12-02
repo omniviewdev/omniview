@@ -227,6 +227,10 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	_, retire := profileConnectionChanges(before, loaded, emptyDesiredConnections())
+	// A connection whose credential sources were attached under the configuration the plugin lists it with now is not
+	// retired because the list lost it (a failed load empties the list while the plugin runs on); one the plugin changed or
+	// dropped is, whatever the list said.
+	retire = c.credentialRetirements(pluginID, before, loaded, retire)
 	if len(retire) != 0 {
 		// The plugin discovered these changes itself, so this is as early as the host can know of them, before it
 		// publishes anything or starts a connection under them.
@@ -313,6 +317,15 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 			)
 		}
 		return nil, err
+	}
+	// The plugin retires the credential sources of a connection whose configuration it changed itself, and nothing else tells
+	// the host: the references of the sources the host attached for it are revoked and its routes retired, as for a change the
+	// host made, before the new list is published or a connection is started under it.
+	if stale := c.staleCredentialAttachments(pluginID, connections); len(stale) != 0 {
+		c.revokeCredentialSources(pluginID, stale)
+		if invalidateErr := c.invalidateProfileRoutes(pluginID, stale); invalidateErr != nil {
+			return nil, invalidateErr
+		}
 	}
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err
