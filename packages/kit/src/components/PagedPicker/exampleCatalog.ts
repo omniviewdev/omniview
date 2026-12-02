@@ -14,7 +14,7 @@ import type {
   PagedPickerRule,
   PagedPickerSelection,
   PagedPickerState,
-} from './types';
+} from '@omniviewdev/kit';
 
 export const DIMENSIONS: readonly PagedPickerDimension[] = [
   { key: 'group', label: 'Group' },

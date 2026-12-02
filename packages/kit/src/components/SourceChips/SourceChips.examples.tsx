@@ -1,8 +1,8 @@
 import { Button, LogView, PagedPicker, SourceChips, Text, type LogFeedDimension, type LogFeedSource, type MenuItem, type PagedPickerRow, type PagedPickerState, type SourceChipsChange } from '@omniviewdev/kit';
 import { useState } from 'react';
-import { ExampleStage } from '../LogView/ExampleStage';
-import { SyntheticFeed } from '../LogView/syntheticFeed';
-import { makeCatalog } from '../PagedPicker/exampleCatalog';
+import { ExampleStage } from './ExampleStage';
+import { fixedFeed } from './fixedFeed';
+import { sourceCatalog } from './sourceCatalog';
 import styles from './SourceChips.examples.module.css';
 
 // Each example is a strip written the way a host writes it: the host holds which sources are on, and what the strip reports becomes it. The strip sits in a stand-in for the log's filter row, at a width where the
@@ -47,7 +47,7 @@ function Scene({ sources, on, width, partial = false, menuItems }: SceneProps) {
   const [reported, setReported] = useState('');
   const [catalog] = useState(() => {
     const rows: PagedPickerRow[] = sources.map((entry) => ({ id: entry.id, label: entry.label ?? entry.id, values: entry.labels, default: true, state: entry.state, note: entry.message }));
-    return makeCatalog(rows, 50, DIMENSIONS);
+    return sourceCatalog(rows, 50, DIMENSIONS);
   });
   const listing = partial ? sources.filter((entry) => shown.has(entry.id)) : sources;
   return (
@@ -153,15 +153,10 @@ const FIXED_CLOCK = () => Date.UTC(2024, 0, 15, 10, 30, 0);
 
 /** The log the strip is for: its lines come from four sources, and a chip that is off hides its source's lines. The chips and the Source column say the same words in the same hue, because the view gives the strip its own tags. */
 function ViewScene() {
-  const [feed] = useState(() => {
-    const made = new SyntheticFeed({ clock: FIXED_CLOCK, sources: VIEW_SOURCES, dimensions: DIMENSIONS });
-    made.emit(120);
-    made.land();
-    return made;
-  });
+  const [feed] = useState(() => fixedFeed(VIEW_SOURCES, DIMENSIONS, 120, FIXED_CLOCK()));
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set(VIEW_SOURCES.map((entry) => entry.id)));
   const [catalog] = useState(() =>
-    makeCatalog(
+    sourceCatalog(
       VIEW_SOURCES.map((entry): PagedPickerRow => ({ id: entry.id, label: entry.label ?? entry.id, values: entry.labels, default: true, state: entry.state })),
       50,
       DIMENSIONS,
