@@ -29,8 +29,9 @@ const (
 type Controller interface {
 	internaltypes.Controller
 	settingsservice.Plugins
-	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (OverrideResult, error)
-	ConnectionSettings(pluginID, connection string) ([]ConnectionSetting, error)
+	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error)
+	ConnectionSettings(pluginID, connection string) (ConnectionView, error)
+	ResetOverrides(ctx context.Context, pluginID string) error
 }
 
 // runtime assertion to make sure we satisfy both internal and external interfaces.
@@ -63,7 +64,7 @@ type controller struct {
 	pendingChanges map[string][]pendingChange
 	hydratingMu    sync.Mutex
 	hydrating      map[string]bool
-	overrideLocks  sync.Map // plugin ID to the *sync.Mutex that serialises changes to its connection settings table
+	slots          sync.Map // plugin ID to its *overridesSlot: the lock and the state of its connection settings table
 }
 
 // NewController returns a new Controller instance.
@@ -250,8 +251,7 @@ func (c *controller) hydratePlugin(
 
 	// 7. Drain pending changes
 	c.drainPendingChanges(pluginID, client)
-	// 8. Send the stored per-connection table: a started plugin holds none.
-	c.resendOverrides(ctx, pluginID, logger)
+	c.resendOverrides(ctx, pluginID, schema, logger)
 }
 
 // rememberSchema stores which of the plugin's declared settings are ordinary

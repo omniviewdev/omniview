@@ -1,12 +1,15 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
-	"sync"
+	"sync/atomic"
 
+	"golang.org/x/sync/semaphore"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/status"
 
@@ -17,156 +20,246 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-// ConnectionSetting is a setting a connection may override, as it sees it: Inherited is the plugin-level value, Value its own (in effect when set).
+// maxRefusalRounds bounds the sends of one delivery after the plugin names stored entries it refuses (it names at most 16 each time).
+const maxRefusalRounds = 8
+
+// ConnectionSetting is a setting a connection may override: Inherited is the plugin-level value, Value the connection's own (in effect when set).
 type ConnectionSetting struct {
-	ID               string
+	ID, Label        string
+	Type             pkgsettings.SettingType
 	Inherited, Value any
 }
 
-// OverrideChange is one connection's change: Patch sets a setting, or clears it with nil; Clear drops every override of it instead.
+// OverrideChange is one connection's change: Patch sets a setting or, with nil, clears it; Clear drops every override of the connection instead.
 type OverrideChange struct {
 	Connection string
 	Patch      map[string]any
 	Clear      bool
 }
 
-// OverrideResult is a change's outcome: the connection's settings, the plugin's result (Uncertain: stored, but the plugin may not hold it) and the stale entries dropped.
-type OverrideResult struct {
-	pkgsettings.CommitResult
-	Settings []ConnectionSetting
-	Dropped  int
+// ConnectionView is a connection's settings as its plugin holds them. InSync is false after a send that may not have reached the plugin, until the next change
+// or start. Withheld counts the stored entries, of any connection, that the plugin does not hold (not overridable now, or refused): kept until cleared or edited.
+type ConnectionView struct {
+	Settings        []ConnectionSetting
+	Running, InSync bool
+	Withheld        int
 }
 
-// ChangeOverrides changes one connection's overrides of a running plugin: the stored table with the change applied is the plugin's to accept, and what
-// it echoes is what is stored. Nothing is stored when it refuses (a *pkgsettings.ValidationError naming the change's settings by ID, with its reason), is
-// not running (apperror.PluginNotFound: nothing could validate a value stored for later), holds no table (sdksettings.ErrOverridesUnsupported) or the store is unreadable (ErrOverridesCorrupt).
-func (c *controller) ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (OverrideResult, error) {
-	c.mu.RLock()
-	client, running := c.clients[pluginID]
-	c.mu.RUnlock()
-	if !running {
-		return OverrideResult{}, apperror.PluginNotFound(pluginID)
+type overridesSlot struct {
+	lock     *semaphore.Weighted // held from the read of the stored table to the store of the plugin's echo
+	unsynced atomic.Bool         // the plugin may not hold the stored table
+	refused  atomic.Value        // the map[string]bool of the fields the plugin refused at the last delivery
+}
+
+// ChangeOverrides changes one connection's overrides of a running plugin: the stored table with the change applied is sent whole, and the plugin's echo stored.
+// Nothing is stored when it refuses (*pkgsettings.ValidationError), is not running (apperror.PluginNotFound), holds no table (ErrOverridesUnsupported) or the table is unreadable.
+func (c *controller) ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error) {
+	slot := c.slot(pluginID)
+	if err := slot.lock.Acquire(ctx, 1); err != nil {
+		return ConnectionView{}, err
 	}
-	schema := client.ListSettings()
+	defer slot.lock.Release(1)
+	client, schema, err := c.running(pluginID) // after the lock: the plugin may have been reloaded while this change waited
+	if err != nil {
+		return ConnectionView{}, err
+	}
 	committer, ok := client.(sdksettings.OverridesCommitter)
-	if !ok || len(connectionView(schema, nil)) == 0 { // a plugin that declares nothing to override has no table
-		return OverrideResult{}, sdksettings.ErrOverridesUnsupported
+	if !ok || !declares(schema) {
+		return ConnectionView{}, sdksettings.ErrOverridesUnsupported
 	}
-	lock, _ := c.overrideLocks.LoadOrStore(pluginID, new(sync.Mutex)) // from the read of the stored table to the store of the echo
-	mu, _ := lock.(*sync.Mutex)
-	mu.Lock()
-	defer mu.Unlock()
 	table, err := c.store.LoadOverrides(pluginID)
 	if err != nil {
-		return OverrideResult{}, err
+		return ConnectionView{}, err
 	}
 	if change.Clear {
-		prune(table, func(connection, _ string) bool { return connection == change.Connection })
+		delete(table, change.Connection)
 	} else if table, err = settingsstore.ApplyOverridePatch(table, schema, change.Connection, change.Patch); err != nil {
-		return OverrideResult{}, err
+		return ConnectionView{}, err
 	}
-	return c.deliver(ctx, pluginID, committer, schema, table, change)
+	if err = c.deliver(ctx, pluginID, committer, schema, table, change); err != nil {
+		return ConnectionView{}, err
+	}
+	return c.ConnectionSettings(pluginID, change.Connection)
 }
 
-// ConnectionSettings is the effective view of one connection of a running plugin: each setting a connection may override.
-func (c *controller) ConnectionSettings(pluginID, connection string) ([]ConnectionSetting, error) {
+// ConnectionSettings is the view of one connection of a plugin that has hydrated in this session, running or not; an error comes with no view.
+func (c *controller) ConnectionSettings(pluginID, connection string) (ConnectionView, error) {
 	c.mu.RLock()
-	client, running := c.clients[pluginID]
+	schema, known := c.schemaCache[pluginID]
+	_, running := c.clients[pluginID]
 	c.mu.RUnlock()
-	if !running {
-		return nil, apperror.PluginNotFound(pluginID)
+	if !known {
+		return ConnectionView{}, apperror.PluginNotFound(pluginID)
 	}
 	table, err := c.store.LoadOverrides(pluginID)
-	return connectionView(client.ListSettings(), table[connection]), err
+	if err != nil {
+		return ConnectionView{}, err
+	}
+	saved, err := c.store.LoadPluginSettings(pluginID)
+	if err != nil {
+		return ConnectionView{}, err
+	}
+	refused, _ := c.slot(pluginID).refused.Load().(map[string]bool)
+	held, stored := accepted(schema, refused), len(entries(table))
+	table = without(table, func(conn, id string) bool { return !held(conn, id) }) // what the plugin holds
+	view := ConnectionView{Settings: nil, Running: running, InSync: running && !c.slot(pluginID).unsynced.Load(), Withheld: stored - len(entries(table))}
+	for _, id := range slices.Sorted(maps.Keys(schema)) {
+		if setting := schema[id]; setting.Overridable() {
+			view.Settings = append(view.Settings, ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
+		}
+	}
+	return view, nil
 }
 
-// resendOverrides gives a started plugin the stored table, which a restart emptied: an empty change sends it as it is. A
-// plugin with nothing to override gets no call, and an unreadable store is reported and left as it is.
-func (c *controller) resendOverrides(ctx context.Context, pluginID string, logger logging.Logger) {
-	if table, err := c.store.LoadOverrides(pluginID); err == nil && len(table) == 0 {
+// ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it.
+func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error {
+	slot := c.slot(pluginID)
+	if err := slot.lock.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer slot.lock.Release(1)
+	if _, err := c.store.ReplaceOverrides(pluginID, nil); err != nil {
+		return err
+	}
+	client, schema, err := c.running(pluginID)
+	committer, ok := client.(sdksettings.OverridesCommitter)
+	live := err == nil && ok && declares(schema)
+	slot.unsynced.Store(live) // until a running plugin holds the empty table
+	if !live {
+		return nil
+	}
+	return c.deliver(ctx, pluginID, committer, schema, nil, OverrideChange{Connection: "", Patch: nil, Clear: false})
+}
+
+// resendOverrides gives a plugin that has just hydrated its stored table, which a restart emptied; one that declares nothing overridable gets no call. A send that
+// fails (an error comes with an empty view, which is not in sync) loses nothing: the entries stay stored and go with the next change or start.
+func (c *controller) resendOverrides(ctx context.Context, pluginID string, schema map[string]pkgsettings.Setting, logger logging.Logger) {
+	if c.store == nil || !declares(schema) {
 		return
 	}
-	result, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false})
-	if err != nil && !errors.Is(err, sdksettings.ErrOverridesUnsupported) || result.Uncertain {
-		logger.Warnw(ctx, "connection settings were not sent to the plugin, or it may not hold them", "plugin", pluginID, "error", err, "uncertain", result.Uncertain)
+	c.slot(pluginID).unsynced.Store(true) // a started plugin holds no table
+	if view, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false}); !view.InSync {
+		logger.Warnw(ctx, "connection settings are not in the plugin; they stay stored and go with the next change or start", "plugin", pluginID, "error", err)
 	}
 }
 
-// deliver sends table as the plugin's whole table, without settings that are no longer overridable, and stores what the
-// plugin echoes. Entries it refuses that the change did not ask for are stale: they are dropped and the table is sent
-// again, until it is accepted or the plugin names no more (a refusal names at most 16). A refusal of what the change
-// asked for is a *pkgsettings.ValidationError. Only counts are logged.
-func (c *controller) deliver(ctx context.Context, pluginID string, committer sdksettings.OverridesCommitter, schema map[string]pkgsettings.Setting, table pkgsettings.Overrides, change OverrideChange) (OverrideResult, error) {
-	var stored pkgsettings.Overrides
-	persist := func(echo pkgsettings.Overrides) error {
-		var storeErr error
-		stored, storeErr = c.store.ReplaceOverrides(pluginID, echo)
-		return storeErr
-	}
-	dropped := prune(table, func(_, id string) bool { return !schema[id].Overridable() })
-	committed, err := committer.CommitOverrides(ctx, table, persist)
-	for err != nil {
-		named := offenders(err)
-		var mine []pkgsettings.FieldViolation
-		if reason := named[pkgsettings.ConnectionField(change.Connection)]; reason != "" {
-			mine = append(mine, pkgsettings.FieldViolation{Field: "", Description: reason})
-		}
-		for id := range change.Patch {
-			if reason := named[pkgsettings.OverrideField(change.Connection, id)]; reason != "" {
-				mine = append(mine, pkgsettings.FieldViolation{Field: id, Description: reason})
+// deliver sends table as the plugin's whole table, less the entries it is not to be given (settings not overridable now, entries the plugin refuses that the change
+// did not ask for), and stores what the plugin echoes with those: they are kept, never dropped. A refusal of what the change asked for is a *pkgsettings.ValidationError.
+func (c *controller) deliver(ctx context.Context, pluginID string, committer sdksettings.OverridesCommitter, schema map[string]pkgsettings.Setting, table pkgsettings.Overrides, change OverrideChange) error {
+	refused := map[string]bool{}
+	held := accepted(schema, refused)
+	for round := 0; ; round++ {
+		send := without(table, func(connection, id string) bool { return !held(connection, id) })
+		persist := func(echo pkgsettings.Overrides) error {
+			if !slices.Equal(entries(echo), entries(send)) {
+				return errors.New("the plugin's table does not hold the entries it was sent") // both keep the table they had
 			}
+			stored := without(table, func(string, string) bool { return false }) // every entry, the ones sent as the plugin normalized them
+			for connection, values := range echo {
+				maps.Copy(stored[connection], values)
+			}
+			_, err := c.store.ReplaceOverrides(pluginID, stored)
+			return err
 		}
-		if len(mine) > 0 {
-			return OverrideResult{}, &pkgsettings.ValidationError{Err: err, Violations: mine}
+		result, err := committer.CommitOverrides(ctx, send, persist)
+		if err == nil {
+			if result.Uncertain { // the stream broke after the echo was stored: the plugin may not hold it, so send it once more
+				result, err = committer.CommitOverrides(ctx, send, persist)
+			}
+			c.slot(pluginID).refused.Store(refused)
+			c.slot(pluginID).unsynced.Store(!synced(result, err))
+			return nil
 		}
-		stale := prune(table, func(connection, id string) bool {
-			return named[pkgsettings.ConnectionField(connection)] != "" || named[pkgsettings.OverrideField(connection, id)] != ""
-		})
-		if stale == 0 {
-			return OverrideResult{}, err
+		named, refusal := refusalOf(err, change)
+		if refusal != nil {
+			return refusal
 		}
-		dropped += stale
-		committed, err = committer.CommitOverrides(ctx, table, persist)
+		if len(named) == 0 {
+			return err
+		}
+		if round == maxRefusalRounds {
+			return errors.New("the plugin still refuses stored connection settings")
+		}
+		maps.Copy(refused, named)
 	}
-	if dropped > 0 {
-		c.logger.Warnw(ctx, "dropped stored connection settings that the plugin no longer accepts", "plugin", pluginID, "count", dropped)
-	}
-	return OverrideResult{CommitResult: committed, Settings: connectionView(schema, stored[change.Connection]), Dropped: dropped}, nil
 }
 
-// offenders maps the fields a refused table names to the plugin's reasons.
-func offenders(err error) map[string]string {
-	named := make(map[string]string)
+func synced(result pkgsettings.CommitResult, err error) bool {
+	return err == nil && result.Applied && !result.Uncertain
+}
+
+// refusalOf reads a refused table: the fields it names, and an error for the ones the change asked for alone (what the plugin says of other entries is not the caller's).
+func refusalOf(err error, change OverrideChange) (map[string]bool, error) {
+	asked := map[string]string{pkgsettings.ConnectionField(change.Connection): ""}
+	for id := range change.Patch {
+		asked[pkgsettings.OverrideField(change.Connection, id)] = id
+	}
+	named, own := map[string]bool{}, []pkgsettings.FieldViolation{}
 	for _, detail := range status.Convert(err).Details() {
 		bad, _ := detail.(*errdetails.BadRequest)
 		for _, violation := range bad.GetFieldViolations() {
-			named[violation.GetField()] = violation.GetDescription()
+			named[violation.GetField()] = true
+			if id, ours := asked[violation.GetField()]; ours {
+				own = append(own, pkgsettings.FieldViolation{Field: id, Description: violation.GetDescription()})
+			}
 		}
 	}
-	return named
+	if len(own) == 0 {
+		return named, nil
+	}
+	slices.SortFunc(own, func(a, b pkgsettings.FieldViolation) int { return cmp.Compare(a.Field, b.Field) })
+	return named, &pkgsettings.ValidationError{Err: fmt.Errorf("connection settings refused: %v", own), Violations: own}
 }
 
-// prune deletes from table, in place, the entries that drop accepts, and a connection left with none; it counts them.
-func prune(table pkgsettings.Overrides, drop func(connection, setting string) bool) int {
-	dropped := 0
+// accepted tells whether a plugin may be given, and holds, a stored entry: its setting is overridable now and the plugin did not refuse it or its connection.
+func accepted(schema map[string]pkgsettings.Setting, refused map[string]bool) func(connection, setting string) bool {
+	return func(connection, id string) bool {
+		return schema[id].Overridable() && !refused[pkgsettings.OverrideField(connection, id)] && !refused[pkgsettings.ConnectionField(connection)]
+	}
+}
+
+// without is a copy of table less the entries that drop accepts, and the connections left with none.
+func without(table pkgsettings.Overrides, drop func(connection, setting string) bool) pkgsettings.Overrides {
+	kept := pkgsettings.Overrides{}
 	for connection, values := range table {
-		before := len(values)
-		maps.DeleteFunc(values, func(id string, _ any) bool { return drop(connection, id) })
-		dropped += before - len(values)
-		if len(values) == 0 {
-			delete(table, connection)
+		own := maps.Clone(values)
+		maps.DeleteFunc(own, func(id string, _ any) bool { return drop(connection, id) })
+		if len(own) > 0 {
+			kept[connection] = own
 		}
 	}
-	return dropped
+	return kept
 }
 
-// connectionView lists, in order, the settings a connection may override with the values it sees.
-func connectionView(schema map[string]pkgsettings.Setting, own map[string]any) []ConnectionSetting {
-	var view []ConnectionSetting
-	for _, id := range slices.Sorted(maps.Keys(schema)) {
-		if schema[id].Overridable() {
-			view = append(view, ConnectionSetting{ID: id, Inherited: schema[id].Value, Value: own[id]})
+// entries lists a table's entries, by connection and setting.
+func entries(table pkgsettings.Overrides) []string {
+	var list []string
+	for connection, values := range table {
+		for id := range values {
+			list = append(list, connection+"\x00"+id) // a connection ID holds no control character
 		}
 	}
-	return view
+	slices.Sort(list)
+	return list
+}
+
+// declares tells whether a plugin declares a setting that connections may override.
+func declares(schema map[string]pkgsettings.Setting) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(schema)), pkgsettings.Setting.Overridable)
+}
+
+// running is a running plugin's client and the settings it declared when it hydrated; a plugin is not running while it starts, nor after it stops.
+func (c *controller) running(pluginID string) (Provider, map[string]pkgsettings.Setting, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if client := c.clients[pluginID]; client != nil && c.hydrated[pluginID] {
+		return client, c.schemaCache[pluginID], nil
+	}
+	return nil, nil, apperror.PluginNotFound(pluginID)
+}
+
+func (c *controller) slot(pluginID string) *overridesSlot {
+	found, _ := c.slots.LoadOrStore(pluginID, &overridesSlot{lock: semaphore.NewWeighted(1), unsynced: atomic.Bool{}, refused: atomic.Value{}})
+	slot, _ := found.(*overridesSlot)
+	return slot
 }

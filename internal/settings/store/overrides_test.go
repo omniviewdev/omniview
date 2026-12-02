@@ -3,9 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,9 +25,21 @@ func overridable() map[string]settings.Setting {
 	}
 }
 
+// tryPatch is the change the host makes to a plugin's table: the stored table with the patch applied, stored whole.
+func tryPatch(s *Store, connection string, patch map[string]any) (settings.Overrides, error) {
+	table, err := s.LoadOverrides("flux")
+	if err != nil {
+		return nil, err
+	}
+	if table, err = ApplyOverridePatch(table, overridable(), connection, patch); err != nil {
+		return nil, err
+	}
+	return s.ReplaceOverrides("flux", table)
+}
+
 func patchOverrides(t *testing.T, s *Store, connection string, patch map[string]any) settings.Overrides {
 	t.Helper()
-	table, err := s.PatchOverrides("flux", overridable(), connection, patch)
+	table, err := tryPatch(s, connection, patch)
 	require.NoError(t, err)
 	return table
 }
@@ -69,9 +79,6 @@ func TestOverrideOperationsReturnTheWholeTableAndAreDurable(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	assert.Equal(t, want, loadOverrides(t, s), "a restart reads what the write returned; b, which nobody edited, stays")
 
-	table, err = s.ClearConnectionOverrides("flux", "a")
-	require.NoError(t, err)
-	assert.Equal(t, settings.Overrides{"b": {"image": "y"}}, table)
 	other, err := s.LoadOverrides("other")
 	require.NoError(t, err)
 	assert.Empty(t, other, "a plugin's table is its own")
@@ -95,7 +102,7 @@ func TestOverrideNumbersAreStoredExactly(t *testing.T) {
 func TestOnlySettingsDeclaredOverridableAreStored(t *testing.T) {
 	s := openPatchStore(t)
 	for _, id := range []string{"plain", "token", "unknown", ""} {
-		_, err := s.PatchOverrides("flux", overridable(), "c", map[string]any{"image": "x", id: "y"})
+		_, err := tryPatch(s, "c", map[string]any{"image": "x", id: "y"})
 		require.ErrorIs(t, err, ErrNotOverridable, id)
 	}
 	assert.Empty(t, loadOverrides(t, s), "a refused patch stores none of its settings")
@@ -132,7 +139,7 @@ func TestOverrideLimits(t *testing.T) {
 	_, err := s.ReplaceOverrides("flux", full)
 	require.NoError(t, err)
 
-	_, err = s.PatchOverrides("flux", overridable(), "one-too-many", map[string]any{"image": "y"})
+	_, err = tryPatch(s, "one-too-many", map[string]any{"image": "y"})
 	require.ErrorIs(t, err, ErrOverridesLimit)
 	table := patchOverrides(t, s, "conn-0000", map[string]any{"image": "z"})
 	assert.Len(t, table, settings.MaxOverrideConnections, "at the limit a connection can still change, and none is evicted")
@@ -143,7 +150,7 @@ func TestOverrideLimits(t *testing.T) {
 	_, err = s.ReplaceOverrides("flux", nil)
 	require.NoError(t, err)
 	for name, id := range map[string]string{"empty": "", "too long": strings.Repeat("a", 257), "control character": "a\nb", "not UTF-8": "a\xffb"} {
-		_, err = s.PatchOverrides("flux", overridable(), id, map[string]any{"image": "x"})
+		_, err = tryPatch(s, id, map[string]any{"image": "x"})
 		require.ErrorIs(t, err, ErrOverridesLimit, name)
 	}
 	for _, id := range []string{strings.Repeat("é", 128), "Prod APSE2.9f67716557", "prod-apse2-9f67716557"} {
@@ -166,9 +173,7 @@ func TestCorruptOverridesAreRefusedWholeAndNeverReset(t *testing.T) {
 			overridesEntry(t, s, raw)
 			_, err := s.LoadOverrides("flux")
 			require.ErrorIs(t, err, ErrOverridesCorrupt)
-			_, err = s.PatchOverrides("flux", overridable(), "c", map[string]any{"image": "z"})
-			require.ErrorIs(t, err, ErrOverridesCorrupt)
-			_, err = s.ClearConnectionOverrides("flux", "c")
+			_, err = tryPatch(s, "c", map[string]any{"image": "z"})
 			require.ErrorIs(t, err, ErrOverridesCorrupt)
 			assert.Equal(t, raw, overridesEntry(t, s, ""), "the entry is left as it was: no partial use, no reset")
 
@@ -177,19 +182,6 @@ func TestCorruptOverridesAreRefusedWholeAndNeverReset(t *testing.T) {
 			assert.Equal(t, settings.Overrides{"c": {"image": "w"}}, loadOverrides(t, s))
 		})
 	}
-}
-
-func TestConcurrentOverrideWritersLoseNoUpdate(t *testing.T) {
-	s := openPatchStore(t)
-	var wg sync.WaitGroup
-	for i := range 32 {
-		wg.Go(func() {
-			_, err := s.PatchOverrides("flux", overridable(), "conn-"+strconv.Itoa(i), map[string]any{"count": json.Number(strconv.Itoa(i))})
-			assert.NoError(t, err)
-		})
-	}
-	wg.Wait()
-	assert.Len(t, loadOverrides(t, s), 32)
 }
 
 func TestUninstallKeepsTheOverrides(t *testing.T) {
@@ -206,9 +198,9 @@ func TestRefusalsNameNoValueOrConnectionID(t *testing.T) {
 	s := openPatchStore(t)
 	s.SetLogger(logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 	overridesEntry(t, s, "secret-conn secret-value")
-	_, corrupt := s.PatchOverrides("flux", overridable(), "secret-conn", map[string]any{"image": "secret-value"})
-	_, refused := s.PatchOverrides("other", overridable(), "secret-conn", map[string]any{"plain": "secret-value"})
-	_, limit := s.PatchOverrides("other", overridable(), "secret-conn\n", map[string]any{"image": "secret-value"})
+	_, corrupt := tryPatch(s, "secret-conn", map[string]any{"image": "secret-value"})
+	_, refused := ApplyOverridePatch(nil, overridable(), "secret-conn", map[string]any{"plain": "secret-value"})
+	_, limit := s.ReplaceOverrides("other", settings.Overrides{"secret-conn\n": {"image": "secret-value"}})
 	for _, err := range []error{corrupt, refused, limit} {
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "secret")
@@ -222,5 +214,5 @@ func TestRefusalsNameNoValueOrConnectionID(t *testing.T) {
 			failures++
 		}
 	}
-	assert.Equal(t, 3, failures, "each refusal is logged once, by its class")
+	assert.Equal(t, 1, failures, "a refused write is logged once, by its class")
 }
