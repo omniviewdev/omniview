@@ -459,6 +459,38 @@ describe('the menu of a chip', () => {
       { rules: [], include: [APP_1, APP_2, PROXY_1], exclude: [] },
     ]);
   });
+
+  it('shows the source that is retried as on while the calls run: it does not go off between the pin that is taken away and the pin that is put back', async () => {
+    const pinned = (patch: Partial<LogSourceListing> = {}) => source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', code: 'FORBIDDEN', pinned: true, ...patch });
+    const { feed, calls } = setFeed([source('worker-1', 'app'), pinned(), source('worker-2', 'app')], undefined, summaryOf({ failed: 1, streaming: 2 }));
+    const fixed: LogSourceSelection = { rules: [], include: [APP_1, PROXY_1, APP_2], exclude: [] };
+    const unpin = Promise.withResolvers<{ revision: number; limit: number }>();
+    const pin = Promise.withResolvers<{ revision: number; limit: number }>();
+    // The first call is the host's own, when it opened the target with the selection it had.
+    calls.select.mockResolvedValueOnce({ revision: 2, limit: 20 }).mockReturnValueOnce(unpin.promise).mockReturnValueOnce(pin.promise);
+    mount(feed, { selection: fixed });
+    await later();
+    contextMenu('worker-1 · proxy');
+    fireEvent.click(entry('Retry'));
+    act(() => {
+      unpin.resolve({ revision: 3, limit: 20 });
+    });
+    await later();
+    // The feed took the pin away: it lists the source as not selected until the pin is put back.
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')], summary: summaryOf({ selected: 2, streaming: 2, revision: 3 }) });
+    });
+    expect(calls.select).toHaveBeenCalledTimes(3);
+    expect(pressed()).toEqual(['true', 'true', 'true']);
+    act(() => {
+      pin.resolve({ revision: 4, limit: 20 });
+    });
+    await later();
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), pinned({ state: 'connecting', message: undefined, code: undefined }), source('worker-2', 'app')], summary: summaryOf({ revision: 4 }) });
+    });
+    expect(pressed()).toEqual(['true', 'true', 'true']);
+  });
 });
 
 describe('the lines of the sources that are turned off', () => {
@@ -904,6 +936,24 @@ describe('the summary button and its picker', () => {
     fireEvent.click(summaryButton());
     await later(10);
     expect(within(dialog()).getAllByRole('option').map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'true', 'true']);
+  });
+
+  it('offers "Retry" for a row that failed, through the menu of the row, and for no other row: it asks the feed as the chip\'s Retry does, and the dialog stays open', async () => {
+    const failed = source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', code: 'FORBIDDEN' });
+    const listing = [source('worker-1', 'app'), failed, source('worker-2', 'app')];
+    const calls = catalogOf({ sources: listing.map((listed) => rowOf(listed)) });
+    const { feed } = setFeed(listing, calls, summaryOf({ total: 340, failed: 1, streaming: 2 }));
+    mount(feed);
+    fireEvent.click(summaryButton());
+    await later(10);
+    const rows = within(dialog()).getAllByRole('option');
+    fireEvent.contextMenu(rows[0] ?? document.body, { button: 2, clientX: 10, clientY: 10 });
+    expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
+    fireEvent.contextMenu(rows[1] ?? document.body, { button: 2, clientX: 10, clientY: 10 });
+    fireEvent.click(entry('Retry'));
+    expect(calls.select).toHaveBeenCalledTimes(1);
+    expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
+    expect(dialog()).toBeTruthy();
   });
 });
 
