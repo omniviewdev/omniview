@@ -288,7 +288,9 @@ function installLib() {
       const b = row.getBoundingClientRect();
       return b.bottom > headBottom && b.top < scrollBox.bottom;
     });
-    const stat = p.strip.querySelector('span:not([class*="state"])');
+    // The count lane is the first span of the strip that is neither its state ("Stream ended") nor the host's note: the note is always in the strip, empty at rest and out of the flow, a live region put there before the count so that the
+    // sentence a host puts into it is announced (the kit's StatusStrip, LOGS-MS S4b).
+    const stat = p.strip.querySelector('span:not([class*="state"]):not([class*="note"])');
     const stripText = stat?.textContent ?? p.strip.textContent;
     const stripStyle = style(p.strip, [...STYLE, 'height']);
     // The strip shares the viewer's background; compare the visible paint to the mock, including any paint on the strip itself.
