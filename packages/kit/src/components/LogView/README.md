@@ -32,7 +32,7 @@ A line may name its source (`LogFeedLine.source`, an id such as `orders-api/app`
 
 ## The sources slot
 
-`sources` is the filter row's last place, for the strip of sources (`<LogView sources={<SourceChips … />} />`; LOGS-MS 4.4): the view does not choose sources itself (`hiddenSources` and `onSourcesChange` are the host's), and the slot lets the host put the strip in the row, in the room the row's other controls leave. The slot is typed as a `SourceChips` element and is drawn after the level filter. The view gives it its own tags (`ViewSnapshot.sourceTags`, from the registry that makes the Source column), so a chip says the words and has the hue of the column's chip for the same source. A view with no `sources` draws the row as it did.
+`sources` is the filter row's last place, for the strip of sources (`<LogView sources={<SourceChips … />} />`; LOGS-MS 4.4): the view does not choose sources itself (`hiddenSources` and `onSourcesChange` are the host's), and the slot lets the host put the strip in the row, in the room the row's other controls leave. The slot is typed as a `SourceChips` element and is drawn after the level filter. The view gives it its own tags (`ViewSnapshot.sourceTags`, from the registry that makes the Source column), so a chip says the words and has the hue of the column's chip for the same source. When `feed` changes the log is read again: the view of the new feed starts from what the view before knew of the sources (`ViewSnapshot.sourceWords` says the words of every source that had some), so a source says the same words whether its sibling is on or off and whether the new feed has listed it yet; a source no view of the log heard of has no say. A view with no `sources` draws the row as it did.
 
 ## The readOptions slot
 

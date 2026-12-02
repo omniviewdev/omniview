@@ -147,6 +147,7 @@ describe('LogView: the words of a source across the feeds of one log', () => {
     feed.push(listing.filter((entry) => entry.state !== 'available').map((entry) => feed.line(`line of ${entry.id}`, 'info', entry.id)));
     return feed;
   };
+
   const words = (view: ReturnType<typeof render>) => chips(view).map((chip) => chip.textContent);
 
   it('says the same of a source whose sibling the reader turned off before the log was read again: the new feed lists the sibling as available, and has heard of one source', () => {

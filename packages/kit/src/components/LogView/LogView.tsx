@@ -108,7 +108,15 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
   const [firstMaxLines] = useState(maxLines);
   const [firstWrap] = useState(wrap);
-  const model = useMemo(() => new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap }), [feed, firstMaxLines, firstWrap]);
+  // A feed that replaces the one before is the same log read again, and its view starts from what the view before knew of the sources, so that a source says the same words whether its sibling is on or off and whether the new feed has
+  // listed it yet (LOGS-MS D9). The view is made in the render that has the new feed (state adjusted while rendering), from the view that goes.
+  const [made, setMade] = useState(() => ({ feed, model: new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap }) }));
+  let { model } = made;
+  if (made.feed !== feed) {
+    model = new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap, earlier: made.model.sourceMemory() });
+    setMade({ feed, model });
+  }
+
   useLayoutEffect(() => {
     model.setMaxLines(maxLines);
   }, [model, maxLines]);
@@ -126,6 +134,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   useLayoutEffect(() => (controls === undefined ? undefined : bindLogViewControls(controls, model)), [controls, model]);
 
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
+  const strip = useMemo(() => ({ tags: snapshot.sourceTags, words: snapshot.sourceWords }), [snapshot.sourceTags, snapshot.sourceWords]);
   const status = useSyncExternalStore(feed.subscribe, feed.getSnapshot);
   // The list is a polite live region and a screen reader says every change of its words: how far the first screen is changes with each source that catches up, so it is said at most once a second, and the last of them.
   const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
@@ -211,7 +220,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
             {readOptions}
           </div>
         )}
-        {sources === undefined ? null : <SourceTagsContext.Provider value={snapshot.sourceTags}>{sources}</SourceTagsContext.Provider>}
+        {sources === undefined ? null : <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>}
       </div>
       <div className={styles.main}>
         <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} />

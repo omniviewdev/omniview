@@ -16,6 +16,11 @@
 // When the first dimension that varies is another after hues were given (a second group appears in a log that had one), the hues are given again by the new dimension, in the order the sources were heard of: a value
 // takes the hue its first source showed unless a value before it took that hue, and any other value takes the least used. So the source shown first in each value keeps its hue.
 //
+// A log that is read again is the same log to the reader: the view of the new feed is told what the view of the one before knew (`remember`), and it knows those sources by their values although it has not heard of them yet
+// (they are not counted, and take no hue and no place: only a source heard of is). A source the reader turned off before the log was read again, which the new feed lists as `available`, and one the new feed has not listed yet,
+// so stay known values of their dimensions: the sources that are heard of say the same words as before, whether a sibling is on or off. The words of a source that is known and not heard of (`words`) are what its chip says,
+// as the words of a source that was heard of and had said them are. A source that was never heard of by any view of the log has no say, as before.
+//
 // A source is also a NUMBER: the order the view heard of it in, from 0, which never changes. The entries of the log carry it, so that a filter by source and the per-source counters are arrays indexed by it and
 // no row is compared by the text of an id. Its SLOT is one more: slot 0 is the lines that name no source.
 import type { SourceMask } from './lineView';
@@ -57,12 +62,31 @@ type Known = {
   /** The source has its place in the series and a tag: a line has named it, or the feed lists it and says nothing of its state. */
   hued: boolean;
   tag: SourceTag | undefined;
+  /** The chip says the words of the source (`words`): it has a tag, or an earlier view of the log heard it, and had said them. A source that is listed and has not spoken says its name. */
+  says: boolean;
+  /** What the column says of the source when `says` is set; '' until it is worked out. */
+  text: string;
 };
 
 /** What an export says of a source: its full name and the values the feed last gave it. */
 export type SourceInfo = {
   readonly label: string;
   readonly labels: Readonly<Record<string, string>>;
+};
+
+/** What a view of a log knows of a source that is not heard of by the view of the feed it has now: its name and values, and whether its chip said its words. The next view of the same log is told it (`LogSources.remember`). */
+export type SourceMemory = {
+  readonly label: string;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly says: boolean;
+};
+
+/** A source that an earlier view heard of and this one has not: its values are known, and so are its words. */
+type Earlier = {
+  readonly label: string;
+  readonly labels: Readonly<Record<string, string>> | undefined;
+  readonly says: boolean;
+  text: string;
 };
 
 /** The values of a source that has none: one object, so that a row of such a source does not make one. */
@@ -87,6 +111,17 @@ function nameOf(source: LogFeedSource): string {
 function labelsOf(source: LogFeedSource): Readonly<Record<string, string>> | undefined {
   const labels: unknown = source.labels;
   return typeof labels === 'object' && labels !== null && !Array.isArray(labels) ? (labels as Readonly<Record<string, string>>) : undefined;
+}
+
+/** Whether two sources have the same values of the dimensions. */
+function sameValues(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
+  if (a === b) {
+    return true;
+  }
+
+  const left = Object.entries(a ?? {});
+  const right = b ?? {};
+  return left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value);
 }
 
 /** The longest start that two texts have in common. */
@@ -217,6 +252,10 @@ export class LogSources {
   private declaredKeys: readonly string[] | undefined;
   /** What the latest listing says of each source it lists. */
   private readonly listing_ = new Map<string, LogFeedSource>();
+  /** The sources an earlier view of the log heard of that this view has not, by id: their values count among the values of the dimensions and their words are known. */
+  private readonly earlier = new Map<string, Earlier>();
+  /** The words of every source that has some, as `words()` gives them; made again when one changes. */
+  private wordMap: ReadonlyMap<string, string> | undefined;
   /** The ids the reader hides, as the host named them. */
   private hiddenIds: ReadonlySet<string> = new Set();
   /** The keys that vary across the sources heard of, in the order of the dimensions: what a column says. */
@@ -256,6 +295,7 @@ export class LogSources {
     const known = this.known.get(id) ?? this.hear(id);
     if (!known.hued) {
       known.hued = true;
+      known.says = true;
       this.refresh();
     }
 
@@ -326,6 +366,42 @@ export class LogSources {
   }
 
   /**
+   * What the view knows of every source it has heard of and every one an earlier view told it of, by id: what the view of the next feed of the same log is told (`remember`), so that a log that is read again again does not lose
+   * the sources that were off in the reading before. A source that is heard of and has not spoken says whether it said its words.
+   */
+  memory(): ReadonlyMap<string, SourceMemory> {
+    const memory = new Map<string, SourceMemory>();
+    for (const known of this.order) {
+      memory.set(known.id, { label: known.label, labels: known.labels ?? NO_VALUES, says: known.says });
+    }
+
+    for (const [id, was] of this.earlier) {
+      memory.set(id, { label: was.label, labels: was.labels ?? NO_VALUES, says: was.says });
+    }
+
+    return memory;
+  }
+
+  /**
+   * Tells the view what the view of the feed before knew (`memory`): the sources it has not heard of are known by their values from now on, so that the words of the sources it hears of are those they had, and its chips say the
+   * words a source said. A source this view has heard of or knows is left as it is. Meant for a view that has just been made, before it learns its feed's listing; it may come later and changes the words of the sources.
+   */
+  remember(memory: ReadonlyMap<string, SourceMemory>): void {
+    for (const [id, was] of memory) {
+      if (id === '' || this.known.has(id) || this.earlier.has(id)) {
+        continue;
+      }
+
+      const labels = Object.keys(was.labels).length === 0 ? undefined : was.labels;
+      this.earlier.set(id, { label: was.label, labels, says: was.says, text: '' });
+      this.countValues(labels, 'add');
+    }
+
+    this.wordMap = undefined;
+    this.refresh();
+  }
+
+  /**
    * The tags of every source that has one, by id, in the order the sources were heard of: what the strip of sources reads, so that a chip and a row say the same of one source. The same map until a tag changes (a source
    * is heard of, a name or its words or its hue change), so a reader of it is drawn again for a change and not for a line.
    */
@@ -342,6 +418,31 @@ export class LogSources {
     }
 
     return this.tagMap;
+  }
+
+  /**
+   * What the column says of each source that has words to say, by id: the sources that have a tag, those that an earlier view of the log heard of and said the words of (heard of by this view or not), so that a chip says what the
+   * row of its source says, or what it said before the log was read again. A source that is listed and has not spoken has none: its chip says its name. The same map until a text changes.
+   */
+  words(): ReadonlyMap<string, string> {
+    if (this.wordMap === undefined) {
+      const words = new Map<string, string>();
+      for (const known of this.order) {
+        if (known.says) {
+          words.set(known.id, known.text);
+        }
+      }
+
+      for (const [id, was] of this.earlier) {
+        if (was.says) {
+          words.set(id, was.text);
+        }
+      }
+
+      this.wordMap = words;
+    }
+
+    return this.wordMap;
   }
 
   /**
@@ -373,26 +474,53 @@ export class LogSources {
       } else if (source.state !== 'available') {
         // A feed that says nothing of the state of a source follows it, and the source has its hue now; one it says is selected has it when its first line comes.
         this.register(source.id, nameOf(source), labelsOf(source), source.state === undefined);
+      } else {
+        this.update(source);
       }
     }
 
     return this.refresh();
   }
 
-  /** Hears of a source from a line: its place in the series is the number of sources heard of before it. It has the name and values the listing gave it, if it listed it as available. */
+  /** Hears of a source from a line: its place in the series is the number of sources heard of before it. It has the name and values the listing gave it, if it listed it as available, else those an earlier view knew of it. */
   private hear(id: string): Known {
     const listed = this.listing_.get(id);
-    const known = this.register(id, listed === undefined ? id : nameOf(listed), listed === undefined ? undefined : labelsOf(listed), true);
+    const was = this.earlier.get(id);
+    const known = this.register(id, listed === undefined ? (was?.label ?? id) : nameOf(listed), listed === undefined ? was?.labels : labelsOf(listed), true);
     this.refresh();
     return known;
   }
 
+  /** A source that an earlier view heard of and this one has not has the name and values the listing gives it now. */
+  private update(source: LogFeedSource): void {
+    const was = this.earlier.get(source.id);
+    if (was === undefined) {
+      return;
+    }
+
+    const label = nameOf(source);
+    const labels = labelsOf(source);
+    if (label !== was.label || !sameValues(labels, was.labels)) {
+      this.countValues(labels, 'add');
+      this.countValues(was.labels, 'remove');
+      this.earlier.set(source.id, { label, labels, says: was.says, text: was.text });
+      this.wordMap = undefined;
+    }
+  }
+
   private register(id: string, label: string, labels: Readonly<Record<string, string>> | undefined, hued: boolean): Known {
     const slot = this.order.length + 1;
-    const known: Known = { id, slot, label, labels, hued, tag: undefined };
+    const was = this.earlier.get(id);
+    const known: Known = { id, slot, label, labels, hued, tag: undefined, says: hued || was?.says === true, text: was?.says === true ? was.text : '' };
     this.known.set(id, known);
     this.order.push(known);
+    // The values it has now are counted before the ones an earlier view knew of it are let go, so that a value it keeps is never out of the set.
     this.countValues(labels, 'add');
+    if (was !== undefined) {
+      this.earlier.delete(id);
+      this.countValues(was.labels, 'remove');
+    }
+
     if (this.hiddenIds.has(id)) {
       this.hidden.mark(slot - 1);
     }
@@ -452,11 +580,20 @@ export class LogSources {
 
     let changed = false;
     for (const known of this.order) {
+      if (!known.says) {
+        continue;
+      }
+
+      const text = this.textOf(known.label, known.labels);
+      if (known.text !== text) {
+        known.text = text;
+        this.wordMap = undefined;
+      }
+
       if (!known.hued) {
         continue;
       }
 
-      const text = this.textOf(known);
       const hue = this.hueOf(known);
       const tag = known.tag;
       if (tag?.label !== known.label || tag.text !== text || tag.hue !== hue) {
@@ -466,15 +603,23 @@ export class LogSources {
       }
     }
 
+    for (const was of this.earlier.values()) {
+      const text = this.textOf(was.label, was.labels);
+      if (was.text !== text) {
+        was.text = text;
+        this.wordMap = undefined;
+      }
+    }
+
     return changed;
   }
 
-  /** The keys of the labels of the sources heard of, in the order the dimensions go when the feed declares none: the keys of the first source that has labels, then the new keys of the sources after it. */
+  /** The keys of the labels of the sources heard of and of those an earlier view knew of, in the order the dimensions go when the feed declares none: the keys of the first source that has labels, then the new keys of the sources after it. */
   private keysOfLabels(): readonly string[] {
     const keys: string[] = [];
     const seen = new Set<string>();
-    for (const known of this.order) {
-      for (const key of known.labels === undefined ? [] : Object.keys(known.labels)) {
+    for (const labels of [...this.order.map((known) => known.labels), ...[...this.earlier.values()].map((was) => was.labels)]) {
+      for (const key of labels === undefined ? [] : Object.keys(labels)) {
         if (!seen.has(key)) {
           seen.add(key);
           keys.push(key);
@@ -486,17 +631,17 @@ export class LogSources {
   }
 
   /** What the column says of a source: its values of the dimensions that vary, each without the start that every known value of its dimension has (see `sharedPrefix`), joined; its full name when it has none. */
-  private textOf(known: Known): string {
+  private textOf(label: string, labels: Readonly<Record<string, string>> | undefined): string {
     let text = '';
     for (const [index, key] of this.varying.entries()) {
-      const value = valueOf(known.labels, key);
+      const value = valueOf(labels, key);
       if (value !== undefined) {
         const said = value.slice(this.lefts[index] ?? 0);
         text = text === '' ? said : `${text}${JOINER}${said}`;
       }
     }
 
-    return text === '' ? known.label : text;
+    return text === '' ? label : text;
   }
 
   /** The hue of a source: that of its value of the dimension the hues go by, or its own when it has none. A value or a source with no hue yet takes one. */

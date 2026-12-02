@@ -804,3 +804,109 @@ describe('the tags of all the sources', () => {
     ]);
   });
 });
+
+describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', () => {
+  // The view of a feed that replaces another is made from what the view before knew (`memory`, `remember`): a source the reader turned off, which the new feed lists as available, and one the new feed has not listed yet are still
+  // known values of the dimensions, so that the sources the view hears of say the words they had. They are not heard of: no place in the series, no hue, no row, no count.
+  const MEMBER: LogFeedDimension = { key: 'member', label: 'Member' };
+  const OFF = 'levels-58878c5d56-q28cq';
+  const ON = 'levels-58878c5d56-t7v6w';
+  const member = (name: string, state: LogFeedSourceState): LogFeedSource => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
+  const before = (): LogSources => {
+    const sources = new LogSources();
+    sources.learn([member(OFF, 'streaming'), member(ON, 'streaming')], [MEMBER]);
+    sources.note(`${OFF}/app`);
+    sources.note(`${ON}/app`);
+    return sources;
+  };
+
+  it('keep the words of a source whose sibling is available in the listing of the new feed: the sibling is known, and the source is heard of when its line comes', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    next.learn([member(OFF, 'available'), member(ON, 'streaming')], [MEMBER]);
+    next.note(`${ON}/app`);
+    expect(next.count).toBe(1);
+    expect(next.tag(`${ON}/app`)?.text).toBe('t7v6w');
+    expect(next.tag(`${OFF}/app`)).toBeUndefined();
+    expect(next.words().get(`${OFF}/app`)).toBe('q28cq');
+    expect(next.words().get(`${ON}/app`)).toBe('t7v6w');
+  });
+
+  it('say their words before the new feed has listed anything, and before a line of theirs: the source said them in the view before', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    expect(next.count).toBe(0);
+    expect([...next.words()]).toEqual([[`${OFF}/app`, 'q28cq'], [`${ON}/app`, 't7v6w']]);
+  });
+
+  it('are the same words whether the sibling is on or off: the source says what it said when both were on', () => {
+    const both = before();
+    const alone = new LogSources();
+    alone.remember(both.memory());
+    alone.learn([member(ON, 'streaming')], [MEMBER]);
+    alone.note(`${ON}/app`);
+    expect(alone.tag(`${ON}/app`)?.text).toBe(both.tag(`${ON}/app`)?.text);
+  });
+
+  it('are taken over by the listing: a known source that is listed with other values has them, and one that is heard of is no longer only known', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    next.learn([{ ...member(OFF, 'available'), labels: { member: 'levels-58878c5d56-zzzzz' } }, member(ON, 'streaming')], [MEMBER]);
+    expect(next.words().get(`${OFF}/app`)).toBe('zzzzz');
+    next.learn([member(OFF, 'waiting'), member(ON, 'streaming')], [MEMBER]);
+    expect(next.count).toBe(2);
+    expect(next.words().get(`${OFF}/app`)).toBe('q28cq');
+    expect([...next.memory().keys()].sort()).toEqual([`${OFF}/app`, `${ON}/app`]);
+  });
+
+  it('do not make a hue, a place or a tag: a source that was only known takes the next place when a line names it, and says the label the earlier view knew when the new feed does not list it', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    next.note(`${ON}/app`);
+    expect(next.slotIfKnown(`${OFF}/app`)).toBeUndefined();
+    expect(next.slotOf(`${OFF}/app`)).toBe(2);
+    expect(next.tag(`${OFF}/app`)).toEqual({ id: `${OFF}/app`, label: `${OFF}/app`, text: 'q28cq', hue: expect.any(String) });
+  });
+
+  it('are handed on: a log that is read twice knows the source that was off in the first reading in the third view', () => {
+    const second = new LogSources();
+    second.remember(before().memory());
+    second.learn([member(OFF, 'available'), member(ON, 'streaming')], [MEMBER]);
+    second.note(`${ON}/app`);
+    const third = new LogSources();
+    third.remember(second.memory());
+    third.learn([member(OFF, 'available'), member(ON, 'streaming')], [MEMBER]);
+    third.note(`${ON}/app`);
+    expect(third.tag(`${ON}/app`)?.text).toBe('t7v6w');
+  });
+
+  it('do not give words to a source that was listed and had not spoken: its chip says its name in the next view as it did in the one before', () => {
+    const early = new LogSources();
+    early.learn([member(OFF, 'streaming'), member(ON, 'waiting')], [MEMBER]);
+    early.note(`${OFF}/app`);
+    expect(early.words().has(`${ON}/app`)).toBe(false);
+    const next = new LogSources();
+    next.remember(early.memory());
+    expect(next.words().has(`${ON}/app`)).toBe(false);
+    expect(next.words().has(`${OFF}/app`)).toBe(true);
+    // Its value is known all the same: the one that spoke does not say the name of the set.
+    expect(next.words().get(`${OFF}/app`)).toBe('q28cq');
+  });
+
+  it('give no say to a source no view of the log heard of: a catalog member that was only listed as available changes no words, as in a log that is not read again', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    next.learn([member(ON, 'streaming'), member('batch-3a-zzzzz', 'available')], [MEMBER]);
+    expect(next.words().has('batch-3a-zzzzz/app')).toBe(false);
+    expect(next.words().get(`${ON}/app`)).toBe('t7v6w');
+  });
+
+  it('leave the words the same map until a text changes: a reader of it is drawn again for a change and not for a listing', () => {
+    const next = new LogSources();
+    next.remember(before().memory());
+    const words = next.words();
+    next.learn([member(OFF, 'available'), member(ON, 'streaming')], [MEMBER]);
+    expect(next.words()).toBe(words);
+  });
+});
+

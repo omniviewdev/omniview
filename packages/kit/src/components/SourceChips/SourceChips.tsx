@@ -82,7 +82,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   const probe = useRef<HTMLSpanElement>(null);
   const id = useId();
   const viewTags = useContext(SourceTagsContext);
-  const tags = viewTags ?? tagsOf(sources, dimensions);
+  const { tags, words } = viewTags ?? tagsOf(sources, dimensions);
   const [canvas] = useState(() => canvasContext(document));
 
   const [mode, setMode] = useState<Mode>('chips');
@@ -99,7 +99,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   // The strip is for a catalog of more than one source, and its listing is all of the catalog unless the producer says the catalog is bigger (or says it is part of one it cannot count).
   const whole = partial !== true && (total === undefined || total <= sources.length);
   const present = partial === true || Math.max(total ?? 0, sources.length) > 1;
-  const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? nameOf(source)), [sources, tags]);
+  const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? words.get(source.id) ?? nameOf(source)), [sources, tags, words]);
 
   // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it; a listing that
   // is part of the catalog is never the chips, so nothing is measured for it.

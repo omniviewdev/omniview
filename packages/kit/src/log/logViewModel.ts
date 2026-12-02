@@ -29,7 +29,7 @@ import { OpeningHold, type OpeningProgress } from './openingHold';
 import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
-import { LogSources, NO_VALUES, type SourceTag } from './sources';
+import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
 import { formatStamp } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
@@ -74,6 +74,8 @@ export type ViewModelOptions = {
   readonly wrap?: boolean | undefined;
   /** The most px the rows of a wrapped list are together (default `WRAP_MAX_HEIGHT`, which the engines can scroll); a seam for tests. */
   readonly wrapMaxHeight?: number | undefined;
+  /** What the view of the feed before this one knew of the sources (`LogViewModel.sourceMemory`): the feed of a log that is read again is another feed of the same log, and its sources keep the words they had. Default: none. */
+  readonly earlier?: ReadonlyMap<string, SourceMemory> | undefined;
 };
 
 /** A range of lines by ordinal. The focus is the line that moves with the arrow keys; the anchor stays. */
@@ -160,6 +162,8 @@ export type ViewSnapshot = {
   readonly sourcesHidden: boolean;
   /** The tag of every source that has one (its hue and what the Source column says of it), by id. The same map until a tag changes: what the strip of sources reads, so that a chip and a row of one source agree. */
   readonly sourceTags: ReadonlyMap<string, SourceTag>;
+  /** What the Source column says of each source that has words to say, by id (a source that has a tag, and one that an earlier view of the log heard of): what the chips of the strip say. The same map until a text changes. */
+  readonly sourceWords: ReadonlyMap<string, string>;
   /** The list wraps its lines (D11): how high its rows are together and where its window begins, in px. Undefined for a list of one row height, which is windowed by its count. */
   readonly wrap: WrapSnapshot | undefined;
 };
@@ -428,6 +432,10 @@ export class LogViewModel {
     this.searchSnapshot = this.makeSearchSnapshot();
     this.sample(true);
     const first = this.stream.getSnapshot();
+    if (options.earlier !== undefined) {
+      this.sources.remember(options.earlier);
+    }
+
     this.sources.learn(first.sources, first.dimensions);
     this.ordering = this.sources.count > 1;
     if (this.ordering) {
@@ -449,6 +457,11 @@ export class LogViewModel {
   };
 
   readonly getSnapshot = (): ViewSnapshot => this.snapshot;
+
+  /** What this view knows of the sources, for the view of the next feed of the same log (`ViewModelOptions.earlier`): the sources it heard of and the ones it was told of. */
+  sourceMemory(): ReadonlyMap<string, SourceMemory> {
+    return this.sources.memory();
+  }
 
   /** The strip's own subscription: told at most every STATS_INTERVAL_MS, and only when a number changed. */
   readonly subscribeStats = (listener: () => void): (() => void) => {
@@ -1215,6 +1228,7 @@ export class LogViewModel {
     let changed = this.sources.learn(status.sources, status.dimensions);
     // The tags as the frame found them: a line that names a source the listing did not carry can change the words of the others (a value that shortens what the Source column leaves out), and the rows say it in this frame, not when that line is shown.
     const tags = this.sources.tags();
+    const words = this.sources.words();
     // The reader's change of which sources show is made here, once, however many changes came since the last frame.
     if (this.filterDirty) {
       this.applyFilter();
@@ -1357,7 +1371,7 @@ export class LogViewModel {
       changed = true;
     }
 
-    if (this.sources.tags() !== tags) {
+    if (this.sources.tags() !== tags || this.sources.words() !== words) {
       changed = true;
     }
 
@@ -1975,6 +1989,7 @@ export class LogViewModel {
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),
+      sourceWords: this.sources.words(),
       wrap: layout === undefined ? undefined : { height: this.contentHeight(), top: this.topOf(window.start), columns: layout.columns, cap: layout.cap, epoch: layout.epoch, measure },
     };
   }
