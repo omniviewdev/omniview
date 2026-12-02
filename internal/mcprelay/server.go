@@ -67,6 +67,7 @@ type Options struct {
 	Boundary            *invocation.Boundary
 	ShowConfirmation    func() error
 	Logs                ResourceLogsReader
+	LogsV2              ResourceLogsV2Reader
 	Metrics             ResourceMetricsReader
 	Graph               ResourceGraphReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -84,6 +85,7 @@ type Relay struct {
 	showConfirmation     func() error
 	clipboard            func(text string) bool // nil: the Wails clipboard; tests replace it
 	logs                 ResourceLogsReader
+	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
 	graph                ResourceGraphReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)

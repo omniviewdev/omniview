@@ -41,6 +41,7 @@ type ResourceBinding struct {
 	TypeAction        bool
 	Dimensions        []string
 	Logs              ResourceLogsReader
+	LogsV2            ResourceLogsV2Reader
 	QuerySchema       *resourcev2.Schema
 	ActionDescriptor  *resourcev2.ActionDescriptor
 	Metrics           ResourceMetricsReader
