@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { openResourceShellFeed, type ResourceShellFrame, type ResourceShellTransport } from './resourceShellFeed';
+import type { TerminalFeedSnapshot } from './feed';
+import { failureLines, laneOf, sessionStateOf, stateWords } from './state';
 
 function transport() {
   const start = Promise.withResolvers<{ id: string; attachment: string; replay: string }>();
@@ -13,6 +15,8 @@ function transport() {
   const open = () => openResourceShellFeed(service, 'owner', 'id', '{}');
   return { service, frames, open, attach: () => {
     start.resolve({ id: 'id', attachment: 'native-lease', replay: btoa('before') });
+  }, fail: (error: unknown) => {
+    start.reject(error);
   } };
 }
 
@@ -82,5 +86,87 @@ describe('native resource shell feed', () => {
     });
     expect(Array.from(parts.join(''), c => c.charCodeAt(0))).toEqual([...bytes, 255, 253]);
     await feed.close();
+  });
+});
+
+// What a person reads when a shell does not start: the host's own words for a failed start (`state.ts`), around the provider's (a title and a detail), which the host's text gate cleans and bounds.
+// The words here are neutral: the host knows no plugin.
+const REFUSED = { title: 'Program not found', detail: 'The program "run" is not available here.' };
+const SENTENCE = 'Program not found. The program "run" is not available here.';
+const GENERIC = 'The resource shell could not start.';
+/** An error of a bound call, as the page receives it: the host's envelope as one JSON string. */
+const hostError = (envelope: Record<string, unknown>) => new Error(JSON.stringify({ type: 'omniview:session/failed', status: 502, title: 'Failed', detail: '', ...envelope }));
+
+/** The feed of a shell whose launch the provider refused, once it has said so. */
+async function failedAtLaunch(error: unknown): Promise<TerminalFeedSnapshot> {
+  const { open, fail } = transport(); const { feed, ready } = open();
+  fail(error); await ready;
+  return feed.getSnapshot();
+}
+
+/** The feed of a shell that was launched and then failed with this final frame, once it has said so. */
+async function failedByFrame(frame: Record<string, unknown>): Promise<TerminalFeedSnapshot> {
+  const { frames, open, attach } = transport(); const { feed, ready } = open(); attach(); await ready;
+  frames[0].resolve({ state: 'failed', data: '', ...frame } as ResourceShellFrame);
+  await vi.waitFor(() => {
+    expect(feed.getSnapshot().state).toBe('failed');
+  });
+  return feed.getSnapshot();
+}
+
+/** What the panel says of the snapshot: the state, the status line, the lines of the terminal and the card's reason. */
+const wordsOf = (snapshot: TerminalFeedSnapshot) => ({ state: stateWords(snapshot), lane: laneOf(snapshot), lines: failureLines(snapshot), cause: sessionStateOf(snapshot).cause });
+
+describe('a resource shell that did not start, in the person\'s words', () => {
+  it('says why the provider refused the launch: its title and its detail, in the status line and in the terminal\'s bracketed line', async () => {
+    const snapshot = await failedAtLaunch(hostError(REFUSED));
+    expect(snapshot).toMatchObject({ state: 'failed', cause: { stage: 'start', message: SENTENCE } });
+    expect(wordsOf(snapshot)).toEqual({
+      state: 'Failed to start',
+      lane: { words: 'Failed to start', note: `Couldn't start the terminal. ${SENTENCE}` },
+      lines: ['[The terminal could not start]', `[${SENTENCE}]`],
+      cause: `Couldn't start the terminal. ${SENTENCE}`,
+    });
+  });
+
+  it('says why the provider ended a shell that never wrote anything, from the reason of its failed final frame', async () => {
+    const snapshot = await failedByFrame({ reason: REFUSED });
+    expect(snapshot).toMatchObject({ state: 'failed', cause: { stage: 'start', message: SENTENCE } });
+    expect(wordsOf(snapshot).lines).toEqual(['[The terminal could not start]', `[${SENTENCE}]`]);
+  });
+
+  it('keeps the generic words when no reason is usable, and for a failure that has none: a shell that ran and was left with a status is presented as it was', async () => {
+    for (const reason of [undefined, null, {}, { title: '', detail: ' ' }, { title: 7, detail: {} }, { title: '\u001b[31m\u202e\u0000', detail: '\u200b' }]) {
+      const snapshot = await failedByFrame({ data: btoa('exec session failed'), reason });
+      expect(snapshot).toMatchObject({ cause: { stage: 'session', message: 'The resource shell failed. Its output may be incomplete.' } });
+      expect(wordsOf(snapshot)).toMatchObject({ state: 'Failed', lines: [] });
+    }
+  });
+
+  it('keeps the generic words for a launch that failed for another reason: a refusal that is not the provider\'s, a cancellation, a failure that is not the host\'s', async () => {
+    for (const error of [
+      hostError({ type: 'omniview:session/not-found', status: 404, title: 'Session not found', detail: 'Session \'\' was not found.' }),
+      hostError({ type: 'omniview:cancelled', status: 499, title: 'Cancelled', detail: 'The operation was cancelled by the user.' }),
+      hostError({ type: 'omniview:resource/provider-error', status: 502, title: 'Provider operation failed', detail: 'The provider could not complete the operation.' }),
+      new Error('boom'), 'a string', undefined,
+    ]) {
+      const snapshot = await failedAtLaunch(error);
+      expect(snapshot).toMatchObject({ state: 'failed', cause: { stage: 'start', message: GENERIC } });
+      expect(wordsOf(snapshot).lines).toEqual(['[The terminal could not start]', `[${GENERIC}]`]);
+    }
+  });
+
+  it.each([
+    ['the launch\'s error', async (hostile: { title: string; detail: string }) => failedAtLaunch(hostError(hostile))],
+    ['the final frame', async (hostile: { title: string; detail: string }) => failedByFrame({ reason: hostile })],
+  ])('cleans and bounds what the provider wrote, from %s: no escape, control or format character, one line, at most a title\'s and a sentence\'s length, and never markup', async (_where, run) => {
+    const hostile = { title: `\u001b[31mProgram\u202e not\u0000\n found\u001b]0;owned\u0007 ${'x'.repeat(300)}`, detail: `Try\t<img src=x onerror=alert(1)>\r\n${'y '.repeat(300)}` };
+    const { cause } = await run(hostile);
+    const message = cause?.message ?? '';
+    expect(message).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202e\u200b]/);
+    expect(message).toMatch(/^Program not found x+… Try <img src=x onerror=alert\(1\)> y y /);
+    const [title, ...detail] = message.split('… ');
+    expect(title.length + 1).toBeLessThanOrEqual(80); // the title, its ellipsis included
+    expect(detail.join('… ').length).toBeLessThanOrEqual(120); // the detail, its ellipsis included
   });
 });
