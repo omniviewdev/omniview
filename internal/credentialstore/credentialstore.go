@@ -202,7 +202,8 @@ var (
 	ErrInvalid = errors.New("credentialstore: invalid argument")
 	// ErrTooLarge reports a record beyond the limits above.
 	ErrTooLarge = errors.New("credentialstore: the record is too large")
-	// ErrStoreFull reports that the store already holds MaxRecords records.
+	// ErrStoreFull reports that the store already holds MaxRecords records, or that the change would make its file larger than
+	// the store holds (16 MiB). Nothing is written.
 	ErrStoreFull = errors.New("credentialstore: the store holds as many records as it can")
 	// ErrConflict reports a Put whose id is in the store under another owner or kind.
 	ErrConflict = errors.New("credentialstore: the record id belongs to another owner or kind")

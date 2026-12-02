@@ -45,6 +45,9 @@ type Store struct {
 	// writeThrough says that a rename returns only when it is on the disk, so that no
 	// flush is needed to know that it is. It is the platform's, and a test can set it.
 	writeThrough bool
+	// maxFile is the size of the largest file the store writes, and the most that it reads of a file before it is
+	// authenticated. It is maxFileBytes, and a test can set it lower.
+	maxFile int
 
 	mu    sync.RWMutex
 	state State
@@ -89,7 +92,7 @@ func open(
 		return nil, fieldError(ErrInvalid, "open")
 	}
 	store := &Store{
-		root: root, custody: custody, clock: clock, fault: fault, flushFn: nil, writeThrough: renameWritesThrough,
+		root: root, custody: custody, clock: clock, fault: fault, flushFn: nil, writeThrough: renameWritesThrough, maxFile: maxFileBytes,
 		mu: sync.RWMutex{}, state: Empty, image: nil, lockFile: nil, lockSingle: false, unflushed: false, owed: false,
 	}
 	for _, option := range options {
@@ -260,8 +263,8 @@ func (s *Store) identityOf(name string) ([storeIDSize]byte, uint64, bool) {
 
 // structureOf parses a file's bytes: the image, and Ready, or no image and the lock that
 // the file's structure amounts to.
-func structureOf(data []byte) (*fileImage, State) {
-	image, err := parseFile(data)
+func structureOf(data []byte, limit int) (*fileImage, State) {
+	image, err := parseFile(data, limit)
 	switch {
 	case errors.Is(err, errUnsupportedVersion):
 		return nil, LockedUnsupportedVersion
@@ -278,7 +281,7 @@ func structureOf(data []byte) (*fileImage, State) {
 // else can be read of a file that has neither; then the custody kind, because a key
 // of another custody is not this custody's to ask for; then the key; then the tag.
 func (s *Store) evaluate(ctx context.Context, data []byte) (State, *fileImage, error) {
-	image, state := structureOf(data)
+	image, state := structureOf(data, s.maxFile)
 	if state != Ready {
 		return state, nil, nil
 	}
@@ -451,7 +454,7 @@ func (s *Store) Put(ctx context.Context, record Record) error {
 	}
 	record.Updated = s.clock().UTC()
 	next := s.image.next()
-	if err = next.admit(&record); err != nil {
+	if err = next.admit(&record, s.maxFile); err != nil {
 		return err
 	}
 	return s.finish(ctx, next, func(keys *keySet) error { return next.put(keys, &record) })
@@ -534,13 +537,19 @@ func (s *Store) remove(ctx context.Context, drop func(*fileImage) bool) error {
 }
 
 // admit refuses a record that the next generation cannot hold: one whose id is in
-// the image under another owner or kind, or a new one when the image is full.
-func (f *fileImage) admit(record *Record) error {
+// the image under another owner or kind, or a new one when the image is full, or one
+// that would make the file larger than limit (an estimate, which finish checks against the file itself). A smaller record in place of a
+// larger one always fits.
+func (f *fileImage) admit(record *Record, limit int) error {
 	index, found := f.find(record.ID)
+	size := f.size() + record.entrySize()
+	if found {
+		size -= f.entries[index].size()
+	}
 	switch {
 	case found && (f.entries[index].owner != record.Owner || f.entries[index].kind != record.Kind):
 		return ErrConflict
-	case !found && len(f.entries) >= MaxRecords:
+	case !found && len(f.entries) >= MaxRecords, size > limit:
 		return ErrStoreFull
 	}
 	return nil
@@ -596,6 +605,11 @@ func (s *Store) finish(ctx context.Context, next *fileImage, fill func(*keySet) 
 			return fillErr
 		}
 		data = next.file(keys)
+		if len(data) > s.maxFile {
+			// The estimate of admit is the usual guard; this one is the file itself. Nothing has been written: the
+			// custody key is released, the sealed record is only in next, and the store keeps its image.
+			return ErrStoreFull
+		}
 		return nil
 	})
 	if errors.Is(err, errChanged) {
@@ -631,11 +645,11 @@ func (s *Store) verifyLive(keys *keySet) error {
 		return ErrIO
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, int64(maxFileBytes)+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(s.maxFile)+1))
 	if err != nil {
 		return ErrIO
 	}
-	image, err := parseFile(data)
+	image, err := parseFile(data, s.maxFile)
 	if err != nil {
 		return errChanged
 	}
@@ -680,6 +694,9 @@ func (s *Store) putFirst(ctx context.Context, record *Record) error {
 			return putErr
 		}
 		data = image.file(keys)
+		if len(data) > s.maxFile {
+			return ErrStoreFull
+		}
 		return nil
 	})
 	if err == nil {

@@ -412,7 +412,7 @@ func makeAFailedChange(t *testing.T, failing string, first destructiveChange, se
 			data, err := os.ReadFile(filepath.Join(f.dir, tempName))
 			require.NoError(t, err)
 			abandoned = data
-			if image, parseErr := parseFile(data); parseErr == nil {
+			if image, parseErr := parseFile(data, maxFileBytes); parseErr == nil {
 				gone = append(gone, abandonedSealed(image, store, removedIDs)...)
 			}
 		case stepRemoveOld:

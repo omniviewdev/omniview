@@ -718,7 +718,7 @@ func TestNothingEnteredReachesALogAnErrorAFileOrAPrintWhateverTheAPIIsAskedToDo(
 	var failures []error
 	refuse := func(_ credentialhost.CredentialID, err error) { failures = append(failures, err) }
 	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: "x." + storedSentinel + "/v1", Label: "label", Material: tokenMaterial(canary)}))
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(strings.Repeat(canary, 1000))}))
+	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(strings.Repeat(canary, maxMaterialFieldBytes/len(canary)+1))}))
 	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: canary + "\n", Material: tokenMaterial(canary)}))
 	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{
 		Type: tokenOf(storedPluginA), Label: "label", Material: material(map[string]string{"token": canary, storedSentinel: canary}),

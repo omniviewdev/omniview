@@ -33,8 +33,12 @@ const (
 	MaxMetaValueBytes = 1024
 	// MaxMetaBytes is the most bytes of keys and values together in a record's Meta.
 	MaxMetaBytes = 4096
-	// MaxSecretBytes is the longest Secret.
-	MaxSecretBytes = 16 << 10
+	// MaxSecretBytes is the longest Secret: 256 KiB, the whole of a credential's material and its handle. It is the host's
+	// limit of a stored credential and deliberately lower than the SDK's limit of what one credential can carry on the
+	// wire (1 MiB, credentialwire.MaxFrameBytes): the largest credentials measured are a kubeconfig of five clusters with
+	// RSA-2048 keys and embedded certificates, 26.7 KiB, and with RSA-4096 authorities, 33.4 KiB, so this is about eight
+	// times that, and it keeps the file of a full store small (see maxFileBytes).
+	MaxSecretBytes = 256 << 10
 
 	maxKindBytes = 16
 	// updatedBytes is the size of a time.Time in its binary form.
@@ -199,11 +203,9 @@ func encodeRecord(r *Record) ([]byte, error) {
 		return nil, fieldError(ErrInvalid, "updated")
 	}
 	keys := make([]string, 0, len(r.Meta))
-	size := (lenSize8 + len(r.ID)) + (lenSize8 + len(r.Owner)) + (lenSize8 + len(r.Kind)) + len(updated) +
-		lenSize16 + lenSize32 + len(r.Secret())
-	for key, value := range r.Meta {
+	size := r.plaintextSize()
+	for key := range r.Meta {
 		keys = append(keys, key)
-		size += lenSize8 + lenSize16 + len(key) + len(value)
 	}
 	slices.Sort(keys)
 	out := make([]byte, 0, size)
@@ -219,6 +221,22 @@ func encodeRecord(r *Record) ([]byte, error) {
 	}
 	out = appendLen32(out, len(r.Secret()))
 	return append(out, r.Secret()...), nil
+}
+
+// plaintextSize is the length of the plaintext that encodeRecord returns, and entrySize the length of the record's entry in
+// the file once it is sealed: what a change adds to the file, known before anything is sealed.
+func (r *Record) plaintextSize() int {
+	size := (lenSize8 + len(r.ID)) + (lenSize8 + len(r.Owner)) + (lenSize8 + len(r.Kind)) + updatedBytes +
+		lenSize16 + lenSize32 + len(r.Secret())
+	for key, value := range r.Meta {
+		size += lenSize8 + lenSize16 + len(key) + len(value)
+	}
+	return size
+}
+
+func (r *Record) entrySize() int {
+	return (lenSize8 + len(r.ID)) + (lenSize8 + len(r.Owner)) + (lenSize8 + len(r.Kind)) +
+		wrappedKeySize + lenSize32 + nonceSize + r.plaintextSize() + aeadTagSize
 }
 
 // appendShort appends a string of at most 255 bytes with its length in one byte.

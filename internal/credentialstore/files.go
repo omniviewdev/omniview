@@ -431,7 +431,7 @@ func (s *Store) wipe(name string) error {
 		return err
 	}
 	if s.mayOverwrite(file, identity) {
-		err = zeroFile(file)
+		err = zeroFile(file, s.maxFile)
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -487,13 +487,13 @@ func (s *Store) mayOverwrite(file *os.File, identity appstate.FilesystemIdentity
 
 // zeroFile overwrites the whole of a file with zeros and flushes it. It does nothing
 // to a file larger than the format allows.
-func zeroFile(file *os.File) error {
+func zeroFile(file *os.File, limit int) error {
 	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
 	size := info.Size()
-	if size > int64(maxFileBytes) {
+	if size > int64(limit) {
 		return nil
 	}
 	zeros := make([]byte, min(size, zeroChunkBytes))

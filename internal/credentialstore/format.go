@@ -101,9 +101,11 @@ const (
 	maxHeaderBytes = headerBytes + maxCustodyKindBytes
 	maxEntryBytes  = (lenSize8 + MaxIDBytes) + (lenSize8 + MaxOwnerBytes) + (lenSize8 + maxKindBytes) +
 		wrappedKeySize + lenSize32 + maxPayloadBytes
-	// maxFileBytes is the size of the largest file the limits allow. A file larger
-	// than that is not read.
-	maxFileBytes = maxHeaderBytes + MaxRecords*maxEntryBytes + fileTagSize
+	// maxFileBytes is the size of the largest file the store holds, and of the most that is read from a file before
+	// it is authenticated: a fixed total, and not the sum of what the other limits allow (MaxRecords records of
+	// MaxSecretBytes each would be 128 MiB). A change that would make the file larger is refused with ErrStoreFull
+	// (see admit), so that every file the store writes is one that it reads, and a file larger than this is damaged.
+	maxFileBytes = 16 << 20
 	// minFileBytes is the size of the smallest: a header with a one byte custody kind and no records.
 	minFileBytes = headerBytes + 1 + fileTagSize
 	// identityBytes is the length of the start of a file that names the store and its
@@ -165,13 +167,18 @@ func (e *entry) size() int {
 		wrappedKeySize + lenSize32 + len(e.payload)
 }
 
-// encode returns the file's bytes without the tag, with room for the tag.
-func (f *fileImage) encode() []byte {
-	size := headerBytes + len(f.header.custody)
+// size returns the size of the file, with its tag.
+func (f *fileImage) size() int {
+	size := headerBytes + len(f.header.custody) + fileTagSize
 	for i := range f.entries {
 		size += f.entries[i].size()
 	}
-	out := make([]byte, 0, size+fileTagSize)
+	return size
+}
+
+// encode returns the file's bytes without the tag, with room for the tag.
+func (f *fileImage) encode() []byte {
+	out := make([]byte, 0, f.size())
 	out = append(out, fileMagic...)
 	out = binary.BigEndian.AppendUint16(out, f.header.version)
 	out = append(out, f.header.storeID[:]...)
@@ -279,13 +286,13 @@ func validCustodyKind(k keycustody.Kind) bool {
 // is not authenticated. It never allocates more than the file's own size, and what
 // it accepts it would write again byte for byte. A file of an unknown version is
 // errUnsupportedVersion, whatever follows the version and whatever its size, so that
-// no build takes a file of another version for damage.
-func parseFile(data []byte) (*fileImage, error) {
+// no build takes a file of another version for damage. A file larger than limit is malformed.
+func parseFile(data []byte, limit int) (*fileImage, error) {
 	if len(data) >= len(fileMagic)+lenSize16 && string(data[:len(fileMagic)]) == fileMagic &&
 		binary.BigEndian.Uint16(data[len(fileMagic):]) != formatVersion {
 		return nil, errUnsupportedVersion
 	}
-	if len(data) < minFileBytes || len(data) > maxFileBytes {
+	if len(data) < minFileBytes || len(data) > limit {
 		return nil, errMalformed
 	}
 	cur := cursor{b: data[:len(data)-fileTagSize], bad: false}
@@ -334,3 +341,7 @@ func parseEntry(cur *cursor) entry {
 	}
 	return e
 }
+
+// The first record always fits: a file of one record at its largest is within maxFileBytes (a negative constant does not
+// compile).
+const _ = uint(maxFileBytes - (maxHeaderBytes + maxEntryBytes + fileTagSize))
