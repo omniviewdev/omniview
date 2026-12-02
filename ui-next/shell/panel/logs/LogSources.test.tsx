@@ -630,12 +630,44 @@ describe('the lines of the sources that are turned off', () => {
     press('worker-1 · proxy');
     frames();
     expect(cells()).toHaveLength(2);
-    expect(calls.select).not.toHaveBeenCalled();
+    // It is left out of the selection, so that it stays off if it comes back with the same id. There is nothing to stop.
+    expect(calls.select).toHaveBeenCalledTimes(1);
+    expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [PROXY_1] }, undefined);
     await later();
     press('worker-1 · proxy');
     frames();
     expect(cells()).toHaveLength(4);
-    expect(calls.select).not.toHaveBeenCalled();
+    // It stops being left out, and is never pinned: it is gone from the catalog, and it is shown for what it wrote.
+    expect(calls.select).toHaveBeenCalledTimes(2);
+    expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [] }, undefined);
+  });
+
+  it('stay hidden when a source that the person turned off while it was gone comes back to the catalog with the same id, and are drawn when the person turns it on: it is off as the selection says, and not as the reader hid it', async () => {
+    const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'removed', selected: false }), source('worker-2', 'app')]);
+    mount(feed);
+    act(() => {
+      feed.push(2, PROXY_1);
+      feed.push(2, APP_1);
+    });
+    frames();
+    press('worker-1 · proxy');
+    await later();
+    // It comes back, and the selection leaves it out: the feed lists it as not selected.
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')], summary: summaryOf({ selected: 2, streaming: 2, revision: 2 }) });
+    });
+    frames();
+    expect(pressed()).toEqual(['true', 'false', 'true']);
+    expect(cells()).toHaveLength(2);
+    press('worker-1 · proxy');
+    await later();
+    expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [] }, undefined);
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')], summary: summaryOf({ revision: 3 }) });
+    });
+    frames();
+    expect(pressed()).toEqual(['true', 'true', 'true']);
+    expect(cells()).toHaveLength(4);
   });
 });
 
@@ -1019,6 +1051,23 @@ describe('when nothing streams', () => {
     const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'))!;
     fireEvent.click(within(empty).getByRole('button', { name: 'Choose sources' }));
     expect(chips()).toContain(document.activeElement);
+  });
+
+  it('puts the person on the chip that is the Tab stop of the strip, the one that last had the focus and not the first, when "Choose sources" is pressed and the strip is chips', () => {
+    const { feed } = setFeed();
+    mount(feed);
+    act(() => {
+      feed.set({ stalled });
+    });
+    frames();
+    const [first, second] = chips();
+    first?.focus();
+    fireEvent.keyDown(first ?? document.body, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(second);
+    second?.blur();
+    const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'))!;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Choose sources' }));
+    expect(document.activeElement).toBe(second);
   });
 
   it('says nothing of it once a source streams again', () => {
