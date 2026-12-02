@@ -650,6 +650,21 @@ describe('PagedPicker: a catalog that changes under the list (its revision)', ()
     expect(ids()).toContain('Item 042');
     expect(pending).toHaveLength(4);
   });
+
+  it('reads the first page again when the catalog changed while it was on its way: its answer may not have seen the change, and the revision is not forgotten', async () => {
+    const catalog = holding();
+    const { pending } = catalog;
+    const view = render(<Harness loadPage={catalog.loadPage} revision={1} />);
+    fireEvent.click(trigger());
+    view.rerender(<Harness loadPage={catalog.loadPage} revision={2} />);
+    expect(pending).toHaveLength(1);
+    await answer(pending[0], { rows: rows(0, 3), matching: 3 });
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.request.cursor).toBeUndefined();
+    await answer(pending[1], { rows: rows(0, 4), matching: 4 });
+    expect(options()).toHaveLength(4);
+    expect(pending).toHaveLength(2);
+  });
 });
 
 describe('PagedPicker: what it reports', () => {

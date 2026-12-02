@@ -518,6 +518,39 @@ describe('PagedReader: refresh', () => {
     await calls[7]?.answer(page([item('a1')]));
     expect(ids()).toEqual(['a1']);
   });
+
+  it('reads the first page again when it lands, if the catalog changed while it was on its way: the page that came may not have seen the change', async () => {
+    const { calls, reader, ids } = setup();
+    reader.query({ text: 'a' });
+    // Nothing to read again yet: the list has no row, and the request is the first page's.
+    reader.refresh(0);
+    expect(calls).toHaveLength(1);
+    await calls[0]?.answer(page([item('a1'), item('a2')], 'c1', { matching: 2 }));
+    expect(ids()).toEqual(['a1', 'a2']);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.cursor).toBeUndefined();
+    await calls[1]?.answer(page([item('a0'), item('a1'), item('a2')], 'c2', { matching: 3 }));
+    expect(ids()).toEqual(['a0', 'a1', 'a2']);
+    expect(reader.getSnapshot().meta).toEqual({ matching: 3 });
+    // One change is one read: nothing is left to ask for.
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reads nothing again for a first page that failed, nor after a new query: the change belongs to the query it came for', async () => {
+    const { calls, reader } = setup();
+    reader.query({ text: 'a' });
+    reader.refresh(0);
+    await calls[0]?.fail(new Error('Forbidden'));
+    reader.retry();
+    await calls[1]?.answer(page([item('a1')]));
+    expect(calls).toHaveLength(2);
+
+    reader.query({ text: 'b' });
+    reader.refresh(0);
+    reader.query({ text: 'c' });
+    await calls[3]?.answer(page([item('c1')]));
+    expect(calls).toHaveLength(4);
+  });
 });
 
 describe('PagedReader: its end', () => {
