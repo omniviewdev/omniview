@@ -19,10 +19,13 @@ const (
 	lineOverhead = 64
 )
 
-// The bound of a headless read (ReadResourceLogs) is the one of contract v1's headless read, which the consumers of the finite read were written against.
+// The bound of a headless read (ReadResourceLogs) is the one of contract v1's headless read, which the consumers of the finite read were written against: the JSON of its lines may be 1 MiB less the 128 bytes that
+// the rest of the result takes.
 const (
-	// headlessBytes is the most JSON the lines of a read take up: the 128 bytes kept back from 1 MiB are the envelope of the result.
-	headlessBytes = (1 << 20) - 128
+	mebibyte         = 1 << 20
+	headlessEnvelope = 128
+	// headlessBytes is the most JSON the lines of a read take up.
+	headlessBytes = mebibyte - headlessEnvelope
 )
 
 // limits are the bounds of one controller; a test gives a controller smaller ones.

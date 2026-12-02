@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -108,10 +109,12 @@ func failedLine(n uint32, text string) sdklogs.LogLine {
 	return marker
 }
 
-// reads is a headless read of the host's plugin as the relay makes it.
+// reads is a headless read of the host's plugin as the relay makes it. The bound on the time it has is the failure of a test, a read that never ends, and never an outcome.
 func (h *host) reads(request HeadlessRequest) (*hostlogs.HeadlessResult, error) {
 	h.t.Helper()
-	return h.ctrl.ReadResourceLogs(h.t.Context(), testPlugin, request)
+	ctx, cancel := context.WithTimeout(h.t.Context(), awaitLimit)
+	defer cancel()
+	return h.ctrl.ReadResourceLogs(ctx, testPlugin, request)
 }
 
 // readsLines starts the plugin and reads a session whose source "a" says the lines and then ends.
@@ -216,7 +219,7 @@ func (h *host) assertClosed(session string) {
 	require.Len(h.t, closed, 1, "the plugin is asked to close the session of a read, whatever became of it")
 	assert.Equal(h.t, session, closed[0].session)
 	assert.Equal(h.t, testConnection, closed[0].connection, "the close names the connection of the route")
-	assert.NoError(h.t, closed[0].ctxErr, "the close is not cancelled with the read it cleans up")
+	require.NoError(h.t, closed[0].ctxErr, "the close is not cancelled with the read it cleans up")
 	deadline, bounded := closed[0].ctx.Deadline()
 	assert.True(h.t, bounded, "the close is bounded")
 	assert.LessOrEqual(h.t, time.Until(deadline), cleanupTimeout)
@@ -259,7 +262,7 @@ func TestAHeadlessReadNeedsItsReferenceAndItsRouteBeforeAnythingIsAdmitted(t *te
 
 func TestATailOutsideOneToFiveThousandLinesIsRefusedBeforeAnythingIsAdmitted(t *testing.T) {
 	for _, tail := range []int64{-1, 5001, math.MaxInt64} {
-		t.Run(fmt.Sprint(tail), func(t *testing.T) {
+		t.Run(strconv.FormatInt(tail, 10), func(t *testing.T) {
 			h := newHost(t)
 			h.startPlugin()
 			native := h.admitting()
@@ -279,7 +282,7 @@ func TestATailOutsideOneToFiveThousandLinesIsRefusedBeforeAnythingIsAdmitted(t *
 func TestTheTailOfAReadIsTheTailBudgetOfASessionThatDoesNotFollowAndAsksForNoReplayMarkers(t *testing.T) {
 	// No tail is 200 lines, and 1 and 5000 are the least and the most that may be asked for.
 	for asked, want := range map[int64]int64{0: 200, 1: 1, 37: 37, 5000: 5000} {
-		t.Run(fmt.Sprint(asked), func(t *testing.T) {
+		t.Run(strconv.FormatInt(asked, 10), func(t *testing.T) {
 			h := newHost(t)
 			request := aHeadlessRequest()
 			request.TailLines = asked
@@ -744,16 +747,16 @@ func TestTheJSONOfTheLinesOfAReadNeverPassesItsBoundOfOneMebibyteLessItsEnvelope
 			h := newHost(t)
 			h.ctrl.limits.headlessBytes = c.bound
 
-			result, err := h.readsLines(aHeadlessRequest(), c.produced...)
+			read, readErr := h.readsLines(aHeadlessRequest(), c.produced...)
 
-			require.NoError(t, err)
-			assert.Equal(t, c.produced[:c.kept], contentsOf(result))
-			assert.Equal(t, c.truncated, result.Truncated)
+			require.NoError(t, readErr)
+			assert.Equal(t, c.produced[:c.kept], contentsOf(read))
+			assert.Equal(t, c.truncated, read.Truncated)
 			total := 0
-			for _, l := range result.Lines {
-				encoded, marshalErr := json.Marshal(l)
-				require.NoError(t, marshalErr)
-				total += len(encoded) + 1
+			for _, l := range read.Lines {
+				raw, rawErr := json.Marshal(l)
+				require.NoError(t, rawErr)
+				total += len(raw) + 1
 			}
 			assert.LessOrEqual(t, total, c.bound)
 		})
@@ -814,7 +817,7 @@ func TestACallerThatGivesUpEndsTheReadAndItsSessionIsStillClosed(t *testing.T) {
 
 	done := read.outcome()
 	assert.Nil(t, done.result)
-	assert.ErrorIs(t, done.err, context.Canceled)
+	require.ErrorIs(t, done.err, context.Canceled)
 	h.assertClosed(id)
 }
 
@@ -1013,7 +1016,7 @@ func TestAHeadlessSessionIsNotAWindowsToTouchAndNothingIsSentToAWindowForIt(t *t
 			}
 		}
 		listed, err := h.ctrl.ListSessions(ctx, testPlugin, testConnection)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Empty(t, listed, "a window does not list the reads of the host")
 		assert.Equal(t, 1, h.clock.pending(), "the time of the read is the only time that runs: no line is held for a window")
 		return session, nil

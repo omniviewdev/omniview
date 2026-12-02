@@ -225,6 +225,29 @@
 //
 // # Not the window's
 //
-// ReadResourceLogs is a finite read for the host's own consumers (the MCP relay): no window names its session. It
-// returns the output shape of contract v1's headless read, with string source IDs.
+// ReadResourceLogs is a finite read for the host's own consumers (the MCP relay): a session that does not follow,
+// which no window names, can touch or is told of. The calls above answer session-not-found for it, and nothing is
+// sent for it on the two topics. It asks the plugin for no replay markers.
+//
+// The request names the resource, its reference and its route, and the host admits the reference as the native lane
+// of contract v1 does: with the operation logs.CreateSession and the identity of its caller, never as a window.
+// Reference and route are required. tail is the lines wanted, from 1 to 5,000, and 0 is 200 (INVALID_REQUEST outside
+// them); it is the tail budget of the session, which shares it between the sources it streams. target is optional:
+// with none the default sources are read, and with one the sources are read whose value of any dimension of the
+// resource is the target, whether or not the default rule has them. A resource that declares no dimension refuses a
+// target (INVALID_REQUEST).
+//
+// The read ends with the session and returns the output shape of contract v1's headless read: the lines in the order
+// the plugin sent them, each with the string ID and the labels of its source from the table, its time (the zero time
+// for a line that has none), its text, and a level and an origin of contract v1; truncated, which is true when more
+// lines came than the tail, or than 1 MiB less 128 bytes of their JSON; and source_may_be_truncated, which is always
+// true. The lines the SDK writes about the life of a source (restarted, failed, ended) are among them. A read that
+// has not ended in 30 seconds of the host's clock fails with TIMEOUT.
+//
+// A source that failed gives the read the class of its failure when no source gave output (the lines the SDK writes
+// about the life of a source are not output); otherwise what the others gave is the read. A session that did not
+// complete fails the read: CONNECTION_ERROR when the plugin stopped or its stream broke, and INTERNAL for any other
+// end. No error of a read carries a word of the plugin's. The host closes the session at the plugin whatever the
+// read made of it, within 5 seconds and with a context that the end of the read's caller does not reach; a close
+// that fails fails the read with INTERNAL, and no lines.
 package logsv2
