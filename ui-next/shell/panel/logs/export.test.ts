@@ -22,31 +22,46 @@ const row = (over: Partial<LogViewRow> = {}): LogViewRow => ({ time: '2024-01-15
 
 type Counted = LogViewRows & { readonly asked: Array<readonly [number, number]> };
 
-/** The rows of a log of `count` lines, made as the kit's are: a slice at a time, each line named by its number. */
-function fakeRows(count: number): Counted {
+/**
+ * The rows of a log of `count` lines, made as the kit's are: a slice at a time, each line named by its number, and a row that was let go of (`release`, which says so in `log`) reads as no row, as the kit's does, so a writer that lets go of
+ * a row it has not written loses it from the file.
+ */
+function fakeRows(count: number, log: string[] = []): Counted {
   const asked: Array<readonly [number, number]> = [];
+  let released = 0;
   return {
     asked,
     length: count,
     lines: count,
     text: (from, to, timestamps = 'local') => {
       asked.push([from, to]);
-      return Array.from({ length: Math.min(to, count) - from }, (_, index) => `${timestamps} line ${String(from + index)}`).join('\n');
+      const first = Math.max(from, released);
+      return Array.from({ length: Math.max(0, Math.min(to, count) - first) }, (_, index) => `${timestamps} line ${String(first + index)}`).join('\n');
     },
     read: (from, to) => {
       asked.push([from, to]);
-      return Array.from({ length: Math.min(to, count) - from }, (_, index) => row({ text: `line ${String(from + index)}` }));
+      const first = Math.max(from, released);
+      return Array.from({ length: Math.max(0, Math.min(to, count) - first) }, (_, index) => row({ text: `line ${String(first + index)}` }));
+    },
+    release: (to) => {
+      log.push(`release ${String(to)}`);
+      released = Math.max(released, Math.min(to, count));
     },
   };
 }
 
-/** The rows of a log whose lines say the texts given: each is one row, the text of a row is the text it says, and a range is the rows of it joined by line feeds, as the kit's are. */
-function sizedRows(texts: readonly string[]): LogViewRows {
+/** The rows of a log whose lines say the texts given: each is one row, the text of a row is the text it says, and a range is the rows of it joined by line feeds, as the kit's are. A row let go of reads as none, and `log` says each release. */
+function sizedRows(texts: readonly string[], log: string[] = []): LogViewRows {
+  let released = 0;
   return {
     length: texts.length,
     lines: texts.length,
-    text: (from, to) => texts.slice(from, to).join('\n'),
-    read: (from, to) => texts.slice(from, to).map((text) => row({ text })),
+    text: (from, to) => texts.slice(Math.max(from, released), to).join('\n'),
+    read: (from, to) => texts.slice(Math.max(from, released), to).map((text) => row({ text })),
+    release: (to) => {
+      log.push(`release ${String(to)}`);
+      released = Math.max(released, Math.min(to, texts.length));
+    },
   };
 }
 
@@ -222,6 +237,42 @@ describe('writing the rows', () => {
     expect(told).toEqual([[1000, 2500], [2000, 2500], [2500, 2500]]);
   });
 
+  it('lets go of the rows it has written, a chunk at a time and when the sink has the chunk: the rows are told how far the file is, before the turn is given up', async () => {
+    const { sink, events, yieldTurn } = recorder();
+    await writeRows({ rows: fakeRows(2500, events), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(events).toEqual(['write', 'release 1000', 'yield', 'write', 'release 2000', 'yield', 'write', 'release 2500', 'finish']);
+  });
+
+  it('writes the whole file from rows that read as none once they were let go of: no row is let go of before it is written, in either format', async () => {
+    const text = recorder();
+    await writeRows({ rows: fakeRows(2500), format: 'text', timestamps: 'utc', sink: text.sink, yieldTurn: text.yieldTurn });
+    const lines = text.parts.join('').split('\n');
+    expect(lines.pop()).toBe('');
+    expect(lines).toEqual(Array.from({ length: 2500 }, (_, index) => `utc line ${String(index)}`));
+    const json = recorder();
+    await writeRows({ rows: fakeRows(2500), format: 'json', timestamps: 'local', sink: json.sink, yieldTurn: json.yieldTurn });
+    const objects = json.parts.join('').split('\n');
+    expect(objects.pop()).toBe('');
+    expect(objects.map((object) => parse(object).text)).toEqual(Array.from({ length: 2500 }, (_, index) => `line ${String(index)}`));
+  });
+
+  it('lets go of nothing that a write did not take: the rows of the chunk that failed are as they were, and the caller has the error', async () => {
+    const log: string[] = [];
+    let writes = 0;
+    const sink: FileSink = {
+      write: () => {
+        writes += 1;
+        if (writes > 1) {
+          throw new Error('the disk is full');
+        }
+      },
+      finish: async () => Promise.resolve('saved.log'),
+      abort: () => undefined,
+    };
+    await expect(writeRows({ rows: fakeRows(5000, log), format: 'text', timestamps: 'local', sink, yieldTurn: async () => Promise.resolve() })).rejects.toThrow('the disk is full');
+    expect(log).toEqual(['release 1000']);
+  });
+
   it('stops at a write that fails: the error is the caller\'s, nothing more is read or written, and the sink is told to let go', async () => {
     const rows = fakeRows(5000);
     const events: string[] = [];
@@ -305,6 +356,14 @@ describe('the size of a chunk', () => {
     const long = 'y'.repeat(EXPORT_CHUNK_CHARS + 500_000);
     await writeRows({ rows: sizedRows(['a', 'b', 'c', long, 'd', 'e', 'f']), format: 'text', timestamps: 'local', sink, yieldTurn });
     expect(parts).toEqual(['a\nb\nc\n', `${long}\n`, 'd\ne\nf\n']);
+  });
+
+  it('lets go of the rows of a part where the part ends, whatever its rows weigh: a line longer than the bound is let go of with its own part', async () => {
+    const log: string[] = [];
+    const { sink, yieldTurn } = recorder();
+    const long = 'y'.repeat(EXPORT_CHUNK_CHARS + 500_000);
+    await writeRows({ rows: sizedRows(['a', 'b', 'c', long, 'd', 'e', 'f'], log), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(log).toEqual(['release 3', 'release 4', 'release 7']);
   });
 
   it('writes a thousand lines of a mebibyte each without a string-length error: a part is one line, never the thousand of them', async () => {
