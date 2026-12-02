@@ -401,11 +401,14 @@ describe('the menu of a chip', () => {
 
   it('takes the pin of a failed source away and puts it back when it was pinned already: a pin that does not change asks for nothing', async () => {
     const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: 'Forbidden', pinned: true }), source('worker-2', 'app')], undefined, summaryOf({ failed: 1, streaming: 2 }));
-    mount(feed, { selection: { rules: [], include: [APP_1, PROXY_1, APP_2], exclude: [] } });
+    const fixed: LogSourceSelection = { rules: [], include: [APP_1, PROXY_1, APP_2], exclude: [] };
+    mount(feed, { selection: fixed });
     open('worker-1 · proxy');
     fireEvent.click(entry('Retry'));
     await later();
+    // The first call is the host's own, when it opened the target with the selection it had; then the pin is taken away, and put back.
     expect(calls.select.mock.calls.map(([selection]) => selection)).toEqual([
+      fixed,
       { rules: [], include: [APP_1, APP_2], exclude: [] },
       { rules: [], include: [APP_1, APP_2, PROXY_1], exclude: [] },
     ]);

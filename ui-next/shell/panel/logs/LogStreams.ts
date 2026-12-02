@@ -101,6 +101,8 @@ type Entry = {
    * Nothing the closed stream says afterwards is the session's business, and it is closed only once.
    */
   ended: boolean;
+  /** What a view reads once the registry closed the stream, when the feed does not say it ended or failed itself: the feed's status as it was, and the status that says `ended` in its place (see `closedStatus`). */
+  closed: { readonly from: LogFeedStatus; readonly view: LogFeedStatus } | undefined;
   /** The record's selection and limit, and the number of the last call that set them (0: none yet) and of the calls made. */
   selection: LogSourceSelection;
   limit: number | undefined;
@@ -122,6 +124,23 @@ function isFeed(value: unknown): value is LogFeedHandle {
 
   const sources: unknown = Reflect.get(value, 'sources');
   return sources === undefined || (typeof sources === 'object' && sources !== null && CATALOG.every((name) => typeof Reflect.get(sources, name) === 'function'));
+}
+
+/**
+ * What a view reads of a session's stream: the feed's own status, and, for a stream the registry closed (the session was stopped, or its plugin unloaded), that it ended: a feed that publishes nothing as it closes is over all the same,
+ * and a view that reads the status from the registry must not offer to choose the sources of a session that has none to choose. A stream that ended or failed on its own says so itself, in its own words, and is not touched. The same
+ * object for the same status of the feed, so that a view that reads it is drawn again for a change and not for a read.
+ */
+function closedStatus(entry: Entry | undefined, own: LogFeedStatus): LogFeedStatus {
+  if (entry === undefined || !entry.ended || own.state === 'ended' || own.state === 'failed') {
+    return own;
+  }
+
+  if (entry.closed?.from !== own) {
+    entry.closed = { from: own, view: { ...own, state: 'ended' } };
+  }
+
+  return entry.closed.view;
 }
 
 /** Something that can at least be closed: what a feed that is not one may still hold in the backend. */
@@ -274,6 +293,35 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     },
   });
 
+  /** Changes which sources a session streams: the call of the feed, and the record it keeps (see `LogStreams.select`). */
+  const choose = async (session: SessionId, selection: LogSourceSelection, limit?: number): Promise<LogSelectionResult> => {
+    const entry = entries.get(session);
+    if (entry === undefined) {
+      throw new Error('There is no log session to choose the sources of.');
+    }
+
+    if (entry.ended) {
+      throw new Error('The log session has ended.');
+    }
+
+    const catalog = entry.feed.sources;
+    if (catalog === undefined) {
+      throw new Error('The stream of this log session cannot choose its sources.');
+    }
+
+    entry.calls += 1;
+    const call = entry.calls;
+    const result = await catalog.select(selection, limit);
+    // Of two calls in flight the later one's stands, whichever the feed answers first.
+    if (call > entry.applied) {
+      entry.applied = call;
+      entry.selection = selection;
+      entry.limit = result.limit;
+    }
+
+    return result;
+  };
+
   return {
     attach: () => {
       const stop = store.subscribe(reconcile);
@@ -340,7 +388,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
             watchers.delete(listener);
           };
         },
-        getSnapshot: () => feed.getSnapshot(),
+        getSnapshot: () => closedStatus(entries.get(id), feed.getSnapshot()),
       };
       const entry: Entry = {
         plugin,
@@ -350,6 +398,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         stop: () => undefined,
         last: first,
         ended: false,
+        closed: undefined,
         selection: options?.selection ?? DEFAULT_SELECTION,
         limit: options?.limit,
         applied: 0,
@@ -381,6 +430,15 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       // A status that changed since the first read (while the panel announced the session) is the session's state now: a subscription only tells of what changes after it.
       heard(id);
 
+      // A target that was opened with a selection or a limit (the options the host reopens it with) on a feed that has calls to choose with is asked for them once more through that feed. A plugin whose `open` took the options runs
+      // them already, and this changes nothing (a selection that does not change is a no-op to the feed); one whose `open` takes no parameter runs the default selection, and this is what puts the session as the host holds it, so
+      // that what a person presses next starts from the selection the feed runs.
+      if (feed.sources !== undefined && (options?.selection !== undefined || options?.limit !== undefined)) {
+        choose(id, entry.selection, options.limit).catch((error: unknown) => {
+          warn(`[panel] ${plugin} could not choose the sources of ${targetId} that its log stream was reopened with`, error);
+        });
+      }
+
       return handleOf(id);
     },
 
@@ -407,33 +465,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
     statusOf: (session) => entries.get(session)?.status,
 
-    select: async (session, selection, limit) => {
-      const entry = entries.get(session);
-      if (entry === undefined) {
-        throw new Error('There is no log session to choose the sources of.');
-      }
-
-      if (entry.ended) {
-        throw new Error('The log session has ended.');
-      }
-
-      const catalog = entry.feed.sources;
-      if (catalog === undefined) {
-        throw new Error('The stream of this log session cannot choose its sources.');
-      }
-
-      entry.calls += 1;
-      const call = entry.calls;
-      const result = await catalog.select(selection, limit);
-      // Of two calls in flight the later one's stands, whichever the feed answers first.
-      if (call > entry.applied) {
-        entry.applied = call;
-        entry.selection = selection;
-        entry.limit = result.limit;
-      }
-
-      return result;
-    },
+    select: choose,
   };
 }
 

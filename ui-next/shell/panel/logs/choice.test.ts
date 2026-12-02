@@ -21,11 +21,11 @@ function holding() {
   };
 }
 
-/** Lets the promise callbacks that are due run. */
+/** Lets the promise callbacks that are due run, however many a call of the choice goes through (it is a few: the answer, the unit, the loop). */
 const settle = async (): Promise<void> => {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let tick = 0; tick < 12; tick += 1) {
+    await Promise.resolve();
+  }
 };
 
 describe('a choice of sources', () => {

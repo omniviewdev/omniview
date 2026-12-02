@@ -37,6 +37,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Lets the promise callbacks that are due run. */
+const settle = async (): Promise<void> => {
+  for (let tick = 0; tick < 12; tick += 1) {
+    await Promise.resolve();
+  }
+};
+
 /** The calls of a catalog, each answered by the test when it chooses. */
 function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>> } {
   const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
@@ -112,18 +119,21 @@ describe('changing the sources a session streams', () => {
   it('keeps the limit the session had when the call leaves it out: the feed keeps its limit and answers it', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
-    select.mockResolvedValueOnce({ revision: 2, limit: 30 });
+    select.mockResolvedValue({ revision: 2, limit: 30 });
     const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: DEFAULT_SELECTION, limit: 30 })?.id ?? '';
     await streams.select(id, ONLY_A);
-    expect(select).toHaveBeenCalledWith(ONLY_A, undefined);
+    expect(select).toHaveBeenLastCalledWith(ONLY_A, undefined);
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 30 });
   });
 
   it('leaves the record as it was, and tells the caller, when the feed refuses', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
-    select.mockRejectedValueOnce(new Error('The log session is closed.'));
+    // The call the host makes when it opens the target with its options is answered first.
+    select.mockResolvedValueOnce({ revision: 2, limit: 30 });
     const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: DEFAULT_SELECTION, limit: 30 })?.id ?? '';
+    await settle();
+    select.mockRejectedValueOnce(new Error('The log session is closed.'));
     await expect(streams.select(id, ONLY_A, 40)).rejects.toThrow('The log session is closed.');
     expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: 30 });
   });
@@ -307,12 +317,6 @@ describe('the status of a stream the registry closed', () => {
 });
 
 describe('opening a target a session of sources is reopened with', () => {
-  const settle = async (): Promise<void> => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  };
-
   it('asks a feed that has calls to choose with for the selection and the limit the target was opened with, once: a plugin whose `open` does not take them would run the default', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
