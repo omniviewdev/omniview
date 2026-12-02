@@ -10,7 +10,7 @@ export type { FixtureCatalogCall, FixtureLine } from './sourcesFeed';
 // every state of a log the host draws: one that streams and goes on, one that ends, one that fails with a cause, one at 10,000 lines a second (what a hidden session must cost nothing for), one that follows
 // TWO sources (the log's Source column, L2: its lines take the two in turn, odd lines the first), one that follows ONE until a check says its second source speaks (`speak()`: the column appears while
 // the session is open), a TWIN of the first (its title, another id and another yard as its scope: two tabs of one title, which the strip tells apart by their scope, P1b-3d), and one that makes no line at all (the toolbar's Clear and Copy with nothing to act on, P1b-4a); and the last
-// three over a fake feed of a SET of sources (`sourcesFeed.ts`, LOGS-MS): `many`, a catalog of 340 sources over two dimensions with a limit of 20 (the strip is its summary and the picker is the way to the rest), `few`, a catalog of six that the strip can draw as chips, and `reads`, a catalog of four whose feed declares Since and Previous and is read again when the host opens it with other options (S6). The item's detail page lists
+// three over a fake feed of a SET of sources (`sourcesFeed.ts`, LOGS-MS): `many`, a catalog of 340 sources over two dimensions with a limit of 20 (the strip is its summary and the picker is the way to the rest), `few`, a catalog of six that the strip can draw as chips, and `reads`, a catalog of three whose feed declares Since and Previous and is read again when the host opens it with other options (S6). The item's detail page lists
 // them as commands in its menu, so opening one is what a plugin's resource view does and no header moves. Pressing a command again is a press for the session it opened: the host shows it (P1b-3d). The two that end or fail
 // by themselves (1.5 s after they open) can be held live by a check while they open (`hold` and `endHeld`, below), so that a check that presses one again does not race the frames of its page against that second and a half.
 
@@ -246,7 +246,7 @@ const SPECS: readonly Spec[] = [
  * The sets of sources, after the eight above so that their indexes are what they were (`window.__logs.open(8)` and `open(9)` of the probes). Their command labels contain neither `Logs: app` nor any other label the seam presses by
  * name. `many`: a catalog of 340 sources, units 01 to 34 times parts a to j, the last two parts outside the default rule; the default rule takes 272, of which 20 stream, three fail when they are opened, two end as they are opened, two are
  * not openable yet and 245 wait for a slot. `few`: a catalog of six that is small enough to be listed whole, so that the strip draws a chip for each while they fit: a source in each state but removed (a check removes one). Neither declares Since or Previous: the host draws those controls only for a feed that does,
- * and the strip's sweeps measure a filter row with only the strip in it. `reads`: a catalog of four (units u1 and u2, parts a and b) that streams at once, declares both options, writes lines tagged with the number of the read that made them, and ends `u2/b` with no previous instance when it is opened with the previous reading on.
+ * and the strip's sweeps measure a filter row with only the strip in it. `reads`: a catalog of three (one unit, u1, and parts a to c) that streams at once, declares both options, writes lines tagged with the number of the read that made them, and ends `u1/c` with no previous instance when it is opened with the previous reading on.
  */
 type SetSpec = { readonly source: string; readonly command: string; readonly sources: SourcesSpec };
 
@@ -272,20 +272,20 @@ const SETS: readonly SetSpec[] = [
     command: 'Logs: a few sources (six)',
     sources: { units: ['u1', 'u2'], parts: ['a', 'b', 'c'], optional: [], failed: ['u1/b'], ended: ['u1/c'], pending: ['u2/b'], limit: 2, ceiling: 10, page: 50, seed: 32 },
   },
-  // Four sources that all stream, whose feed declares Since and Previous in words that name no plugin's: the host draws the two controls and reads the log again, in the same session, when the reader changes one. One source has no previous instance.
+  // Three sources that all stream (few enough for the strip to keep its chips beside the two controls at the narrowest window), whose feed declares Since and Previous in words that name no plugin's: the host draws the two controls and reads the log again, in the same session, when the reader changes one. One source has no previous instance.
   {
     source: 'reads',
     command: 'Logs: read again (Since and Previous)',
     sources: {
-      units: ['u1', 'u2'],
-      parts: ['a', 'b'],
+      units: ['u1'],
+      parts: ['a', 'b', 'c'],
       optional: [],
       failed: [],
       ended: [],
       pending: [],
-      withoutPrevious: ['u2/b'],
+      withoutPrevious: ['u1/c'],
       options: { since: { label: 'Since' }, previous: { label: 'Previous run' } },
-      limit: 4,
+      limit: 3,
       ceiling: 10,
       page: 50,
       seed: 33,

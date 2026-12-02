@@ -609,25 +609,25 @@ const NO_PREVIOUS = 'No previous instance';
 const linesTagged = (feed: LogFeedV1, tag: string): readonly LogFeedLine[] => linesOf(feed).filter((line) => line.origin !== 'system' && line.text.startsWith(tag));
 
 describe('the fixture\'s set that can be read again', () => {
-  it('declares since and previous in generic words, lists four sources that all stream, and none that is outside the default rule', () => {
+  it('declares since and previous in generic words, lists three sources that all stream, and none that is outside the default rule', () => {
     const feed = open(READS);
     const snapshot = feed.getSnapshot();
     expect(snapshot.options).toEqual({ since: { label: 'Since' }, previous: { label: 'Previous run' } });
     expect(snapshot.dimensions).toEqual([{ key: 'unit', label: 'Unit' }, { key: 'part', label: 'Part' }]);
-    expect(summaryOf(feed)).toMatchObject({ total: 4, selected: 4, streaming: 4, waiting: 0, failed: 0, pending: 0, limit: 4, ceiling: 10 });
-    expect(listing(feed).map((source) => [source.id, source.state])).toEqual([['u1/a', 'streaming'], ['u1/b', 'streaming'], ['u2/a', 'streaming'], ['u2/b', 'streaming']]);
+    expect(summaryOf(feed)).toMatchObject({ total: 3, selected: 3, streaming: 3, waiting: 0, failed: 0, pending: 0, limit: 3, ceiling: 10 });
+    expect(listing(feed).map((source) => [source.id, source.state])).toEqual([['u1/a', 'streaming'], ['u1/b', 'streaming'], ['u1/c', 'streaming']]);
   });
 
   it('tags the lines of a read with its number, so that a check tells the lines of two reads apart, and numbers a read for each open', async () => {
     const first = open(READS);
     await vi.advanceTimersByTimeAsync(1_000);
     const one = linesOf(first);
-    expect(one.length).toBeGreaterThan(24);
+    expect(one.length).toBeGreaterThan(18);
     expect(one.every((line) => line.text.startsWith('[read 1] '))).toBe(true);
     const second = open(READS, { since: new Date(Date.now() - 300_000) });
     await vi.advanceTimersByTimeAsync(1_000);
     const two = linesOf(second);
-    expect(two.length).toBeGreaterThan(24);
+    expect(two.length).toBeGreaterThan(18);
     expect(two.every((line) => line.text.startsWith('[read 2] '))).toBe(true);
     expect(linesTagged(second, '[read 1]')).toEqual([]);
   });
@@ -642,11 +642,11 @@ describe('the fixture\'s set that can be read again', () => {
     const since = new Date(Date.now() - 900_000);
     const named = selection({ exclude: ['u1/a'] });
     open(READS);
-    open(READS, { since, previous: true, selection: named, limit: 3 });
+    open(READS, { since, previous: true, selection: named, limit: 2 });
     const { opens } = hooks();
     expect(opens).toHaveLength(2);
     expect(opens[0]).toEqual({});
-    expect(opens[1]).toEqual({ since, previous: true, selection: named, limit: 3 });
+    expect(opens[1]).toEqual({ since, previous: true, selection: named, limit: 2 });
     // The sets that cannot be read again are not in it.
     open(MANY);
     open(FEW);
@@ -655,10 +655,10 @@ describe('the fixture\'s set that can be read again', () => {
 
   it('opens with the previous reading on: one source has no previous instance and ends with the words of it, writing nothing, and the others stream', () => {
     const feed = open(READS, { previous: true });
-    expect(summaryOf(feed)).toMatchObject({ selected: 4, streaming: 3, failed: 0 });
-    expect(sourceOf(feed, 'u2/b')).toMatchObject({ state: 'ended', message: NO_PREVIOUS });
-    expect(idsIn(feed, 'streaming')).toEqual(['u1/a', 'u1/b', 'u2/a']);
-    expect(linesOf(feed).filter((line) => line.source === 'u2/b')).toEqual([]);
+    expect(summaryOf(feed)).toMatchObject({ selected: 3, streaming: 2, failed: 0 });
+    expect(sourceOf(feed, 'u1/c')).toMatchObject({ state: 'ended', message: NO_PREVIOUS });
+    expect(idsIn(feed, 'streaming')).toEqual(['u1/a', 'u1/b']);
+    expect(linesOf(feed).filter((line) => line.source === 'u1/c')).toEqual([]);
     expect(feed.getSnapshot().state).toBe('streaming');
   });
 
@@ -670,14 +670,14 @@ describe('the fixture\'s set that can be read again', () => {
   it('ends every source with the words of it when `noPrevious()` was called, for the opens with the previous reading on and for no other', async () => {
     open(READS);
     hooks().noPrevious();
-    expect(idsIn(open(READS), 'streaming')).toHaveLength(4);
+    expect(idsIn(open(READS), 'streaming')).toHaveLength(3);
     const previous = open(READS, { previous: true });
-    expect(idsIn(previous, 'ended')).toEqual(['u1/a', 'u1/b', 'u2/a', 'u2/b']);
+    expect(idsIn(previous, 'ended')).toEqual(['u1/a', 'u1/b', 'u1/c']);
     expect(listing(previous).every((source) => source.message === NO_PREVIOUS)).toBe(true);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(linesOf(previous)).toEqual([]);
     hooks().noPrevious(false);
-    expect(idsIn(open(READS, { previous: true }), 'ended')).toEqual(['u2/b']);
+    expect(idsIn(open(READS, { previous: true }), 'ended')).toEqual(['u1/c']);
   });
 
   it('makes the next open throw the reason it is given, once: the options of that open are in the list, the read is numbered, and the open after it is fine', () => {
@@ -695,7 +695,7 @@ describe('the fixture\'s set that can be read again', () => {
   it('answers the catalog like the other sets: a source off the selection is not streamed, and the tag of its lines is the same read\'s', async () => {
     const feed = open(READS);
     await catalogOf(feed).select(selection({ exclude: ['u1/a'] }));
-    expect(idsIn(feed, 'streaming')).toEqual(['u1/b', 'u2/a', 'u2/b']);
+    expect(idsIn(feed, 'streaming')).toEqual(['u1/b', 'u1/c']);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(linesOf(feed).filter((line) => line.source === 'u1/a' && line.text.startsWith('[read 1]')).length).toBeGreaterThan(0);
   });

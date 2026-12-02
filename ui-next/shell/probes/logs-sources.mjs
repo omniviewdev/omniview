@@ -18,7 +18,7 @@
 //                   whatever the level filter says, and the offer puts the keyboard on the chips; a selection the feed refuses puts the source back and says why
 //   ordering        (many) the lines of two sources that reached the view out of the order of their times come out in the order of their times, and a source's own lines come out in the order they came in, whatever their times say
 //   card            (many) the hover card of the session has the host's fact for its sources: how many of how many stream and how many failed, as the feed counts them, and it follows what the feed says (a source that fails, one that is removed)
-//   since-previous  (app, many, few, reads) Since and Previous are in the filter row only for a feed that declares them: the three sessions that declare neither have neither, and `reads` (index 10: four sources, the feed declares Since and Previous
+//   since-previous  (app, many, few, reads) Since and Previous are in the filter row only for a feed that declares them: the three sessions that declare neither have neither, and `reads` (index 10: three sources, the feed declares Since and Previous
 //                   in its own words, writes lines tagged with the number of the read that made them, and has no previous instance for one source) has both with those words. Choosing a range reads the log again in the SAME tab (the id and the title are
 //                   the same, the strip says "Read again: ..." and the feed was opened once more with the time that range means and the selection it had), the list holds the lines of the new read only, and what the reader had set is kept: the level
 //                   filter, the find text and a source turned off. A reopen the plugin cannot make keeps the lines, restores the control and says why; with Previous on, the source with no previous instance ends and says so, and when no source has one
@@ -804,7 +804,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       if (!condition) fail(where, what);
     };
     const chip = (name) => page.locator(`${CHIP}[data-ov-tip^="${name}"]`);
-    ok(await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 4), 'the strip drew no chip for each of the four sources in time');
+    ok(await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 3), 'the strip drew no chip for each of the three sources in time');
     const idle = async () => until(page, () => ![...document.querySelectorAll('[data-shell-part="panelBody"]:not([hidden]) [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-previous]')].some((one) => one.hasAttribute('aria-disabled')));
     ok(await idle(), 'Since and Previous were still unavailable when the log had started');
     await sleep(800);
@@ -833,7 +833,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     await sleep(1200);
     let opens = await opensOf(page);
     const second = opens[1];
-    ok(second !== undefined && second.since !== null && Math.abs(second.since - (chose - 5 * 60_000)) < 20_000 && second.previous !== true && second.limit === 4 && JSON.stringify(second.exclude) === JSON.stringify(['u1/a']), `since: the feed was opened with ${JSON.stringify(second)}, wanted the time five minutes before the choice (${String(chose - 5 * 60_000)}), no previous reading, the limit 4 and the selection that leaves u1/a out`);
+    ok(second !== undefined && second.since !== null && Math.abs(second.since - (chose - 5 * 60_000)) < 20_000 && second.previous !== true && second.limit === 3 && JSON.stringify(second.exclude) === JSON.stringify(['u1/a']), `since: the feed was opened with ${JSON.stringify(second)}, wanted the time five minutes before the choice (${String(chose - 5 * 60_000)}), no previous reading, the limit 3 and the selection that leaves u1/a out`);
     const afterSince = await page.evaluate(READ_READS);
     ok(JSON.stringify(afterSince.tabs) === JSON.stringify(before.tabs) && afterSince.tabs.some(([tab, text]) => tab === id && text.includes('orders-api/reads')), `since: the tabs are ${JSON.stringify(afterSince.tabs)} after the log was read again, wanted ${JSON.stringify(before.tabs)} (the same tab, with its id and its title)`);
     ok(afterSince.note === 'Read again: last 5 minutes' && afterSince.since?.text === 'Since: last 5 minutes', `since: the strip says ${JSON.stringify(afterSince.note)} and the control ${JSON.stringify(afterSince.since?.text)}, wanted "Read again: last 5 minutes" and "Since: last 5 minutes"`);
@@ -863,7 +863,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const hidden = await chip('u1/a').getAttribute('aria-pressed');
     if (control === 'reopen-loses-filters') await page.evaluate(() => window.__undoLoss());
     const rowsKept = await page.evaluate(READ_LOG);
-    ok(kept.level === 'Warn+' && kept.find === 'read' && hidden === 'false' && !rowsKept.some((row) => row.source === 'u1 · a') && rowsKept.length > 0 && rowsKept.every((row) => row.source === '' || row.level === 'warn' || row.level === 'error'), `filters kept: after the log was read again the level filter says ${JSON.stringify(kept.level)}, the find field ${JSON.stringify(kept.find)}, the chip of u1/a is pressed ${JSON.stringify(hidden)} and the list holds ${JSON.stringify([...new Set(rowsKept.map((row) => `${row.source}:${row.level}`))])}, wanted "Warn+", "read", u1/a not pressed and only warnings and errors of the other sources`);
+    ok(kept.level === 'Warn+' && kept.find === 'read' && hidden === 'false' && !rowsKept.some((row) => row.source === 'a') && rowsKept.length > 0 && rowsKept.every((row) => row.source === '' || row.level === 'warn' || row.level === 'error'), `filters kept: after the log was read again the level filter says ${JSON.stringify(kept.level)}, the find field ${JSON.stringify(kept.find)}, the chip of u1/a is pressed ${JSON.stringify(hidden)} and the list holds ${JSON.stringify([...new Set(rowsKept.map((row) => `${row.source}:${row.level}`))])}, wanted "Warn+", "read", u1/a not pressed and only warnings and errors of the other sources`);
 
     // A reopen the plugin cannot make: the lines stay, the control is as it was, and the strip says why.
     const rowsHeld = await page.evaluate(READ_LOG);
@@ -894,17 +894,25 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(withPrevious.note === 'Read again: last 5 minutes, Previous run' && withPrevious.previous?.pressed === 'true', `previous: the strip says ${JSON.stringify(withPrevious.note)} and Previous is pressed ${String(withPrevious.previous?.pressed)}, wanted "Read again: last 5 minutes, Previous run" and pressed`);
     ok(opens[3]?.previous === true && opens[3].since !== null && Math.abs(opens[3].since - (chose - 5 * 60_000)) < 20_000, `previous: the feed was opened with ${JSON.stringify(opens[3])}, wanted the previous reading and the time the first choice made`);
     const states = (await page.evaluate(READ_CHIPS)).chips.map((one) => [one.id, one.state, one.described]);
-    ok(JSON.stringify(states) === JSON.stringify([['u1/a', 'available', ''], ['u1/b', 'streaming', ''], ['u2/a', 'streaming', ''], ['u2/b', 'ended', `Ended: ${NO_PREVIOUS}`]]), `previous: the chips say ${JSON.stringify(states)}, wanted u1/a off, u1/b and u2/a streaming and u2/b ended with "Ended: ${NO_PREVIOUS}"`);
+    ok(JSON.stringify(states) === JSON.stringify([['u1/a', 'available', ''], ['u1/b', 'streaming', ''], ['u1/c', 'ended', `Ended: ${NO_PREVIOUS}`]]), `previous: the chips say ${JSON.stringify(states)}, wanted u1/a off, u1/b streaming and u1/c ended with "Ended: ${NO_PREVIOUS}"`);
     const rowsPrevious = await page.evaluate(READ_LOG);
-    ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 4] ')) && !rowsPrevious.some((row) => row.source === 'u2 · b'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 4]" and none of u2 · b, which has no previous instance`);
+    ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 4] ')) && !rowsPrevious.some((row) => row.source === 'c'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 4]" and none of c (u1/c), which has no previous instance`);
 
-    // Both controls are Tab stops: reachable by Tab, in the order of the row.
-    await page.locator(SINCE).focus();
-    await page.keyboard.press('Tab');
-    const next = await page.evaluate(() => (document.activeElement?.matches('[data-log-previous]') === true ? 'previous' : (document.activeElement?.tagName ?? 'none')));
-    await page.keyboard.press('Shift+Tab');
-    const back = await page.evaluate(() => (document.activeElement?.matches('[data-log-since]') === true ? 'since' : (document.activeElement?.tagName ?? 'none')));
-    ok(withPrevious.since?.tabindex >= 0 && withPrevious.previous?.tabindex >= 0 && next === 'previous' && back === 'since', `tab stops: Since has tabindex ${String(withPrevious.since?.tabindex)} and Previous ${String(withPrevious.previous?.tabindex)}; Tab from Since reached ${next} and Shift+Tab from there reached ${back}, wanted both Tab stops, Previous after Since`);
+    // Both controls are Tab stops: neither is taken out of the Tab order (no tabindex of -1, nothing `disabled`), and in Chromium a real Tab reaches Previous from Since and Shift+Tab goes back. WebKit's Tab does not stop at a button that has no tabindex
+    // attribute, whichever it is (the Tab from Since lands on the first chip, which has one, and a press proves nothing about these two), so there the order the engine reports is what is read.
+    const stops = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]')].map((one) => [one.tabIndex, one.disabled === true, one.getAttribute('aria-disabled')]));
+    let walked = 'not pressed (WebKit)';
+    if (engine === 'chromium') {
+      await page.locator(SINCE).focus();
+      await page.keyboard.press('Tab');
+      const next = await page.evaluate(() => (document.activeElement?.matches('[data-log-previous]') === true ? 'previous' : (document.activeElement?.tagName ?? 'none')));
+      await page.keyboard.press('Shift+Tab');
+      const back = await page.evaluate(() => (document.activeElement?.matches('[data-log-since]') === true ? 'since' : (document.activeElement?.tagName ?? 'none')));
+      walked = `Tab from Since reached ${next} and Shift+Tab from there reached ${back}`;
+      ok(next === 'previous' && back === 'since', `tab stops: ${walked}, wanted Previous after Since and Since back`);
+    }
+
+    ok(stops.length === 2 && stops.every(([tabindex, native, aria]) => tabindex >= 0 && !native && aria === null), `tab stops: Since and Previous read ${JSON.stringify(stops)} as [tabindex, disabled, aria-disabled], wanted two controls with a tabindex of 0 or more, not disabled and available`);
 
     // No source has a previous instance: the list says so and nothing else.
     await page.evaluate(() => window.__fixtureLogs.noPrevious());
