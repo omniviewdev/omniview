@@ -311,3 +311,106 @@ describe('behind the More button', () => {
     cleanup();
   });
 });
+
+type Chosen = {
+  /** The name the route says it saved the file under (the person typed another in the dialog). Default: the one it was offered. */
+  readonly name?: string;
+  /** The person closes the dialog: the route answers no sink. */
+  readonly cancel?: boolean;
+  /** The route cannot begin, and says why before it asks anything. */
+  readonly refuse?: string;
+  /** The end of the file answers no name: the person turned it down at the last step. */
+  readonly nameless?: boolean;
+};
+
+/** A save route of the kind the native window has: it asks the person first, and its sink's end says what the file was saved as. `sizes` is what the route was told of how long the file would be. */
+function dialog(options: Chosen = {}): { readonly save: SaveRoute; readonly files: Saved[]; readonly sizes: number[] } {
+  const files: Saved[] = [];
+  const sizes: number[] = [];
+  return {
+    files,
+    sizes,
+    save: async (name, type, size) => {
+      sizes.push(size());
+      if (options.refuse !== undefined) {
+        throw new Error(options.refuse);
+      }
+
+      if (options.cancel === true) {
+        return undefined;
+      }
+
+      const file: Saved = { name, type, parts: [], ended: false, aborted: false };
+      files.push(file);
+      return {
+        write: async (part) => {
+          file.parts.push(part);
+          return Promise.resolve();
+        },
+        finish: async () => {
+          file.ended = true;
+          return Promise.resolve(options.nameless === true ? undefined : (options.name ?? name));
+        },
+        abort: () => {
+          file.aborted = true;
+        },
+      };
+    },
+  };
+}
+
+describe('the route that asks the person first', () => {
+  it('says in the strip the name the route saved the file under, and not the one it was offered: the person may have chosen another in the dialog', async () => {
+    const { save, files } = dialog({ name: 'my-orders.log' });
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('Text');
+    expect(files[0]?.name).toBe(`${FILE}.log`);
+    expect(note()).toBe('Exported 3 lines as my-orders.log.');
+  });
+
+  it('says nothing when the person cancels the dialog: no note, no file, and Export is there to press again', async () => {
+    const { save, files } = dialog({ cancel: true });
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('Text');
+    expect(files).toEqual([]);
+    expect(note()).toBe('');
+    expect(button('Export').getAttribute('aria-busy')).toBeNull();
+    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('says nothing, and not that the log was exported, when the end of the file answers no name: the person turned it down', async () => {
+    const { save, files } = dialog({ nameless: true });
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('Text');
+    expect(files[0]?.ended).toBe(true);
+    expect(note()).toBe('');
+    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('says why the route could not begin, in the strip, and writes nothing: a refusal comes before any part', async () => {
+    const { save, files } = dialog({ refuse: 'it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write' });
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('Text');
+    expect(note()).toBe('Could not export the log: it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write.');
+    expect(files).toEqual([]);
+    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('tells the route how long the file will be, as an estimate that is at least what it comes to and at most twice that: a route that has to refuse before it writes needs it', async () => {
+    const { save, files, sizes } = dialog();
+    const feed = mount(save);
+    lines(feed, 200);
+    await choose('Text');
+    await choose('JSON');
+    const [text, json] = files.map((file) => file.parts.join('').length);
+    expect(sizes).toHaveLength(2);
+    expect(sizes[0]).toBeGreaterThanOrEqual(text ?? Number.POSITIVE_INFINITY);
+    expect(sizes[0]).toBeLessThanOrEqual((text ?? 0) * 2);
+    expect(sizes[1]).toBeGreaterThanOrEqual(json ?? Number.POSITIVE_INFINITY);
+    expect(sizes[1]).toBeLessThanOrEqual((json ?? 0) * 2);
+  });
+});
