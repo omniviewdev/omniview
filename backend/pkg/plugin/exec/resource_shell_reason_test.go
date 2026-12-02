@@ -63,6 +63,9 @@ type managerShell struct {
 	afterCreate, afterAttach, beforeGet func(process string)
 	// honorsCancel makes the provider answer a call whose context is done with that context's error, as a provider across gRPC does.
 	honorsCancel bool
+	// inFlight makes the provider's create call still be in flight when its process ends: once the manager has made the process, the call waits for its context to be done (the refusal's frames end the shell, which cancels it) and answers inFlight,
+	// as a call across gRPC answers a context that is done before the answer was read.
+	inFlight error
 }
 
 func newManagerShell(t *testing.T, o managerOptions) *managerShell {
@@ -159,6 +162,14 @@ func (p *managerProvider) CreateSession(pc *sdktypes.PluginContext, opts sdkexec
 	session, err := p.shell.manager.CreateResourceSession(&unbound, opts)
 	if err == nil && p.shell.afterCreate != nil {
 		p.shell.afterCreate(opts.ID)
+	}
+	if err == nil && p.shell.inFlight != nil {
+		select {
+		case <-pc.Context.Done():
+			return nil, p.shell.inFlight
+		case <-time.After(10 * time.Second):
+			return nil, errors.New("the context of the create call was not cancelled by the provider's frames")
+		}
 	}
 	return session, err
 }
