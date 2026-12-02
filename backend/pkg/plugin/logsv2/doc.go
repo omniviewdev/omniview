@@ -263,7 +263,9 @@
 // "connection-lost" ("The connection to the plugin was lost."), and it comes after the lines that were held for the
 // window. A session that ended on the plugin's side stays until the window closes it, so its sources can still be
 // listed; a session whose plugin stopped, or whose stream broke, is gone from the host, and calls on it answer
-// session-not-found. A plugin whose stream broke takes no new session until it starts again.
+// session-not-found. A plugin whose stream broke takes no new session while the stream is down: HasPlugin and
+// ListPlugins do not have it, and CreateSession answers CONNECTION_ERROR. The host opens the stream again, after 1 s, and
+// after twice the wait of the attempt before it, up to 30 s, until it opens or the plugin is stopped.
 //
 // CloseSession is the window's own end of a session: the host sends the window no ended event for it. The host
 // forgets the session before it asks the plugin to close it, so nothing that the plugin sends for the session

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -16,7 +17,7 @@ type queued struct {
 	// size is what a payload of lines costs against the bound on bytes. A payload with no lines costs nothing.
 	size  int
 	event *eventPayload
-	// key makes a later event of the same key replace this one while it waits: the state of a source, the summary. Empty: never replaced.
+	// key makes a later event of the same key replace this one while it waits: the state of a source (of its origin and ID), the summary. Empty: never replaced.
 	key string
 }
 
@@ -252,7 +253,7 @@ func (w *windowSink) enqueueEventLocked(payload eventPayload) {
 	case payload.Type == eventSummary:
 		key = eventSummary
 	case payload.Type == eventSourceState && payload.Source != nil:
-		key = eventSourceState + "/" + payload.Source.ID
+		key = eventSourceState + "/" + strconv.FormatUint(uint64(payload.Source.Origin), 10) + "/" + payload.Source.ID
 	}
 	if key != "" {
 		w.queue = slices.DeleteFunc(w.queue, func(q queued) bool { return q.event != nil && q.key == key })

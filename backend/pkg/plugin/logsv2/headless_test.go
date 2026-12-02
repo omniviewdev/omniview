@@ -216,6 +216,12 @@ func (h *host) createdWith() sdklogs.CreateSessionOptions {
 // assertClosed checks that the plugin was asked once to close the session, with a context that the end of the read's caller did not reach and that is bounded, and that the controller does not hold the session.
 func (h *host) assertClosed(session string) {
 	h.t.Helper()
+	h.assertClosedWithTimers(session, 0)
+}
+
+// assertClosedWithTimers is assertClosed for a host that keeps timers of its own besides the time of the read: the one that opens a broken stream again.
+func (h *host) assertClosedWithTimers(session string, timers int) {
+	h.t.Helper()
 	closed := h.provider.callsOf("CloseSession")
 	require.Len(h.t, closed, 1, "the plugin is asked to close the session of a read, whatever became of it")
 	assert.Equal(h.t, session, closed[0].session)
@@ -227,7 +233,7 @@ func (h *host) assertClosed(session string) {
 	assert.Greater(h.t, time.Until(deadline), sdkCloseWait, "the close is given the time the SDK's manager waits for the session")
 	assert.Equal(h.t, "admitted", closed[0].ctx.Value(admittedKey{}), "the close keeps the identity of the caller")
 	assert.False(h.t, h.indexed(session), "the session leaves the index")
-	assert.Zero(h.t, h.clock.pending(), "the time of the read is stopped with it")
+	assert.Equal(h.t, timers, h.clock.pending(), "the time of the read is stopped with it")
 }
 
 func contentsOf(result *hostlogs.HeadlessResult) []string {
@@ -668,6 +674,11 @@ func TestAPluginThatStopsOrStartsAgainOrWhoseStreamBreaksWhileItsLogsAreReadEnds
 		"it starts again":   func(h *host) { h.startPlugin() },
 		"its stream breaks": func(h *host) { h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke")) },
 	} {
+		// A stream that broke is opened again: its timer runs beside the time of the read, which is stopped.
+		timers := 0
+		if name == "its stream breaks" {
+			timers = 1
+		}
 		t.Run(name, func(t *testing.T) {
 			h := newHost(t)
 			h.startPlugin()
@@ -682,7 +693,7 @@ func TestAPluginThatStopsOrStartsAgainOrWhoseStreamBreaksWhileItsLogsAreReadEnds
 			done := read.outcome()
 			assert.Nil(t, done.result)
 			assert.Equal(t, "CONNECTION_ERROR", resourcev2.ErrorCode(done.err))
-			h.assertClosed(id)
+			h.assertClosedWithTimers(id, timers)
 		})
 	}
 }

@@ -146,7 +146,7 @@ func TestWhenTheStreamOfAPluginBreaksEverySessionOfItEndsAsAConnectionLost(t *te
 	}
 	assert.True(t, h.indexed(theirs), "the stream of another plugin did not break")
 	otherProvider.send(batchOf(theirs, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "still here")))
-	h.clock.awaitTimers(t, 1)
+	h.clock.awaitTimers(t, 2) // the interval of the line that is held, and the one that opens the broken stream again
 	h.clock.Advance(flushAfter)
 	h.window.await(t, "the line of the other plugin", func(e []emitted) bool { return len(textsOf(linesOf(t, e, theirs))) == 1 })
 }

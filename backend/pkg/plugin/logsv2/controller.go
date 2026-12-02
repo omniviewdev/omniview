@@ -209,7 +209,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "log provider could not say what it supports", "errorClass", telemetryutil.ErrorClass(err))
-		return err
+		return c.startFailed(pluginID, backend, err)
 	}
 	// Retire the previous generation before publishing its replacement: a plugin has one stream, and its sessions do not outlive it.
 	if stopErr := c.OnPluginStop(pluginID, config.PluginMeta{}); stopErr != nil {
@@ -223,16 +223,37 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 		cancel()
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "error opening log stream", "errorClass", telemetryutil.ErrorClass(err))
-		return err
+		return c.startFailed(pluginID, backend, err)
 	}
 	stream := &pluginStream{
 		id: pluginID, provider: provider, resources: resources, cancel: cancel, in: in, done: make(chan struct{}), down: false,
+		retry: nil, release: sync.Once{},
 	}
 	c.mu.Lock()
 	c.plugins[pluginID] = stream
 	c.mu.Unlock()
 	go c.readStream(streamCtx, stream, out)
 	return nil
+}
+
+// startFailed is the answer to a start of contract v2 that failed after the plugin's provider was found. A plugin that serves contract v1 as well keeps its start: it runs as a plugin of contract v1, without this
+// controller, and whatever generation of v2 it had is retired. A plugin that serves only v2 has nothing to run as, and its start fails.
+func (c *controller) startFailed(pluginID string, backend internaltypes.PluginBackend, err error) error {
+	if !servesV1(backend) {
+		return err
+	}
+	c.retirePlugin(pluginID)
+	return nil
+}
+
+// servesV1 says whether the plugin registered contract v1 of the logs beside contract v2.
+func servesV1(backend internaltypes.PluginBackend) bool {
+	detector, ok := backend.(internaltypes.CapabilityDetector)
+	if !ok {
+		return false
+	}
+	capabilities, err := detector.DetectCapabilities()
+	return err == nil && slices.Contains(capabilities, sdktypes.CapabilityLog.String())
 }
 
 // OnPluginStop retires the plugin: its stream ends and its sessions leave the index.
@@ -276,6 +297,10 @@ func (c *controller) retirePlugin(pluginID string) {
 	stream := c.plugins[pluginID]
 	delete(c.plugins, pluginID)
 	retired := c.takeSessionsLocked(pluginID)
+	// A stream that is down is not opened again for a plugin that is gone.
+	if stream != nil && stream.retry != nil {
+		stream.retry.Stop()
+	}
 	c.mu.Unlock()
 	for _, s := range retired {
 		s.sink.end(sdklogs.EndPluginStopped, messagePluginStopped)
@@ -289,8 +314,10 @@ func (c *controller) ListPlugins() ([]string, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	plugins := make([]string, 0, len(c.plugins))
-	for id := range c.plugins {
-		plugins = append(plugins, id)
+	for id, stream := range c.plugins {
+		if !stream.down {
+			plugins = append(plugins, id)
+		}
 	}
 	slices.Sort(plugins)
 	return plugins, nil
@@ -299,8 +326,8 @@ func (c *controller) ListPlugins() ([]string, error) {
 func (c *controller) HasPlugin(pluginID string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	_, ok := c.plugins[pluginID]
-	return ok
+	stream, ok := c.plugins[pluginID]
+	return ok && !stream.down
 }
 
 // GetSupportedResources is what the plugin said it supports when it started.
