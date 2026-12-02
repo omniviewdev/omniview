@@ -538,6 +538,17 @@
     color: var(--ov-fg);
   }
 
+  /* A sentence the host adds after the state: it takes its own width up to most of the lane and is cut with an ellipsis (its whole text is its tip), so the counts after it keep a place. */
+  .note {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 60%;
+    overflow: hidden;
+    color: var(--ov-fg);
+    text-overflow: ellipsis;
+  }
+
   .stat {
     display: block;
     flex: 1 1 0;

@@ -56,6 +56,17 @@ export type LogViewProps = {
    * has (the hue and the words the Source column says), so that a chip and a row of one source agree. Absent: the row is the find bar and the level filter.
    */
   readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
+  /**
+   * What the list says, in the place of its own words ("Waiting for lines…"), when it has no row and the view holds no line either: why nothing streams, which only the host knows ("No source is streaming · 2 failed: Forbidden").
+   * It comes after what the view can say better (how far the first screen is, the sources the host hides, the level that hides every line) and offers "Choose sources" with it (see `onSourcesChange`). Absent: the list says
+   * what the state of the feed says.
+   */
+  readonly emptyNotice?: string | undefined;
+  /**
+   * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
+   * when it comes; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says.
+   */
+  readonly statusNote?: string | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -73,7 +84,7 @@ const OPENING_SAID_MS = 1000;
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, sources, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, sources, emptyNotice, statusNote, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
@@ -127,7 +138,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   // A stream that was created has started, whatever lines it brought: only a creation that failed (stage `create`) is one that never started. Lines held are proof of a stream that ran too.
   const failed = status.state === 'failed' && status.cause !== undefined ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0) : undefined;
   const empty =
-    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden }) : undefined;
+    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden, notice: emptyNotice }) : undefined;
   // The cause is the body of the log only when there is nothing else to say in the body: no line to show and no filter to clear. A filter that hides every
   // line gets its own message and its button, and the cause stays at the foot of the list, as it does when there are lines: the failure is the stream's, and
   // the reader must not have to clear a filter to learn it. The sources the reader hides are a filter too.
@@ -201,6 +212,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         model={model}
         state={status.state}
         paused={status.paused}
+        hostNote={statusNote}
         following={snapshot.following}
         onResume={() => {
           feed.resume();

@@ -40,13 +40,16 @@ export type EmptyInput = {
   readonly opening?: OpeningProgress | undefined;
   /** The sources the reader hides hold every line the view has. */
   readonly sourcesHidden?: boolean | undefined;
+  /** What the host says of why nothing streams ("No source is streaming · 2 failed: Forbidden"): said when the log holds no line and nothing above explains the empty list. */
+  readonly notice?: string | undefined;
 };
 
 /**
  * What the list says when it has no row, and what it offers: the way back from a level filter that hides every line (`clear`), or the choice of sources when the sources the reader hides are every line the log holds
- * (`choose`, absent when it is not offered). The sources come before the level, since the way back from the level would show nothing.
+ * (`choose`, absent when it is not offered). The sources come before the level, since the way back from the level would show nothing. A log that holds no line says the host's notice when it has one, with the choice of
+ * sources: the host knows why nothing streams (every source failed), which the view cannot, and the words of the state ("Waiting for lines…") would hide it.
  */
-export function emptyText({ state, filtered, buffered, opening, sourcesHidden }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
+export function emptyText({ state, filtered, buffered, opening, sourcesHidden, notice }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
   // The first screen of a log of several sources is held until they have caught up (LOGS-MS 4.2): the list says how far it is, whatever else is true.
   if (opening !== undefined) {
     return { text: `Loading the latest lines of ${NUMBER.format(opening.ready)} of ${NUMBER.format(opening.of)} sources…`, clear: false };
@@ -58,6 +61,10 @@ export function emptyText({ state, filtered, buffered, opening, sourcesHidden }:
 
   if (filtered && buffered > 0) {
     return { text: 'No lines match the filters.', clear: true };
+  }
+
+  if (notice !== undefined && notice.trim() !== '') {
+    return { text: notice, clear: false, choose: true };
   }
 
   if (state === 'starting') {

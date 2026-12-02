@@ -16,10 +16,15 @@ import styles from './SourceChips.module.css';
 const DEBOUNCE = 300;
 const NO_PRESSES: ReadonlyMap<string, boolean> = new Map();
 
-/** What the reader turned on and what the reader turned off, by the id of the source: the sources whose state is not what the caller said it was. */
+/**
+ * What the reader turned on and what the reader turned off, by the id of the source: the sources whose state is not what the caller said it was. A report that is the "Show only this" or the "Show all" of a chip's menu says
+ * so in `action`, which a caller that turns the reports into a choice needs: one source on and every other off is not always "only this" (it may be the net of presses that left one source on, and the sources that join
+ * later are another matter), and every source on is not always "all". A press, or a burst of presses, says nothing.
+ */
 export type SourceChipsChange = {
   readonly on: readonly string[];
   readonly off: readonly string[];
+  readonly action?: 'only' | 'all' | undefined;
 };
 
 export type SourceChipsProps = {
@@ -208,13 +213,13 @@ export function SourceChips({ label, sources, dimensions, shown, total, onShownC
   const showOnly = (id: string) => {
     const { shown: base } = latest.current;
     settle();
-    report({ on: base.has(id) ? [] : [id], off: [...base].filter((other) => other !== id) });
+    report({ on: base.has(id) ? [] : [id], off: [...base].filter((other) => other !== id), action: 'only' });
   };
 
   const showAll = () => {
     const { shown: base, sources: listed } = latest.current;
     settle();
-    report({ on: listed.filter((source) => source.state !== 'removed' && !base.has(source.id)).map((source) => source.id), off: [] });
+    report({ on: listed.filter((source) => source.state !== 'removed' && !base.has(source.id)).map((source) => source.id), off: [], action: 'all' });
   };
 
   const menu = useMenu((key) => {

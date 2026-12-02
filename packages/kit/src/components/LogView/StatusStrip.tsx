@@ -10,6 +10,8 @@ type StatusStripProps = {
   readonly state: LogFeedState;
   /** The feed's own pause flag, "whatever `state` says": a feed paused while it starts is `starting` and paused. */
   readonly paused: boolean;
+  /** A sentence the host adds after the state (how the session ended, what a change of sources could not do). Absent or only white space: none. */
+  readonly hostNote?: string | undefined;
   readonly following: boolean;
   /** Lets the feed's lines through again. */
   readonly onResume: () => void;
@@ -26,16 +28,22 @@ const OVER: Partial<Record<LogFeedState, string>> = { ended: 'Stream ended', fai
  * covers a line. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
  * once per frame.
  */
-export function StatusStrip({ model, state, paused: flagged, following, onResume, onJumpToLatest }: StatusStripProps) {
+export function StatusStrip({ model, state, paused: flagged, hostNote, following, onResume, onJumpToLatest }: StatusStripProps) {
   const stats = useSyncExternalStore(model.subscribeStats, model.getStats);
   const over = OVER[state];
   // A log that is over has no pause to lift (the view lifts it); any other is paused when the feed says so, in whatever state it is, and a paused log is a live one.
   const paused = over === undefined && (flagged || state === 'paused');
   const live = state === 'streaming' || paused;
   const note = droppedNote(stats);
+  const said = hostNote === undefined || hostNote.trim() === '' ? undefined : hostNote;
   return (
     <div className={styles.strip} role="group" aria-label="Session status">
       {over === undefined ? null : <span className={styles.state}>{over}</span>}
+      {said === undefined ? null : (
+        <span className={styles.note} role="status" data-ov-tip={said}>
+          {said}
+        </span>
+      )}
       <span className={styles.stat} aria-live="off" aria-description={note} data-ov-tip={note}>
         {statText({ ...stats, live, paused, following })}
       </span>

@@ -854,6 +854,8 @@ export type LogViewProps = {
     readonly hiddenSources?: ReadonlySet<string> | undefined;
     readonly onSourcesChange?: (() => void) | undefined;
     readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
+    readonly emptyNotice?: string | undefined;
+    readonly statusNote?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -1480,6 +1482,7 @@ export function SourceChips(input: SourceChipsProps): JSX.Element | null;
 export type SourceChipsChange = {
     readonly on: readonly string[];
     readonly off: readonly string[];
+    readonly action?: 'only' | 'all' | undefined;
 };
 
 // @public (undocumented)
