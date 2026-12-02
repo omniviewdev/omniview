@@ -80,7 +80,7 @@ describe('what the cap of 50 rows allows', () => {
 describe('a line whose rows are computed', () => {
   it('is one in which every character is one cell: the printable ASCII, and nothing else', () => {
     expect(everyCharacterIsOneCell('')).toBe(true);
-    expect(everyCharacterIsOneCell('GET /api/v1/pods?limit=500 200 12ms {"a":[1,2,3]} ~!@#$%^&*()_+')).toBe(true);
+    expect(everyCharacterIsOneCell('GET /api/v1/items?limit=500 200 12ms {"a":[1,2,3]} ~!@#$%^&*()_+')).toBe(true);
     expect(everyCharacterIsOneCell(' '.repeat(5) + '~')).toBe(true);
     expect(everyCharacterIsOneCell('x'.repeat(1_048_576))).toBe(true);
   });
