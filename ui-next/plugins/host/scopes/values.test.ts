@@ -563,15 +563,16 @@ describe('following the values of a dimension, which the host says have changed 
   });
 });
 
+/** Lets the promises that are settled run: each `await` is one tick of the microtask queue. */
+const ticks = async (count: number): Promise<void> => {
+  for (let at = 0; at < count; at += 1) {
+    await Promise.resolve();
+  }
+};
+
 // The read that a change told while a read ran makes after it (S5) is asked for a tick after the read ended, and the connection can be forgotten, the store disposed or the last follower let go of in between: it must not read for a key that nobody follows any
 // more, nor bring back the entry of a connection that was forgotten. The test lets the action fall on each of the ticks that follow the answer, so that it falls between the end of the read and the tick that asks, whatever the number of ticks a read takes.
 describe('the read that follows a change told while a read ran', () => {
-  const ticks = async (count: number): Promise<void> => {
-    for (let at = 0; at < count; at += 1) {
-      await Promise.resolve();
-    }
-  };
-
   type Act = (store: ReturnType<typeof createScopeValues>, stop: () => void) => void;
   const forgets: Act = (store) => {
     store.forget('acme', 'k1');
@@ -669,5 +670,86 @@ describe('the read that follows a change told while a read ran', () => {
     calls[1]?.answer.resolve(['north', 'south']);
     await ticks(10);
     expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
+  });
+});
+
+// What changed while a window did not follow a key was told to nobody in it, and a stream that another window keeps open has no first signal for a window that joins it again (the first signal is the stream's own). So a key that holds a list this window read is read again, once,
+// when it is followed. A key it never read is not: a picker's open reads it, and nothing it shows can be old.
+describe('following a key that holds a list that was read', () => {
+  /** A store with the list `north` read for `k1`, and nobody following it. */
+  async function listed() {
+    const { read, calls } = reader();
+    const { watch, asked } = watcher();
+    const store = createScopeValues(read, watch);
+    const first = ask(store);
+    calls[0]?.answer.resolve(['north']);
+    await first;
+    return { store, calls, asked };
+  }
+
+  it('reads it again, and tells what it read, when it is followed: what changed while nobody followed it is not told by anyone', async () => {
+    const { store, calls } = await listed();
+
+    store.follow('acme', 'k1', 'zone');
+
+    expect(calls).toHaveLength(2);
+    expect(state(store)).toEqual({ status: 'loading', values: ['north'], kept: true });
+    calls[1]?.answer.resolve(['north', 'south']);
+    await ticks(10);
+    expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reads once for the follower that attaches the watch, and not for the ones that join a key that is followed: it is told its changes', async () => {
+    const { store, calls } = await listed();
+
+    store.follow('acme', 'k1', 'zone');
+    store.follow('acme', 'k1', 'zone');
+
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reads again each time it is followed after the last follower let go of it', async () => {
+    const { store, calls } = await listed();
+    const stop = store.follow('acme', 'k1', 'zone');
+    calls[1]?.answer.resolve(['north']);
+    await ticks(10);
+    stop();
+    expect(calls).toHaveLength(2);
+
+    store.follow('acme', 'k1', 'zone');
+
+    expect(calls).toHaveLength(3);
+  });
+
+  it('shares the read that is in flight, and makes no other: a picker that is open reads it as it is followed', async () => {
+    const { store, calls } = await listed();
+    const pending = ask(store);
+    expect(calls).toHaveLength(2);
+
+    store.follow('acme', 'k1', 'zone');
+
+    expect(calls).toHaveLength(2);
+    calls[1]?.answer.resolve(['north', 'south']);
+    await pending;
+    expect(state(store)).toEqual({ status: 'ready', values: ['north', 'south'] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('does not read a key that was never read, nor one whose read was refused with no list to hold: nothing it shows can be old', async () => {
+    const { read, calls } = reader();
+    const { watch } = watcher();
+    const store = createScopeValues(read, watch);
+
+    store.follow('acme', 'k1', 'zone');
+    expect(calls).toHaveLength(0);
+
+    const refused = ask(store, 'k2');
+    calls[0]?.answer.reject({ code: 'UNSUPPORTED', title: 'Unsupported', message: 'No.' });
+    await refused;
+    expect(state(store, 'k2')).toMatchObject({ status: 'failed', code: 'UNSUPPORTED', kept: false });
+
+    store.follow('acme', 'k2', 'zone');
+    expect(calls).toHaveLength(1);
   });
 });
