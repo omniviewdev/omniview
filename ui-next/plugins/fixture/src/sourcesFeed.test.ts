@@ -407,6 +407,23 @@ describe('what a check does to a set of sources', () => {
     expect(hooks().catalogCalls.at(-1)).toMatchObject({ call: 'list', aborted: true });
   });
 
+  it('answers a late page whatever its signal says, when told the feed does not look at its signal: an answer comes for a request nobody wants, which a picker must drop', async () => {
+    const feed = open(MANY);
+    hooks().slowNext(500, true);
+    const controller = new AbortController();
+    const late = catalogOf(feed).list({}, undefined, controller.signal);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(hooks().catalogCalls.at(-1)).toMatchObject({ call: 'list', answered: false, aborted: true });
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await late).matching).toBe(340);
+    expect(hooks().catalogCalls.at(-1)).toMatchObject({ call: 'list', answered: true, aborted: true });
+    // It is for the next page only: the one after answers at once, and a signal that aborted before the call is refused.
+    const next = new AbortController();
+    next.abort();
+    await expect(catalogOf(feed).list({}, undefined, next.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('keeps the calls it was asked, in order, as plain data: a page, the values of a dimension and a selection, and whether a call was cut short', async () => {
     const feed = open(MANY);
     const first = await catalogOf(feed).list({ text: 'unit-07', limit: 4 }, undefined);
@@ -416,11 +433,16 @@ describe('what a check does to a set of sources', () => {
     await catalogOf(feed).select(selection({ include: ['unit-30/part-a'] }), 25);
     const calls = hooks().catalogCalls;
     expect(calls.map((call) => call.call)).toEqual(['list', 'list', 'facetValues', 'select']);
-    expect(calls[0]).toEqual({ call: 'list', asked: { query: { text: 'unit-07', limit: 4 }, cursor: undefined }, aborted: false });
+    expect(calls[0]).toEqual({ call: 'list', asked: { query: { text: 'unit-07', limit: 4 }, cursor: undefined }, answered: true, aborted: false });
     expect(calls[1]?.asked).toEqual({ query: { text: 'unit-07', limit: 4 }, cursor: first.next });
     expect(calls[2]?.asked).toEqual({ key: 'unit', text: 'unit-3', cursor: undefined });
     expect(calls[3]?.asked).toEqual({ selection: selection({ include: ['unit-30/part-a'] }), limit: 25 });
     expect(JSON.parse(JSON.stringify(calls))).toHaveLength(4);
+    // A signal that aborts after the answer cuts nothing short: what a picker does to the request of a query it has left.
+    const controller = new AbortController();
+    await catalogOf(feed).list({}, undefined, controller.signal);
+    controller.abort();
+    expect(hooks().catalogCalls.at(-1)).toMatchObject({ call: 'list', answered: true, aborted: false });
   });
 
   it('says the counts of the set that was opened last, and nothing when none is open', () => {
