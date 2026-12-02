@@ -853,6 +853,7 @@ export type LogViewProps = {
     readonly controls?: LogViewControls | undefined;
     readonly hiddenSources?: ReadonlySet<string> | undefined;
     readonly onSourcesChange?: (() => void) | undefined;
+    readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
 } & DataAttributes;
 
 // @public
@@ -1026,6 +1027,140 @@ export type NumberInputProps = {
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export function PagedPicker(props: PagedPickerProps): JSX.Element;
+
+// @public
+export type PagedPickerDimension = {
+    readonly key: string;
+    readonly label: string;
+};
+
+// @public
+export type PagedPickerFacet = {
+    readonly key: string;
+    readonly values: readonly PagedPickerFacetValue[];
+    readonly more: boolean;
+};
+
+// @public (undocumented)
+export type PagedPickerFacetPage = {
+    readonly values: readonly PagedPickerFacetValue[];
+    readonly next?: string | undefined;
+};
+
+// @public
+export type PagedPickerFacetRequest = {
+    readonly key: string;
+    readonly text: string;
+    readonly cursor: string | undefined;
+};
+
+// @public
+export type PagedPickerFacetValue = {
+    readonly value: string;
+    readonly count?: number | undefined;
+};
+
+// @public
+export type PagedPickerFilter = {
+    readonly key: string;
+    readonly values: readonly string[];
+    readonly not?: boolean | undefined;
+};
+
+// @public
+export type PagedPickerLimit = {
+    readonly label: string;
+    readonly value: number;
+    readonly min: number;
+    readonly max: number;
+};
+
+// @public (undocumented)
+export type PagedPickerPage = {
+    readonly rows: readonly PagedPickerRow[];
+    readonly next?: string | undefined;
+    readonly total?: number | undefined;
+    readonly matching?: number | undefined;
+    readonly facets?: readonly PagedPickerFacet[] | undefined;
+};
+
+// @public (undocumented)
+export type PagedPickerProps = {
+    readonly label: string;
+    readonly trigger: string;
+    readonly selection: PagedPickerSelection;
+    readonly onApply: (result: PagedPickerResult) => void;
+    readonly loadPage: (request: PagedPickerRequest, signal: AbortSignal) => Promise<PagedPickerPage>;
+    readonly loadFacetValues?: ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>) | undefined;
+    readonly dimensions?: readonly PagedPickerDimension[] | undefined;
+    readonly states?: readonly PagedPickerState[] | undefined;
+    readonly revision?: number | undefined;
+    readonly footer?: string | undefined;
+    readonly limit?: PagedPickerLimit | undefined;
+    readonly raiseLimit?: PagedPickerRaise | undefined;
+    readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
+    readonly onOpenChange?: ((open: boolean) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type PagedPickerQuery = {
+    readonly text: string;
+    readonly where: readonly PagedPickerFilter[];
+    readonly states: readonly string[];
+};
+
+// @public
+export type PagedPickerRaise = {
+    readonly label: string;
+    readonly value: number;
+};
+
+// @public
+export type PagedPickerRequest = PagedPickerQuery & {
+    readonly cursor: string | undefined;
+};
+
+// @public
+export type PagedPickerResult = {
+    readonly selection: PagedPickerSelection;
+    readonly limit: number | undefined;
+};
+
+// @public
+export type PagedPickerRow = {
+    readonly id: string;
+    readonly label: string;
+    readonly values?: Readonly<Record<string, string>> | undefined;
+    readonly default?: boolean | undefined;
+    readonly state?: string | undefined;
+    readonly note?: string | undefined;
+    readonly figure?: string | undefined;
+};
+
+// @public
+export type PagedPickerRule = {
+    readonly defaultsOnly?: boolean | undefined;
+    readonly text?: string | undefined;
+    readonly where?: readonly PagedPickerFilter[] | undefined;
+};
+
+// @public
+export type PagedPickerSelection = {
+    readonly rules: readonly PagedPickerRule[];
+    readonly include: readonly string[];
+    readonly exclude: readonly string[];
+};
+
+// @public
+export type PagedPickerState = {
+    readonly id: string;
+    readonly label: string;
+    readonly role: StatusRole;
+    readonly queued?: boolean | undefined;
+};
 
 // @public
 export function PageHeader(input: PageHeaderProps): JSX.Element;
@@ -1333,6 +1468,26 @@ export type SliderProps = {
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
+} & DataAttributes;
+
+// @public
+export function SourceChips(input: SourceChipsProps): JSX.Element | null;
+
+// @public
+export type SourceChipsChange = {
+    readonly on: readonly string[];
+    readonly off: readonly string[];
+};
+
+// @public (undocumented)
+export type SourceChipsProps = {
+    readonly label: string;
+    readonly sources: readonly LogFeedSource[];
+    readonly dimensions?: readonly LogFeedDimension[] | undefined;
+    readonly shown: ReadonlySet<string>;
+    readonly onShownChange: (change: SourceChipsChange) => void;
+    readonly picker: ReactElement<PagedPickerProps, typeof PagedPicker>;
+    readonly menuItems?: ((source: LogFeedSource) => readonly MenuItem[]) | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
