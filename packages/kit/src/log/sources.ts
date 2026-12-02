@@ -7,7 +7,8 @@
 // and gives each source its values. The DIMENSIONS THAT VARY are those with two different values among the sources heard of. The column says a source's values of them, in order, joined with ' · ', and the full name
 // (the label, else the id) is for the tip and the copy. Of each value the column leaves out what every known value of its dimension starts with (the first real run, evidence 24: the names of the instances of one set share
 // their start, `web-7b56c9d8f4-abcde` and `web-7b56c9d8f4-fghij`, a cell cut in the middle kept that start and lost the only word that told them apart, and every row read `web-7b56… · sidecar`): the longest prefix they all
-// share, cut back to just after its last separator (`-`, `_`, `.`, `/` or `:`) so that a word is never split, and only when two values are known at least and no value is that prefix and no more. The prefix is worked out when
+// share, cut back to just after its last separator (`-`, `_`, `.`, `/` or `:`) so that a word is never split, and further back, one separator at a time, until every value keeps four characters at least (`worker-1` and `worker-2` stay whole,
+// `api-server-1` and `api-server-2` say `server-1` and `server-2`); when no cut does that, or fewer than two values are known, nothing is left out. The prefix is worked out when
 // the set of values changes and for no row, so a value has the same words until another value comes or goes; the sources whose words change then have a new tag, and no other source has. The HUE goes by the first dimension that varies, one hue to each of its values: a value takes the hue least used among the values
 // that have one (the first of the series when several are) when its first source DELIVERS A LINE, and keeps it for the life of the view, so from two to seven values all differ and a value keeps its hue while others
 // come and go (a value the feed stops listing still counts: its lines are in the log, and it may come back). A source that is selected and has said nothing yet takes no hue, so sources that wait for a slot leave the
@@ -31,6 +32,9 @@ const JOINER = ' · ';
 
 /** What a prefix of a value is cut back to: the characters that stand between the words of a name. */
 const SEPARATORS = '-_./:';
+
+/** The fewest characters a value keeps when the column leaves a start out of it: a rest that is shorter (`1`, `02`) tells nothing without the words before it. */
+const LEAST_KEPT = 4;
 
 /** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
 export type SourceTag = {
@@ -88,9 +92,10 @@ function commonStart(a: string, b: string): string {
 }
 
 /**
- * What the column leaves out of every value of a dimension: the longest start they all have, cut back to just after its last separator, so that a word is never split. `values` holds the distinct values the sources heard of
- * have for the dimension (the keys; the counts are the set's). Nothing ('') when fewer than two values are known (the start of one value is the value), when they share no whole word, and when a value is that start and no more:
- * the column would say nothing of it, so none of the values loses the start and each says what it is.
+ * What the column leaves out of every value of a dimension: the longest start they all have, cut back to just after a separator so that a word is never split, and cut back further, one separator at a time, until every value keeps at
+ * least `LEAST_KEPT` characters (`worker-1` and `worker-2` would say `1` and `2`: they stay whole; `api-server-1` and `api-server-2` say `server-1` and `server-2`). `values` holds the distinct values the sources heard of have for the
+ * dimension (the keys; the counts are the set's). Nothing ('') when fewer than two values are known (the start of one value is the value), when they share no whole word, and when no cut leaves every value that many characters (a value
+ * that is that start and no more is one of them): the column would say too little of them, so none of the values loses a start and each says what it is.
  */
 function sharedPrefix(values: ReadonlyMap<string, number>): string {
   if (values.size < 2) {
@@ -99,22 +104,20 @@ function sharedPrefix(values: ReadonlyMap<string, number>): string {
 
   const keys = values.keys();
   let start = keys.next().value ?? '';
+  let shortest = start.length;
   for (const value of keys) {
     start = commonStart(start, value);
+    shortest = Math.min(shortest, value.length);
   }
 
-  let cut = start.length;
-  while (cut > 0 && !SEPARATORS.includes(start.charAt(cut - 1))) {
-    cut -= 1;
-  }
-
-  for (const value of values.keys()) {
-    if (value.length === cut) {
-      return '';
+  // The last cut that leaves the shortest value its least and does not go past the start they share: the first separator, going back, is the cut that splits no word.
+  for (let cut = Math.min(start.length, shortest - LEAST_KEPT); cut > 0; cut -= 1) {
+    if (SEPARATORS.includes(start.charAt(cut - 1))) {
+      return start.slice(0, cut);
     }
   }
 
-  return start.slice(0, cut);
+  return '';
 }
 
 /**
