@@ -32,7 +32,7 @@ import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceTag } from './sources';
 import { formatStamp } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
-import { windowAround, windowOf, type RowWindow } from './window';
+import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
 
 /** The most entries a view keeps unless it is told otherwise: the cap of the old viewer (HLT-4, MNR-L2). */
@@ -43,7 +43,7 @@ export const READ_SLICE_LINES = 2000;
 export const FEED_BUDGET_MS = 4;
 /** What a frame may spend scanning for a search before it leaves the rest to the next frame, in ms. 2, not 3: the frames of a search measured 4 to 6 ms in WebKit and once 8.24 (budget B5: 8). */
 export const SEARCH_SLICE_MS = 2;
-/** Rows mounted beyond the viewport on each side (HLT-1 measured 30 against the table's 10: docs/ui-next/status/P1b-2.md has the sweep). */
+/** Rows mounted beyond the viewport on each side (HLT-1 measured 30 against the table's 10: docs/ui-next/status/P1b-2.md has the sweep). A list that wraps counts it in px, as many as this many rows of the density's height. */
 export const OVERSCAN_ROWS = 10;
 /** The window moves in steps of this many rows (T-02). */
 export const RANGE_STEP = 4;
@@ -55,8 +55,6 @@ const RATE_WINDOW_MS = 3000;
 const OWN_SCROLL_TOLERANCE = 3;
 /** Lines the model lets the stage release between two readings of the clock, so that the work of a merge is counted against the budget of a frame (FEED_BUDGET_MS). */
 const RELEASE_CHUNK_LINES = 500;
-/** The viewport ends at its bottom edge: the row that begins there is not in view, so the last row in view is the one that has the px just above it, in px. */
-const BOTTOM_EDGE = 1e-6;
 
 /** Where a reader who is scrolled back is, for a change of the rows to put them back: the ordinal of the line first in view, and how far into it, in px. */
 type Anchor = { readonly ordinal: number; readonly within: number };
@@ -1817,8 +1815,8 @@ export class LogViewModel {
     return this.topOf(index) + (layout.markerHeight - layout.lineHeight) / 2 + row * layout.lineHeight + layout.lineHeight / 2 - this.viewport / 2;
   }
 
-  /** The row of a list that wraps which has the offset `px`, clamped to the rows there are: the lead is the first row, and the index says which entry the rest of the offset is in. */
-  private wrappedRowAt(px: number): number {
+  /** The row of a list that wraps which has the offset `px`, clamped to the rows there are: the lead is the first row, and the index says which entry the rest of the offset is in. A field, so that the window is given it as it is. */
+  private readonly wrappedRowAt = (px: number): number => {
     const layout = this.layout;
     const count = this.view.length;
     if (layout === undefined || count === 0) {
@@ -1835,7 +1833,7 @@ export class LogViewModel {
     }
 
     return Math.min(count - 1, this.view.lowerBound(this.buffer.first + layout.rowAt(offset)));
-  }
+  };
 
   /** The first row in view when the list is scrolled to `top`: the row that holds the offset. */
   private firstRow(top: number): number {
@@ -1862,9 +1860,8 @@ export class LogViewModel {
 
   private computeWindow(): RowWindow {
     if (this.layout !== undefined) {
-      const top = this.effectiveTop();
-      const first = this.wrappedRowAt(top);
-      return windowAround(this.view.length, first, Math.max(first, this.wrappedRowAt(top + this.viewport - BOTTOM_EDGE)), OVERSCAN_ROWS, RANGE_STEP);
+      // The overscan is in px: a row is the height its text makes, and ten of them above the view and ten below it may be thousands of characters each.
+      return windowOfPx({ count: this.view.length, rowAt: this.wrappedRowAt, viewport: this.viewport, scrollTop: this.effectiveTop(), overscan: OVERSCAN_ROWS * this.rowHeight, step: RANGE_STEP * this.rowHeight });
     }
 
     return windowOf({

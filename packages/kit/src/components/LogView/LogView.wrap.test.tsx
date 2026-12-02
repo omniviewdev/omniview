@@ -409,7 +409,10 @@ describe('a line of more than 50 rows', () => {
   const long = 'k'.repeat(8000);
 
   it('draws 50 rows of its text, and nothing more of it, and a control after them', () => {
-    const { view } = mount({ texts: ['before', long, 'after'], wrap: true });
+    const { view, scroll } = mount({ texts: ['before', long, 'after'], wrap: true });
+    // The line before the long one is mounted when the view is at the top of the log: at the end it is more than the overscan above the view.
+    scroll.setContent(24 + 924 + 24);
+    scroll.scrollTo(0);
     const cut = row(view, 2);
     expect(custom(cut, '--_h')).toBe('924');
     expect(custom(cut, '--_rows')).toBe('50');
@@ -428,7 +431,9 @@ describe('a line of more than 50 rows', () => {
   });
 
   it('is expanded and cut again by Enter on the active line, which the list answers, and Enter on a line that is not cut is left alone', () => {
-    const { view, list } = mount({ texts: ['before', long, 'after'], wrap: true });
+    const { view, list, scroll } = mount({ texts: ['before', long, 'after'], wrap: true });
+    scroll.setContent(24 + 924 + 24);
+    scroll.scrollTo(0);
     list.focus();
     fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
     // The key is taken: it toggled the line.
@@ -443,7 +448,10 @@ describe('a line of more than 50 rows', () => {
   });
 
   it('says on the active row that the line is cut and that Enter shows more, and when it is drawn whole that Enter shows less: the accessible description of the row', () => {
-    const { view, list } = mount({ texts: ['before', long], wrap: true });
+    const { view, list, scroll } = mount({ texts: ['before', long], wrap: true });
+    // The line before the long one is mounted when the view is at the top of the log: at the end it is more than the overscan above the view.
+    scroll.setContent(24 + 924);
+    scroll.scrollTo(0);
     expect(row(view, 2).hasAttribute('aria-description')).toBe(false);
     fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
     expect(row(view, 2).getAttribute('aria-description')).toBe('This line is cut after 50 rows. Press Enter to show more.');
@@ -510,10 +518,13 @@ describe('a line of more than 50 rows', () => {
   it('keeps the control with the line when the head goes, and draws no control for a line that fits', () => {
     const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
     feed.push([feed.line('a', 'info'), feed.line(long, 'info'), feed.line('b', 'info')]);
-    const { view } = mount({ feed, wrap: true });
+    const { view, scroll } = mount({ feed, wrap: true });
     expect(view.getAllByRole('button', { name: 'Show more' }).length).toBe(1);
-    expect(row(view, 1).querySelector('button')).toBeNull();
+    // At the end of the log the view holds the last 600 px of the line of 924 px and the line after it; the line before it is more than the overscan above the view.
     expect(row(view, 3).querySelector('button')).toBeNull();
+    scroll.setContent(24 + 924 + 24);
+    scroll.scrollTo(0);
+    expect(row(view, 1).querySelector('button')).toBeNull();
   });
 
   it('draws the colours of a line that is cut up to the cut, and marks the match in what is drawn', () => {
