@@ -115,7 +115,9 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   }
 
   const chipSources = useMemo(() => withReasons(listing, limit), [listing, limit]);
-  const present = (live ? Math.max(summary?.total ?? 0, listing.length) : listing.length) > 1;
+  // A feed with calls whose summary has no total does not say how big its catalog is: what it lists may be a part of it, and the picker is the way to the rest.
+  const partial = live && summary !== undefined && summary.total === undefined;
+  const present = partial || (live ? Math.max(summary?.total ?? 0, listing.length) : listing.length) > 1;
 
   const request = (steps: readonly LogSourceSelection[], turned: ReadonlyMap<string, boolean>, withLimit?: number): void => {
     choice.request(steps.map((selection) => ({ selection, limit: withLimit })), turned);
@@ -287,6 +289,7 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
       dimensions={snapshot.dimensions}
       shown={shown}
       total={live ? summary?.total : undefined}
+      partial={partial}
       onShownChange={onShownChange}
       menuItems={menuItems}
       picker={picker}
