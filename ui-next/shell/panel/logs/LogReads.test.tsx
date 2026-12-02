@@ -290,6 +290,23 @@ describe('what the strip says of a reading', () => {
     expect(said()).toBe('');
   });
 
+  it('keeps saying how many older lines the view dropped while a range is read whole and the buffer cuts it: the note of the reading stands beside it for 8 s and does not hide it', () => {
+    const range = running();
+    mount([running(), range]);
+    pick('Last hour');
+    // The range is read whole (no tail), so it can hold more than the view's 100,000 lines: the buffer keeps the latest and counts what it let go.
+    range.push(100_050);
+    frames(200);
+    const dropped = () => within(status()).getByText(/older lines? dropped/).textContent;
+    expect(said()).toBe('Read again: last hour');
+    expect(dropped()).toMatch(/100,000 lines .* 50 older lines dropped$/);
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+    expect(said()).toBe('');
+    expect(dropped()).toMatch(/50 older lines dropped$/);
+  });
+
   it('says the news of a second reading as long as the first: each reading starts its 8 s again', () => {
     mount([running(), running(), running()]);
     pick('Last 15 minutes');
