@@ -7,9 +7,9 @@ import { announcementOf, fitTools, LOG_TOOLS_LABEL, logToolsOf, MORE_LABEL, MORE
 // stream has ended'). Pure: the component draws what this says.
 
 const RUNNING: LogViewState = { following: true, drawn: true, held: true, paused: false, feed: 'streaming' };
-const tools = (state: Partial<LogViewState> = {}, timestamps: 'local' | 'utc' = 'local', copied = false): readonly LogTool[] => logToolsOf({ state: { ...RUNNING, ...state }, timestamps, copied });
-const tool = (id: LogTool['id'], state: Partial<LogViewState> = {}, timestamps: 'local' | 'utc' = 'local', copied = false): LogTool => {
-  const found = tools(state, timestamps, copied).find((one) => one.id === id);
+const tools = (state: Partial<LogViewState> = {}, timestamps: 'local' | 'utc' = 'local', copied = false, wrap = false): readonly LogTool[] => logToolsOf({ state: { ...RUNNING, ...state }, timestamps, copied, wrap });
+const tool = (id: LogTool['id'], state: Partial<LogViewState> = {}, timestamps: 'local' | 'utc' = 'local', copied = false, wrap = false): LogTool => {
+  const found = tools(state, timestamps, copied, wrap).find((one) => one.id === id);
   if (found === undefined) {
     throw new Error(`no tool ${id}`);
   }
@@ -22,28 +22,30 @@ describe('the toolbar of the Logs tool', () => {
     expect(LOG_TOOLS_LABEL).toBe('Logs tools');
   });
 
-  it('has the buttons the view supports, in the mock\'s order, with the mock\'s names: the timestamps toggle stands where the mock\'s Display options does', () => {
-    expect(tools().map((one) => one.label)).toEqual(['Follow', 'Pause log updates', 'Show timestamps in UTC', 'Clear', 'Copy']);
-    expect(tools().map((one) => one.id)).toEqual(['follow', 'pause', 'timestamps', 'clear', 'copy']);
+  it('has the buttons the view supports, in the mock\'s order, with the mock\'s names: Wrap lines stands third, and the timestamps toggle where the mock\'s Display options does (LOGS-MS D11)', () => {
+    expect(tools().map((one) => one.label)).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(tools().map((one) => one.id)).toEqual(['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy']);
   });
 
-  it('draws glyphs of the kit\'s registry, the mock\'s for the ones it has (LuArrowDownToLine, LuPause, LuEraser, LuCopy)', () => {
-    expect(tools().map((one) => one.icon)).toEqual(['arrow-down-to-line', 'pause', 'globe', 'eraser', 'copy']);
+  it('draws glyphs of the kit\'s registry, the mock\'s for the ones it has (LuArrowDownToLine, LuPause, LuEraser, LuCopy); the registry has no soft-wrap glyph, so the return arrow stands for it', () => {
+    expect(tools().map((one) => one.icon)).toEqual(['arrow-down-to-line', 'pause', 'undo', 'globe', 'eraser', 'copy']);
     for (const one of tools()) {
       expect(isIconName(one.icon), one.icon).toBe(true);
     }
   });
 
-  it('is a toggle with its state in aria-pressed for Follow, Pause and the timestamps, and a plain command for Clear and Copy', () => {
-    expect(tools().map((one) => one.pressed)).toEqual([true, false, false, undefined, undefined]);
+  it('is a toggle with its state in aria-pressed for Follow, Pause, Wrap lines and the timestamps, and a plain command for Clear and Copy', () => {
+    expect(tools().map((one) => one.pressed)).toEqual([true, false, false, false, undefined, undefined]);
     expect(tool('follow', { following: false }).pressed).toBe(false);
     expect(tool('pause', { paused: true }).pressed).toBe(true);
+    expect(tool('wrap', {}, 'local', false, true).pressed).toBe(true);
     expect(tool('timestamps', {}, 'utc').pressed).toBe(true);
   });
 
   it('keeps one name for a toggle whatever its state, and one for Copy while it confirms', () => {
     expect(tool('follow', { following: false }).label).toBe(tool('follow').label);
     expect(tool('pause', { paused: true }).label).toBe(tool('pause').label);
+    expect(tool('wrap', {}, 'local', false, true).label).toBe(tool('wrap').label);
     expect(tool('timestamps', {}, 'utc').label).toBe(tool('timestamps').label);
     expect(tool('copy', {}, 'local', true).label).toBe('Copy');
   });
@@ -53,9 +55,10 @@ describe('the toolbar of the Logs tool', () => {
     expect(tool('copy', {}, 'local', true).icon).toBe('check');
   });
 
-  it('is available: Follow and the timestamps always, whatever the stream does', () => {
+  it('is available: Follow, Wrap lines and the timestamps always, whatever the stream does', () => {
     for (const state of [{ feed: 'starting' }, { feed: 'ended' }, { feed: 'failed' }, { drawn: false, held: false }] as const) {
       expect(tool('follow', state).disabledReason).toBeUndefined();
+      expect(tool('wrap', state).disabledReason).toBeUndefined();
       expect(tool('timestamps', state).disabledReason).toBeUndefined();
     }
   });
@@ -123,19 +126,19 @@ describe('the buttons that do not fit', () => {
   const all = tools();
 
   it('all stay when they fit, and nothing is behind the More button', () => {
-    const fit = fitTools(all, 5);
-    expect([names(fit.shown), names(fit.rest)]).toEqual([['follow', 'pause', 'timestamps', 'clear', 'copy'], []]);
-    expect(names(fitTools(all, 7).shown)).toHaveLength(5);
+    const fit = fitTools(all, 6);
+    expect([names(fit.shown), names(fit.rest)]).toEqual([['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy'], []]);
+    expect(names(fitTools(all, 7).shown)).toHaveLength(6);
     expect(names(fitTools(all, Number.POSITIVE_INFINITY).rest)).toEqual([]);
   });
 
   it('keep the first ones and put the last behind the More button, which takes the last slot: the last hide first', () => {
-    expect([names(fitTools(all, 4).shown), names(fitTools(all, 4).rest)]).toEqual([['follow', 'pause', 'timestamps'], ['clear', 'copy']]);
-    expect([names(fitTools(all, 2).shown), names(fitTools(all, 2).rest)]).toEqual([['follow'], ['pause', 'timestamps', 'clear', 'copy']]);
+    expect([names(fitTools(all, 5).shown), names(fitTools(all, 5).rest)]).toEqual([['follow', 'pause', 'wrap', 'timestamps'], ['clear', 'copy']]);
+    expect([names(fitTools(all, 2).shown), names(fitTools(all, 2).rest)]).toEqual([['follow'], ['pause', 'wrap', 'timestamps', 'clear', 'copy']]);
   });
 
   it('put every one behind it when there is room for none', () => {
-    expect([names(fitTools(all, 1).shown), names(fitTools(all, 1).rest)]).toEqual([[], ['follow', 'pause', 'timestamps', 'clear', 'copy']]);
+    expect([names(fitTools(all, 1).shown), names(fitTools(all, 1).rest)]).toEqual([[], ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy']]);
     expect(names(fitTools(all, 0).shown)).toEqual([]);
   });
 });
@@ -151,6 +154,8 @@ describe('the More button and its menu', () => {
     expect(menuLabelOf(tool('follow', { following: false }))).toBe('Follow');
     expect(menuLabelOf(tool('pause'))).toBe('Pause log updates');
     expect(menuLabelOf(tool('pause', { paused: true }))).toBe('Resume log updates');
+    expect(menuLabelOf(tool('wrap'))).toBe('Wrap lines');
+    expect(menuLabelOf(tool('wrap', {}, 'local', false, true))).toBe('Stop wrapping lines');
     expect(menuLabelOf(tool('timestamps'))).toBe('Show timestamps in UTC');
     expect(menuLabelOf(tool('timestamps', {}, 'utc'))).toBe('Show timestamps in local time');
     expect(menuLabelOf(tool('clear'))).toBe('Clear');

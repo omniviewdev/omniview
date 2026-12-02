@@ -283,6 +283,18 @@ describe('the log after it was read again', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('timeout');
   });
 
+  it('keeps Wrap lines and the clock the reader chose: the toolbar says so, and the new feed\'s list wraps (LOGS-MS D11)', () => {
+    mount([running(), running()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show timestamps in UTC' }));
+    expect(screen.getByRole('grid').getAttribute('data-ov-wrap')).toBe('true');
+    fireEvent.click(previous());
+    frames();
+    expect(screen.getByRole('button', { name: 'Wrap lines' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Show timestamps in UTC' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('grid').getAttribute('data-ov-wrap')).toBe('true');
+  });
+
   it('keeps hidden the sources the reader hid, for a log whose sources only its own filter hides: their lines are not drawn in the new feed either', () => {
     const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming' }, { id: 'b', label: 'b', state: 'streaming' }];
     const first = running({ sources: listing });
