@@ -128,7 +128,8 @@
       "failed-hidden",
       "empty-level-only",
       "order-arrival",
-      "order-source-swap"
+      "order-source-swap",
+      "reopen-loses-filters"
     ]
   },
   "ui-next/shell/probes/logs-sources-probe.mjs": {

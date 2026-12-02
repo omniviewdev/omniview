@@ -137,7 +137,7 @@ const wants = (section) => (CONTROL === '' ? (ONLY.length > 0 ? ONLY.includes(se
 const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
 const failures = [];
-const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, notes: [] };
+const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, 'since-previous': {}, notes: [] };
 // ASSERTION_OFF=<regex> drops the failures whose line matches, as if the assertion that says them were not there: a negative control is shown to depend on its assertion by running it with that assertion's source
 // (printed with the control's result) here, and it must then be NOT DETECTED with no other failure (rule 28: the same fault passes undetected when the assertion is removed).
 const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
@@ -1859,7 +1859,7 @@ if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, notes: report.notes }, null, 1));
+console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, 'since-previous': report['since-previous'], notes: report.notes }, null, 1));
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
   console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.map((line) => `  ${line}`).join('\n')}`);

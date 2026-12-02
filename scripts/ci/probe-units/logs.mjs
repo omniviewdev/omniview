@@ -26,7 +26,9 @@ export const units = [
   // button when they do not, across a sweep of its width with no ResizeObserver loop and the keyboard focus kept; the picker (open, search, an answer to a query that was left not shown, a dimension and its more values, pages asked for on
   // scroll and for no more than there are, select all matching, Apply, the footer's words and a limit raised); a source's state in a mark and in words (waiting, failed, ended, not openable yet, removed); turning a source off hides its
   // lines, every source off says so and offers the choice whatever the level says, a refused selection puts the source back; the lines of two sources that came in out of the order of their times come out in the order of their times; and
-  // the card of the session counts the sources as the feed does. WebKit and Chromium at 1440 x 900 and 1280 x 800.
+  // the card of the session counts the sources as the feed does; and Since and Previous (S6): neither is in the filter row of a feed that declares neither, both are with the plugin's words for a feed that does, choosing a range reads the log
+  // again in the same tab with the level filter, the find text and a hidden source kept, a reopen the plugin cannot make keeps the lines and says why, Previous ends the source with no previous instance and, when none has one, the list says that
+  // every source has ended, and both controls are Tab stops. WebKit and Chromium at 1440 x 900 and 1280 x 800.
   {
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
@@ -62,12 +64,12 @@ export const units = [
   // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is
   // sized by its content and a ResizeObserver on it changes its own padding (the loop error), the list of a query that was left is in the picker after the answer to the query that replaced it, the picker asks for a page after the
   // last, the chip of a source that failed draws no mark and says nothing in words, every source is off and the list says only what the level says, the rows of two sources are in the order they came in and not of their times, and
-  // two lines of one source change places.
+  // two lines of one source change places, and the log is read again with the level filter, the find text and the hidden source lost.
   {
     id: 'logs-controls-sources',
     name: 'Probe that the logs probe sees sources that are wrong',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap'],
+    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters'],
     plants: 'page',
     seconds: 35,
   },

@@ -18,13 +18,18 @@
 //                   whatever the level filter says, and the offer puts the keyboard on the chips; a selection the feed refuses puts the source back and says why
 //   ordering        (many) the lines of two sources that reached the view out of the order of their times come out in the order of their times, and a source's own lines come out in the order they came in, whatever their times say
 //   card            (many) the hover card of the session has the host's fact for its sources: how many of how many stream and how many failed, as the feed counts them, and it follows what the feed says (a source that fails, one that is removed)
+//   since-previous  (app, many, few, reads) Since and Previous are in the filter row only for a feed that declares them: the three sessions that declare neither have neither, and `reads` (index 10: four sources, the feed declares Since and Previous
+//                   in its own words, writes lines tagged with the number of the read that made them, and has no previous instance for one source) has both with those words. Choosing a range reads the log again in the SAME tab (the id and the title are
+//                   the same, the strip says "Read again: ..." and the feed was opened once more with the time that range means and the selection it had), the list holds the lines of the new read only, and what the reader had set is kept: the level
+//                   filter, the find text and a source turned off. A reopen the plugin cannot make keeps the lines, restores the control and says why; with Previous on, the source with no previous instance ends and says so, and when no source has one
+//                   the list says "Every source has ended: No previous instance"; both controls are Tab stops
 //
 // The controls of these sections each plant ONE fault in the page right before the check they are named for and take it back right after (a baseline the probe needs and does not find is a failure of its own, with a message the control's
 // pattern does not match, so a page that rendered nothing is no detection). Each trips its own assertion and no other (logs-probe.mjs: the end of the file), and the same fault passes undetected with that assertion removed (ASSERTION_OFF).
 import { open, sleep } from './harness.mjs';
 
 /** The sections of this file, in the order they run, and the controls each is named for. */
-export const SOURCES_SECTIONS = ['sources-strip', 'sources-picker', 'source-states', 'sources-filter', 'ordering', 'card'];
+export const SOURCES_SECTIONS = ['sources-strip', 'sources-picker', 'source-states', 'sources-filter', 'ordering', 'card', 'since-previous'];
 
 export const SOURCES_CONTROLS = {
   // The box of the strip is sized by its content: a ResizeObserver on it that changes its own padding by a pixel each time it is told its size changed, which the engine answers with a loop error. Only that is seen: the box's width, the mode and the focus are what they were.
@@ -41,12 +46,15 @@ export const SOURCES_CONTROLS = {
   'order-arrival': { sections: ['ordering'], expected: /^ordering .*: time order: / },
   // Two lines of one source change places: the one that came second is above the one that came first.
   'order-source-swap': { sections: ['ordering'], expected: /^ordering .*: a source's own order: / },
+  // The log is read again with the level filter on All, the find field empty and the source that was turned off turned on again, as a host that forgot what the reader had set would leave it.
+  'reopen-loses-filters': { sections: ['since-previous'], expected: /^since-previous .*: filters kept: / },
 };
 
 /** The numbers of `many` the picker's words are made of (plugins/fixture/src/sourcesFeed.test.ts pins them): the catalog, the default rule's selection, and who streams, waits, fails, ends and is not openable at the start. */
 const MANY = { total: 340, selected: 272, streaming: 20, waiting: 245, failed: 3, pending: 2, ended: 2, limit: 20, ceiling: 100, page: 50, units: 34, parts: 10 };
 const MANY_INDEX = 8;
 const FEW_INDEX = 9;
+const READS_INDEX = 10;
 const NUMBER = new Intl.NumberFormat('en-US');
 const n = (value) => NUMBER.format(value);
 
@@ -95,7 +103,7 @@ const READ_LOG = async () => {
   const take = () => {
     for (const row of grid.querySelectorAll('[role=row][data-n]')) {
       const cells = [...row.querySelectorAll('[role=gridcell]')];
-      seen.set(Number(row.getAttribute('data-n')), cells.length >= 4 ? { source: cells[2].textContent ?? '', text: cells[3].textContent ?? '', clock: cells[0].textContent ?? '' } : { source: '', text: row.textContent ?? '', clock: '' });
+      seen.set(Number(row.getAttribute('data-n')), cells.length >= 4 ? { source: cells[2].textContent ?? '', text: cells[3].textContent ?? '', clock: cells[0].textContent ?? '', level: row.getAttribute('data-ov-level') ?? '' } : { source: '', text: row.textContent ?? '', clock: '', level: '' });
     }
   };
   grid.scrollTop = 0;
@@ -737,5 +745,177 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     await finish(where, session);
   }
 
-  return { 'sources-strip': sourcesStrip, 'sources-picker': sourcesPicker, 'source-states': sourceStates, 'sources-filter': sourcesFilter, ordering, card };
+
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // Since and Previous: shown for a feed that declares them, and the log is read again in the same tab when the reader changes one.
+  const ROOT = '[data-shell-part="panelBody"]:not([hidden]) [data-log-session]';
+  const SINCE = `${ROOT} [data-log-since]`;
+  const PREVIOUS = `${ROOT} [data-log-previous]`;
+  const NO_PREVIOUS = 'No previous instance';
+  const EVERY_ENDED = `Every source has ended: ${NO_PREVIOUS}`;
+  const FIND = `${ROOT} input[aria-label="Search logs"]`;
+
+  /** The session on screen as the page says it, in one task: the two controls, the strip's note, the level and find filters, the words the list says in place of lines, and the tabs. */
+  const READ_READS = () => {
+    const root = document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]');
+    if (root === null) return null;
+    const control = (element) => (element === null ? null : { text: element.textContent ?? '', label: element.getAttribute('data-ov-menu-label'), pressed: element.getAttribute('aria-pressed'), disabled: element.getAttribute('aria-disabled'), tabindex: element.tabIndex });
+    return {
+      since: control(root.querySelector('[data-log-since]')),
+      previous: control(root.querySelector('[data-log-previous]')),
+      options: root.querySelector('[data-ov-part="read-options"]') !== null,
+      note: root.querySelector('[aria-label="Session status"] [role=status]')?.textContent ?? '',
+      find: root.querySelector('input[aria-label="Search logs"]')?.value ?? null,
+      level: root.querySelector('[role=radiogroup][aria-label="Minimum level"] [aria-checked="true"]')?.textContent ?? null,
+      empty: [...root.querySelectorAll('[role=status]')].map((one) => one.textContent ?? '').filter((text) => /^(No lines|Every source)/.test(text)),
+      tabs: [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((tab) => [tab.getAttribute('data-tab-id'), tab.querySelector('[role=tab]')?.textContent ?? '']),
+    };
+  };
+
+  /** The options each open of the `reads` set received, as plain data: the time in ms, the previous reading, the limit and the selection's exclusions. */
+  const opensOf = (page) =>
+    page.evaluate(() => window.__fixtureLogs.opens.map((one) => ({ since: one.since === undefined ? null : one.since.getTime(), previous: one.previous ?? null, limit: one.limit ?? null, exclude: one.selection?.exclude ?? null })));
+
+  /** The range menu of the Since control, opened and one choice pressed. */
+  const chooseSince = async (page, label) => {
+    await page.locator(SINCE).click();
+    await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+  };
+
+  async function sincePrevious(browser, engine, viewportName, viewport, origin) {
+    const where = `since-previous ${engine} ${viewportName}`;
+    // The sessions that declare neither option have neither control (and no row for them).
+    const bare = await start(browser, viewport, origin, 0);
+    const absent = {};
+    for (const [name, index] of [['app', 0], ['many', MANY_INDEX], ['few', FEW_INDEX]]) {
+      const shown = index === 0 ? bare.id : await bare.page.evaluate((one) => window.__logs.open(one), index);
+      await bare.page.waitForSelector(`[data-shell-part="panelBody"]:not([hidden]) [data-log-session="${shown}"] [role=grid]`);
+      await sleep(600);
+      const read = await bare.page.evaluate(READ_READS);
+      absent[name] = read === null ? null : { since: read.since, previous: read.previous, options: read.options };
+      if (read === null || read.since !== null || read.previous !== null || read.options) fail(where, `absent: the session ${name}, whose feed declares neither Since nor Previous, shows ${JSON.stringify(absent[name])} in its filter row, wanted no control and no row for them`);
+    }
+
+    await finish(where, bare);
+
+    const session = await start(browser, viewport, origin, READS_INDEX);
+    const { page, id } = session;
+    const ok = (condition, what) => {
+      if (!condition) fail(where, what);
+    };
+    const chip = (name) => page.locator(`${CHIP}[data-ov-tip^="${name}"]`);
+    ok(await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 4), 'the strip drew no chip for each of the four sources in time');
+    const idle = async () => until(page, () => ![...document.querySelectorAll('[data-shell-part="panelBody"]:not([hidden]) [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-previous]')].some((one) => one.hasAttribute('aria-disabled')));
+    ok(await idle(), 'Since and Previous were still unavailable when the log had started');
+    await sleep(800);
+
+    // a feed that declares both: the controls, in the words the plugin gave.
+    const first = await page.evaluate(READ_READS);
+    ok(first.options && first.since?.text === 'Since: latest lines' && first.since.label === 'Since' && first.previous?.text === 'Previous run' && first.previous.pressed === 'false', `present: the filter row of a feed that declares Since and Previous shows ${JSON.stringify({ since: first.since, previous: first.previous })}, wanted "Since: latest lines" (the plugin's word for Since) and "Previous run", not pressed`);
+
+    // what the reader sets before the log is read again: the minimum level, a find text, and a source turned off.
+    await page.getByRole('radio', { name: 'Warn+', exact: true }).click();
+    await page.locator(FIND).fill('read');
+    await page.evaluate(() => window.__fixtureLogs.catalogCalls.splice(0));
+    await chip('u1/a').click();
+    ok(await until(page, () => window.__fixtureLogs.catalogCalls.some((call) => call.call === 'select' && call.answered)), 'the feed was not told that u1/a was turned off in time');
+    await sleep(1000);
+    const before = await page.evaluate(READ_READS);
+    const rowsBefore = await page.evaluate(READ_LOG);
+    ok(rowsBefore.length >= 4 && rowsBefore.every((row) => row.text.startsWith('[read 1] ')), `the log of the first read holds ${JSON.stringify(rowsBefore.map((row) => row.text).slice(0, 3))}, wanted lines of "[read 1]" (at least four of the levels the filter keeps)`);
+
+    // Since: the log is read again, in the same tab.
+    const chose = Date.now();
+    await chooseSince(page, 'Last 5 minutes');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 2), 'since: the feed was not opened again after "Last 5 minutes" was chosen');
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '') !== ''), 'since: the strip never said that the log was read again');
+    await idle();
+    await sleep(1200);
+    let opens = await opensOf(page);
+    const second = opens[1];
+    ok(second !== undefined && second.since !== null && Math.abs(second.since - (chose - 5 * 60_000)) < 20_000 && second.previous !== true && second.limit === 4 && JSON.stringify(second.exclude) === JSON.stringify(['u1/a']), `since: the feed was opened with ${JSON.stringify(second)}, wanted the time five minutes before the choice (${String(chose - 5 * 60_000)}), no previous reading, the limit 4 and the selection that leaves u1/a out`);
+    const afterSince = await page.evaluate(READ_READS);
+    ok(JSON.stringify(afterSince.tabs) === JSON.stringify(before.tabs) && afterSince.tabs.some(([tab, text]) => tab === id && text.includes('orders-api/reads')), `since: the tabs are ${JSON.stringify(afterSince.tabs)} after the log was read again, wanted ${JSON.stringify(before.tabs)} (the same tab, with its id and its title)`);
+    ok(afterSince.note === 'Read again: last 5 minutes' && afterSince.since?.text === 'Since: last 5 minutes', `since: the strip says ${JSON.stringify(afterSince.note)} and the control ${JSON.stringify(afterSince.since?.text)}, wanted "Read again: last 5 minutes" and "Since: last 5 minutes"`);
+    const rowsAfter = await page.evaluate(READ_LOG);
+    ok(rowsAfter.length >= 4 && rowsAfter.every((row) => row.text.startsWith('[read 2] ')), `since: the list holds ${JSON.stringify(rowsAfter.map((row) => row.text).filter((text) => !text.startsWith('[read 2] ')).slice(0, 3))} besides the lines of the new read, wanted the lines of "[read 2]" only (${String(rowsAfter.length)} rows)`);
+
+    // The control `reopen-loses-filters`: what the page says of the filters is what a host that forgot them says (the level filter on All, the find field empty, the chip of the source that was turned off pressed), for the time of the read.
+    if (control === 'reopen-loses-filters') {
+      await page.evaluate(() => {
+        const root = document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]');
+        const radios = [...root.querySelectorAll('[role=radiogroup][aria-label="Minimum level"] [role=radio]')];
+        const find = root.querySelector('input[aria-label="Search logs"]');
+        const chip = root.querySelector('[data-ov-part="source-chips"] button[data-ov-tip^="u1/a"]');
+        const was = { checked: radios.map((radio) => radio.getAttribute('aria-checked')), find: find.value, pressed: chip.getAttribute('aria-pressed') };
+        radios.forEach((radio) => radio.setAttribute('aria-checked', radio.textContent === 'All' ? 'true' : 'false'));
+        find.value = '';
+        chip.setAttribute('aria-pressed', 'true');
+        window.__undoLoss = () => {
+          radios.forEach((radio, index) => radio.setAttribute('aria-checked', was.checked[index]));
+          find.value = was.find;
+          chip.setAttribute('aria-pressed', was.pressed);
+        };
+      });
+    }
+
+    const kept = await page.evaluate(READ_READS);
+    const hidden = await chip('u1/a').getAttribute('aria-pressed');
+    if (control === 'reopen-loses-filters') await page.evaluate(() => window.__undoLoss());
+    const rowsKept = await page.evaluate(READ_LOG);
+    ok(kept.level === 'Warn+' && kept.find === 'read' && hidden === 'false' && !rowsKept.some((row) => row.source === 'u1 · a') && rowsKept.length > 0 && rowsKept.every((row) => row.source === '' || row.level === 'warn' || row.level === 'error'), `filters kept: after the log was read again the level filter says ${JSON.stringify(kept.level)}, the find field ${JSON.stringify(kept.find)}, the chip of u1/a is pressed ${JSON.stringify(hidden)} and the list holds ${JSON.stringify([...new Set(rowsKept.map((row) => `${row.source}:${row.level}`))])}, wanted "Warn+", "read", u1/a not pressed and only warnings and errors of the other sources`);
+
+    // A reopen the plugin cannot make: the lines stay, the control is as it was, and the strip says why.
+    const rowsHeld = await page.evaluate(READ_LOG);
+    await page.evaluate(() => window.__fixtureLogs.failNextOpen('This range is not kept'));
+    const triedAt = Date.now();
+    await chooseSince(page, 'Last hour');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 3), 'failed: the plugin was not asked to open the log again after "Last hour" was chosen');
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '').startsWith('The log was not read again')), 'failed: the strip never said that the log was not read again');
+    await idle();
+    await sleep(500);
+    opens = await opensOf(page);
+    const failed = await page.evaluate(READ_READS);
+    const rowsFailed = await page.evaluate(READ_LOG);
+    const heldTexts = new Set(rowsFailed.map((row) => row.text));
+    ok(failed.note === 'The log was not read again: This range is not kept.', `failed: the strip says ${JSON.stringify(failed.note)}, wanted "The log was not read again: This range is not kept."`);
+    ok(opens[2] !== undefined && opens[2].since !== null && Math.abs(opens[2].since - (triedAt - 60 * 60_000)) < 20_000, `failed: the plugin was asked for ${JSON.stringify(opens[2])}, wanted the time an hour before the choice`);
+    ok(rowsHeld.length > 0 && rowsHeld.every((row) => heldTexts.has(row.text)) && rowsFailed.every((row) => row.text.startsWith('[read 2] ')), `failed: the list holds ${String(rowsFailed.length)} lines (${JSON.stringify([...heldTexts].filter((text) => !text.startsWith('[read 2] ')).slice(0, 2))} of another read), wanted the ${String(rowsHeld.length)} lines of the read it had and none of another`);
+    ok(JSON.stringify(failed.tabs) === JSON.stringify(before.tabs) && failed.since?.text === 'Since: last 5 minutes' && failed.since.disabled === null && failed.previous?.pressed === 'false' && failed.previous.disabled === null, `failed: the tabs are ${JSON.stringify(failed.tabs)}, Since says ${JSON.stringify(failed.since?.text)} and Previous is pressed ${String(failed.previous?.pressed)}, wanted the same tab, "Since: last 5 minutes" and the controls as they were, available`);
+
+    // Previous: one source has no previous instance and says so.
+    await page.locator(PREVIOUS).click();
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 4), 'previous: the feed was not opened again after Previous was pressed');
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '').startsWith('Read again')), 'previous: the strip never said that the log was read again');
+    await idle();
+    await sleep(1000);
+    opens = await opensOf(page);
+    const withPrevious = await page.evaluate(READ_READS);
+    ok(withPrevious.note === 'Read again: last 5 minutes, Previous run' && withPrevious.previous?.pressed === 'true', `previous: the strip says ${JSON.stringify(withPrevious.note)} and Previous is pressed ${String(withPrevious.previous?.pressed)}, wanted "Read again: last 5 minutes, Previous run" and pressed`);
+    ok(opens[3]?.previous === true && opens[3].since !== null && Math.abs(opens[3].since - (chose - 5 * 60_000)) < 20_000, `previous: the feed was opened with ${JSON.stringify(opens[3])}, wanted the previous reading and the time the first choice made`);
+    const states = (await page.evaluate(READ_CHIPS)).chips.map((one) => [one.id, one.state, one.described]);
+    ok(JSON.stringify(states) === JSON.stringify([['u1/a', 'available', ''], ['u1/b', 'streaming', ''], ['u2/a', 'streaming', ''], ['u2/b', 'ended', `Ended: ${NO_PREVIOUS}`]]), `previous: the chips say ${JSON.stringify(states)}, wanted u1/a off, u1/b and u2/a streaming and u2/b ended with "Ended: ${NO_PREVIOUS}"`);
+    const rowsPrevious = await page.evaluate(READ_LOG);
+    ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 4] ')) && !rowsPrevious.some((row) => row.source === 'u2 · b'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 4]" and none of u2 · b, which has no previous instance`);
+
+    // Both controls are Tab stops: reachable by Tab, in the order of the row.
+    await page.locator(SINCE).focus();
+    await page.keyboard.press('Tab');
+    const next = await page.evaluate(() => (document.activeElement?.matches('[data-log-previous]') === true ? 'previous' : (document.activeElement?.tagName ?? 'none')));
+    await page.keyboard.press('Shift+Tab');
+    const back = await page.evaluate(() => (document.activeElement?.matches('[data-log-since]') === true ? 'since' : (document.activeElement?.tagName ?? 'none')));
+    ok(withPrevious.since?.tabindex >= 0 && withPrevious.previous?.tabindex >= 0 && next === 'previous' && back === 'since', `tab stops: Since has tabindex ${String(withPrevious.since?.tabindex)} and Previous ${String(withPrevious.previous?.tabindex)}; Tab from Since reached ${next} and Shift+Tab from there reached ${back}, wanted both Tab stops, Previous after Since`);
+
+    // No source has a previous instance: the list says so and nothing else.
+    await page.evaluate(() => window.__fixtureLogs.noPrevious());
+    await chooseSince(page, 'Last 15 minutes');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 5), 'ended: the feed was not opened again after "Last 15 minutes" was chosen');
+    ok(await until(page, () => /Every source has ended/.test(document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]')?.textContent ?? ''), undefined, 8000), 'ended: the list never said that every source has ended');
+    const over = await page.evaluate(READ_READS);
+    ok(over.empty.length === 1 && over.empty[0].startsWith(EVERY_ENDED), `ended: the list says ${JSON.stringify(over.empty)} when no source has a previous instance, wanted "${EVERY_ENDED}"`);
+    await page.evaluate(() => window.__fixtureLogs.noPrevious(false));
+    report['since-previous'][`${engine} ${viewportName}`] = { absent, present: { since: first.since?.text, previous: first.previous?.text }, notes: [afterSince.note, failed.note, withPrevious.note], opens: (await opensOf(page)).length, states, over: over.empty };
+    await finish(where, session);
+  }
+  return { 'sources-strip': sourcesStrip, 'sources-picker': sourcesPicker, 'source-states': sourceStates, 'sources-filter': sourcesFilter, ordering, card, 'since-previous': sincePrevious };
 }
