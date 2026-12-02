@@ -47,28 +47,27 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     }
   };
 
-  // The log stores that the copy opened (a stream of log contract v1, a session of v2): the end of the load closes them.
-  const stores = new Set<WeakRef<{ readonly close: () => Promise<void> }>>();
+  // The log stores that the copy opened (a stream of log contract v1, a session of v2): the end of the load closes them, and so does the close of the store, which lets it go. They are held strongly. Nothing in a store refers to the object that the copy hands back, so a weak
+  // reference would be collected with the contributor's last use of it, and the topics of its session would stay subscribed while the host's session went on streaming for a view that nobody shows.
+  const stores = new Set<{ readonly close: () => Promise<void> }>();
   scope.signal.addEventListener('abort', () => {
     for (const store of stores) {
       try {
-        void store.deref()?.close().catch(() => undefined);
+        void store.close().catch(() => undefined);
       } catch { /* A store that cannot be closed costs no other its close. */ }
     }
 
     stores.clear();
   }, { once: true });
 
-  /** Remembers a store that the copy opened, and forgets the ones that are gone. */
+  /** Keeps a store that the copy opened until it is closed or the load ends, and hands back its members with a close that lets it go. */
   const track = <Store extends { readonly close: () => Promise<void> }>(store: Store): Store => {
-    for (const open of stores) {
-      if (open.deref() === undefined) {
-        stores.delete(open);
-      }
-    }
-
-    stores.add(new WeakRef(store));
-    return store;
+    stores.add(store);
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it
+    return Object.freeze({ ...store, close: () => {
+      stores.delete(store);
+      return store.close();
+    } });
   };
 
   // A function that a hook hands back (`connect`, `retry`, `refresh`, `refetch`) is the runtime's own and outlives the call, so what fences the call fences it: a result is wrapped as far as its members' members, and each function in it has a twin that is counted and refused once
