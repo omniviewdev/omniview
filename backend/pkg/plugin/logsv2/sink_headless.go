@@ -1,9 +1,12 @@
 package logsv2
 
 import (
+	"cmp"
+	"container/heap"
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,8 +22,44 @@ type headlessSource struct {
 	labels map[string]string
 }
 
+// keptLine is a line that a read keeps, with what it takes to let go of it in its turn.
+type keptLine struct {
+	line sdklogsv1.LogLine
+	// size is what the line costs against the bound on bytes.
+	size int
+	// at is the time of the line in microseconds, or the time of the line before it in its source when it has none; arrival says when it came.
+	at      int64
+	arrival uint64
+}
+
+// byAge orders the lines a read keeps from the oldest: by time, and by arrival for the lines of one time. It is a heap, so the oldest is the first.
+type byAge []*keptLine
+
+func (a byAge) Len() int { return len(a) }
+func (a byAge) Less(i, j int) bool {
+	if a[i].at != a[j].at {
+		return a[i].at < a[j].at
+	}
+	return a[i].arrival < a[j].arrival
+}
+func (a byAge) Swap(i, j int) { a[i], a[j] = a[j], a[i] }
+func (a *byAge) Push(x any) {
+	if line, ok := x.(*keptLine); ok {
+		*a = append(*a, line)
+	}
+}
+func (a *byAge) Pop() any {
+	old := *a
+	last := old[len(old)-1]
+	old[len(old)-1] = nil
+	*a = old[:len(old)-1]
+	return last
+}
+
 // headlessSink is the sink of a session the host reads for itself (ReadResourceLogs). It keeps the lines in the output shape of contract v1, with the string ID of their source from the table of the session, up to the
-// bounds of a read, and it finishes the read when the session ends or a bound is reached. It sends nothing to a window: no window names the session, so nobody listens to it.
+// bounds of a read, and it finishes the read when the session ends. A read of several sources gets the lines of each of them in turn, so what it keeps must not depend on which came first: once the lines it holds are
+// more than the tail, or take more than the bound on bytes, it lets go of the oldest of them, by time. A line that has no time is as old as the line before it in its source, and the lines of one time go by arrival. It
+// sends nothing to a window: no window names the session, so nobody listens to it.
 type headlessSink struct {
 	ctrl      *controller
 	pluginID  string
@@ -28,14 +67,18 @@ type headlessSink struct {
 	// limit is the most lines a read keeps, and maxBytes the most JSON they take up.
 	limit    int64
 	maxBytes int
-	// done is closed when the read is over: the session ended, a bound was reached or the sink was stopped.
+	// done is closed when the read is over: the session ended or the sink was stopped.
 	done chan struct{}
 
 	mu       sync.Mutex
 	finished bool
 	err      error
 	result   hostlogs.HeadlessResult
+	// kept are the lines the read holds, oldest first, and bytes is what they cost. arrivals counts the lines that came, and lastAt is the time of the last line of each n that had one.
+	kept     byAge
 	bytes    int
+	arrivals uint64
+	lastAt   map[uint32]int64
 	// sources is the table of the session: what each n that a line names belongs to.
 	sources map[uint32]headlessSource
 	// output says that a line a source wrote arrived, and not only the lines the SDK writes about the lifecycle of a source.
@@ -51,13 +94,14 @@ var _ sink = (*headlessSink)(nil)
 func newHeadlessSink(c *controller, pluginID, sessionID string, limit int64) *headlessSink {
 	return &headlessSink{
 		ctrl: c, pluginID: pluginID, sessionID: sessionID, limit: limit, maxBytes: c.limits.headlessBytes, done: make(chan struct{}),
-		mu: sync.Mutex{}, finished: false, err: nil, bytes: 0, sources: make(map[uint32]headlessSource), output: false, failure: nil, warned: false,
+		mu: sync.Mutex{}, finished: false, err: nil, kept: nil, bytes: 0, arrivals: 0, lastAt: make(map[uint32]int64),
+		sources: make(map[uint32]headlessSource), output: false, failure: nil, warned: false,
 		// The plugin's sources apply their own tail before the host reads what they send.
 		result: hostlogs.HeadlessResult{Lines: nil, Truncated: false, SourceMayBeTruncated: true},
 	}
 }
 
-// outcome is the answer of the read once it is over: its lines, or the error that ended it.
+// outcome is the answer of the read once it is over: its lines, in the order they arrived in, or the error that ended it.
 func (h *headlessSink) outcome() (*hostlogs.HeadlessResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -65,6 +109,14 @@ func (h *headlessSink) outcome() (*hostlogs.HeadlessResult, error) {
 		return nil, h.err
 	}
 	result := h.result
+	if len(h.kept) > 0 {
+		arrived := slices.Clone(h.kept)
+		slices.SortFunc(arrived, func(a, b *keptLine) int { return cmp.Compare(a.arrival, b.arrival) })
+		result.Lines = make([]sdklogsv1.LogLine, len(arrived))
+		for i, kept := range arrived {
+			result.Lines[i] = kept.line
+		}
+	}
 	return &result, nil
 }
 
@@ -102,7 +154,7 @@ func (h *headlessSink) describeLocked(e *sdklogs.SourceEntry) {
 	h.sources[e.N] = headlessSource{id: e.Ref.ID, labels: maps.Clone(e.Labels)}
 }
 
-// takeLocked keeps a line, and reports whether the read goes on: it does not once a bound was reached or the line cannot be answered.
+// takeLocked keeps a line, and reports whether the read goes on: it does not once the line cannot be answered.
 func (h *headlessSink) takeLocked(l *sdklogs.LogLine) bool {
 	source, described := h.sources[l.N]
 	if !described {
@@ -123,16 +175,30 @@ func (h *headlessSink) takeLocked(l *sdklogs.LogLine) bool {
 		h.finishLocked(resourcev2.NewError("INTERNAL", "Log source returned invalid output."))
 		return false
 	}
+	h.output = h.output || l.Origin != sdklogs.LogLineOriginSystem
 	// A line costs its JSON and the comma between it and the next.
 	size := len(encoded) + 1
-	if int64(len(h.result.Lines)) >= h.limit || size > h.maxBytes-h.bytes {
+	if size > h.maxBytes {
+		// It would not fit if every other line were left out.
 		h.result.Truncated = true
-		h.finishLocked(nil)
-		return false
+		return true
 	}
+	at := l.TimestampMicros
+	if at == 0 {
+		at = h.lastAt[l.N]
+	} else {
+		h.lastAt[l.N] = at
+	}
+	h.arrivals++
+	heap.Push(&h.kept, &keptLine{line: out, size: size, at: at, arrival: h.arrivals})
 	h.bytes += size
-	h.result.Lines = append(h.result.Lines, out)
-	h.output = h.output || l.Origin != sdklogs.LogLineOriginSystem
+	// The line that was just kept is the one to go when it is the oldest.
+	for int64(len(h.kept)) > h.limit || h.bytes > h.maxBytes {
+		if oldest, ok := heap.Pop(&h.kept).(*keptLine); ok {
+			h.bytes -= oldest.size
+		}
+		h.result.Truncated = true
+	}
 	return true
 }
 

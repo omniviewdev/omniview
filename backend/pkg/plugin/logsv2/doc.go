@@ -283,11 +283,17 @@
 // target (INVALID_REQUEST).
 //
 // The read ends with the session and returns the output shape of contract v1's headless read: the lines in the order
-// the plugin sent them, each with the string ID and the labels of its source from the table, its time (the zero time
-// for a line that has none), its text, and a level and an origin of contract v1; truncated, which is true when more
-// lines came than the tail, or than 1 MiB less 128 bytes of their JSON; and source_may_be_truncated, which is always
-// true. The lines the SDK writes about the life of a source (restarted, failed, ended) are among them. A read that
-// has not ended in 30 seconds of the host's clock fails with TIMEOUT.
+// they arrived in, each with the string ID and the labels of its source from the table, its time (the zero time for
+// a line that has none), its text, and a level and an origin of contract v1; truncated, which is true when lines were
+// left out; and source_may_be_truncated, which is always true. The lines the SDK writes about the life of a source
+// (restarted, failed, ended) are among them. A read that has not ended in 30 seconds of the host's clock fails with
+// TIMEOUT.
+//
+// A read keeps the newest lines. The sources of a session are read together and each sends its own tail, so the
+// first lines to arrive are not the ones to keep: the read goes on to the end of the session, and once it holds more
+// lines than the tail, or more than 1 MiB less 128 bytes of their JSON, it leaves out the oldest, by the time of the
+// line. A line that has no time counts as the time of the line before it in its source, and the lines of one time
+// go by arrival. A line that alone is over the bound on bytes is left out and the read goes on.
 //
 // A source that failed gives the read the class of its failure when no source gave output (the lines the SDK writes
 // about the life of a source are not output); otherwise what the others gave is the read. A session that did not
