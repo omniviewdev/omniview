@@ -42,9 +42,11 @@ const utf8Length = (point: string): number => {
   if (code < 0x80) {
     return 1;
   }
+
   if (code < 0x800) {
     return 2;
   }
+
   return code < 0x10000 ? 3 : 4;
 };
 
@@ -57,8 +59,10 @@ function cutBytes(text: string, max: number): string {
     if (bytes > max) {
       break;
     }
+
     end += point.length;
   }
+
   return text.slice(0, end);
 }
 
