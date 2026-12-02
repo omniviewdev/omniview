@@ -348,6 +348,43 @@ describe('the sentence the status strip says after the state', () => {
   });
 });
 
+describe('what became of a reading the reader asked for, in the strip', () => {
+  const running = { state: 'streaming' } as const;
+  const ended = (id: string): LogSourceListing => ({ id, state: 'ended', message: 'No previous instance' });
+  const streaming = (id: string): LogSourceListing => ({ id, state: 'streaming' });
+  const NEWS = 'Read again: last 15 minutes';
+
+  it('is said when nothing of the feed\'s own outranks it, whether the feed lists sources or not', () => {
+    expect(statusNoteOf(undefined, running, NEWS)).toBe(NEWS);
+    expect(statusNoteOf(undefined, { ...running, sources: [streaming('a'), ended('b')] }, NEWS)).toBe(NEWS);
+    expect(statusNoteOf(undefined, { state: 'paused', sources: [] }, NEWS)).toBe(NEWS);
+  });
+
+  it('ranks below that the list of sources is no longer updated: the feed\'s own fact, which the strip has no other word for', () => {
+    expect(statusNoteOf(undefined, { ...running, summary: summary({ catalogStopped: true }) }, NEWS)).toBe(`${CATALOG_STOPPED}.`);
+  });
+
+  it('ranks below that every source ended, which the kit\'s strip says itself: the host says nothing, so that its sentence is the one that shows', () => {
+    expect(statusNoteOf(undefined, { ...running, sources: [ended('a'), ended('b')] }, NEWS)).toBeUndefined();
+    expect(statusNoteOf(undefined, { state: 'paused', sources: [ended('a')] }, NEWS)).toBeUndefined();
+    // A source that still streams, one that is not followed, and a feed the strip says nothing of while it starts, leave it said.
+    expect(statusNoteOf(undefined, { ...running, sources: [ended('a'), streaming('b')] }, NEWS)).toBe(NEWS);
+    expect(statusNoteOf(undefined, { ...running, sources: [ended('a'), { id: 'b', state: 'failed' }] }, NEWS)).toBe(NEWS);
+    expect(statusNoteOf(undefined, { state: 'starting', sources: [ended('a')] }, NEWS)).toBe(NEWS);
+  });
+
+  it('ranks below the refusal of a change of the sources, which is the person\'s own news and stands until they ask again', () => {
+    expect(statusNoteOf('The sources were not changed.', running, NEWS)).toBe('The sources were not changed.');
+    expect(statusNoteOf('The sources were not changed.', { ...running, sources: [ended('a')] }, NEWS)).toBe('The sources were not changed.');
+  });
+
+  it('is not said once the session is over: how it ended is what the strip says', () => {
+    expect(statusNoteOf(undefined, { state: 'ended', endMessage: 'The read ended.' }, NEWS)).toBe('The read ended.');
+    expect(statusNoteOf(undefined, { state: 'ended' }, NEWS)).toBeUndefined();
+    expect(statusNoteOf(undefined, { state: 'failed' }, NEWS)).toBeUndefined();
+  });
+});
+
 describe('the limit the picker offers to raise', () => {
   it('is the number of sources that are selected, up to what the feed allows, when sources wait', () => {
     expect(raiseLimitOf(summary({ waiting: 320 }))).toEqual({ label: 'Raise limit to 100', value: 100 });

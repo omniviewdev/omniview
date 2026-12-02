@@ -247,6 +247,93 @@ describe('Previous', () => {
   });
 });
 
+describe('what the strip says of a reading', () => {
+  const sourcesOf = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
+  const catalogOf = (): LogSourceCatalog => ({
+    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    select: vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 })),
+  });
+  /** Chooses a range with no time passing after the press: what the strip says at once. */
+  const pick = (name: string) => {
+    fireEvent.click(since());
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Since' })).getByRole('menuitemradio', { name }));
+  };
+
+  it('is that the log was read again for 8 s, as the note of an export is, and then nothing', () => {
+    mount([running(), running()]);
+    pick('Last 15 minutes');
+    expect(said()).toBe('Read again: last 15 minutes');
+    act(() => {
+      vi.advanceTimersByTime(7999);
+    });
+    expect(said()).toBe('Read again: last 15 minutes');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(said()).toBe('');
+  });
+
+  it('says the news of a second reading as long as the first: each reading starts its 8 s again', () => {
+    mount([running(), running(), running()]);
+    pick('Last 15 minutes');
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    fireEvent.click(previous());
+    act(() => {
+      vi.advanceTimersByTime(7999);
+    });
+    expect(said()).toBe('Read again: last 15 minutes, Previous instance');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(said()).toBe('');
+  });
+
+  it('says why a reading was refused for 8 s too, and then nothing', () => {
+    mount([running(), new Error('Not now')]);
+    fireEvent.click(previous());
+    expect(said()).toBe('The log was not read again: Not now.');
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+    expect(said()).toBe('');
+  });
+
+  it('is gone when the reader changes which sources the feed streams: the next change of the sources is the news then', async () => {
+    const catalog = catalogOf();
+    mount([running({ sources: sourcesOf(), catalog }), running({ sources: sourcesOf(), catalog })]);
+    fireEvent.click(previous());
+    expect(said()).toBe('Read again: Previous instance');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(catalog.select).toHaveBeenCalledTimes(2);
+    expect(said()).toBe('');
+  });
+
+  it('is gone when the reader turns a source off in the view alone, for a feed that has no calls to change them', () => {
+    mount([running({ sources: sourcesOf() }), running({ sources: sourcesOf() })]);
+    fireEvent.click(previous());
+    expect(said()).toBe('Read again: Previous instance');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(said()).toBe('');
+  });
+
+  it('says that the list of sources is no longer updated, and not that the log was read again, when the feed stopped following its catalog: the feed\'s own fact outranks the news', () => {
+    const stopped = { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1, catalogStopped: true };
+    mount([running(), running({ sources: sourcesOf(), summary: stopped })]);
+    fireEvent.click(previous());
+    frames();
+    expect(said()).toBe('The list of sources is no longer updated.');
+  });
+});
+
 describe('the log after it was read again', () => {
   it('is the new feed\'s: what the old feed made is gone from the view, and the new feed\'s lines are there', () => {
     const first = running();
@@ -504,6 +591,8 @@ describe('every source ended with no previous reading', () => {
     const chips = within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button');
     expect(chips.map((chip) => chip.getAttribute('data-ov-state'))).toEqual(['ended', 'ended']);
     expect(chips.map((chip) => chip.getAttribute('data-ov-tip'))).toEqual(['a\nEnded: No previous instance', 'b\nEnded: No previous instance']);
+    // The strip says it too, in the kit's words: the host sends no note of the reading over them.
+    expect(said()).toBe('Every source has ended');
     expect(screen.getByText('Every source has ended: No previous instance')).toBeTruthy();
     expect(screen.queryByText(/failed/)).toBeNull();
   });
@@ -512,12 +601,14 @@ describe('every source ended with no previous reading', () => {
     mount([running(), running({ sources: [ended('a'), { ...ended('b'), message: 'The source finished' }] })]);
     fireEvent.click(previous());
     frames();
-    expect(screen.getByText('Every source has ended')).toBeTruthy();
+    expect(said()).toBe('Every source has ended');
+    expect(screen.getAllByText('Every source has ended')).toHaveLength(2);
     cleanup();
     mount([running(), running({ sources: [ended('a'), { id: 'b', label: 'b', state: 'streaming', selected: true, replay: 'live' }] })]);
     fireEvent.click(previous());
     frames();
     expect(screen.queryByText(/Every source has ended/)).toBeNull();
+    expect(said()).toBe('Read again: Previous instance');
   });
 });
 
