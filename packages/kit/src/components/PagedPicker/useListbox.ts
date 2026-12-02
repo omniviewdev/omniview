@@ -42,19 +42,28 @@ export type Listbox = {
 /**
  * The arithmetic list of a picker, over two elements the caller draws and holds the refs of: `list`, the element that scrolls and holds the focus, and `probe`, a box as tall as a row, from the stylesheet. The refs are
  * the caller's, so that what the hook gives back is plain values that a render may read. The list's rows: which of the rows are mounted (every row is one height, so the window is arithmetic and does not depend on how many there are: `log/window.ts`), which row is active, and the keys of a
- * listbox with an active descendant. The focus stays on the list and the active row is what the focus is on. The active row is named by its key and not by its place, so a list that is read again keeps it.
+ * listbox with an active descendant. The focus stays on the list and the active row is what the focus is on. The active row is named by its key and not by its place, so a list that is read again keeps it; when the read
+ * drops the row, the row that is where it was becomes the active one.
  */
 export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: RefObject<HTMLDivElement | null>, { keys, extra, rowFallback, onToggle }: ListboxOptions): Listbox {
   const rowHeight = useMeasure(probeRef, heightOf, rowFallback);
   const viewport = useMeasure(listRef, clientHeightOf, VIEWPORT_FALLBACK);
   const [scrollTop, setScrollTop] = useState(0);
-  const [activeKey, setActiveKey] = useState<string>();
+  /** The active row, by its key, and the place it was last seen at: when a re-read drops the row, the list goes on from that place. */
+  const [activeAt, setActiveAt] = useState<{ readonly key: string; readonly index: number }>();
   /** Where the list really is: the state only changes when the window does. */
   const top = useRef(0);
 
   const count = keys.length + extra;
-  const found = activeKey === undefined ? -1 : keys.indexOf(activeKey);
-  const active = keys.length === 0 ? -1 : Math.max(0, found);
+  const found = activeAt === undefined ? -1 : keys.indexOf(activeAt.key);
+  // The active row is the one its key names. A row that a re-read dropped has no place in the list: the row that is where it was (the last, when the list is shorter) is the active one from then on, and the next key
+  // moves from there.
+  const active = keys.length === 0 ? -1 : activeAt === undefined ? 0 : found >= 0 ? found : Math.min(activeAt.index, keys.length - 1);
+  const activeKey = keys[active];
+  if (activeAt !== undefined && activeKey !== undefined && (activeKey !== activeAt.key || active !== activeAt.index)) {
+    setActiveAt({ key: activeKey, index: active });
+  }
+
   const range = windowOf({ count, rowHeight, viewport, scrollTop, overscan: OVERSCAN, step: STEP });
 
   const scrollTo = (next: number) => {
@@ -72,7 +81,7 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
       return;
     }
 
-    setActiveKey(key);
+    setActiveAt({ key, index: to });
     // The row is brought into view, by the least that does it.
     const above = to * rowHeight;
     const below = above + rowHeight;
@@ -139,13 +148,13 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
     setActive: (index) => {
       const key = keys[index];
       if (key !== undefined) {
-        setActiveKey(key);
+        setActiveAt({ key, index });
       }
     },
     onScroll,
     onKeyDown,
     reset: () => {
-      setActiveKey(undefined);
+      setActiveAt(undefined);
       scrollTo(0);
     },
     look: () => {

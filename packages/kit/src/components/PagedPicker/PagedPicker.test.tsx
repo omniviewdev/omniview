@@ -1082,6 +1082,21 @@ describe('PagedPicker: the keyboard', () => {
     fireEvent.keyDown(list(), { key: 'ArrowDown' });
     expect(named()).toContain('Item 052');
   });
+
+  it('follows the active row when rows come in above it, so that the place it goes on from is the place it had last', async () => {
+    const { pending, again } = await readable(100);
+    for (let step = 0; step < 50; step += 1) {
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    }
+
+    const added = ['a', 'b', 'c'].map((name): PagedPickerRow => ({ id: `new-${name}`, label: `New ${name}` }));
+    again(2);
+    await answer(pending[1], { rows: [...added, ...rows(0, 100)], matching: 103 });
+    expect(named()).toContain('Item 050');
+    again(3);
+    await answer(pending[2], { rows: [...added, ...rows(0, 100).filter((entry) => entry.id !== 'item-050')], matching: 102 });
+    expect(named()).toContain('Item 051');
+  });
 });
 
 describe('PagedPicker: the facets', () => {
