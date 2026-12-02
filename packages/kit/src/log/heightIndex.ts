@@ -10,9 +10,9 @@
 // Heights are numbers of px, kept as doubles: whole pixels sum exactly, and a density that is not a whole pixel sums to the double's own precision (a build of the index
 // again, which every change of width and of filter makes, starts from nothing).
 
-/** The least power of two that is at least `n` (n >= 1). */
-function powerOfTwoFrom(n: number): number {
-  return n <= 1 ? 1 : 2 ** (32 - Math.clz32(n - 1));
+/** The slots of a ring that holds `capacity` rows: the least power of two that is at least `capacity` (1 or more). */
+export function slotsFor(capacity: number): number {
+  return capacity <= 1 ? 1 : 2 ** (32 - Math.clz32(capacity - 1));
 }
 
 export class HeightIndex {
@@ -34,7 +34,7 @@ export class HeightIndex {
     }
 
     this.cap = capacity;
-    this.allocate(powerOfTwoFrom(capacity));
+    this.allocate(slotsFor(capacity));
   }
 
   /** Rows held. */
@@ -159,7 +159,7 @@ export class HeightIndex {
       return;
     }
 
-    const size = powerOfTwoFrom(capacity);
+    const size = slotsFor(capacity);
     this.cap = capacity;
     if (size === this.size) {
       return;
