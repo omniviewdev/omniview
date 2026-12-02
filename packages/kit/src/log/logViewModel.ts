@@ -638,7 +638,7 @@ export class LogViewModel {
   }
 
   /**
-   * The rows that were drawn say how tall the text of their lines is, in px, all of them at once: their lines hold a character that is not one cell wide, and the DOM is the one that knows their rows (`ViewRow.wrap.measure` says which are asked, once, when
+   * The rows that were drawn say how tall the text of their lines is, in px, all of them at once (the scroll height of the block of each: it is clipped to the rows that were estimated, and what its text takes is what is said): their lines hold a character that is not one cell wide, and the DOM is the one that knows their rows (`ViewRow.wrap.measure` says which are asked, once, when
    * they mount). Each is the line's rows until the columns change. Nothing is published when every one is the rows that were computed; else one snapshot, and a reader who is scrolled back stays on the line they were looking at: the rows that are
    * wholly above their view move it by what they grew.
    */

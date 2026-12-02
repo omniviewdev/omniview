@@ -128,7 +128,8 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   }, [snapshot, model, listRef]);
 
   // The rows the model asks the DOM to measure (a line with a tab, or a character that is not one cell wide) are measured here, all of them together, in the layout phase of the commit that mounted them: the model takes their rows, and publishes
-  // once if one changed. The block of the text is the one that is measured, not the row, which has the height the model gave it.
+  // once if one changed. The block of the text is the one that is measured, not the row, which has the height the model gave it, and what is read is its SCROLL height: the block is clipped by its stylesheet to the rows it was estimated, and a box with a
+  // max-height never says it is taller than that, where the text it holds may be.
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list === null || snapshot.wrap?.measure !== true) {
@@ -139,7 +140,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     for (const row of list.querySelectorAll<HTMLElement>('[data-ov-measure]')) {
       const body = row.querySelector('[data-ov-body]');
       if (body !== null) {
-        measures.push([Number(row.dataset.n), body.getBoundingClientRect().height]);
+        measures.push([Number(row.dataset.n), body.scrollHeight]);
       }
     }
 

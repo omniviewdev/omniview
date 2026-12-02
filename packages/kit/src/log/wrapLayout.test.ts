@@ -294,6 +294,21 @@ describe('a line whose rows are said by the DOM', () => {
     expect(layout.measure(0, emoji, 0)).toBe(false);
   });
 
+  it('is as tall as the DOM says, taller than its count made it: a wide line of 3,000 characters is 38 rows by count and 75 as drawn, so it is cut and has its control, and expanded it is measured again', () => {
+    const { layout, push } = world(4);
+    const drawn = line(1, '日'.repeat(3000));
+    push(drawn);
+    expect(layout.shape(drawn)).toMatchObject({ rows: 38, control: undefined, measure: true });
+    // The text takes 75 rows of 18 px (its scroll height: the block is clipped to the 38 that were estimated, and its box would say so).
+    expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
+    expect(layout.shape(drawn)).toMatchObject({ rows: 50, control: 'more', height: 924, measure: false });
+    expect(layout.toggle(0, drawn)).toBe(true);
+    expect(layout.shape(drawn)).toMatchObject({ rows: 38, control: undefined, measure: true });
+    // Expanded and drawn whole it is 75 rows again, which is a line that is cut with its control "Show less".
+    expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
+    expect(layout.shape(drawn)).toMatchObject({ rows: 75, control: 'less', height: 24 + 74 * 18 + 18, measure: false });
+  });
+
   it('is not asked again when the filter builds the rows again, and is when the columns change, because its rows were for another width', () => {
     const { layout, push, buffer, everyRow } = world(4);
     const tabbed = line(1, `a\tb ${'x'.repeat(100)}`);

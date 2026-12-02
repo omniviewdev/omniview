@@ -232,8 +232,8 @@ export class WrapLayout {
   }
 
   /**
-   * The DOM said how tall the text of the line at `position` is, in px (the text, not the row: a row that is cut holds the control as well). It is the nearest whole row, and it is the line's rows until the columns change or
-   * the line is expanded or cut. True when that changed the row's height.
+   * The DOM said how tall the text of the line at `position` is, in px: the scroll height of the block that holds it, which is what the text takes and not what its box was clipped to (the text, not the row: a row that is cut holds the control as well). It is
+   * the nearest whole row, and it is the line's rows until the columns change or the line is expanded or cut. True when that changed the row's height.
    */
   measure(position: number, entry: LineEntry, textHeight: number): boolean {
     if (!(textHeight > 0)) {
