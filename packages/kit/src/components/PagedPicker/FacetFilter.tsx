@@ -156,7 +156,9 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
             ? 'failed-more'
             : snapshot.loadingMore
               ? 'loading'
-              : undefined;
+              : snapshot.capped
+                ? 'capped'
+                : undefined;
 
   const toggle = (index: number) => {
     const value = keys[index];
@@ -194,7 +196,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
   }, [placed, popup]);
 
   const searchable = canMore || all;
-  const size = all && snapshot.hasMore ? -1 : values.length;
+  const size = all && (snapshot.hasMore || snapshot.capped) ? -1 : values.length;
   const rows = [];
   for (let index = view.window.start; index < view.window.end; index += 1) {
     const value = values[index];
