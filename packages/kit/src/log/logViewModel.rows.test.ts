@@ -1,12 +1,25 @@
 // What a control beside the view reads to write the log to a file (LOGS-MS 4.5, Export): the rows the list draws, fixed at the moment they are asked for and read a slice at a time. They are the rows Copy writes, in the same words: the
 // level filter and the sources the reader hides apply, a search does not narrow them, a marker row and the row of dropped lines are rows, and a line the ordering stage still holds goes in first. They stay as they were when asked for
-// while the log goes on, is cleared or is filtered, so that a file that is written over many turns of the event loop is one log and not a mixture of several. These tests drive the model with a feed and a clock they own, as
-// logViewModel.order.test.ts does.
+// while the log goes on, is cleared or is filtered, so that a file that is written over many turns of the event loop is one log and not a mixture of several. A writer lets go of the rows it has written (`release`), so that a slow export holds
+// neither the lines the view evicted since nor the view itself. These tests drive the model with a feed and a clock they own, as logViewModel.order.test.ts does.
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
 import { LogViewModel, type LogViewRows } from './logViewModel';
 import { HOLD_MS } from './orderStage';
 import type { LogFeedLine, LogFeedSource } from './types';
+
+// What the engine holds is read through a WeakRef, after a full collection that the test asks for: node's `gc`, which a flag makes global, is taken from a context of its own so that no flag has to be given to the run.
+v8.setFlagsFromString('--expose-gc');
+const collect = vm.runInNewContext('gc') as () => void;
+
+/** Collects everything that nothing holds. A WeakRef keeps its target until the turn of the event loop that made it or read it is over, so the collection comes in the next one. */
+async function collected(): Promise<void> {
+  await nextTurn();
+  collect();
+}
 
 const FRAME_MS = 16;
 const BASE = Date.UTC(2024, 0, 15, 10, 30, 0);
@@ -232,6 +245,95 @@ describe('the rows once they were asked for', () => {
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
     expect(shown(model).filter((text) => !text.startsWith('['))).toEqual(['a two', 'a three', 'b three']);
     expect(rows.read(0, rows.length).map((row) => row.text)).toEqual(['a one', 'b one', 'a two']);
+  });
+});
+
+describe('the rows a writer let go of', () => {
+  it('read as no row from the first up to the one named, and are what they were from it on: the places of the rows do not move', () => {
+    const { model } = logged();
+    const rows = rowsOf(model);
+    const all = rows.read(0, rows.length);
+    const words = rows.text(0, rows.length, 'utc').split('\n');
+    rows.release(2);
+    expect(rows.read(0, rows.length)).toEqual(all.slice(2));
+    expect(rows.read(1, 3)).toEqual(all.slice(2));
+    expect(rows.read(2, 3)).toEqual(all.slice(2));
+    expect(rows.read(0, 2)).toEqual([]);
+    expect(rows.text(0, rows.length, 'utc')).toBe(words[2]);
+    expect(rows.text(2, 3, 'utc')).toBe(words[2]);
+    expect(rows.text(0, 2, 'utc')).toBe('');
+  });
+
+  it('are as many as they were, and as many of them lines: what a writer counts its progress by does not move', () => {
+    const { model } = logged();
+    const rows = rowsOf(model);
+    rows.release(3);
+    expect(rows.length).toBe(3);
+    expect(rows.lines).toBe(3);
+  });
+
+  it('are let go of by a number that is zero, the same as before, smaller or past the end: no row comes back, and none from the number on goes', () => {
+    const { model } = logged();
+    const rows = rowsOf(model);
+    const all = rows.read(0, rows.length);
+    rows.release(0);
+    expect(rows.read(0, rows.length)).toEqual(all);
+    rows.release(2);
+    rows.release(1);
+    rows.release(2);
+    expect(rows.read(0, rows.length)).toEqual(all.slice(2));
+    rows.release(99);
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.text(0, rows.length, 'utc')).toBe('');
+  });
+});
+
+describe('what the rows hold', () => {
+  it('is no line the view evicted since, once the writer let go of its row: the entry is held until then, and not after', async () => {
+    const { clock, feed, model } = logged(3);
+    const rows = rowsOf(model);
+    const entries = [0, 1, 2].map((index) => new WeakRef(model.entryAt(index)));
+    feed.push([line('a', 400, 'a three'), line('b', 500, 'b three')]);
+    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    // The first two lines are out of the view now: only the rows have them.
+    expect(shown(model).filter((text) => !text.startsWith('['))).toEqual(['a two', 'a three', 'b three']);
+    await collected();
+    expect(entries.map((entry) => entry.deref() !== undefined)).toEqual([true, true, true]);
+    rows.release(2);
+    await collected();
+    expect(entries.map((entry) => entry.deref() !== undefined)).toEqual([false, false, true]);
+    expect(rows.read(2, 3).map((row) => row.text)).toEqual(['a two']);
+  });
+
+  it('is not the view they were made from: a view that went is collected while its rows are still read', async () => {
+    const made = (() => {
+      const { model } = logged();
+      const rows = rowsOf(model);
+      model.detach();
+      return { rows, model: new WeakRef(model) };
+    })();
+    await collected();
+    expect(made.model.deref() !== undefined).toBe(false);
+    expect(made.rows.read(0, 3).map((row) => row.text)).toEqual(['a one', 'b one', 'a two']);
+  });
+
+  it('is not the view for the row of a marker either: the source a marker is about is read from the sources, which the rows hold, and the view is collected', async () => {
+    const made = (() => {
+      const world = setup([{ id: 'a' }, { id: 'b' }]);
+      world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
+      world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+      world.feed.setSources([{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay: 'replaying' }]);
+      world.feed.push([line('c', 100, 'c r1', { replay: true })]);
+      world.clock.advance(FRAME_MS);
+      world.feed.setSources([{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'streaming', replay: 'live' }]);
+      world.clock.advance(FRAME_MS);
+      const rows = rowsOf(world.model);
+      world.model.detach();
+      return { rows, model: new WeakRef(world.model) };
+    })();
+    await collected();
+    expect(made.model.deref() !== undefined).toBe(false);
+    expect(made.rows.read(0, made.rows.length).map((row) => [row.source, row.text])).toContainEqual(['c', 'c joined: its latest 1 line follows']);
   });
 });
 
