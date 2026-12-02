@@ -1409,6 +1409,9 @@ export type SegmentedOption<Value extends string = string> = TextOption<Value> |
 // @public
 export function Select(input: SelectProps): JSX.Element;
 
+// @public
+export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedPickerRow): boolean;
+
 // @public (undocumented)
 export type SelectOption = {
     readonly value: string;
