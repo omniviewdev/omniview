@@ -102,7 +102,7 @@ type HarnessProps = {
   readonly onShownChange?: (change: SourceChipsChange) => void;
   readonly menuItems?: (source: LogFeedSource) => readonly MenuItem[];
   readonly onOpenChange?: (open: boolean) => void;
-  readonly total?: number;
+  readonly total?: number | undefined;
 };
 
 /** The strip written the way a host writes it: the host holds what is shown, and what the strip reports becomes it. */
