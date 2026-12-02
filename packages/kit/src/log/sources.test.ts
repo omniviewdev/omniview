@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LogSources, SOURCE_HUES } from './sources';
 import type { LogFeedDimension, LogFeedSource, LogFeedSourceState } from './types';
 
@@ -572,6 +572,26 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
         SET.forEach((source, index) => {
           expect(sources.tag(source.id)).toBe(before[index]);
         });
+      });
+
+      // The start is worked out when the set of values changes and for no row and no listing that leaves the set as it was. What is counted is the pass over the distinct values that works it out, which is the only
+      // reader of a map's keys in the registry: a listing that leaves the set of values as it was must not make that pass, and one that adds a value must.
+      it('works the start out again only when a value comes or goes: the same values listed again as other objects work out nothing', () => {
+        const passes = vi.spyOn(Map.prototype, 'keys');
+        try {
+          const sources = new LogSources();
+          // One source for each value, so that listing the same values again takes each value out of the set before it is put back, unless the new values are counted first.
+          const list = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-fghij', 'app')];
+          sources.learn(list, [INSTANCE, PART]);
+          const first = passes.mock.calls.length;
+          expect(first).toBeGreaterThan(0);
+          sources.learn(list.map((source) => ({ ...source, labels: { ...source.labels } })), [INSTANCE, PART]);
+          expect(passes.mock.calls.length).toBe(first);
+          sources.learn([...list, instance('web-6c4d8f9b7-qrstu', 'app')], [INSTANCE, PART]);
+          expect(passes.mock.calls.length).toBeGreaterThan(first);
+        } finally {
+          passes.mockRestore();
+        }
       });
 
       it('keeps the words of a value that stays while another source gives it up: a value that two sources have is in the set until both have given it up', () => {
