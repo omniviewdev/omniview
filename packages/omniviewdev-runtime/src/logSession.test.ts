@@ -457,7 +457,8 @@ describe('lines', () => {
 
   it('names a line by an entry that came after the line, from the next line on: what was said of a number that no entry named is not kept', async () => {
     const { session, created } = open();
-    await created();
+    // The source is listed already, so the entry makes no source of its own: it is the entry alone that tells the session that what it kept of the number is out of date.
+    await created({ status: 'active', sources: [info('late', 'streaming')] });
     emit(session.id, 'lines', frame([], [line(9, 'orphan')]));
     emit(session.id, 'lines', frame([entry(9, 'late')], []));
     emit(session.id, 'lines', frame([], [line(9, 'named')]));
@@ -1972,9 +1973,11 @@ describe('acknowledging the lines it has taken in', () => {
     expect(acknowledged()).toEqual([]);
     emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 3));
     emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
-    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 3));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 6));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 5));
     vi.advanceTimersByTime(1000);
-    expect(acknowledged()).toEqual([3]);
+    // The highest it has taken in is told, whatever came after it.
+    expect(acknowledged()).toEqual([3, 6]);
     void session.close();
   });
 
@@ -2018,12 +2021,26 @@ describe('acknowledging the lines it has taken in', () => {
   it('ignores an acknowledgement that fails, and makes the next: the host may not know the session any more', async () => {
     vi.useFakeTimers();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    transport.ack.mockRejectedValueOnce(new Error('the window is not the session\'s'));
+    // The spy of the test takes a hand in every promise a mock returns, and so no rejection of one is left unhandled: the failure is given as a thenable of the test's own, which says whether anyone but the spy catches it.
+    let caught = false;
+    const reason = new Error('the window is not the session\'s');
+    const failure = {
+      then: (_fulfilled: unknown, rejected?: (error: unknown) => unknown): unknown => {
+        queueMicrotask(() => rejected?.(reason));
+        return failure;
+      },
+      catch: (rejected: (error: unknown) => unknown): unknown => {
+        caught = true;
+        return failure.then(undefined, rejected);
+      },
+    };
+    transport.ack.mockReturnValueOnce(failure);
     const { session, created } = open();
     await created();
     emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
     await settle();
     expect(errors).not.toHaveBeenCalled();
+    expect(caught).toBe(true);
     expect(session.getSnapshot().state).toBe('streaming');
     emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
     vi.advanceTimersByTime(250);

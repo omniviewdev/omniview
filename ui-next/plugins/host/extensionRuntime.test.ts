@@ -161,7 +161,7 @@ describe('the curated entry as a contributor sees it', () => {
     const { copy: seen, spies, controller, stream } = copy();
     const opened = { ...stream(), id: 'one', read: vi.fn() };
     spies[open].mockReturnValueOnce(opened);
-    const returned = seen[open]({ connection: 'c' }) as unknown as { readonly id: string; readonly read: unknown; readonly close: () => Promise<void> };
+    const returned = seen[open]({ connection: 'c' }) as { readonly id: string; readonly read: unknown; readonly close: () => Promise<void> };
     expect(Object.keys(returned).sort()).toEqual(['close', 'id', 'read']);
     expect(returned.id).toBe('one');
     expect(returned.read).toBe(opened.read);
@@ -175,11 +175,11 @@ describe('the curated entry as a contributor sees it', () => {
 
   it.each(['openLogStream', 'openLogSession'])('closes what %s opened when its load ends, though its code let go of it without closing it: nothing refers to a store but the copy, and an engine may collect what nothing refers to', async (open) => {
     // A weak reference answers nothing once its object was collected, which the engine may do whenever nothing refers to the object: this stands in for a collection that comes between the last use of the store and the end of the load.
-    const collected = new Set<object>();
+    const collected = new Set<Record<string, unknown>>();
     class Collectable {
-      constructor(private readonly target: object) {}
+      constructor(private readonly target: Record<string, unknown>) {}
 
-      deref(): object | undefined {
+      deref(): Record<string, unknown> | undefined {
         return collected.has(this.target) ? undefined : this.target;
       }
     }
