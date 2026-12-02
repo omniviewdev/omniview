@@ -801,6 +801,21 @@ describe('state', () => {
     void none.session.close();
   });
 
+  it('takes its cause back on a summary alone when the catalog is larger than the sources it lists', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({
+      status: 'active',
+      summary: summary({ selected: 20, failed: 20, streaming: 0, failure_class: 'FORBIDDEN' }),
+      sources: [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' })],
+    });
+    expect(session.getSnapshot().cause).toMatchObject({ stage: 'source', failureClass: 'FORBIDDEN', message: 'forbidden' });
+    event(session, { type: 'summary', summary: summary({ selected: 20, failed: 19, streaming: 1, failure_class: 'FORBIDDEN', revision: 2 }) });
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().cause).toBeUndefined();
+    void session.close();
+  });
+
   it('keeps its own failure over the failure of sources', async () => {
     const { session, created } = open();
     await created({ status: 'active', sources: [info('a', 'failed', { failure_code: 'FORBIDDEN' })] });
@@ -1120,6 +1135,20 @@ describe('replay: what the host says of the replay of a source, and the lines a 
     emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
     vi.advanceTimersByTime(50);
     expect(session.getSnapshot().sources[0]?.replay).toBe('unknown');
+    void session.close();
+  });
+
+  it('keeps the word of a table entry that said an opening does not replay when the answer then says that replays are marked', async () => {
+    vi.useFakeTimers();
+    const { session, creation } = open();
+    sourceState(session, info('a', 'connecting'));
+    sourceState(session, info('b', 'connecting'));
+    // The table speaks for a (it does not replay) and not for b; replays are not known to be marked yet.
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    creation.resolve(reply(session.id, { replay_markers: true }));
+    await settle();
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().sources.map((source) => `${source.id}:${source.replay}`)).toEqual(['a:unknown', 'b:replaying']);
     void session.close();
   });
 
