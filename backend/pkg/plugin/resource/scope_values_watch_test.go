@@ -95,7 +95,7 @@ func (p *scopeWatchProvider) next(t *testing.T) *scopeWatchCall {
 }
 
 // reopenClock is the host's clock for the wait before it opens a watch again: each wait it asks for is told to the test (`asked`) and ends when the test sends on `fire`. Its time (`now`) moves only when the test says so
-// (`advance`): a pass lives as long as the test makes it.
+// (`advance`, and `tick`, which moves it on with each read): a pass lives as long as the test makes it.
 type reopenClock struct {
 	asked chan time.Duration
 	fire  chan time.Time
@@ -103,6 +103,8 @@ type reopenClock struct {
 	at    time.Time
 	// reads, once tellReads has been called, is told of every read of the time.
 	reads chan struct{}
+	// step is how far each read of the time moves it on (tick).
+	step time.Duration
 }
 
 func (c *reopenClock) after(wait time.Duration) <-chan time.Time {
@@ -119,7 +121,9 @@ func (c *reopenClock) now() time.Time {
 		default:
 		}
 	}
-	return c.at
+	at := c.at
+	c.at = c.at.Add(c.step)
+	return at
 }
 
 // tellReads is the channel that is told of every read of the time from now on: the reads that find it full are not told.
@@ -128,6 +132,13 @@ func (c *reopenClock) tellReads() <-chan struct{} {
 	defer c.mu.Unlock()
 	c.reads = make(chan struct{}, 16)
 	return c.reads
+}
+
+// tick makes each read of the time move it on by step, so that two reads one after the other are not at the same time.
+func (c *reopenClock) tick(step time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.step = step
 }
 
 func (c *reopenClock) advance(by time.Duration) {
@@ -454,6 +465,7 @@ func TestScopeValuesWatch_AWatchIsLiveFromTheMomentItSignalledNotFromWhenTheWind
 // A signal that is stale (its connection's configuration moved on) says nothing, and so it does not show that the watch was live either.
 func TestScopeValuesWatch_AStaleFirstSignalDoesNotShowTheWatchWasLive(t *testing.T) {
 	f := newScopeWatchFixture(t)
+	f.clock.tick(time.Second)
 	done := f.runPass()
 	call := f.provider.next(t)
 	f.ctrl.pluginsMu.Lock()
