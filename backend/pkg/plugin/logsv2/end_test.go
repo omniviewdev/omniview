@@ -163,23 +163,71 @@ func TestAStreamThatClosesWithoutAnErrorWhileThePluginRunsEndsItsSessionsAsAConn
 	assert.False(t, h.indexed(id))
 }
 
-func TestAPluginWhoseStreamIsDownTakesNoSessionAndStartsAgain(t *testing.T) {
+func TestAPluginWhoseStreamIsDownTakesNoSessionAndOpensItAgainWithGrowingDelays(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()
-	h.create()
+	id := h.create()
 	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
-	h.window.await(t, "the end of the session", func(e []emitted) bool { return len(e) == 1 })
+	h.awaitEnded(id)
+	h.clock.awaitTimers(t, 1)
 
 	_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{})
 	assert.Equal(t, "CONNECTION_ERROR", resourcev2.ErrorCode(err), "a session of a plugin that can no longer send a line is not made: it would never show one")
 	assert.Empty(t, h.provider.callsOf("CloseSession"))
 	assert.Len(t, h.provider.callsOf("CreateSession"), 1, "the plugin is not asked to create it")
-	assert.True(t, h.ctrl.HasPlugin(testPlugin), "the plugin is the manager's to stop")
+	assert.False(t, h.ctrl.HasPlugin(testPlugin), "a plugin that cannot send a line is not one that logs can be read from")
+	plugins, listErr := h.ctrl.ListPlugins()
+	require.NoError(t, listErr)
+	assert.Empty(t, plugins)
+	assert.True(t, h.provider.streamEnded(), "the broken stream is released")
+	assert.True(t, h.provider.inputClosed(), "with its input")
 
-	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+	// The stream is asked for again after 1, 2, 4 ... seconds, and never after more than 30, for as long as the provider refuses it.
+	h.provider.streamErr = resourcev2.NewError("CONNECTION_ERROR", "the plugin is not there")
+	attempts := h.provider.streamAttempts()
+	for _, delay := range []time.Duration{1, 2, 4, 8, 16, 30, 30} {
+		delay *= time.Second
+		h.clock.Advance(delay - time.Millisecond)
+		assert.Equal(t, attempts, h.provider.streamAttempts(), "no attempt before %s", delay)
+		h.clock.Advance(time.Millisecond)
+		attempts++
+		assert.Equal(t, attempts, h.provider.streamAttempts(), "an attempt after %s", delay)
+		h.clock.awaitTimers(t, 1)
+		assert.False(t, h.ctrl.HasPlugin(testPlugin))
+	}
+
+	h.provider.streamErr = nil
+	h.clock.Advance(30 * time.Second)
+
+	assert.True(t, h.ctrl.HasPlugin(testPlugin), "a plugin whose stream opened again is served again")
+	assert.Equal(t, 2, h.provider.streamsOpened())
+	assert.Zero(t, h.clock.pending(), "nothing is asked for again once the stream is open")
+	again := h.create()
+	assert.True(t, h.indexed(again))
+	h.provider.send(batchOf(again, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "back")))
+	h.provider.settle()
+	h.clock.awaitTimers(t, 1)
+	h.clock.Advance(flushAfter)
+	h.window.await(t, "the line of the new stream", func(e []emitted) bool { return len(textsOf(linesOf(t, e, again))) == 1 })
+}
+
+func TestAPluginRetiredWhileItsStreamIsDownIsNotOpenedAgain(t *testing.T) {
+	h := newHost(t)
 	h.startPlugin()
 	id := h.create()
-	assert.True(t, h.indexed(id), "a plugin that started again takes sessions")
+	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
+	h.awaitEnded(id)
+	h.clock.awaitTimers(t, 1)
+	attempts := h.provider.streamAttempts()
+
+	require.NoError(t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+
+	assert.Zero(t, h.clock.pending(), "the timer that would open the stream is stopped")
+	h.clock.Advance(time.Hour)
+	assert.Equal(t, attempts, h.provider.streamAttempts())
+	assert.False(t, h.ctrl.HasPlugin(testPlugin))
+	h.startPlugin()
+	assert.True(t, h.indexed(h.create()), "a plugin that started again takes sessions")
 }
 
 func TestThePluginIsStoppedEvenWhenTheWindowDoesNotTakeWhatItIsSent(t *testing.T) {

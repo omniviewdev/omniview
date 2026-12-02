@@ -349,11 +349,13 @@ type fakeProvider struct {
 	strictClose bool
 
 	streamErr error
-	streamCtx context.Context
-	in        <-chan sdklogs.StreamInput
-	out       chan sdklogs.StreamOutput
-	closeOut  *sync.Once
-	opened    int
+	// streamCalls counts every call of Stream, the refused ones included.
+	streamCalls int
+	streamCtx   context.Context
+	in          <-chan sdklogs.StreamInput
+	out         chan sdklogs.StreamOutput
+	closeOut    *sync.Once
+	opened      int
 }
 
 func newFakeProvider(t testing.TB) *fakeProvider {
@@ -511,6 +513,7 @@ func (p *fakeProvider) CloseSession(pc *sdktypes.PluginContext, sessionID string
 func (p *fakeProvider) Stream(ctx context.Context, in <-chan sdklogs.StreamInput) (<-chan sdklogs.StreamOutput, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.streamCalls++
 	if p.streamErr != nil {
 		return nil, p.streamErr
 	}
@@ -581,6 +584,26 @@ func (p *fakeProvider) streamEnded() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.streamCtx != nil && p.streamCtx.Err() != nil
+}
+
+// streamAttempts is how many times the host asked the provider for its stream, the refused ones included.
+func (p *fakeProvider) streamAttempts() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.streamCalls
+}
+
+// inputClosed reports whether the host closed the input of the open stream.
+func (p *fakeProvider) inputClosed() bool {
+	p.mu.Lock()
+	in := p.in
+	p.mu.Unlock()
+	select {
+	case _, open := <-in:
+		return !open
+	default:
+		return false
+	}
 }
 
 // fakeConnections is the host's connection reader: every connection exists, and each lookup is written down.
@@ -680,6 +703,13 @@ func backendWithout(capability sdktypes.Capability) plugintypes.PluginBackend {
 
 func backendOf(provider any) plugintypes.PluginBackend {
 	return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{sdklogs.PluginID: provider}})
+}
+
+// backendOfBoth is the backend of a plugin that serves contract v1 beside contract v2.
+func backendOfBoth(provider any) plugintypes.PluginBackend {
+	return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
+		Providers: map[string]interface{}{sdktypes.CapabilityLog.String(): struct{}{}, sdklogs.PluginID: provider},
+	})
 }
 
 // startPlugin starts the plugin of the host.

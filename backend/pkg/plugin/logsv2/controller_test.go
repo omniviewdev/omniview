@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -98,6 +99,40 @@ func TestAPluginThatDoesNotServeV2ProperlyIsNotStarted(t *testing.T) {
 		require.Error(t, err)
 		assert.False(t, h.ctrl.HasPlugin(testPlugin), "a plugin whose sessions could never send a line is not held")
 	})
+}
+
+func TestAPluginThatAlsoServesV1StartsWhenItsV2DoesNotStart(t *testing.T) {
+	for name, fail := range map[string]func(h *host){
+		"it cannot say what it supports": func(h *host) { h.provider.resourcesErr = resourcev2.NewError("PROVIDER_ERROR", "no") },
+		"its stream cannot be opened": func(h *host) {
+			h.provider.streamErr = resourcev2.NewError("CONFLICT", "A log stream is already open.")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.startPlugin()
+			id := h.create()
+			fail(h)
+
+			// The plugin starts as a plugin of contract v1: the failure of v2 is the log's, and the previous generation of v2 is retired.
+			require.NoError(t, h.ctrl.OnPluginStart(testPlugin, config.PluginMeta{ID: testPlugin}, backendOfBoth(h.provider)))
+
+			assert.False(t, h.ctrl.HasPlugin(testPlugin))
+			plugins, err := h.ctrl.ListPlugins()
+			require.NoError(t, err)
+			assert.Empty(t, plugins)
+			assert.Nil(t, h.ctrl.GetSupportedResources(testPlugin))
+			assert.False(t, h.indexed(id), "a session of the previous generation does not outlive it")
+			events := h.awaitEnded(id)
+			assert.Equal(t, []theEnd{{cause: "plugin-stopped", message: "The plugin stopped."}}, endsOf(t, events, id))
+			assert.True(t, h.provider.streamEnded(), "the stream of the previous generation ends")
+			failed := false
+			for _, record := range h.logged.Records() {
+				failed = failed || record.Level == logging.LevelError
+			}
+			assert.True(t, failed, "the failure of v2 is logged")
+		})
+	}
 }
 
 func TestASessionIsInTheIndexBeforeThePluginIsCalledToCreateIt(t *testing.T) {

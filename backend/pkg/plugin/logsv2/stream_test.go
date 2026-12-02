@@ -1,6 +1,7 @@
 package logsv2
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -268,6 +269,46 @@ func TestEventsThatPileUpForAWindowThatDoesNotKeepUpAreKeptAsTheLatestOfEachSour
 	assert.Contains(t, states[1], `"id":"b"`)
 	assert.Contains(t, states[2], `"revision":2`, "the summary that was told twice is the later one")
 	assert.JSONEq(t, `{"type":"ready"}`, states[3])
+}
+
+func TestTheStateOfASourceThatWaitsForTheWindowIsKeptForEveryOriginOfTheSameID(t *testing.T) {
+	h := newHost(t)
+	h.ctrl.limits.batchLines = 1
+	h.startPlugin()
+	id := h.create()
+	release := h.window.holdBack()
+	state := func(origin uint32, s sdklogs.SourceState) sdklogs.Event {
+		return sdklogs.Event{Type: sdklogs.EventSourceState, Source: sdklogs.SourceInfo{Ref: sdklogs.SourceRef{Origin: origin, ID: "x"}, State: s}}
+	}
+
+	h.provider.send(batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "a1")))
+	h.window.awaitHeld(t, 1)
+	for _, event := range []sdklogs.Event{
+		state(0, sdklogs.StateConnecting), state(1, sdklogs.StateConnecting), state(0, sdklogs.StateStreaming),
+	} {
+		h.provider.send(eventOf(id, event))
+	}
+	h.provider.settle()
+	release()
+
+	events := h.window.await(t, "the events that were kept", func(e []emitted) bool { return len(kindsOf(t, e, id)) == 3 })
+	type told struct {
+		origin uint32
+		state  string
+	}
+	var got []told
+	for _, payload := range eventPayloads(events, id) {
+		var event struct {
+			Source struct {
+				Origin uint32 `json:"origin"`
+				State  string `json:"state"`
+			} `json:"source"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(payload), &event), payload)
+		got = append(got, told{event.Source.Origin, event.Source.State})
+	}
+	assert.ElementsMatch(t, []told{{0, "streaming"}, {1, "connecting"}}, got,
+		"two sources of different origins with the same ID are two sources: each keeps its latest state")
 }
 
 func TestALineOfASourceNoBatchDescribedIsDroppedAndTheTableOfTheOthersIsKept(t *testing.T) {
