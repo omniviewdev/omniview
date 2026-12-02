@@ -166,6 +166,7 @@ type wireLine struct {
 }
 
 type wireLines struct {
+	Seq     uint64         `json:"seq"`
 	Sources []wireEntry    `json:"sources"`
 	Lines   []wireLine     `json:"lines"`
 	Dropped map[string]int `json:"dropped"`
