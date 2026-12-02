@@ -72,13 +72,10 @@ describe('the examples of the paged picker', () => {
     expect(rowsOf(dialog)).toHaveLength(0);
   });
 
-  it('Capped: 5,000 rows, of which it holds 2,000: the row after them says so', async () => {
+  it('Capped: 5,000 rows, of which it holds 2,000: the line after the list says so', async () => {
     const dialog = await open(examples.Capped);
-    const list = within(dialog).getByRole('listbox', { name: 'Items' });
-    // The example has dimensions to say under each label: its rows are 40 px high.
-    Object.defineProperty(list, 'scrollTop', { configurable: true, writable: true, value: 40 * 2000 });
-    fireEvent.scroll(list);
-    expect(within(list).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
+    expect(within(dialog).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
+    expect(within(within(dialog).getByRole('listbox', { name: 'Items' })).queryByText(/refine the search/)).toBeNull();
   });
 
   it('Failed: says why the catalog did not answer, and offers to ask again', async () => {

@@ -183,7 +183,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
 
   const list = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
-  const view = useListbox(list, probe, { keys, extra: tail === undefined ? 0 : 1, rowFallback: lines === 2 ? TWO_LINES : ONE_LINE, onToggle: toggle });
+  const view = useListbox(list, probe, { keys, rowFallback: lines === 2 ? TWO_LINES : ONE_LINE, onToggle: toggle });
 
   /** The limit the text of the limit field says: a whole number from the minimum to the maximum, and else nothing. */
   const typedLimit = (text: string): number | undefined => {
@@ -325,22 +325,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   const items = [];
   for (let index = view.window.start; index < view.window.end; index += 1) {
     const row = rows[index];
-    if (row === undefined) {
-      items.push(
-        <TailRow
-          key="tail"
-          kind={tail ?? 'loading'}
-          failure={snapshot.failure}
-          shown={rows.length}
-          matching={matching}
-          onRetry={() => {
-            // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
-            list.current?.focus({ preventScroll: true });
-            reader.retry();
-          }}
-        />,
-      );
-    } else {
+    if (row !== undefined) {
       const state = row.state === undefined ? undefined : statesById.get(row.state);
       items.push(
         <OptionRow
@@ -371,7 +356,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     }
   };
 
-  const activeId = view.active >= view.window.start && view.active < view.window.end && view.active < rows.length ? `${listId}-${view.active}` : undefined;
+  const activeId = view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined;
   const shown = rows.length;
   const stateful = stateIds.length > 0;
 
@@ -457,34 +442,50 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           )}
         </div>
       )}
-      <div
-        ref={list}
-        id={`${listId}-list`}
-        className={styles.list}
-        role="listbox"
-        aria-label={label}
-        aria-multiselectable="true"
-        aria-activedescendant={activeId}
-        tabIndex={0}
-        onClick={onListClick}
-        onScroll={view.onScroll}
-        onKeyDown={view.onKeyDown}
-        onPointerEnter={() => {
-          hovered.current = true;
-        }}
-        onPointerLeave={() => {
-          hovered.current = false;
-          if (waiting.current) {
-            waiting.current = false;
-            refresh();
-          }
-        }}
-      >
-        <div className={styles.sizer} style={{ '--_count': rows.length + (tail === undefined ? 0 : 1) }}>
-          <div className={styles.window} style={{ '--_start': view.window.start }}>
-            {items}
+      <div className={styles.frame}>
+        <div
+          ref={list}
+          id={`${listId}-list`}
+          className={styles.list}
+          role="listbox"
+          aria-label={label}
+          aria-multiselectable="true"
+          aria-busy={snapshot.phase === 'loading' || snapshot.loadingMore ? true : undefined}
+          aria-activedescendant={activeId}
+          tabIndex={0}
+          onClick={onListClick}
+          onScroll={view.onScroll}
+          onKeyDown={view.onKeyDown}
+          onPointerEnter={() => {
+            hovered.current = true;
+          }}
+          onPointerLeave={() => {
+            hovered.current = false;
+            if (waiting.current) {
+              waiting.current = false;
+              refresh();
+            }
+          }}
+        >
+          <div className={styles.sizer} style={{ '--_count': rows.length }}>
+            <div className={styles.window} style={{ '--_start': view.window.start }}>
+              {items}
+            </div>
           </div>
         </div>
+        {tail === undefined ? null : (
+          <TailRow
+            kind={tail}
+            failure={snapshot.failure}
+            shown={rows.length}
+            matching={matching}
+            onRetry={() => {
+              // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
+              list.current?.focus({ preventScroll: true });
+              reader.retry();
+            }}
+          />
+        )}
       </div>
       <div className={styles.footer}>
         <div className={styles.line}>

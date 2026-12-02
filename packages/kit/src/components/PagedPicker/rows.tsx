@@ -91,7 +91,7 @@ export const FacetRow = memo(function FacetRow({ id, index, size, checked, activ
 const NUMBER = new Intl.NumberFormat('en-US');
 
 type TailProps = {
-  /** What the row after the rows is: the list is loading, it did not load (and why), the list has no row, or it holds as many as it will and has more. */
+  /** What the line after the list is: the list is loading, it did not load (and why), the list has no row, or it holds as many as it will and has more. */
   readonly kind: 'loading' | 'failed' | 'failed-more' | 'empty' | 'capped';
   readonly failure: string | undefined;
   readonly shown: number;
@@ -99,7 +99,7 @@ type TailProps = {
   readonly onRetry: () => void;
 };
 
-/** The row after the rows. It is no option: a listbox has none of its own to say these in, and the text is what a person reads. */
+/** The line after the list. It is no option and it is outside the listbox, which holds options and nothing else (axe: `aria-required-children`): the text is what a person reads, and a button in it is a button of the dialog. */
 export function TailRow({ kind, failure, shown, matching, onRetry }: TailProps) {
   if (kind === 'loading') {
     return <div className={styles.tail} data-ov-kind="loading">Loading…</div>;

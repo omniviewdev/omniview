@@ -11,10 +11,8 @@ const VIEWPORT_FALLBACK = 320;
 const clientHeightOf = (element: Element): number => element.clientHeight;
 
 type ListboxOptions = {
-  /** The keys of the rows that can be chosen, in order: the list's rows, not the row after them that says it is loading. */
+  /** The keys of the rows that can be chosen, in order: the list's rows, and nothing the list says of them (it is loading, it failed): that is outside the listbox. */
   readonly keys: readonly string[];
-  /** Rows after the chosen ones that say something (it is loading, it failed, there is more than it shows): 0 or 1. */
-  readonly extra: number;
   /** What a row is, in px, until the stylesheet's is read from the probe. */
   readonly rowFallback: number;
   /** The reader chose the row at this place with a key. */
@@ -22,7 +20,7 @@ type ListboxOptions = {
 };
 
 export type Listbox = {
-  /** The rows to mount: from `start` up to, and not including, `end`, of `keys.length + extra` rows. */
+  /** The rows to mount: from `start` up to, and not including, `end`, of the `keys.length` rows. */
   readonly window: RowWindow;
   readonly rowHeight: number;
   /** The place of the active row among the keys; -1 for a list with no row. */
@@ -45,7 +43,7 @@ export type Listbox = {
  * listbox with an active descendant. The focus stays on the list and the active row is what the focus is on. The active row is named by its key and not by its place, so a list that is read again keeps it; when the read
  * drops the row, the row that is where it was becomes the active one.
  */
-export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: RefObject<HTMLDivElement | null>, { keys, extra, rowFallback, onToggle }: ListboxOptions): Listbox {
+export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: RefObject<HTMLDivElement | null>, { keys, rowFallback, onToggle }: ListboxOptions): Listbox {
   const rowHeight = useMeasure(probeRef, heightOf, rowFallback);
   const viewport = useMeasure(listRef, clientHeightOf, VIEWPORT_FALLBACK);
   const [scrollTop, setScrollTop] = useState(0);
@@ -54,7 +52,7 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
   /** Where the list really is: the state only changes when the window does. */
   const top = useRef(0);
 
-  const count = keys.length + extra;
+  const count = keys.length;
   const found = activeAt === undefined ? -1 : keys.indexOf(activeAt.key);
   // The active row is the one its key names. A row that a re-read dropped has no place in the list: the row that is where it was (the last, when the list is shorter) is the active one from then on, and the next key
   // moves from there.

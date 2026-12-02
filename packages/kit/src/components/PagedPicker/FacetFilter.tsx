@@ -167,7 +167,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
 
   const list = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
-  const view = useListbox(list, probe, { keys, extra: tail === undefined ? 0 : 1, rowFallback: 24, onToggle: toggle });
+  const view = useListbox(list, probe, { keys, rowFallback: 24, onToggle: toggle });
   const { popup, placement } = usePopup({
     anchor,
     width: WIDTH,
@@ -198,22 +198,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
   const rows = [];
   for (let index = view.window.start; index < view.window.end; index += 1) {
     const value = values[index];
-    if (value === undefined) {
-      rows.push(
-        <TailRow
-          key="tail"
-          kind={tail ?? 'loading'}
-          failure={snapshot.failure}
-          shown={keys.length}
-          matching={undefined}
-          onRetry={() => {
-            // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
-            list.current?.focus({ preventScroll: true });
-            reader.retry();
-          }}
-        />,
-      );
-    } else {
+    if (value !== undefined) {
       rows.push(
         <FacetRow key={value.value} id={`${listId}-${index}`} index={index} size={size} checked={chosen.includes(value.value)} active={index === view.active} value={value.value} count={value.count} />,
       );
@@ -260,24 +245,40 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
           <SearchField label={`Search ${dimension.label}`} value={text} onValueChange={setText} />
         </div>
       ) : null}
-      <div
-        ref={list}
-        id={`${listId}-list`}
-        className={styles.list}
-        role="listbox"
-        aria-label={dimension.label}
-        aria-multiselectable="true"
-        aria-activedescendant={view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined}
-        tabIndex={0}
-        onClick={onClick}
-        onScroll={view.onScroll}
-        onKeyDown={view.onKeyDown}
-      >
-        <div className={styles.sizer} style={{ '--_count': keys.length + (tail === undefined ? 0 : 1) }}>
-          <div className={styles.window} style={{ '--_start': view.window.start }}>
-            {rows}
+      <div className={styles.frame}>
+        <div
+          ref={list}
+          id={`${listId}-list`}
+          className={styles.list}
+          role="listbox"
+          aria-label={dimension.label}
+          aria-multiselectable="true"
+          aria-busy={all && (snapshot.phase === 'loading' || snapshot.loadingMore) ? true : undefined}
+          aria-activedescendant={view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined}
+          tabIndex={0}
+          onClick={onClick}
+          onScroll={view.onScroll}
+          onKeyDown={view.onKeyDown}
+        >
+          <div className={styles.sizer} style={{ '--_count': keys.length }}>
+            <div className={styles.window} style={{ '--_start': view.window.start }}>
+              {rows}
+            </div>
           </div>
         </div>
+        {tail === undefined ? null : (
+          <TailRow
+            kind={tail}
+            failure={snapshot.failure}
+            shown={keys.length}
+            matching={undefined}
+            onRetry={() => {
+              // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
+              list.current?.focus({ preventScroll: true });
+              reader.retry();
+            }}
+          />
+        )}
       </div>
       {canMore && !all ? (
         <Button

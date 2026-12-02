@@ -199,15 +199,16 @@ describe('PagedPicker: opening', () => {
     expect(options()).toHaveLength(3);
   });
 
-  it('asks nothing while it is closed, and says a loading row (no option) until the first page comes', async () => {
+  it('asks nothing while it is closed, and says a loading line (no option, and outside the list) until the first page comes', async () => {
     const catalog = holding();
     render(<Harness loadPage={catalog.loadPage} />);
     expect(catalog.pending).toHaveLength(0);
     fireEvent.click(trigger());
     expect(options()).toHaveLength(0);
-    expect(within(list()).getByText('Loading…')).toBeTruthy();
-    await answer(catalog.pending[0], { rows: rows(0, 2) });
+    expect(within(popup()).getByText('Loading…')).toBeTruthy();
     expect(within(list()).queryByText('Loading…')).toBeNull();
+    await answer(catalog.pending[0], { rows: rows(0, 2) });
+    expect(within(popup()).queryByText('Loading…')).toBeNull();
     expect(options()).toHaveLength(2);
   });
 
@@ -480,7 +481,7 @@ describe('PagedPicker: the search', () => {
     type('x');
     advance(150);
     expect(options()).toHaveLength(0);
-    expect(within(list()).getByText('Loading…')).toBeTruthy();
+    expect(within(popup()).getByText('Loading…')).toBeTruthy();
   });
 });
 
@@ -493,9 +494,9 @@ describe('PagedPicker: more pages', () => {
     scrollTo(list(), 24 * 40);
     expect(pending).toHaveLength(2);
     expect(pending[1]?.request).toEqual({ text: '', where: [], states: [], cursor: 'p2' });
-    expect(within(list()).getByText('Loading…')).toBeTruthy();
+    expect(within(popup()).getByText('Loading…')).toBeTruthy();
     await answer(pending[1], { rows: rows(50, 50), next: 'p3', matching: 120 });
-    expect(within(list()).queryByText('Loading…')).toBeNull();
+    expect(within(popup()).queryByText('Loading…')).toBeNull();
     expect(ids()).toContain('Item 050');
     // The window is where it was: it does not ask again until the reader is at the end of what there is.
     expect(pending).toHaveLength(2);
@@ -510,10 +511,10 @@ describe('PagedPicker: more pages', () => {
     expect(pending[1]?.request.cursor).toBe('p2');
   });
 
-  it('holds 2,000 rows at most, says "Showing 2,000 of 5,000, refine the search" in the row after them, and asks for no page after that', async () => {
+  it('holds 2,000 rows at most, says "Showing 2,000 of 5,000, refine the search" in the line after the list, and asks for no page after that', async () => {
     const { pending } = await opened({ rows: rows(0, 2000), next: 'p2', matching: 5000 });
     scrollTo(list(), 24 * 2000);
-    expect(within(list()).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
+    expect(within(popup()).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
     expect(pending).toHaveLength(1);
     expect(ids().at(-1)).toBe('Item 1999');
     // The rows say they are among 5,000.
@@ -527,7 +528,7 @@ describe('PagedPicker: more pages', () => {
     await answer(pending[1], { rows: rows(1500, 1500), next: 'p3', matching: 3000 });
     scrollTo(list(), 24 * 2000);
     expect(ids().at(-1)).toBe('Item 1999');
-    expect(within(list()).getByText('Showing 2,000 of 3,000, refine the search')).toBeTruthy();
+    expect(within(popup()).getByText('Showing 2,000 of 3,000, refine the search')).toBeTruthy();
     expect(pending).toHaveLength(2);
   });
 
@@ -537,7 +538,7 @@ describe('PagedPicker: more pages', () => {
     await act(async () => {
       pending[1]?.reject(new Error('Timed out'));
     });
-    expect(within(list()).getByText('Could not load more: Timed out')).toBeTruthy();
+    expect(within(popup()).getByText('Could not load more: Timed out')).toBeTruthy();
     expect(options().length).toBeGreaterThan(10);
     fireEvent.click(button('Try again'));
     expect(pending).toHaveLength(3);
@@ -1278,7 +1279,7 @@ describe('PagedPicker: the facets', () => {
     fireEvent.click(button('More values'));
     expect(facets).toHaveLength(1);
     expect(facets[0]?.request).toEqual({ key: 'group', text: '', cursor: undefined });
-    expect(within(facetList('Group')).getByText('Loading…')).toBeTruthy();
+    expect(within(screen.getByRole('dialog', { name: 'Group' })).getByText('Loading…')).toBeTruthy();
     await answer(facets[0], { values: [{ value: 'alpha', count: 12 }, { value: 'delta' }, { value: 'epsilon', count: 1 }], next: 'f2' });
     expect(facetOptions('Group').map((value) => value.textContent)).toEqual(['alpha12', 'delta', 'epsilon1']);
     // The list has what it asked for: the button that asked is gone.
