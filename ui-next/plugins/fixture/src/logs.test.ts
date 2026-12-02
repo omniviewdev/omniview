@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logTargetsOf, type FixtureLogCounters, type FixtureLogHooks } from './logs';
 
-// The fixture plugin's Logs sessions (logs.ts): four targets of one item, over the kit's synthetic feed, so that a check can see every state the host's Logs tool draws and count what a session opens, closes
-// and listens to. The fixture is a plugin as far as the host can tell: what it hands over is a `LogTargetV1`.
+// The fixture plugin's Logs sessions (logs.ts): ten targets of one item, the first eight over the kit's synthetic feed and the last two over a fake feed of a set of sources (sourcesFeed.test.ts), so that a check can see every state the host's
+// Logs tool draws and count what a session opens, closes and listens to. The fixture is a plugin as far as the host can tell: what it hands over is a `LogTargetV1`.
 
 const ITEM = { name: 'orders-api', group: 'north-yard' } as const;
 const counters = (): FixtureLogCounters => {
@@ -34,11 +34,11 @@ afterEach(() => {
 });
 
 describe('the fixture\'s Logs sessions', () => {
-  it('are eight targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
+  it('are ten targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
     const targets = logTargetsOf(ITEM);
-    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet']);
-    expect(new Set(targets.map((target) => target.id)).size).toBe(8);
-    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', 'north-yard']);
+    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet', 'orders-api/many', 'orders-api/few']);
+    expect(new Set(targets.map((target) => target.id)).size).toBe(10);
+    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', ...Array<string>(3).fill('north-yard')]);
     for (const target of targets) {
       expect(target.resource).toMatchObject({ label: 'Item orders-api', kind: 'Item', route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } } });
     }
@@ -178,8 +178,8 @@ describe('the fixture\'s Logs sessions', () => {
     }
 
     expect(vi.getTimerCount()).toBe(0);
-    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(8).fill('ended'));
-    expect(counters()).toMatchObject({ opened: 8, closed: 8 });
+    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(10).fill('ended'));
+    expect(counters()).toMatchObject({ opened: 10, closed: 10 });
   });
 
   it('drop what they held when they are closed, as the runtime\'s stream does: a stream the host keeps after closing it (A21) holds no line', () => {
