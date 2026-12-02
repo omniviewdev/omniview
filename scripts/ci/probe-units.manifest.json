@@ -129,7 +129,8 @@
       "empty-level-only",
       "order-arrival",
       "order-source-swap",
-      "reopen-loses-filters"
+      "reopen-loses-filters",
+      "previous-skipped"
     ]
   },
   "ui-next/shell/probes/logs-sources-probe.mjs": {

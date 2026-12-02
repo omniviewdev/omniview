@@ -22,11 +22,13 @@
 //                   in its own words, writes lines tagged with the number of the read that made them, and has no previous instance for one source) has both with those words. Choosing a range reads the log again in the SAME tab (the id and the title are
 //                   the same, the strip says "Read again: ..." and the feed was opened once more with the time that range means and the selection it had), the list holds the lines of the new read only, and what the reader had set is kept: the level
 //                   filter, the find text and a source turned off. A reopen the plugin cannot make keeps the lines, restores the control and says why; with Previous on, the source with no previous instance ends and says so, and when no source has one
-//                   the list says "Every source has ended: No previous instance"; both controls are Tab stops
+//                   the list says "Every source has ended: No previous instance"; both controls are Tab stops, and the engine's own Tab key (Option+Tab in WebKit on a Mac, which stops at no plain button without it) walks the row from the level filter
+//                   to Since, to Previous and to the strip's chip, and back with Shift
 //
 // The controls of these sections each plant ONE fault in the page right before the check they are named for and take it back right after (a baseline the probe needs and does not find is a failure of its own, with a message the control's
 // pattern does not match, so a page that rendered nothing is no detection). Each trips its own assertion and no other (logs-probe.mjs: the end of the file), and the same fault passes undetected with that assertion removed (ASSERTION_OFF).
 import { open, sleep } from './harness.mjs';
+import { tabKeys } from './settings-lib.mjs';
 
 /** The sections of this file, in the order they run, and the controls each is named for. */
 export const SOURCES_SECTIONS = ['sources-strip', 'sources-picker', 'source-states', 'sources-filter', 'ordering', 'card', 'since-previous'];
@@ -48,6 +50,8 @@ export const SOURCES_CONTROLS = {
   'order-source-swap': { sections: ['ordering'], expected: /^ordering .*: a source's own order: / },
   // The log is read again with the level filter on All, the find field empty and the source that was turned off turned on again, as a host that forgot what the reader had set would leave it.
   'reopen-loses-filters': { sections: ['since-previous'], expected: /^since-previous .*: filters kept: / },
+  // Previous is inert while the Tab key walks the filter row, as a control that is taken out of the Tab order by anything but a `tabindex` of -1 or `disabled` (which the check of its attributes reads) would be: the walk from the level filter reaches the strip's chip after Since.
+  'previous-skipped': { sections: ['since-previous'], expected: /^since-previous .*: tab walk: / },
 };
 
 /** The numbers of `many` the picker's words are made of (plugins/fixture/src/sourcesFeed.test.ts pins them): the catalog, the default rule's selection, and who streams, waits, fails, ends and is not openable at the start. */
@@ -898,21 +902,40 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const rowsPrevious = await page.evaluate(READ_LOG);
     ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 4] ')) && !rowsPrevious.some((row) => row.source === 'c'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 4]" and none of c (u1/c), which has no previous instance`);
 
-    // Both controls are Tab stops: neither is taken out of the Tab order (no tabindex of -1, nothing `disabled`), and in Chromium a real Tab reaches Previous from Since and Shift+Tab goes back. WebKit's Tab does not stop at a button that has no tabindex
-    // attribute, whichever it is (the Tab from Since lands on the first chip, which has one, and a press proves nothing about these two), so there the order the engine reports is what is read.
+    // Both controls are Tab stops (decision A14, AGENTS 19): neither is taken out of the Tab order (no tabindex of -1, nothing `disabled`), and the engine's own Tab key walks the filter row through them and back: from the level filter's stop to Since, to Previous and to the
+    // strip's chip, and with Shift the same way back. The engine's own key, because WebKit on a Mac stops at no plain button while the system's "Press Tab to highlight each item" is off (the native window sets `tabFocusesLinks`, N22, so every plain button of the app is a stop
+    // there, and the kit's Button and chip carry no `tabindex` of their own to make one) and reaches it with Option+Tab, which is the key the other probes press (`tabKeys`: found by trying it, once, in a page of its own). A first version of this check read WebKit's order from
+    // the attributes only, taking that skip for a fault of these two controls: Since and Previous are plain buttons, as every control of the kit is, and the same walk reaches them in both engines.
     const stops = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]')].map((one) => [one.tabIndex, one.disabled === true, one.getAttribute('aria-disabled')]));
-    let walked = 'not pressed (WebKit)';
-    if (engine === 'chromium') {
-      await page.locator(SINCE).focus();
-      await page.keyboard.press('Tab');
-      const next = await page.evaluate(() => (document.activeElement?.matches('[data-log-previous]') === true ? 'previous' : (document.activeElement?.tagName ?? 'none')));
-      await page.keyboard.press('Shift+Tab');
-      const back = await page.evaluate(() => (document.activeElement?.matches('[data-log-since]') === true ? 'since' : (document.activeElement?.tagName ?? 'none')));
-      walked = `Tab from Since reached ${next} and Shift+Tab from there reached ${back}`;
-      ok(next === 'previous' && back === 'since', `tab stops: ${walked}, wanted Previous after Since and Since back`);
+    ok(stops.length === 2 && stops.every(([tabindex, native, aria]) => tabindex >= 0 && !native && aria === null), `tab stops: Since and Previous read ${JSON.stringify(stops)} as [tabindex, disabled, aria-disabled], wanted two controls with a tabindex of 0 or more, not disabled and available`);
+    const keys = await tabKeys(browser);
+    const stopAt = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        if (active === null) return 'none';
+        if (active.matches('[data-log-since]')) return 'since';
+        if (active.matches('[data-log-previous]')) return 'previous';
+        if (active.matches('[data-ov-part="source-chips"] button')) return 'chip';
+        if (active.matches('[role=radiogroup][aria-label="Minimum level"] [role=radio]')) return 'level';
+        return active.tagName;
+      });
+    await page.locator(`${ROOT} [role=radiogroup][aria-label="Minimum level"] [role=radio][tabindex="0"]`).focus();
+    // The control `previous-skipped`: Previous is out of the Tab order by a means the attributes read above do not see.
+    if (control === 'previous-skipped') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]').inert = true; });
+    const forward = [await stopAt()];
+    for (let step = 0; step < 3; step += 1) {
+      await page.keyboard.press(keys.forward);
+      forward.push(await stopAt());
     }
 
-    ok(stops.length === 2 && stops.every(([tabindex, native, aria]) => tabindex >= 0 && !native && aria === null), `tab stops: Since and Previous read ${JSON.stringify(stops)} as [tabindex, disabled, aria-disabled], wanted two controls with a tabindex of 0 or more, not disabled and available`);
+    const backward = [];
+    for (let step = 0; step < 3; step += 1) {
+      await page.keyboard.press(keys.backward);
+      backward.push(await stopAt());
+    }
+
+    if (control === 'previous-skipped') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]').inert = false; });
+    ok(JSON.stringify(forward) === JSON.stringify(['level', 'since', 'previous', 'chip']) && JSON.stringify(backward) === JSON.stringify(['previous', 'since', 'level']), `tab walk: ${keys.forward} from the level filter reached ${JSON.stringify(forward.slice(1))} and ${keys.backward} from there went back through ${JSON.stringify(backward)}, wanted since, previous and the strip's chip, and previous, since and the level filter back`);
 
     // No source has a previous instance: the list says so and nothing else.
     await page.evaluate(() => window.__fixtureLogs.noPrevious());
