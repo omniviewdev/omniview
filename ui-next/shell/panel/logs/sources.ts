@@ -1,6 +1,6 @@
 import type { PagedPickerPage, PagedPickerRequest, PagedPickerRow, PagedPickerState } from '@omniviewdev/kit';
 import type { LogSourceFilter, LogSourceRow, LogSourceRule, LogSourceSelection } from './catalog';
-import type { LogSourceListing, LogStalled, LogSummary } from './feed';
+import type { LogFeedStatus, LogSourceListing, LogStalled, LogSummary } from './feed';
 
 // What the host says and decides about the sources of a Logs session, as plain functions (LOGS-MS S4b): which listed source is selected, the selection a press of a chip makes, the words of the summary button, the picker's
 // footer and the limit it offers to raise, why nothing streams, and what a refused change says. Nothing here names a kind of source or a dimension: everything comes from the feed's own counts, labels and words.
@@ -133,6 +133,28 @@ export function retrySteps(selection: LogSourceSelection, id: string): readonly 
   return named ? [{ ...selection, include: selection.include.filter((other) => other !== id) }, pinned] : [pinned];
 }
 
+const DEFAULT_RULE: LogSourceRule = { defaultsOnly: true };
+
+/**
+ * The selection of "Show all": the rules and the pins the selection has, the default rule added (once), and no exclusion, so that every source that was left out comes back by the rule or the pin that took it. A listed source that the
+ * selection did not leave out and does not take (`ids`: the ones the strip shows as off) is pinned, since no rule the selection has is known to cover it: a person who shows every source means to see it, and in a fixed selection a pin is
+ * the only way a source is taken. The same selection comes back for a selection that has the rule and no exclusion and names every one of `ids`.
+ */
+export function turnedAllOn(selection: LogSourceSelection, ids: Iterable<string>): LogSourceSelection {
+  const left = new Set(selection.exclude);
+  const named = new Set(selection.include);
+  const include = [...selection.include];
+  for (const id of ids) {
+    if (!left.has(id) && !named.has(id)) {
+      named.add(id);
+      include.push(id);
+    }
+  }
+
+  const covered = selection.rules.some((rule) => ruleKey(rule) === ruleKey(DEFAULT_RULE));
+  return { rules: covered ? selection.rules : [...selection.rules, DEFAULT_RULE], include, exclude: [] };
+}
+
 const sameNames = (a: readonly string[], b: readonly string[]): boolean => {
   const left = new Set(a);
   const right = new Set(b);
@@ -153,15 +175,17 @@ export function sameSelection(a: LogSourceSelection, b: LogSourceSelection): boo
 // ---- the words ----
 
 /**
- * What the summary button says: how many sources of the whole catalog stream, and, when there are some, how many more match (they wait for a slot, with the limit that holds them) and how many failed. It never says "waiting": that
- * is the strip's word for the lines it holds back. A feed that says no counts is counted from what it lists.
+ * What the summary button says: how many of the sources the selection takes stream (the sources that match: a catalog of sixty with thirty selected says thirty, and the footer of the picker says the sixty), and, when there are some,
+ * how many more match (they wait for a slot, with the limit that holds them) and how many failed. A feed that does not say how many are selected counts them out of its catalog, and one that knows neither says how many stream: what it
+ * lists is not the size of the catalog. It never says "waiting": that is the strip's word for the lines it holds back. A feed that says no counts is counted from what it lists.
  */
 export function triggerText(summary: LogSummary | undefined, fallback: { readonly shown: number; readonly listed: number }): string {
   if (summary === undefined) {
     return `${n(fallback.shown)} of ${n(fallback.listed)} sources`;
   }
 
-  const parts = [`${n(summary.streaming)} of ${n(summary.total ?? Math.max(fallback.listed, summary.streaming))} sources`];
+  const matching = summary.selected ?? summary.total;
+  const parts = [matching === undefined ? `${n(summary.streaming)} streaming` : `${n(summary.streaming)} of ${n(matching)} sources`];
   if ((summary.waiting ?? 0) > 0) {
     parts.push(`${n(summary.waiting ?? 0)} more match (limit ${n(summary.limit)})`);
   }
@@ -174,11 +198,12 @@ export function triggerText(summary: LogSummary | undefined, fallback: { readonl
 }
 
 /**
- * What the picker's footer says of the selection that is applied: how many are selected, how many stream and, when sources wait, how many more match, with the limit; that the changes in the dialog are not applied while its
- * draft differs; and that the list of sources is no longer updated when the feed stopped following its catalog.
+ * What the picker's footer says of the selection that is applied: how many of the catalog are selected (the size of the catalog is said here, and not in the button), how many stream and, when sources wait, how many more match, with the
+ * limit; that the changes in the dialog are not applied while its draft differs; and that the list of sources is no longer updated when the feed stopped following its catalog.
  */
 export function footerText(summary: LogSummary, differs: boolean): string {
-  const counts = [summary.selected === undefined ? undefined : `${n(summary.selected)} selected`, `${n(summary.streaming)} stream`, (summary.waiting ?? 0) > 0 ? `${n(summary.waiting ?? 0)} more match` : undefined].filter((part) => part !== undefined);
+  const selected = summary.selected === undefined ? undefined : summary.total === undefined ? `${n(summary.selected)} selected` : `${n(summary.selected)} of ${n(summary.total)} selected`;
+  const counts = [selected, `${n(summary.streaming)} stream`, (summary.waiting ?? 0) > 0 ? `${n(summary.waiting ?? 0)} more match` : undefined].filter((part) => part !== undefined);
   const text = `${counts.join(', ')} (limit ${n(summary.limit)})${differs ? ', changes not applied' : ''}`;
   return summary.catalogStopped === true ? `${text}. ${CATALOG_STOPPED}` : text;
 }
@@ -205,10 +230,30 @@ export function stalledText(stalled: LogStalled): string {
   return `No source is streaming · ${n(stalled.failed)} failed${said === '' ? '' : `: ${said}`}`;
 }
 
-/** What the status strip says when the feed refused a change of the sources: that they were not changed, and why in the feed's words. */
-export function failureNote(error: unknown): string {
+/**
+ * What the status strip says when the feed refused a change of the sources: that they were not changed, and why in the feed's words. A change made in steps that was refused after its first step says what became of the sources: they
+ * were put back as they were (`restored`), or they were changed in part and could not be (`partial`).
+ */
+export function failureNote(error: unknown, outcome: 'unchanged' | 'restored' | 'partial' = 'unchanged'): string {
   const said = error instanceof Error ? error.message.trim() : typeof error === 'string' ? error.trim() : '';
-  return said === '' ? 'The sources were not changed.' : `The sources were not changed: ${/[.!?]$/.test(said) ? said : `${said}.`}`;
+  const head = outcome === 'unchanged' ? 'The sources were not changed' : outcome === 'restored' ? 'The sources were put back as they were' : 'The sources were changed in part and could not be put back';
+  return said === '' ? `${head}.` : `${head}: ${/[.!?]$/.test(said) ? said : `${said}.`}`;
+}
+
+/**
+ * The sentence the status strip says after the state: the refusal of a change (`note`: the person's news) first; else how the session ended, in the feed's words, once it has (the words of an end that a running session holds are not
+ * said); else, while the session runs, that the feed stopped following its catalog, since in chips mode nothing else tells a person that the list is no longer updated.
+ */
+export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary'>): string | undefined {
+  if (note !== undefined) {
+    return note;
+  }
+
+  if (status.state === 'ended') {
+    return status.endMessage;
+  }
+
+  return status.state !== 'failed' && status.summary?.catalogStopped === true ? `${CATALOG_STOPPED}.` : undefined;
 }
 
 // ---- the picker ----

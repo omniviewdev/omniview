@@ -28,17 +28,18 @@ function sourcesFact(sources: readonly LogFeedSource[] | undefined): readonly [l
 }
 
 /**
- * What a feed that streams a set of sources says of it: how many stream out of how many there are (how many stream, when the feed does not know how many there are), and how many failed. Nothing for a feed that counts
- * one source or none: it is named.
+ * What a feed that streams a set of sources says of it: how many stream out of the ones the selection takes, as the summary button counts them (out of the catalog when the feed does not say how many are selected; how many stream
+ * when it knows neither), and how many failed, after a middle dot (LOGS-MS 4.4: "20 of 340 streaming · 2 failed"). Nothing for a feed that counts one source or none: it is named.
  */
 export function summaryFact(summary: LogSummary | undefined): readonly [label: string, text: string] | undefined {
-  if (summary === undefined || (summary.total === undefined ? summary.streaming <= 1 : summary.total <= 1)) {
+  const matching = summary?.selected ?? summary?.total;
+  if (summary === undefined || (matching === undefined ? summary.streaming <= 1 : matching <= 1)) {
     return undefined;
   }
 
-  const streaming = summary.total === undefined ? `${countText(summary.streaming)} streaming` : `${countText(summary.streaming)} of ${countText(summary.total)} streaming`;
+  const streaming = matching === undefined ? `${countText(summary.streaming)} streaming` : `${countText(summary.streaming)} of ${countText(matching)} streaming`;
   const failed = summary.failed ?? 0;
-  return ['Sources', failed > 0 ? `${streaming}, ${countText(failed)} failed` : streaming];
+  return ['Sources', failed > 0 ? `${streaming} · ${countText(failed)} failed` : streaming];
 }
 
 /**

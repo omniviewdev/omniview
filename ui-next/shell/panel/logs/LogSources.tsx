@@ -4,7 +4,7 @@ import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type
 import { createLogChoice } from './choice';
 import type { LogFeedHandle, LogSourceListing } from './feed';
 import type { LogFeedStatusStore } from './LogStreams';
-import { footerText, grownKnown, hiddenIds, localPageOf, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, shownIds, stalledText, triggerText, turnedOff, turnedOn, withReasons } from './sources';
+import { footerText, grownKnown, hiddenIds, localPageOf, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, shownIds, stalledText, statusNoteOf, triggerText, turnedOff, turnedOn, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -263,8 +263,8 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
     sources,
     hiddenSources,
     emptyNotice: snapshot.stalled === undefined ? undefined : stalledText(snapshot.stalled),
-    // The refusal of a change is the person's news; how the session ended is the feed's, and is said when nothing newer is.
-    statusNote: mine.note ?? (snapshot.state === 'ended' ? snapshot.endMessage : undefined),
+    // The refusal of a change is the person's news; how the session ended is the feed's, and so is that it stopped following its catalog: they are said when nothing newer is.
+    statusNote: statusNoteOf(mine.note, snapshot),
     onSourcesChange: present ? choose : undefined,
   };
 }
