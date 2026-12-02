@@ -479,7 +479,7 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     expect(summary()).toBeTruthy();
   });
 
-  it('draws nothing for one source when the catalog has no more, as the mock shows the strip for more than one, and the summary when it has', () => {
+  it('draws nothing for one source when the catalog has no more, as the mock shows the strip for more than one, watches and reads nothing for it, and is the summary when the catalog has more', () => {
     boxWidth = 10_000;
     const one = [source('worker-1', 'app')];
     const alone = render(<Harness sources={one} shown={['worker-1/app']} />);
@@ -488,6 +488,9 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     const counted = render(<Harness sources={one} shown={['worker-1/app']} total={1} />);
     expect(stripIn(counted.container)).toBeNull();
     counted.unmount();
+    // A strip that is not drawn is not measured: no box to watch, and nothing asked of the page.
+    expect(watchers.flatMap((watcher) => watcher.observed)).toEqual([]);
+    expect(reads).toBe(0);
     render(<Harness sources={one} shown={['worker-1/app']} total={5} />);
     expect(summary()).toBeTruthy();
   });
