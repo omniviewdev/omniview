@@ -24,6 +24,17 @@ beforeAll(() => {
   };
 });
 
+/** The statuses the list says (its empty and opening words). The strip's note is a status too, and is always in the strip, empty at rest. */
+const listStatuses = (view: RenderResult): HTMLElement[] => view.queryAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
+const listStatus = (view: RenderResult): HTMLElement => {
+  const [only, ...more] = listStatuses(view);
+  if (only === undefined || more.length > 0) {
+    throw new Error(`The list has ${String(more.length + (only === undefined ? 0 : 1))} statuses, not one`);
+  }
+
+  return only;
+};
+
 /** The observers the stage made, each with the callback it was given: the page decides when one intersects. */
 const observers: Array<{ readonly callback: IntersectionObserverCallback; readonly observer: IntersectionObserver }> = [];
 
@@ -190,19 +201,19 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
     const view = render(<examples.OpeningHold />);
     scrollToIt();
     wait(200);
-    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 3 sources…')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 0 of 3 sources…')).toBeTruthy();
     expect(rowKinds(view)).toEqual([]);
     wait(1000);
     // The words of the list change at most once a second: the change is said when the second is over.
     wait(100);
-    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 3 sources…')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 1 of 3 sources…')).toBeTruthy();
     wait(1000);
     wait(100);
-    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 2 of 3 sources…')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 2 of 3 sources…')).toBeTruthy();
     expect(rowKinds(view)).toEqual([]);
     // The third source never says its replay is over: the first screen is shown as it stands, at 3 s.
     wait(1500);
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
     expect(rowKinds(view).length).toBeGreaterThan(20);
   });
 
@@ -226,13 +237,13 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
     scrollToIt();
     wait(1000);
     expect(rowKinds(view)).toEqual([]);
-    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
     // The host's answer is a state change that React renders when the act ends, and the view applies it in the frame that follows.
     act(() => {
       view.getByRole('button', { name: 'Choose sources' }).click();
     });
     wait(100);
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
     expect(rowKinds(view).length).toBeGreaterThan(20);
   });
 });

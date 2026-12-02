@@ -36,6 +36,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The statuses the list says (its empty and opening words). The strip's note is a status too, and is always in the strip, empty at rest. */
+const listStatuses = (view: RenderResult): HTMLElement[] => view.queryAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
+const listStatus = (view: RenderResult): HTMLElement => {
+  const [only, ...more] = listStatuses(view);
+  if (only === undefined || more.length > 0) {
+    throw new Error(`The list has ${String(more.length + (only === undefined ? 0 : 1))} statuses, not one`);
+  }
+
+  return only;
+};
+
 const frame = (count = 1) => {
   act(() => {
     vi.advanceTimersByTime(16 * count);
@@ -909,12 +920,12 @@ describe('the states (design 16 S116, S120)', () => {
   it('says it is connecting while it starts', () => {
     const feed = new SyntheticFeed({ rate: 0, state: 'starting' });
     const { view } = mount({ feed });
-    expect(view.getByRole('status').textContent).toBe('Connecting…');
+    expect(listStatus(view).textContent).toBe('Connecting…');
   });
 
   it('says it waits for lines while it streams with none', () => {
     const { view } = mount();
-    expect(view.getByRole('status').textContent).toBe('Waiting for lines…');
+    expect(listStatus(view).textContent).toBe('Waiting for lines…');
   });
 
   it('says it is paused and offers the way back, which lets the feed through; the list is frozen and renders nothing while lines wait (HLT-6)', () => {
@@ -1049,7 +1060,7 @@ describe('the states (design 16 S116, S120)', () => {
     run(() => {
       feed.setState('ended'); 
     });
-    expect(view.getByRole('status').textContent).toBe('There are no lines.');
+    expect(listStatus(view).textContent).toBe('There are no lines.');
   });
 
   it('tells a failure with its cause in one notice at the foot of the lines it had', () => {
@@ -1070,7 +1081,7 @@ describe('the states (design 16 S116, S120)', () => {
       feed.setState('failed', { stage: 'create', message: 'The plugin is not running' }); 
     });
     expect(view.getByRole('alert').textContent).toBe('Couldn\'t start the log stream. The plugin is not running.');
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
   });
 
   // The feed's lifecycle, not the lines it brought, says whether a stream started: a stream that was created, streamed nothing and then failed at its source has stopped, and only a
@@ -1096,7 +1107,7 @@ describe('the states (design 16 S116, S120)', () => {
 
     // The filter hides all three lines, which the model still holds: the empty message and its button are there, and so is the cause, once.
     expect(rowsOf(view).length).toBe(0);
-    expect(view.getByRole('status').textContent).toContain('No lines match the filters.');
+    expect(listStatus(view).textContent).toContain('No lines match the filters.');
     expect(view.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
     expect(view.getByRole('alert').textContent).toBe('The log stream stopped. connection reset by peer.');
     expect(view.getByRole('group', { name: 'Session status' }).textContent).toContain('Session failed');
@@ -1105,7 +1116,7 @@ describe('the states (design 16 S116, S120)', () => {
     run(() => fireEvent.click(view.getByRole('button', { name: 'Clear filters' })), 2);
     expect(rowsOf(view).length).toBe(3);
     expect(view.getByRole('alert').textContent).toBe('The log stream stopped. connection reset by peer.');
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
   });
 
   it('puts the focus in the list when Clear filters takes its own button away, so the keys of the list work on the lines that come back', () => {
@@ -1583,7 +1594,7 @@ describe('a log of several sources (LOGS-MS)', () => {
     const onSourcesChange = vi.fn();
     const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)), onSourcesChange });
     expect(rowsOf(view)).toHaveLength(0);
-    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
     fireEvent.click(view.getByRole('button', { name: 'Choose sources' }));
     expect(onSourcesChange).toHaveBeenCalledTimes(1);
   });
@@ -1592,7 +1603,7 @@ describe('a log of several sources (LOGS-MS)', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     feed.emit(20);
     const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)) });
-    expect(within(view.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Choose sources' })).toBeNull();
   });
 
@@ -1602,7 +1613,7 @@ describe('a log of several sources (LOGS-MS)', () => {
     feed.emit(6);
     const { view } = draw(feed);
     expect(rowsOf(view)).toHaveLength(0);
-    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
     act(() => {
       feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
       vi.advanceTimersByTime(32);
@@ -1611,13 +1622,13 @@ describe('a log of several sources (LOGS-MS)', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(within(view.getByRole('status')).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
     act(() => {
       feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, { id: 'b', state: 'streaming', replay: 'live' }]);
       vi.advanceTimersByTime(32);
     });
     expect(rowsOf(view)).toHaveLength(6);
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
   });
 
   it('says how far the first screen is at most once a second, whatever the number of sources that catch up: a screen reader hears one sentence a second, and the last of them', () => {
@@ -1626,7 +1637,7 @@ describe('a log of several sources (LOGS-MS)', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b'), connecting('c')] });
     feed.emit(6);
     const { view } = draw(feed);
-    const said = () => view.getByRole('status').textContent;
+    const said = () => listStatus(view).textContent;
     // The first thing it says is said at once.
     expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
     act(() => {
@@ -1651,12 +1662,12 @@ describe('a log of several sources (LOGS-MS)', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
     feed.emit(6);
     const { view } = draw(feed);
-    expect(view.getByRole('status').textContent).toBe('Loading the latest lines of 0 of 2 sources…');
+    expect(listStatus(view).textContent).toBe('Loading the latest lines of 0 of 2 sources…');
     act(() => {
       feed.setSources([caught('a'), caught('b')]);
       vi.advanceTimersByTime(32);
     });
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
     expect(rowsOf(view)).toHaveLength(6);
   });
 

@@ -56,6 +56,16 @@ const PAIR: readonly LogFeedSource[] = [
 
 const NOTICE = 'No source is streaming · 2 failed: Forbidden';
 const strip = (view: ReturnType<typeof render>) => view.getByRole('group', { name: 'Session status' });
+/** The status the list says (its empty words). The strip's note is a status too, and is always in the strip. */
+const listStatus = (view: ReturnType<typeof render>): HTMLElement => {
+  const found = view.getAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
+  const [only] = found;
+  if (only === undefined || found.length > 1) {
+    throw new Error(`The list has ${String(found.length)} statuses, not one`);
+  }
+
+  return only;
+};
 
 describe('LogView: the notice of an empty list', () => {
   it('says it in the place of the list\'s own words when no line is held, and offers to choose sources when the host can', () => {
@@ -63,7 +73,7 @@ describe('LogView: the notice of an empty list', () => {
     const onSourcesChange = vi.fn();
     const view = render(<LogView label="worker" feed={feed} emptyNotice={NOTICE} onSourcesChange={onSourcesChange} />);
     frame();
-    const list = view.getByRole('status');
+    const list = listStatus(view);
     expect(within(list).getByText(NOTICE)).toBeTruthy();
     expect(list.textContent).not.toContain('Waiting for lines');
     fireEvent.click(within(list).getByRole('button', { name: 'Choose sources' }));
@@ -74,7 +84,7 @@ describe('LogView: the notice of an empty list', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     const view = render(<LogView label="worker" feed={feed} emptyNotice={NOTICE} />);
     frame();
-    expect(within(view.getByRole('status')).getByText(NOTICE)).toBeTruthy();
+    expect(within(listStatus(view)).getByText(NOTICE)).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Choose sources' })).toBeNull();
   });
 
@@ -84,7 +94,7 @@ describe('LogView: the notice of an empty list', () => {
     frame();
     view.rerender(<LogView label="worker" feed={feed} />);
     frame();
-    expect(view.getByRole('status').textContent).toBe('Waiting for lines…');
+    expect(listStatus(view).textContent).toBe('Waiting for lines…');
   });
 
   it('gives way to what the view can say better: the sources that are hidden, which hold every line it has', () => {
@@ -92,7 +102,7 @@ describe('LogView: the notice of an empty list', () => {
     feed.emit(20);
     const hidden = render(<LogView label="worker" feed={feed} emptyNotice={NOTICE} hiddenSources={new Set(PAIR.map((source) => source.id))} onSourcesChange={() => undefined} />);
     frame();
-    expect(within(hidden.getByRole('status')).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(within(listStatus(hidden)).getByText('No lines from the shown sources')).toBeTruthy();
     expect(hidden.queryByText(NOTICE)).toBeNull();
   });
 

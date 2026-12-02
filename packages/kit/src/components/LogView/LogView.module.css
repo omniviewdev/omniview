@@ -549,6 +549,11 @@
     text-overflow: ellipsis;
   }
 
+  /* Empty, which is its state at rest, the region is out of the flow: it takes no gap between the state and the counts. */
+  .note:empty {
+    position: absolute;
+  }
+
   .stat {
     display: block;
     flex: 1 1 0;

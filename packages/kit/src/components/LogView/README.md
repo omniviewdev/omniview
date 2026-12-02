@@ -39,7 +39,7 @@ A line may name its source (`LogFeedLine.source`, an id such as `orders-api/app`
 The view cannot know why nothing streams, how a session ended, or that a change of sources the reader asked for was refused: the host can, and says it in two places, each one sentence the host writes (LOGS-MS S4b).
 
 - **`emptyNotice`** is what the list says, in the place of its own words ("Waiting for lines…", "There are no lines."), when it has no row and the view holds no line either ("No source is streaming · 2 failed: Forbidden"). It offers "Choose sources" (`onSourcesChange`) with it. It comes after what the view can say better: how far the first screen is, the sources the host hides, and the level that hides every line. It is no cause: the failure of the session stays `LogFeedSnapshot.cause`.
-- **`statusNote`** is a polite status in the strip, after the state ("Stream ended"): how the session ended, or what a change the reader asked for could not do. The strip stays one line, a note it cuts ends with an ellipsis, and its whole text is the note's tip. A note that is only white space is none.
+- **`statusNote`** is a polite status in the strip, after the state ("Stream ended"): how the session ended, or what a change the reader asked for could not do. The strip stays one line, a note it cuts ends with an ellipsis, and its whole text is the note's tip. A note that is only white space is none. The status region is always in the strip, empty at rest and out of the flow while it is empty: a live region that appears together with its text is not announced, so the sentence is put into a region that was already there.
 
 ## The clock
 

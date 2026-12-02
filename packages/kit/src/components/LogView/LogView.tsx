@@ -64,7 +64,7 @@ export type LogViewProps = {
   readonly emptyNotice?: string | undefined;
   /**
    * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
-   * when it comes; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says.
+   * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says.
    */
   readonly statusNote?: string | undefined;
 } & DataAttributes;

@@ -39,11 +39,10 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, following
   return (
     <div className={styles.strip} role="group" aria-label="Session status">
       {over === undefined ? null : <span className={styles.state}>{over}</span>}
-      {said === undefined ? null : (
-        <span className={styles.note} role="status" data-ov-tip={said}>
-          {said}
-        </span>
-      )}
+      {/* Always in the strip, empty at rest: a live region that appears together with its text is not announced, so the text is put into a region that was already there. */}
+      <span className={styles.note} role="status" data-ov-tip={said}>
+        {said}
+      </span>
       <span className={styles.stat} aria-live="off" aria-description={note} data-ov-tip={note}>
         {statText({ ...stats, live, paused, following })}
       </span>
