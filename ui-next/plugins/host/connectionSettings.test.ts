@@ -66,6 +66,7 @@ describe('what a page reads and writes of its connections\' settings', () => {
     await acme.write('south-2', {});
     await acme.write('north-1', { clearAll: true });
     expect(await acme.resetAll()).toEqual({ ok: true });
+    await of('other').resetAll();
     await of('other').read('east-3');
 
     expect(service.GetConnectionSettings).toHaveBeenCalledWith('acme', 'north-1');
@@ -74,7 +75,7 @@ describe('what a page reads and writes of its connections\' settings', () => {
       ['acme', 'south-2', {}, [], false],
       ['acme', 'north-1', {}, [], true],
     ]);
-    expect(service.ResetConnectionSettings).toHaveBeenCalledWith('acme');
+    expect(service.ResetConnectionSettings.mock.calls).toEqual([['acme'], ['other']]);
     expect(service.GetConnectionSettings).toHaveBeenLastCalledWith('other', 'east-3');
   });
 
