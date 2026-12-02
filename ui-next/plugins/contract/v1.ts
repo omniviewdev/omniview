@@ -237,8 +237,9 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
 // `LogFeedSnapshotV1` gains `dimensions`, `summary`, `options`, `stalled` and `endMessage`; `LogFeedV1` gains `sources`, the calls that page the feed's catalog and change which of its sources stream (`list`, `facetValues`, `select`); and `LogTargetV1.open` takes an optional argument, the options the host reopens
 // the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a `LogStream`, a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
-// proves both with the compiler, beside the proof that `openLogSession`'s session is the widened feed as it is). (2) Every bundle written before them is drawn as before: a feed that lists no source and says no summary has no strip, and one that lists several and has no `sources` has the view-only filter, where the reader hides sources in
-// the log and the plugin is asked for nothing. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
+// proves both with the compiler, beside the proof that `openLogSession`'s session is the widened feed as it is). (2) Every bundle written before them is admitted and drawn as before, but for the one thing the host now does with a member
+// that was always there: a feed that lists several sources and has no `sources` is drawn with the view-only filter in the log's filter row, where the reader hides sources in the log and the plugin is asked for nothing, which it was not
+// drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
 // wrote it and invents none: it has no vocabulary of what a source is.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
@@ -937,8 +938,8 @@ export type LogSourceRowV1 = {
   readonly waitingReason?: string | undefined;
   readonly selected: boolean;
   readonly pinned: boolean;
-  /** What kind of source it is, as the feed names it. */
-  readonly kind: string;
+  /** What kind of source it is, as the feed names it. Optional: the host does not read it. */
+  readonly kind?: string | undefined;
   /** The source is inside the feed's default rule: a rule that selects the defaults covers it. */
   readonly default: boolean;
 };
@@ -962,8 +963,8 @@ export type LogSourcePageV1 = {
   readonly sources: readonly LogSourceRowV1[];
   /** The cursor of the next page, to give back with the same query; absent on the last. */
   readonly next: string | undefined;
-  /** The revision of the catalog the page was read at. */
-  readonly revision: number;
+  /** The revision of the catalog the page was read at. Optional: the host reads the summary's revision, and not this one. */
+  readonly revision?: number | undefined;
   /** How many sources the catalog holds, and how many match the query; absent when the feed does not know. They come with the first page. */
   readonly total?: number | undefined;
   readonly matching?: number | undefined;
@@ -993,7 +994,16 @@ export type LogFeedSourcesV1 = {
   readonly list: (query: LogSourceQueryV1, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePageV1>;
   /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
   readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePageV1>;
-  /** Replaces the selection, and the limit unless it is left out. It answers the revision it produced and never waits for output; it rejects when the feed refuses, and the host puts the sources back as they were. */
+  /**
+   * Replaces the selection, and the limit unless it is left out. It answers the revision it produced and never waits for output; it rejects when the feed refuses, and the host puts the sources back as they were. What the host
+   * relies on a feed to honour:
+   * - A selection the feed holds already changes nothing, and a source that failed is tried again only when a pin on it changes. Pinning a failed source that was not pinned retries it, whether a rule selects it or not, and the
+   *   pin stays. A source that is pinned already is retried by taking its pin away and putting it back: two calls, which the host's Retry sends one after the other as one unit.
+   * - The listing (`getSnapshot().sources`) reflects the selection no later than the summary that carries the revision this call answers (a summary with that revision or a later one): until then the host shows what the reader
+   *   asked for, and from then on what the listing says.
+   * - A source that is selected and live (it streams, waits for a slot or is not openable yet) stays in the listing, whatever the size of the catalog. A feed that lists only some of its sources (`summary.total` is more) lists the
+   *   ones that are selected; the host takes a source it saw listed that is no longer listed to be selected still, and hides its lines only when the selection leaves it out.
+   */
   readonly select: (selection: LogSourceSelectionV1, limit?: number) => Promise<LogSelectionResultV1>;
 };
 
@@ -1003,11 +1013,16 @@ export type LogFeedSourcesV1 = {
  * unloads: `close` releases every listener and what the feed holds in the backend. A `close` that rejects is logged; the feed is closed either way.
  *
  * A feed of a SET of sources lists them with their states (`getSnapshot().sources`), says its counts (`summary`) and has `sources`, the calls that page the catalog and change which sources stream: the host then draws a strip of
- * sources with a picker over the catalog. A feed with no `sources` and several sources listed has the view-only filter: the reader hides sources in the log, and the feed is asked for nothing.
+ * sources with a picker over the catalog. A feed with no `sources` and several sources listed has the view-only filter: the reader hides sources in the log, and the feed is asked for nothing. So has a session that is over (it
+ * ended, failed, was stopped or kept by an unload), whatever its feed has: the reader hides sources in the lines the log still holds, and the feed is asked for nothing.
  */
 export type LogFeedV1 = Pick<LogFeed, 'subscribe' | 'read' | 'stats' | 'pause' | 'resume'> & {
   readonly getSnapshot: () => LogFeedSnapshotV1;
   readonly close: () => Promise<void> | void;
+  /**
+   * The calls that page the catalog and change which sources stream. A feed that has them honours what `select` says (a pin retries a failed source, the listing reflects a selection no later than the summary that carries its
+   * revision, a listed source that is selected and live stays listed), since the host's strip, picker and Retry are written against it.
+   */
   readonly sources?: LogFeedSourcesV1 | undefined;
 };
 
@@ -1040,7 +1055,9 @@ export type LogTargetV1 = {
   readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: IconName | undefined; readonly route?: RouteV1 | undefined } | undefined;
   /**
    * Starts the stream, once, when the host opens the session, and again when it reopens the target (with the options it reopens it with). A throw opens no session and is logged. For a real plugin:
-   * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`; a function that takes no parameter is as good, and opens the same session every time.
+   * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
+   * reopened the target with once more, through `sources.select`, when `open` returns (a feed that took them in `open` is not changed by it), so a feed that does not read them runs them all the same. `since` and `previous` are only
+   * the plugin's to honour: an `open` that does not read them opens the same session every time.
    */
   readonly open: (options?: LogOpenOptionsV1) => LogFeedV1;
 };

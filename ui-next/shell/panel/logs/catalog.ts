@@ -56,8 +56,8 @@ export type LogSourceRow = {
   readonly selected: boolean;
   /** The selection names the source. */
   readonly pinned: boolean;
-  /** What kind of source it is, as its feed names it. */
-  readonly kind: string;
+  /** What kind of source it is, as its feed names it. The host does not read it. */
+  readonly kind?: string | undefined;
   /** The source is inside the feed's default rule. */
   readonly default: boolean;
 };
@@ -81,8 +81,8 @@ export type LogSourcePage = {
   readonly sources: readonly LogSourceRow[];
   /** The cursor of the next page, to give back with the same query; absent on the last. */
   readonly next: string | undefined;
-  /** The revision of the catalog the page was read at. */
-  readonly revision: number;
+  /** The revision of the catalog the page was read at. The host does not read it: it reads the summary's revision. */
+  readonly revision?: number | undefined;
   /** How many sources the catalog holds, and how many match the query; absent when the feed does not know. They come with the first page. */
   readonly total?: number | undefined;
   readonly matching?: number | undefined;
