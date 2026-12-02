@@ -590,4 +590,121 @@
     visibility: hidden;
     pointer-events: none;
   }
+
+  /* ---- wrap (LOGS-MS D11, MNR-L1): a long line takes the rows its characters make at the columns of the message cell, and the list does not scroll sideways. Every rule is under the list's own attribute, so a list that
+     does not wrap is the list it was. The height of each row, the height of the content and the place of the window are numbers the model computes (a row's `--_h`, the sizer's `--_total`, the window's `--_top`: px, written once for
+     a window and not per row), and the text is drawn in a block that is exactly the columns the model counted wide, so that the browser breaks the line where the model did. ---- */
+  .list[data-ov-wrap='true'] {
+    overflow-x: hidden;
+    /* The room of the scrollbar is kept whether or not the content needs one, so that its coming does not change the width of the message cell and with it the columns. */
+    scrollbar-gutter: stable;
+  }
+
+  .list[data-ov-wrap='true'] .canvas {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .list[data-ov-wrap='true'] .sizer {
+    height: calc(var(--_total, 0) * 1px);
+  }
+
+  .list[data-ov-wrap='true'] .window {
+    inset-block-start: calc(var(--_top, 0) * 1px);
+  }
+
+  /* A row is as high as the model says, whatever the browser would make of it: the rows stack at the offsets of the index, and a row that holds more than it was given clips it. The cells before the message stay at the first row of text. */
+  .list[data-ov-wrap='true'] .row {
+    align-items: flex-start;
+    height: calc(var(--_h, 24) * 1px);
+    overflow: hidden;
+  }
+
+  .list[data-ov-wrap='true'] .time,
+  .list[data-ov-wrap='true'] .level,
+  .list[data-ov-wrap='true'] .source {
+    height: var(--_row);
+  }
+
+  .list[data-ov-wrap='true'] .time {
+    display: flex;
+    align-items: center;
+  }
+
+  /* The message breaks at the character (spaces kept, and no rule of punctuation in the way), so that its rows are its characters over the columns. The first row of text is centred in the density's row: the padding is half of what the row has over the line. */
+  .list[data-ov-wrap='true'] .text {
+    flex: 1 1 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the first row of text is centred in the density's row: half of what the row has over a line of the message (3 px at 24 and 18), outside the spacing scale */
+    padding-block: calc((var(--_row) - var(--ov-lh-18)) / 2);
+    white-space: break-spaces;
+    word-break: break-all;
+    line-break: anywhere;
+  }
+
+  .list[data-ov-wrap='true'] .body {
+    display: block;
+    max-height: calc(var(--_rows, 1) * var(--ov-lh-18));
+    overflow: hidden;
+  }
+
+  /* Exactly the columns the model counted, and half a px more: the text then breaks where the model said, whatever a layout does to a width (a rounding up of a 64th of a px at the last column). The room the message cell has over this is empty, on the right. */
+  .list[data-ov-wrap='true'] .window[data-ov-columns] .body {
+    width: calc(var(--_cols, 1) * 1ch + 0.5px);
+  }
+
+  /* The control of a line that is cut ("Show more", "Show less"): a link in the interface's type, one line of the message high, so that the line it adds to a row is the one the model counted. */
+  .more {
+    display: block;
+    box-sizing: border-box;
+    height: var(--ov-lh-18);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ov-link);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-18);
+    text-align: start;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .more:hover {
+    text-decoration: underline;
+  }
+
+  .more:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* What a list that wraps measures: a row that is built as a row is, that nobody reads and that takes no room. Its message cell holds the width of the cell, a hundred characters of its font, and a line of its text. */
+  .wrapProbe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    display: flex;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .widthProbe {
+    display: block;
+    height: 0;
+  }
+
+  .charProbe {
+    display: block;
+    width: 100ch;
+    height: 0;
+  }
+
+  .lineProbe {
+    display: block;
+    height: var(--ov-lh-18);
+  }
 }

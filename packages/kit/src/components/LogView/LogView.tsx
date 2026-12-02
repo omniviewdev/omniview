@@ -74,6 +74,14 @@ export type LogViewProps = {
    * goes on while every source the feed lists has ended (a finished batch, which a follow leaves open) that is "Every source has ended", in the same region, in the place of the rate and of Following.
    */
   readonly statusNote?: string | undefined;
+  /**
+   * The list wraps long lines (LOGS-MS D11): a line takes the rows its characters make at the width of the message cell, instead of scrolling sideways. Default false: every line is one row of the density's height, as the mock's list is, and nothing
+   * of what follows is made. Wrapped, the rows are not one height: a line's rows are its characters over the columns of the message cell (the text is monospace and breaks anywhere) and are computed; only a line with a character that is not one
+   * cell wide (a tab, a wide or a combining character) is measured by the DOM, once, when it first mounts. A line shows at most 50 rows, and a longer one ends with "Show more", a control that is a Tab stop and expands that one line ("Show less"
+   * cuts it again; the expansion is kept while the line is in the buffer). The content is kept under the height the engines can scroll, 16,000,000 px: when the rows would pass it, a line that is cut shows fewer than 50 rows. A reader at the end stays
+   * at the end when the width changes; a reader who scrolled back keeps the line they are looking at, and how far into it, when the width, the density or the sources shown change and when the head goes. Changing it keeps the lines the view holds.
+   */
+  readonly wrap?: boolean | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -91,15 +99,20 @@ const OPENING_SAID_MS = 1000;
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
   const [firstMaxLines] = useState(maxLines);
-  const model = useMemo(() => new LogViewModel(feed, { maxLines: firstMaxLines }), [feed, firstMaxLines]);
+  const [firstWrap] = useState(wrap);
+  const model = useMemo(() => new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap }), [feed, firstMaxLines, firstWrap]);
   useLayoutEffect(() => {
     model.setMaxLines(maxLines);
   }, [model, maxLines]);
+  // Whether the list wraps is the view's own too: told to the view that exists, in the layout phase, so a list that is made wrapped has its rows before the first paint.
+  useLayoutEffect(() => {
+    model.setWrap(wrap);
+  }, [model, wrap]);
   useEffect(() => {
     model.attach();
     return () => {

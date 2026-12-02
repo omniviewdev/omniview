@@ -2,7 +2,11 @@ import { useId, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, ty
 import type { LogViewModel, ViewSnapshot } from '../../log/logViewModel';
 import type { LogTimestamps } from '../../log/types';
 import { LogRow } from './LogRow';
+import { LogWrappedRow } from './LogWrappedRow';
 import styles from './LogView.module.css';
+
+/** The characters the probe of a character cell is wide: it is `100ch` in the stylesheet, and a cell is its width over this (a hundred of them make the width exact to a hundredth of a px of the font's advance). */
+const CELLS_IN_PROBE = 100;
 
 /**
  * Lets go of a text range the reader selected. A selection of LINES made now (all of them, or a range with Shift) is their newer choice, and a text range that stayed would win the copy, which
@@ -34,6 +38,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   const probeRef = useRef<HTMLDivElement>(null);
   // The last scroll command applied, with the model that issued it: each model numbers its commands from 1, so a number means something only with its owner.
   const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(undefined);
+  // What a list that wraps measures, in a row nobody reads: the width of the message cell, a character cell and a line of its text.
+  const widthRef = useRef<HTMLSpanElement>(null);
+  const charRef = useRef<HTMLSpanElement>(null);
+  const lineRef = useRef<HTMLSpanElement>(null);
+  const wrapped = snapshot.wrap !== undefined;
 
   // What the model needs to know of the geometry: the height a row has at this density and text size (read from the probe, as the table does), and the
   // height the rows scroll in. Read once before the first paint, then whenever either changes.
@@ -63,6 +72,34 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     };
   }, [model, listRef]);
 
+  // A list that wraps tells the model what it needs to count the rows of a line: the width of the message cell, a character cell and a line of its text, measured before the first paint and again when one of them resizes (the list's
+  // width, a font that loads, a text size that changes). The columns are the whole cells in that width, and the model lays its rows out again only when they change.
+  useLayoutEffect(() => {
+    const width = widthRef.current;
+    const character = charRef.current;
+    const line = lineRef.current;
+    if (!wrapped || width === null || character === null || line === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      model.setWrapMetrics({ width: width.getBoundingClientRect().width, cellWidth: character.getBoundingClientRect().width / CELLS_IN_PROBE, lineHeight: line.getBoundingClientRect().height });
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(width);
+    observer.observe(character);
+    observer.observe(line);
+    return () => {
+      observer.disconnect();
+    };
+  }, [model, wrapped]);
+
   // A scroll command from the model (pin to the end, show a match, stay on a line when the head goes) is applied once, after the commit that carries
   // it, and the place it landed is reported so the scroll event that follows is not taken for the reader (HLT-9: `scrollTop` written in a layout
   // effect, never `scrollToIndex`, whose retries fight new lines).
@@ -88,6 +125,25 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     if (list.scrollTop !== before) {
       model.applied(list.scrollTop);
     }
+  }, [snapshot, model, listRef]);
+
+  // The rows the model asks the DOM to measure (a line with a tab, or a character that is not one cell wide) are measured here, all of them together, in the layout phase of the commit that mounted them: the model takes their rows, and publishes
+  // once if one changed. The block of the text is the one that is measured, not the row, which has the height the model gave it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null || snapshot.wrap?.measure !== true) {
+      return;
+    }
+
+    const measures: Array<readonly [number, number]> = [];
+    for (const row of list.querySelectorAll<HTMLElement>('[data-ov-measure]')) {
+      const body = row.querySelector('[data-ov-body]');
+      if (body !== null) {
+        measures.push([Number(row.dataset.n), body.getBoundingClientRect().height]);
+      }
+    }
+
+    model.measureRows(measures);
   }, [snapshot, model, listRef]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -130,6 +186,12 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
     // Only a row of this grid is a line: `data-*` passes through to the root of the view, so an ancestor of the list may carry a `data-n` that is its caller's.
     if (row !== null && row !== event.currentTarget && event.currentTarget.contains(row)) {
+      // The control of a line that is cut is its own: it expands that one line or cuts it again, and does not select it.
+      if (event.target instanceof Element && event.target.closest('[data-ov-more]') !== null) {
+        model.toggleLine(Number(row.dataset.n));
+        return;
+      }
+
       model.select(Number(row.dataset.n), event.shiftKey);
     }
   };
@@ -168,25 +230,45 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   // The rows come from the snapshot: the model is never read here (T-10: the compiler caches a render on its inputs, and a read by index has none). A row's place is its index in
   // the list (the lines that are held and pass the filter) and one more for the header: it moves when the head goes, and the ordinal (the key, the id, the selection) does not.
   let position = start + 2;
-  for (const { entry, hit, source } of snapshot.rows) {
+  for (const { entry, hit, source, wrap } of snapshot.rows) {
     const id = `${uid}-${entry.n}`;
     if (selection?.focus === entry.n) {
       activeId = id;
     }
 
     rows.push(
-      <LogRow
-        key={entry.n}
-        entry={entry}
-        id={id}
-        position={position}
-        selected={entry.n >= low && entry.n <= high}
-        current={hit && entry.n === search.current}
-        pattern={hit ? (search.pattern ?? undefined) : undefined}
-        sourceColumn={snapshot.sourceColumn}
-        source={source}
-        timestamps={timestamps}
-      />,
+      wrap !== undefined && entry.kind === 'line' ? (
+        <LogWrappedRow
+          key={entry.n}
+          entry={entry}
+          id={id}
+          position={position}
+          selected={entry.n >= low && entry.n <= high}
+          current={hit && entry.n === search.current}
+          pattern={hit ? (search.pattern ?? undefined) : undefined}
+          sourceColumn={snapshot.sourceColumn}
+          source={source}
+          timestamps={timestamps}
+          height={wrap.height}
+          rows={wrap.rows}
+          control={wrap.control}
+          cut={wrap.cut}
+          measure={wrap.measure}
+        />
+      ) : (
+        <LogRow
+          key={entry.n}
+          entry={entry}
+          id={id}
+          position={position}
+          selected={entry.n >= low && entry.n <= high}
+          current={hit && entry.n === search.current}
+          pattern={hit ? (search.pattern ?? undefined) : undefined}
+          sourceColumn={snapshot.sourceColumn}
+          source={source}
+          timestamps={timestamps}
+        />
+      ),
     );
     position += 1;
   }
@@ -195,6 +277,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     <div
       ref={listRef}
       className={styles.list}
+      data-ov-wrap={wrapped ? 'true' : undefined}
       role="grid"
       tabIndex={0}
       aria-label={`Log lines, ${label}`}
@@ -233,11 +316,29 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
             Message
           </span>
         </div>
-        {snapshot.count === 0 ? null : (
+        {snapshot.count === 0 ? null : snapshot.wrap === undefined ? (
           <div className={styles.sizer} style={{ '--_count': snapshot.count }}>
             <div className={styles.window} style={{ '--_start': start }}>
               {rows}
             </div>
+          </div>
+        ) : (
+          <div className={styles.sizer} style={{ '--_total': snapshot.wrap.height }}>
+            <div className={styles.window} data-ov-columns={snapshot.wrap.columns > 0 ? snapshot.wrap.columns : undefined} style={{ '--_top': snapshot.wrap.top, '--_cols': snapshot.wrap.columns }}>
+              {rows}
+            </div>
+          </div>
+        )}
+        {snapshot.wrap === undefined ? null : (
+          <div className={styles.wrapProbe} aria-hidden="true">
+            <span className={styles.time} />
+            <span className={styles.level} />
+            {snapshot.sourceColumn ? <span className={styles.source} /> : null}
+            <span className={styles.text}>
+              <span ref={widthRef} className={styles.widthProbe} data-ov-probe="width" />
+              <span ref={charRef} className={styles.charProbe} data-ov-probe="char" />
+              <span ref={lineRef} className={styles.lineProbe} data-ov-probe="line" />
+            </span>
           </div>
         )}
       </div>

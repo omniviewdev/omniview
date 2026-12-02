@@ -9,7 +9,7 @@ import { MissingValue } from '../MissingValue';
 import styles from './LogView.module.css';
 
 /** The glyph and the word of each level (the mock's `H.status` of a log level: an outcome with a tone, DEBUG a plain circle). */
-const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
+export const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
   trace: { glyph: 'circle', word: 'TRACE' },
   debug: { glyph: 'circle', word: 'DEBUG' },
   info: { glyph: 'status-info', word: 'INFO' },
@@ -52,7 +52,8 @@ function Run({ run }: { readonly run: RowRun | PaintedRun }) {
   );
 }
 
-function Text({ text, runs, current, pattern }: { readonly text: string; readonly runs: readonly PaintedRun[] | undefined; readonly current: boolean; readonly pattern: RegExp | undefined }) {
+/** The text of a line: a string and nothing else for the common line, its painted runs, and the runs a search match cuts. The wrapped row draws it in a block of its own (LogWrappedRow). */
+export function Text({ text, runs, current, pattern }: { readonly text: string; readonly runs: readonly PaintedRun[] | undefined; readonly current: boolean; readonly pattern: RegExp | undefined }) {
   if (pattern === undefined) {
     // The common line: a string and nothing else (HLT-3).
     return runs === undefined ? text : runs.map((run, index) => <Run key={index} run={run} />);

@@ -64,17 +64,16 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      private readonly callback: ResizeObserverCallback;
-      constructor(callback: ResizeObserverCallback) {
-        this.callback = callback;
-        observers.add(callback);
-      }
-
       observe = vi.fn();
       unobserve = vi.fn();
-      disconnect = () => {
-        observers.delete(this.callback);
-      };
+      disconnect: () => void;
+
+      constructor(callback: ResizeObserverCallback) {
+        observers.add(callback);
+        this.disconnect = () => {
+          observers.delete(callback);
+        };
+      }
     },
   );
 });
@@ -142,7 +141,7 @@ function mount(options: { readonly texts?: readonly string[]; readonly wrap?: bo
   );
   const view = render(ui());
   frame(2);
-  const list = view.getByRole('grid');
+  const list = within(view.container).getByRole('grid');
   const scroll = stubScroll(list);
   return { view, feed, list, scroll, ui };
 }
@@ -156,6 +155,7 @@ const row = (view: RenderResult, n: number): HTMLElement => {
 
   return found;
 };
+
 const custom = (element: HTMLElement, name: string) => element.style.getPropertyValue(name);
 /** The two blocks the rows sit in, from the first row: the window (moved to the first mounted row) and the sizer (as high as every row). */
 const blocksOf = (view: RenderResult) => {
@@ -356,7 +356,9 @@ describe('a view with wrap', () => {
     const cells = [...row(view, 1).querySelectorAll(':scope > [role="gridcell"]')];
     expect(cells.length).toBe(3);
     const message = cells.at(-1);
-    expect(message?.hasAttribute('data-ov-selectable')).toBe(true);
+    // The text is selectable, and the control after it is not: the attribute is on the block of the text.
+    expect(message?.hasAttribute('data-ov-selectable')).toBe(false);
+    expect(message?.querySelector('[data-ov-body]')?.hasAttribute('data-ov-selectable')).toBe(true);
     expect(message?.querySelector('[data-ov-body]')?.textContent).toBe('first line');
     expect(message?.textContent).toBe('first line');
     expect(row(view, 1).getAttribute('aria-rowindex')).toBe('2');
@@ -438,7 +440,7 @@ describe('a line of more than 50 rows', () => {
     fireEvent.click(view.getByRole('button', { name: 'Show more' }));
     expect(rowsOf(view).some((candidate) => candidate.getAttribute('aria-selected') === 'true')).toBe(false);
     // A click on the text still selects the line.
-    fireEvent.click(row(view, 1).querySelector('[data-ov-body]') as HTMLElement);
+    fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
     expect(row(view, 1).getAttribute('aria-selected')).toBe('true');
   });
 
@@ -456,7 +458,7 @@ describe('a line of more than 50 rows', () => {
     feed.push([feed.line(`\u001b[31m${'r'.repeat(3000)}\u001b[0m${'g'.repeat(5000)} needle`, 'info')]);
     const { view } = mount({ feed, wrap: true, defaultQuery: 'rrr' });
     frame(4);
-    const body = row(view, 1).querySelector('[data-ov-body]') as HTMLElement;
+    const body = row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!;
     expect(body.textContent?.length).toBe(4000);
     expect(body.querySelector('[data-ov-hue="red"]')?.textContent?.length).toBeLessThanOrEqual(3000);
     expect(body.querySelector('[data-ov-mark]')).not.toBeNull();
@@ -471,6 +473,8 @@ describe('a line the DOM is asked to measure', () => {
     const texts = ['plain', tabbed, ...varied(120)];
     const { view, feed, scroll } = mount({ texts, wrap: true });
     scroll.setContent(100_000);
+    // The reader goes to the top of the log, where the line is: its row mounts, and the DOM is asked.
+    scroll.scrollTo(0);
     expect(custom(row(view, 2), '--_h')).toBe('78');
     expect(bodyReads.filter((n) => n === 2)).toEqual([2]);
     // Drawn again, for a search, a selection and lines that arrive.
@@ -545,12 +549,11 @@ describe('a view with wrap that is resized', () => {
 
   it('keeps a reader who scrolled back on the line they were looking at, how far into it they were, when the width changes', () => {
     const texts = varied(400);
-    const { view, scroll } = mount({ texts, wrap: true });
+    const { scroll } = mount({ texts, wrap: true });
     scroll.setContent(100_000);
     const at = texts.findIndex((text, index) => index >= 200 && Math.ceil(text.length / 80) >= 4);
     const before = placed(texts, 80);
     scroll.scrollTo((before.tops[at] ?? 0) + 25);
-    expect(view.getByRole('grid').querySelector('[data-ov-wrap]')).not.toBeNull();
     CELL.width = 320;
     resized();
     const after = placed(texts, 40);
@@ -577,7 +580,9 @@ describe('a view with wrap that is found in, followed and copied from', () => {
     const wrapped = mount({ texts, wrap: true });
     const plain = mount({ texts, wrap: false });
     const copied: string[] = [];
-    for (const { view, list } of [wrapped, plain]) {
+    for (const { view, list, scroll } of [wrapped, plain]) {
+      scroll.setContent(100_000);
+      scroll.scrollTo(0);
       fireEvent.click(row(view, 3));
       fireEvent.click(row(view, 6), { shiftKey: true });
       const setData = vi.fn();
@@ -600,6 +605,7 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
         changed.add(n);
       }
     };
+
     const record = (records: readonly MutationRecord[]) => {
       for (const entry of records) {
         note(entry.target instanceof Element ? entry.target : entry.target.parentElement);
@@ -656,9 +662,11 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
 describe('the rules of a view with wrap', () => {
   const css = readFile(path.join(import.meta.dirname, 'LogView.module.css'), 'utf8');
   const rule = async (selector: string) => declarationsOf(await css, selector);
+  /** A rule of the list that wraps: every one is under its own attribute, so a list that does not wrap is the list it was. */
+  const wrapped = async (selector = '') => rule(`.list[data-ov-wrap='true']${selector}`);
 
   it('breaks a line anywhere, so that it takes the rows the arithmetic says: at the character, spaces kept, and no rule of punctuation in the way', async () => {
-    const text = await rule(".list[data-ov-wrap='true'] .text");
+    const text = await wrapped(' .text');
     expect(text['white-space']).toBe('break-spaces');
     expect(text['word-break']).toBe('break-all');
     expect(text['line-break']).toBe('anywhere');
@@ -666,24 +674,25 @@ describe('the rules of a view with wrap', () => {
     expect(text['padding-block']).toBe('calc((var(--_row) - var(--ov-lh-18)) / 2)');
   });
 
-  it('draws the text in a block that is exactly the columns wide, so that the browser breaks where the model counted, and no more rows than it was given', async () => {
-    const body = await rule(".list[data-ov-wrap='true'] .body");
-    expect(body.width).toBe('calc(var(--_cols) * 1ch + 0.5px)');
-    expect(body['max-height']).toBe('calc(var(--_rows) * var(--ov-lh-18))');
+  it('draws the text in a block that is exactly the columns wide once they are known, so that the browser breaks where the model counted, and no more rows than it was given', async () => {
+    const body = await wrapped(' .body');
+    expect(body['max-height']).toBe('calc(var(--_rows, 1) * var(--ov-lh-18))');
     expect(body.overflow).toBe('hidden');
+    // Half a px more than the cells: a width that the layout rounds up by a 64th at the last column still has them.
+    expect((await wrapped(' .window[data-ov-columns] .body')).width).toBe('calc(var(--_cols, 1) * 1ch + 0.5px)');
   });
 
   it('has the height of each row from the model, and the height of the content and the place of the window', async () => {
-    expect((await rule(".list[data-ov-wrap='true'] .row")).height).toBe('calc(var(--_h) * 1px)');
-    expect((await rule(".list[data-ov-wrap='true'] .sizer")).height).toBe('calc(var(--_total, 0) * 1px)');
-    expect((await rule(".list[data-ov-wrap='true'] .window"))['inset-block-start']).toBe('calc(var(--_top, 0) * 1px)');
+    expect((await wrapped(' .row')).height).toBe('calc(var(--_h, 24) * 1px)');
+    expect((await wrapped(' .sizer')).height).toBe('calc(var(--_total, 0) * 1px)');
+    expect((await wrapped(' .window'))['inset-block-start']).toBe('calc(var(--_top, 0) * 1px)');
   });
 
   it('does not scroll sideways, and keeps the room of the scrollbar so that its coming does not change the columns', async () => {
-    const list = await rule(".list[data-ov-wrap='true']");
+    const list = await wrapped();
     expect(list['overflow-x']).toBe('hidden');
     expect(list['scrollbar-gutter']).toBe('stable');
-    expect((await rule(".list[data-ov-wrap='true'] .canvas")).width).toBe('100%');
+    expect((await wrapped(' .canvas')).width).toBe('100%');
   });
 
   it('draws the control as a link in the interface\'s own type, one line high, with the focus ring of every control', async () => {
