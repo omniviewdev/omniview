@@ -51,10 +51,11 @@ export type SourcesSpec = {
   readonly seed: number;
 };
 
-/** One call of the catalog, as plain data: what a check reads of what the host asked, and whether the host cut it short. */
+/** One call of the catalog, as plain data: what a check reads of what the host asked, whether it was answered, and whether the host cut it short before that (a signal that aborts after the answer is no cut). */
 export type FixtureCatalogCall = {
   readonly call: 'list' | 'facetValues' | 'select';
   readonly asked: Readonly<Record<string, unknown>>;
+  answered: boolean;
   aborted: boolean;
 };
 
@@ -74,8 +75,8 @@ export type SourcesControl = {
   readonly refusal: () => string | undefined;
   /** Whether every source that is selected fails. */
   readonly stalled: () => boolean;
-  /** How long the next page of the catalog takes, in ms; it is taken once. */
-  readonly takeSlow: () => number;
+  /** How long the next page of the catalog takes, in ms, and whether the feed looks at its signal while it takes it (`deaf`: it does not, and answers whatever the host did meanwhile); it is taken once. */
+  readonly takeSlow: () => { readonly ms: number; readonly deaf: boolean };
 };
 
 /** What `list` and `facetValues` filter by: the first dimension is the one that decides the hue, as the snapshot says. */
@@ -565,20 +566,28 @@ export class SourcesFeed {
 
   // ---- the calls of the catalog ----
 
-  private record(call: FixtureCatalogCall['call'], asked: Readonly<Record<string, unknown>>, signal: AbortSignal | undefined): void {
-    const entry: FixtureCatalogCall = { call, asked: clean(asked), aborted: false };
+  private record(call: FixtureCatalogCall['call'], asked: Readonly<Record<string, unknown>>, signal: AbortSignal | undefined): FixtureCatalogCall {
+    const entry: FixtureCatalogCall = { call, asked: clean(asked), answered: false, aborted: false };
     this.control.calls.push(entry);
     signal?.addEventListener(
       'abort',
       () => {
-        entry.aborted = true;
+        entry.aborted = !entry.answered;
       },
       { once: true },
     );
+    return entry;
   }
 
-  /** Waits `ms` (a timer, which the signal cuts short), or only for the next turn. */
-  private async wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  /** Waits `ms` (a timer, which the signal cuts short unless the feed is `deaf` to it), or only for the next turn. */
+  private async wait(ms: number, signal: AbortSignal | undefined, deaf = false): Promise<void> {
+    if (deaf && ms > 0) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      });
+      return;
+    }
+
     checked(signal);
     if (ms <= 0) {
       await Promise.resolve();
@@ -640,8 +649,10 @@ export class SourcesFeed {
   }
 
   private async list(query: LogSourceQueryV1, cursor: string | undefined, signal: AbortSignal | undefined): Promise<LogSourcePageV1> {
-    this.record('list', { query, cursor }, signal);
-    await this.wait(this.control.takeSlow(), signal);
+    const made = this.record('list', { query, cursor }, signal);
+    const slow = this.control.takeSlow();
+    await this.wait(slow.ms, signal, slow.deaf);
+    made.answered = true;
     const found = this.sorted.filter((entry) => this.matches(entry, query, undefined));
     const asked = query.limit ?? this.spec.page;
     const size = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number.isFinite(asked) ? asked : this.spec.page)));
@@ -674,8 +685,9 @@ export class SourcesFeed {
   }
 
   private async facetValues(key: string, text: string, cursor: string | undefined, signal: AbortSignal | undefined): Promise<LogFacetValuePageV1> {
-    this.record('facetValues', { key, text, cursor }, signal);
+    const made = this.record('facetValues', { key, text, cursor }, signal);
     await this.wait(0, signal);
+    made.answered = true;
     const counts = new Map<string, number>();
     for (const entry of this.entries) {
       const value = entry.labels[key];
@@ -694,8 +706,9 @@ export class SourcesFeed {
   }
 
   private async select(selection: LogSourceSelectionV1, limit: number | undefined): Promise<LogSelectionResultV1> {
-    this.record('select', { selection, limit }, undefined);
+    const made = this.record('select', { selection, limit }, undefined);
     await this.wait(0, undefined);
+    made.answered = true;
     if (this.closed) {
       throw new Error('The log session has ended.');
     }

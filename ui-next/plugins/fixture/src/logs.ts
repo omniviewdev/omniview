@@ -37,8 +37,8 @@ export type FixtureLogStats = { readonly emitted: number; readonly held: number;
  *
  * What a check does to the two sets of sources (`many` and `few`, sourcesFeed.ts): `catalogCalls`, the calls the host made to their catalogs, in order, as plain data (a live list: a control of a probe may add to it and take it away),
  * `refuseSelect(message)`, which makes every selection reject with the words it is given until it is called with none (a hook of the page, so it holds for the sets opened later too), `failSource(id, failure?)`, `removeSource(id)`,
- * `stall(on?)`, which makes every source that is selected fail (also a hook of the page: a set opened while it is on has nothing that streams), `slowNext(ms)`, which makes the next page of a catalog answer that late (the signal cuts it
- * short), `write(lines)`, which writes lines at once, each from a source and at a time of its own (milliseconds from now), and `summary()`, the counts of the set that was opened last and is still open.
+ * `stall(on?)`, which makes every source that is selected fail (also a hook of the page: a set opened while it is on has nothing that streams), `slowNext(ms, deaf?)`, which makes the next page of a catalog answer that late (the signal cuts it
+ * short, unless the feed is told it is `deaf` to it: it answers whatever the host did meanwhile, as a feed that does not look at its signal does), `write(lines)`, which writes lines at once, each from a source and at a time of its own (milliseconds from now), and `summary()`, the counts of the set that was opened last and is still open.
  */
 export type FixtureLogHooks = {
   readonly stats: () => FixtureLogStats;
@@ -52,7 +52,7 @@ export type FixtureLogHooks = {
   readonly failSource: (id: string, failure?: { readonly code?: string; readonly message?: string }) => void;
   readonly removeSource: (id: string) => void;
   readonly stall: (on?: boolean) => void;
-  readonly slowNext: (ms: number) => void;
+  readonly slowNext: (ms: number, deaf?: boolean) => void;
   readonly write: (lines: readonly FixtureLine[]) => void;
   readonly summary: () => LogFeedSummaryV1 | undefined;
 };
@@ -70,7 +70,7 @@ type Shared = FixtureLogCounters &
     readonly holds: { on: boolean; readonly pending: Set<() => void> };
     /** The sets of sources that are open, in the order they were opened, and what a check set for them and for the ones opened later. */
     readonly sets: Set<SourcesFeed>;
-    readonly setting: { refusal: string | undefined; stalled: boolean; slow: number };
+    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean } };
   };
 
 /** The counters, made on first use: the plugin and its copy share one window, and so one set. */
@@ -87,7 +87,7 @@ function counters(): Shared {
   const closeCalls: number[] = [];
   const catalogCalls: FixtureCatalogCall[] = [];
   const sets = new Set<SourcesFeed>();
-  const setting = { refusal: undefined as string | undefined, stalled: false, slow: 0 };
+  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false } };
   const made: FixtureLogCounters = { opened: 0, closed: 0, listeners: 0 };
   Object.defineProperties(made, {
     sources: { value: sources },
@@ -167,8 +167,8 @@ function counters(): Shared {
       },
     },
     slowNext: {
-      value: (ms: number): void => {
-        setting.slow = ms;
+      value: (ms: number, deaf = false): void => {
+        setting.slow = { ms, deaf };
       },
     },
     write: {
@@ -384,9 +384,9 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
       refusal: () => live.setting.refusal,
       stalled: () => live.setting.stalled,
       takeSlow: () => {
-        const ms = live.setting.slow;
-        live.setting.slow = 0;
-        return ms;
+        const { slow } = live.setting;
+        live.setting.slow = { ms: 0, deaf: false };
+        return slow;
       },
     },
     { selection: options?.selection, limit: options?.limit },
