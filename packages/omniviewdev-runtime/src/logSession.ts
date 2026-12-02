@@ -25,9 +25,10 @@
 // Events the runtime does not know, and values it does not know in the ones it does (a state of a source, a reason it waits), are ignored: they change nothing that the session knew and throw nothing. A host newer than this runtime says "unknown" for what its own
 // contract has not named, and a plugin newer than the host's contract is read through the host.
 //
-// Replay (the host asks every session for it). A source whose table entry says `replay` flags the lines it already held when its stream opened, and the host sends one `caught_up` event after them. Each source is `replaying` (its replay is on the way), `live` (the host
-// said it is over) or `unknown` (the host says nothing of it: a session without markers, an opening that resumes and has none). The count a rate may be made of, `stats().live`, is the lines that are not flagged replay and come from a source that is `live`
-// and holds a slot, counted when the session ACCEPTS them, so a reader that is slow, paused or away does not change it.
+// Replay (the host asks every session for it). A source whose table entry says `replay` may flag the lines it already held when its stream opened, and the host sends one `caught_up` event after that replay; a source that has nothing to replay is caught up when it opens,
+// before its entry, which comes with its first line. Each source is `replaying` (a replay is on the way: a source that was opening and no entry has spoken for, or one whose line is flagged), `live` (the host said the replay is over) or `unknown` (the host says nothing of
+// it: a session without markers, an opening that has no replay, a resume). The count a rate may be made of, `stats().live`, is the lines that are not flagged replay and come from a source that is `live` and holds a slot, counted when the session ACCEPTS them, so a reader
+// that is slow, paused or away does not change it. The listing is published before a reader is told of the lines of a source whose state changed, so that what the reader reads of a source is what the lines say of it.
 
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { Session } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
@@ -343,9 +344,12 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
   };
 
-  /** The source opens again (it was added, was selected again, or got a slot): the host sends the replay of a first opening, and resumes the later ones with none, so a source that was `live` stays so. */
+  /**
+   * The source opens again (it was added, was selected again, or got a slot): the host sends the replay of a first opening, and resumes the later ones with none, so a source that was `live` stays so. Only a source that no table entry has spoken for is guessed to
+   * replay: a resume reuses the `n` of its opening, which has no entry of its own and no `caught_up` after it, and a restart brings an entry (and flagged lines) that say what it replays.
+   */
   const reopens = (record: SourceRecord): void => {
-    if (markers === 'yes' && record.replay !== 'live') {
+    if (markers === 'yes' && !record.marked && record.replay !== 'live') {
       setReplay(record, 'replaying');
     }
   };
@@ -474,11 +478,11 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (record === undefined) {
       return;
     }
-    // The entry says whether this opening replays: a replay is on the way (and its `caught_up`), or it is not (the plugin could not count it, or it is a resume, which has none: a source that was live stays so).
+    // The entry says whether the lines of this opening may be flagged as a replay: it is `true` for every source when the host marks replays, since it comes with the first line, which a source that had nothing to replay writes long after its `caught_up`. So it
+    // starts no wait. A flagged line does (see `onLines`). An entry that says no replay (the plugin could not count it, or it is a resume, which has none) ends the guess that one is on the way: a source that was live stays so.
     record.marked = true;
     if (raw.replay === true) {
       learnMarkers('yes');
-      setReplay(record, 'replaying');
     } else if (record.replay !== 'live') {
       setReplay(record, 'unknown');
     }
@@ -674,6 +678,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       countDropped(table.get(n) ?? '', lost);
     }
     let accepted = 0;
+    // A line of a source whose change the snapshot does not say yet: the reader reads the listing with the lines it is told of, so the change is published before it is told.
+    let unpublished = false;
     if (Array.isArray(payload.lines)) {
       for (const raw of payload.lines) {
         if (!isRecord(raw) || typeof raw.n !== 'number') {
@@ -686,6 +692,11 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         }
         const text = typeof raw.text === 'string' ? raw.text : '';
         const replay = raw.replay === true;
+        // A flagged line is a replay on its way, and starts the wait for the `caught_up` that follows it, however the source stood before (a restart replays again).
+        if (replay && lastRecord !== undefined && lastRecord.replay !== 'replaying') {
+          setReplay(lastRecord, 'replaying');
+        }
+        unpublished ||= lastRecord !== undefined && lastRecord.view === undefined;
         // The rate's lines: not flagged replay, from a source whose replay the host said is over. Counted here, when the line is accepted, not when it is read: a view that is away reads late, a bound drops lines it never read, and neither
         // changes how fast the source writes.
         if (!replay && lastRecord !== undefined && goesLive(lastRecord)) {
@@ -707,6 +718,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     enforceBounds();
     if (phase === 'starting' && accepted > 0) {
       begin();
+    } else if (unpublished) {
+      publish();
     } else if (changed) {
       publishSoon();
     }
