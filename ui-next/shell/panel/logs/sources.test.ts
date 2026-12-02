@@ -175,8 +175,15 @@ describe('the footer of the picker', () => {
 describe('the sentence the status strip says after the state', () => {
   const running = { state: 'streaming' } as const;
 
-  it('is the refusal of a change before anything else: it is the person\'s news', () => {
-    expect(statusNoteOf('The sources were not changed.', { state: 'ended', endMessage: 'The read ended.', summary: summary({ catalogStopped: true }) })).toBe('The sources were not changed.');
+  it('is the refusal of a change before anything else while the session can still choose its sources: it is the person\'s news', () => {
+    expect(statusNoteOf('The sources were not changed.', { ...running, endMessage: 'The read ended.', summary: summary({ catalogStopped: true }) })).toBe('The sources were not changed.');
+    expect(statusNoteOf('The sources were not changed.', { state: 'paused' })).toBe('The sources were not changed.');
+  });
+
+  it('is how the session ended, and not a refusal that came before the end: the person\'s news is over with the session, and the words of the end stay', () => {
+    expect(statusNoteOf('The sources were not changed.', { state: 'ended', endMessage: 'The read ended.' })).toBe('The read ended.');
+    expect(statusNoteOf('The sources were not changed.', { state: 'ended' })).toBeUndefined();
+    expect(statusNoteOf('The sources were not changed.', { state: 'failed' })).toBeUndefined();
   });
 
   it('is how the session ended, as the feed worded it, once it ended, and nothing of an end while it runs', () => {
