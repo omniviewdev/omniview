@@ -19,7 +19,7 @@ type ExportFormatInfo = {
 
 export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = {
   text: { label: 'Text', extension: 'log', type: 'text/plain;charset=utf-8' },
-  json: { label: 'JSON', extension: 'jsonl', type: 'application/x-ndjson' },
+  json: { label: 'JSON lines', extension: 'jsonl', type: 'application/x-ndjson' },
 };
 
 /** The most rows written between two turns of the event loop: a thousand rows of ordinary lines is a string of about 150 KB and a millisecond or two of work. */

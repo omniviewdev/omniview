@@ -25,7 +25,7 @@
 //                   the list says "Every source has ended: No previous instance"; both controls are Tab stops, and the engine's own Tab key (Option+Tab in WebKit on a Mac, which stops at no plain button without it) walks the row from the level filter
 //                   to Since, to Previous and to the strip's chip, and back with Shift
 //
-//   export          (few) Export, the toolbar's last button (LOGS-MS 4.5, D12): its menu is Text and JSON; the text file is what Copy writes, with a line feed after each line, and the JSON file is an object a line with the time (the clock of its text), the level, the source,
+//   export          (few) Export, the toolbar's last button (LOGS-MS 4.5, D12): its menu is Text and JSON lines; the text file is what Copy writes, with a line feed after each line, and the JSON file is an object a line with the time (the clock of its text), the level, the source,
 //                   its name and its values and the text, and `origin: "system"` on a line the engine wrote itself (a source that was removed); both are named for the session and the time in UTC, with the extension of their format; a log of 2,500 lines is written in
 //                   chunks (the strip says how far it is, in the page where the turn between two chunks, a message of the export to itself, is made long enough to be seen), and the Export button is busy, unavailable and says why while it runs, and a second press writes no second file
 //
@@ -1028,7 +1028,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(await until(page, () => window.__copied.length === 1, undefined, 8000), 'Copy wrote nothing to the clipboard in time');
     await choose('Text');
     ok(await until(page, () => window.__saved.length === 1, undefined, 8000), 'text: no file was saved in time');
-    await choose('JSON');
+    await choose('JSON lines');
     ok(await until(page, () => window.__saved.length === 2, undefined, 8000), 'json: no file was saved in time');
     const read = await page.evaluate(
       async ({ perturb }) => {
