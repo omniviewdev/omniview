@@ -37,9 +37,9 @@ import (
 //   - Any other end, and a nil return while an interest holds it: the windows are told once for the outage (a signal may have been lost) and the watch is opened
 //     again after a wait that grows from one second to fifteen. The wait is the injected clock. A reopened watch says when it is live, which tells the windows
 //     again, so a window reads after a reopen. An outage is over only when a watch that was live stayed open as long as the longest wait, counted from its first
-//     signal that was told (the injected clock again) and not from before its opening, which may have been slow: one that ends sooner is the outage going on,
-//     whatever it said, so a plugin that signals and ends over and over is waited out longer and longer and told once, and a reset after a signal is pinned again
-//     once, not for ever.
+//     signal that was told to where the plugin's call returned (the injected clock again), and not from before its opening, which may have been slow, nor to when the host
+//     got round to the end, which a consumer of the events that is slow can put long after: one that ends sooner is the outage going on, whatever it said, so a plugin that
+//     signals and ends over and over is waited out longer and longer and told once, and a reset after a signal is pinned again once, not for ever.
 //
 // Crash recovery is never called from here: whether a plugin is dead is for its connection and its lifecycle to say.
 
@@ -272,11 +272,11 @@ func (w *scopeValuesWatches) run(ctx context.Context, watch *scopeValuesWatch) {
 		case <-watch.wake:
 		default:
 		}
-		generation, liveSince, err := w.ctrl.openScopeValuesWatch(ctx, watch.key, w.now)
+		generation, liveFor, err := w.ctrl.openScopeValuesWatch(ctx, watch.key, w.now)
 		if ctx.Err() != nil {
 			return
 		}
-		if !liveSince.IsZero() && w.now().Sub(liveSince) >= scopeValuesReopenSlowest {
+		if liveFor >= scopeValuesReopenSlowest {
 			outage = scopeValuesOutage{waits: 0, repinned: false, told: false}
 		}
 		if !w.settle(ctx, watch, generation, err, &outage) {
@@ -363,19 +363,33 @@ func (c *controller) prepareScopeValuesWatch(ctx context.Context, pluginID strin
 	return watcher, generation, resourcev2.WithCatalogRevision(ctx, catalog.Revision), cleanup, nil
 }
 
-// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. It answers the generation the watch was opened on (when it was) and when
-// the watch showed it was live: the time, by now, of the first signal that was told (the zero time when none was).
-func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey, now func() time.Time) (*pluginState, time.Time, error) {
-	var liveSince time.Time
+// scopeWatchEnd is how a call of the plugin's watch ended, and when: the time is read where the call returns, and not where the pass gets round to the end, which a consumer of the windows' events that is slow can put long after.
+type scopeWatchEnd struct {
+	err error
+	at  time.Time
+}
+
+// scopeValuesLiveFor is how long a watch that was live from since (the zero time when it never was) had been live at until.
+func scopeValuesLiveFor(since, until time.Time) time.Duration {
+	if since.IsZero() {
+		return 0
+	}
+	return until.Sub(since)
+}
+
+// openScopeValuesWatch opens the plugin's watch and relays its signals until it ends. It answers the generation the watch was opened on (when it was) and how long the watch was live: from the first signal that was told (the time, by now, when it
+// arrived) to its end, which is where the plugin's call returned when it was the call that ended (zero when no signal was told).
+func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKey, now func() time.Time) (*pluginState, time.Duration, error) {
 	admitted, err := c.admit(ctx, "resource.WatchScopeValues", scopeValuesTarget(key.pluginID, key.route, key.dimension))
 	if err != nil {
-		return nil, liveSince, err
+		return nil, 0, err
 	}
 	watcher, generation, opened, cleanup, err := c.prepareScopeValuesWatch(admitted, key.pluginID, key.route, key.dimension)
 	if err != nil {
-		return generation, liveSince, err
+		return generation, 0, err
 	}
 	defer cleanup()
+	var liveSince time.Time
 	// The plugin's callback never blocks, whatever goroutine it runs on: it leaves one mark, and a signal that finds a mark is the same signal.
 	signalled := make(chan struct{}, 1)
 	changed := func() {
@@ -384,27 +398,31 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 		default:
 		}
 	}
-	ended := make(chan error, 1)
-	go func() { ended <- watcher.WatchScopeValues(opened, key.route, key.dimension, changed) }()
+	ended := make(chan scopeWatchEnd, 1)
+	go func() {
+		callErr := watcher.WatchScopeValues(opened, key.route, key.dimension, changed)
+		ended <- scopeWatchEnd{err: callErr, at: now()}
+	}()
 	for {
 		select {
 		case <-signalled:
 			if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
-				return generation, liveSince, staleErr
+				return generation, scopeValuesLiveFor(liveSince, now()), staleErr
 			}
-		case endErr := <-ended:
+		case end := <-ended:
 			// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending here, and a select that finds both ready may take the end first. It is told before the end is handled, through
 			// the same checks as any signal: after an outage that was told already nothing else tells the windows, and one that was never told of it reads it only when a picker opens.
 			select {
 			case <-signalled:
 				if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
-					return generation, liveSince, staleErr
+					return generation, scopeValuesLiveFor(liveSince, end.at), staleErr
 				}
 			default:
 			}
-			return generation, liveSince, endErr
+			return generation, scopeValuesLiveFor(liveSince, end.at), end.err
 		case <-ctx.Done():
-			return generation, liveSince, ctx.Err()
+			// The loop ends with its context and does not look at how long the watch was live.
+			return generation, 0, ctx.Err()
 		}
 	}
 }

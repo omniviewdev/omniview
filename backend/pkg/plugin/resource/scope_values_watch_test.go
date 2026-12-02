@@ -358,18 +358,18 @@ func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndIsToldBeforeTheEndIsHa
 	}
 }
 
-// passResult is what one pass of a watch answers: when it showed it was live (the zero time when it never did), and how it ended.
+// passResult is what one pass of a watch answers: how long the watch was live, from its first signal that was told to its end (zero when it never was), and how it ended.
 type passResult struct {
-	liveSince time.Time
-	err       error
+	liveFor time.Duration
+	err     error
 }
 
 // runPass runs one pass of the watch of zone on its own, with no loop around it, so that what it answers and what it tells are all there is to see. Its result is sent when it ends.
 func (f *scopeWatchFixture) runPass() <-chan passResult {
 	done := make(chan passResult, 1)
 	go func() {
-		_, liveSince, err := f.ctrl.openScopeValuesWatch(invocation.HostContext(context.Background()), zoneKey(), f.clock.now)
-		done <- passResult{liveSince: liveSince, err: err}
+		_, liveFor, err := f.ctrl.openScopeValuesWatch(invocation.HostContext(context.Background()), zoneKey(), f.clock.now)
+		done <- passResult{liveFor: liveFor, err: err}
 	}()
 	return done
 }
@@ -399,6 +399,7 @@ func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndOfARetiredGenerationIs
 		held.holding.Store(true)
 		call.changed()
 		waitFor(t, held.entered, "the first signal in the consumer")
+		f.clock.advance(time.Second)
 		provider = f.retire()
 		waitFor(t, call.returned, "the return of the plugin's cancelled watch")
 		call.changed()
@@ -407,7 +408,7 @@ func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndOfARetiredGenerationIs
 
 		result := waitPass(t, done)
 		require.Error(t, result.err, "throw %d", throw)
-		assert.False(t, result.liveSince.IsZero(), "throw %d: the first signal was told, so the watch was live", throw)
+		assert.Equal(t, time.Second, result.liveFor, "throw %d: the first signal was told, so the watch was live from it to the end", throw)
 		require.Equal(t, throw, f.changes(), "throw %d: only the first signal is told, and nothing of the generation that was retired", throw)
 	}
 }
@@ -417,7 +418,6 @@ func TestScopeValuesWatch_AWatchIsLiveFromTheMomentItSignalledNotFromWhenTheWind
 	f := newScopeWatchFixture(t)
 	held := newHeldEmitter(t, f.events)
 	f.ctrl.emitter = held
-	signalledAt := f.clock.now()
 	done := f.runPass()
 	call := f.provider.next(t)
 	held.holding.Store(true)
@@ -428,7 +428,7 @@ func TestScopeValuesWatch_AWatchIsLiveFromTheMomentItSignalledNotFromWhenTheWind
 	held.letGoOfAll()
 	call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
 
-	assert.Equal(t, signalledAt, waitPass(t, done).liveSince)
+	assert.Equal(t, time.Minute, waitPass(t, done).liveFor)
 }
 
 // A signal that is stale (its connection's configuration moved on) says nothing, and so it does not show that the watch was live either.
@@ -444,7 +444,7 @@ func TestScopeValuesWatch_AStaleFirstSignalDoesNotShowTheWatchWasLive(t *testing
 
 	result := waitPass(t, done)
 	assert.Equal(t, "RESET_REQUIRED", resource.ErrorCode(result.err))
-	assert.True(t, result.liveSince.IsZero(), "the watch was never live")
+	assert.Zero(t, result.liveFor, "the watch was never live")
 	assert.Zero(t, f.changes())
 }
 
