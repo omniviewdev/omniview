@@ -69,6 +69,10 @@ export class PagedReader<T, Q, M> {
   private failure: string | undefined;
   private failedAt: 'first' | 'more' | undefined;
   private paging = false;
+  /** The list is being read again: a page is not asked for until the re-read has landed, or it would run beside it, from a cursor the re-read is about to replace. */
+  private refreshing = false;
+  /** A page was asked for while the list was being read again: it is asked for when the re-read has landed. */
+  private moreWanted = false;
   private settled = 0;
   private refreshed = 0;
   private version = 0;
@@ -133,7 +137,16 @@ export class PagedReader<T, Q, M> {
 
   /** Asks for the next page, when there is one and none is on its way, and the list is not at its cap. */
   more(): void {
-    if (this.phase !== 'ready' || this.paging || this.next === undefined || this.items.length >= this.cap) {
+    if (this.phase !== 'ready') {
+      return;
+    }
+
+    if (this.refreshing) {
+      this.moreWanted = true;
+      return;
+    }
+
+    if (this.paging || this.next === undefined || this.items.length >= this.cap) {
       return;
     }
 
@@ -183,26 +196,34 @@ export class PagedReader<T, Q, M> {
       return;
     }
 
+    // A page wanted during the re-read that this one replaces is still wanted.
+    const wanted = this.moreWanted;
     const version = this.supersede();
-    this.paging = false;
+    this.refreshing = true;
+    this.moreWanted = wanted;
     this.commit();
     void this.read(start.cursor, version).then((result) => {
-      if (result === undefined || 'failure' in result) {
+      if (result === undefined) {
         return;
       }
 
-      const kept = this.items.slice(0, start.index);
-      const before = new Map(this.items.slice(start.index).map((item) => [this.idOf(item), item]));
-      const fresh = this.fresh(result.page.items, kept).map((item) => {
-        const old = before.get(this.idOf(item));
-        return old !== undefined && this.same(old, item) ? old : item;
-      });
-      this.items = [...kept, ...fresh].slice(0, this.cap);
-      this.starts = [...this.starts.slice(0, page), start];
-      this.next = result.page.next;
-      this.meta = result.page.meta ?? this.meta;
-      this.refreshed += 1;
-      this.commit();
+      this.refreshing = false;
+      if (!('failure' in result)) {
+        const kept = this.items.slice(0, start.index);
+        const before = new Map(this.items.slice(start.index).map((item) => [this.idOf(item), item]));
+        const fresh = this.fresh(result.page.items, kept).map((item) => {
+          const old = before.get(this.idOf(item));
+          return old !== undefined && this.same(old, item) ? old : item;
+        });
+        this.items = [...kept, ...fresh].slice(0, this.cap);
+        this.starts = [...this.starts.slice(0, page), start];
+        this.next = result.page.next;
+        this.meta = result.page.meta ?? this.meta;
+        this.refreshed += 1;
+        this.commit();
+      }
+
+      this.asked();
     });
   }
 
@@ -220,6 +241,8 @@ export class PagedReader<T, Q, M> {
     this.version += 1;
     this.controller?.abort();
     this.paging = false;
+    this.refreshing = false;
+    this.moreWanted = false;
   }
 
   /** Begins a new version: the request of the one before is aborted, and whatever it answers is not heard. */
@@ -228,7 +251,17 @@ export class PagedReader<T, Q, M> {
     this.controller?.abort();
     this.controller = new AbortController();
     this.paging = false;
+    this.refreshing = false;
+    this.moreWanted = false;
     return this.version;
+  }
+
+  /** The page that was wanted while the list was being read again is asked for now, from the cursor the re-read left. */
+  private asked(): void {
+    if (this.moreWanted) {
+      this.moreWanted = false;
+      this.more();
+    }
   }
 
   /** One request, under a version. Nothing comes back for a request whose version is not the current one: it was superseded, and an abort it was given is not a failure. */
