@@ -254,14 +254,15 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     }
   }, [reader, view.window.end, keys.length, snapshot.hasMore, snapshot.failure]);
 
-  // The catalog changed under the list: the rows in view are read again from the page that holds the first of them, unless the pointer is over the list (rows that move under it are clicked by mistake); then when it leaves.
+  // The catalog changed under the list: the rows in view are read again, from the page that holds the first of them to the page that holds the last, unless the pointer is over the list (rows that move under it are clicked by
+  // mistake); then when it leaves.
   const hovered = useRef(false);
   const waiting = useRef(false);
   const seen = useRef(revision);
   const refresh = () => {
-    const { first, offset } = view.look();
+    const { first, last, offset } = view.look();
     anchored.current = { key: keys[first], offset };
-    reader.refresh(first);
+    reader.refresh(first, last);
   };
 
   const changing = useEffectEvent(() => {

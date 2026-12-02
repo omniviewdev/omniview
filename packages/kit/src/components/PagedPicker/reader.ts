@@ -50,6 +50,12 @@ type Start = { readonly index: number; readonly cursor: string | undefined };
 
 type Read<T, M> = { readonly page: ReaderPage<T, M> } | { readonly failure: string } | undefined;
 
+/** A page that was read again, with the cursor it was asked for with. */
+type Fetched<T, M> = { readonly cursor: string | undefined; readonly page: ReaderPage<T, M> };
+
+/** What a re-read gives: every page it asked for, or why it failed; nothing when it was superseded. */
+type Reread<T, M> = { readonly pages: readonly Fetched<T, M>[] } | { readonly failure: string } | undefined;
+
 function say(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -177,48 +183,60 @@ export class PagedReader<T, Q, M> {
   }
 
   /**
-   * Reads again, from the page that holds the row at `firstVisible`: the pages before it are kept as they are (they are not in view), the page is read again and the pages after it are dropped, to be asked for again when
-   * the list scrolls to them. A row that did not change stays the very object it was. A read that fails leaves the rows as they were. Nothing is read while the first page of the query is on its way: its answer is fresh.
+   * Reads again the pages that the rows in view are in, from the page that holds the row at `first` to the page that holds the row at `last`: the pages before are kept as they are (they are not in view), and the pages
+   * after are dropped, to be asked for again when the list scrolls to them. The pages are read one after the other, each with the cursor the one before gave, and the answer is shown when it is whole: the rows in view
+   * never go while it is on its way. A row that did not change stays the very object it was. A read that fails leaves the rows as they were.
    */
-  refresh(firstVisible: number): void {
+  refresh(first: number, last: number = first): void {
     if (this.phase !== 'ready') {
       return;
     }
 
-    let page = 0;
-    this.starts.forEach((start, index) => {
-      if (start.index <= firstVisible) {
-        page = index;
-      }
-    });
-    const start = this.starts[page];
+    const pageOf = (place: number): number => {
+      let page = 0;
+      this.starts.forEach((start, index) => {
+        if (start.index <= place) {
+          page = index;
+        }
+      });
+      return page;
+    };
+    const from = pageOf(first);
+    const start = this.starts[from];
     if (start === undefined) {
       return;
     }
 
+    const count = Math.max(from, pageOf(last)) - from + 1;
     // A page wanted during the re-read that this one replaces is still wanted.
     const wanted = this.moreWanted;
     const version = this.supersede();
     this.refreshing = true;
     this.moreWanted = wanted;
     this.commit();
-    void this.read(start.cursor, version).then((result) => {
+    void this.reread(start.cursor, count, version).then((result) => {
       if (result === undefined) {
         return;
       }
 
       this.refreshing = false;
-      if (!('failure' in result)) {
-        const kept = this.items.slice(0, start.index);
+      if ('pages' in result) {
         const before = new Map(this.items.slice(start.index).map((item) => [this.idOf(item), item]));
-        const fresh = this.fresh(result.page.items, kept).map((item) => {
-          const old = before.get(this.idOf(item));
-          return old !== undefined && this.same(old, item) ? old : item;
-        });
-        this.items = [...kept, ...fresh].slice(0, this.cap);
-        this.starts = [...this.starts.slice(0, page), start];
-        this.next = result.page.next;
-        this.meta = result.page.meta ?? this.meta;
+        const held = this.items.slice(0, start.index);
+        const starts = this.starts.slice(0, from);
+        for (const { cursor, page } of result.pages) {
+          starts.push({ index: held.length, cursor });
+          for (const item of this.fresh(page.items, held)) {
+            const old = before.get(this.idOf(item));
+            held.push(old !== undefined && this.same(old, item) ? old : item);
+          }
+
+          this.meta = page.meta ?? this.meta;
+        }
+
+        this.items = held.slice(0, this.cap);
+        this.starts = starts;
+        this.next = result.pages.at(-1)?.page.next;
         this.refreshed += 1;
         this.commit();
       }
@@ -262,6 +280,30 @@ export class PagedReader<T, Q, M> {
       this.moreWanted = false;
       this.more();
     }
+  }
+
+  /** `count` pages from `cursor`, asked for one after the other with the cursor the page before gave: the answer is whole, or it is none. A page that ends the catalog is the last, however many were wanted. */
+  private async reread(cursor: string | undefined, count: number, version: number): Promise<Reread<T, M>> {
+    const pages: Array<Fetched<T, M>> = [];
+    let at = cursor;
+    for (let read = 0; read < count; read += 1) {
+      if (version !== this.version) {
+        return undefined;
+      }
+
+      const result = await this.read(at, version);
+      if (result === undefined || 'failure' in result) {
+        return result;
+      }
+
+      pages.push({ cursor: at, page: result.page });
+      at = result.page.next;
+      if (at === undefined) {
+        break;
+      }
+    }
+
+    return { pages };
   }
 
   /** One request, under a version. Nothing comes back for a request whose version is not the current one: it was superseded, and an abort it was given is not a failure. */

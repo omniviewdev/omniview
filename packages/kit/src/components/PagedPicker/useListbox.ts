@@ -33,8 +33,8 @@ export type Listbox = {
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   /** Back to the top, with the first row active: a new query. */
   readonly reset: () => void;
-  /** The first row in view, and how far into it the list is scrolled. */
-  readonly look: () => { readonly first: number; readonly offset: number };
+  /** The first and the last row in view, and how far into the first the list is scrolled. */
+  readonly look: () => { readonly first: number; readonly last: number; readonly offset: number };
   /** Scrolls so that the row at `index` is `offset` px above the top of the list. */
   readonly keep: (index: number, offset: number) => void;
 };
@@ -159,7 +159,7 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
     },
     look: () => {
       const first = Math.floor(top.current / rowHeight);
-      return { first, offset: top.current - first * rowHeight };
+      return { first, last: Math.max(first, Math.ceil((top.current + viewport) / rowHeight) - 1), offset: top.current - first * rowHeight };
     },
     keep: (index, offset) => {
       scrollTo(Math.max(0, index * rowHeight + offset));
