@@ -6,7 +6,7 @@ import { ValuePicker } from '../ValuePicker';
 import { FacetFilter } from './FacetFilter';
 import { PagedReader } from './reader';
 import { OptionRow, TailRow } from './rows';
-import { NAMED_MAX, NO_SELECTION, isChecked, namedCount, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
+import { NAMED_MAX, NO_SELECTION, selectionMatchesRow, namedCount, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
 import type {
   PagedPickerDimension,
   PagedPickerFacet,
@@ -192,7 +192,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   const toggle = (index: number) => {
     const row = rows[index];
     if (row !== undefined) {
-      change(setChecked(draft.selection, row, !isChecked(draft.selection, row)));
+      change(setChecked(draft.selection, row, !selectionMatchesRow(draft.selection, row)));
     }
   };
 
@@ -348,7 +348,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           id={`${listId}-${index}`}
           index={index}
           size={size}
-          checked={isChecked(draft.selection, row)}
+          checked={selectionMatchesRow(draft.selection, row)}
           active={index === view.active}
           label={row.label}
           values={dimensions.flatMap((dimension) => row.values?.[dimension.key] ?? []).join(' · ')}

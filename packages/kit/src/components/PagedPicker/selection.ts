@@ -53,7 +53,7 @@ function covers(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
 }
 
 /** Whether the selection has a row: not when it leaves the row out, whatever else it says, and else when it names the row or a rule covers it. */
-export function isChecked(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
+export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
   const { include, exclude } = namesOf(selection);
   return !exclude.has(row.id) && (include.has(row.id) || covers(selection, row));
 }
@@ -110,7 +110,7 @@ export function selectRows(selection: PagedPickerSelection, rows: readonly Paged
   const named = new Set<string>();
   const taken = new Set<string>();
   for (const row of rows) {
-    if (isChecked(selection, row)) {
+    if (selectionMatchesRow(selection, row)) {
       continue;
     }
 

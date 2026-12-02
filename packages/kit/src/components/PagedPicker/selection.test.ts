@@ -2,7 +2,7 @@
 // from it with no help from the catalog, so the rules are read here with the matcher the catalog's own search uses (LOGS-MS 3.3).
 import { describe, expect, it } from 'vitest';
 import type { PagedPickerRow, PagedPickerSelection } from './types';
-import { NO_SELECTION, isChecked, matchesRule, ruleOfQuery, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
+import { NO_SELECTION, selectionMatchesRow, matchesRule, ruleOfQuery, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
 
 const row = (id: string, values: Record<string, string> = {}, over: Partial<PagedPickerRow> = {}): PagedPickerRow => ({ id, label: `${id} label`, values, ...over });
 
@@ -49,19 +49,19 @@ describe('matchesRule', () => {
   });
 });
 
-describe('isChecked', () => {
+describe('selectionMatchesRow', () => {
   it('is a row a rule covers or the selection names, and never a row it leaves out', () => {
     const selection = with_({ rules: [{ text: 'web' }], include: ['db-1'], exclude: ['web-2'] });
-    expect(isChecked(selection, WEB)).toBe(true);
-    expect(isChecked(selection, WEB_2)).toBe(false);
-    expect(isChecked(selection, DB)).toBe(true);
-    expect(isChecked(selection, BARE)).toBe(false);
+    expect(selectionMatchesRow(selection, WEB)).toBe(true);
+    expect(selectionMatchesRow(selection, WEB_2)).toBe(false);
+    expect(selectionMatchesRow(selection, DB)).toBe(true);
+    expect(selectionMatchesRow(selection, BARE)).toBe(false);
     // Leaving a row out wins over naming it.
-    expect(isChecked(with_({ include: ['db-1'], exclude: ['db-1'] }), DB)).toBe(false);
+    expect(selectionMatchesRow(with_({ include: ['db-1'], exclude: ['db-1'] }), DB)).toBe(false);
   });
 
   it('is nothing for a selection with nothing in it', () => {
-    expect(isChecked(NO_SELECTION, WEB)).toBe(false);
+    expect(selectionMatchesRow(NO_SELECTION, WEB)).toBe(false);
   });
 });
 
@@ -76,10 +76,10 @@ describe('setChecked', () => {
     const rules = with_({ rules: [{ text: 'web' }] });
     const left = setChecked(rules, WEB, false);
     expect(left).toEqual({ rules: [{ text: 'web' }], include: [], exclude: ['web-1'] });
-    expect(isChecked(left, WEB)).toBe(false);
+    expect(selectionMatchesRow(left, WEB)).toBe(false);
     const back = setChecked(left, WEB, true);
     expect(back).toEqual(rules);
-    expect(isChecked(back, WEB)).toBe(true);
+    expect(selectionMatchesRow(back, WEB)).toBe(true);
   });
 
   it('names a row that is left out and that no rule covers when it is ticked: the exclusion goes and the row is named', () => {
@@ -92,7 +92,7 @@ describe('setChecked', () => {
     expect(setChecked(pinned, WEB, true)).toBe(pinned);
     const left = setChecked(pinned, WEB, false);
     expect(left).toEqual({ rules: [{ text: 'web' }], include: ['web-1'], exclude: ['web-1'] });
-    expect(isChecked(left, WEB)).toBe(false);
+    expect(selectionMatchesRow(left, WEB)).toBe(false);
     const back = setChecked(left, WEB, true);
     expect(back).toEqual(pinned);
     expect(sameSelection(back, pinned)).toBe(true);
@@ -147,13 +147,13 @@ describe('selectAllMatching', () => {
 
   it('ticks the rows it covers, with no catalog to ask', () => {
     const after = selectAllMatching(NO_SELECTION, 'web', []);
-    expect([WEB, WEB_2, DB].map((entry) => isChecked(after, entry))).toEqual([true, true, false]);
+    expect([WEB, WEB_2, DB].map((entry) => selectionMatchesRow(after, entry))).toEqual([true, true, false]);
   });
 
   it('selects every row for a search that says nothing', () => {
     const after = selectAllMatching(NO_SELECTION, '', []);
     expect(after.rules).toEqual([{}]);
-    expect(isChecked(after, BARE)).toBe(true);
+    expect(selectionMatchesRow(after, BARE)).toBe(true);
   });
 });
 
@@ -163,7 +163,7 @@ describe('selectRows', () => {
     const after = selectRows(selection, [WEB, WEB_2, DB, BARE]);
     // web-2 was left out and a rule covers it: the exclusion goes. bare-1 is covered by nothing: it is named.
     expect(after).toEqual({ rules: [{ text: 'web' }], include: ['db-1', 'bare-1'], exclude: [] });
-    expect([WEB, WEB_2, DB, BARE].every((entry) => isChecked(after, entry))).toBe(true);
+    expect([WEB, WEB_2, DB, BARE].every((entry) => selectionMatchesRow(after, entry))).toBe(true);
   });
 
   it('is the same selection when every row is ticked already', () => {
