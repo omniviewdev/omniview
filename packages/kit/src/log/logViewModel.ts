@@ -27,6 +27,7 @@ import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch'
 import { LineView } from './lineView';
 import { OpeningHold, type OpeningProgress } from './openingHold';
 import { OrderStage, type StageSink } from './orderStage';
+import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceTag } from './sources';
 import { formatStamp } from './time';
@@ -888,7 +889,10 @@ export class LogViewModel {
     this.publish(undefined);
   }
 
-  /** Moves to the next (1) or previous (-1) match, wrapping, and asks the list to show it in the middle. Returns false when there is none. */
+  /**
+   * Moves to the next (1) or previous (-1) match, wrapping, and asks the list to show it in the middle. Returns false when there is none. A list that wraps puts the visual row that holds the match in the middle, and not the line, which may be taller than
+   * the view; a line that is cut is expanded first when the match is past what it draws.
+   */
   stepMatch(direction: 1 | -1): boolean {
     const count = this.search.count;
     if (count === 0) {
@@ -909,7 +913,8 @@ export class LogViewModel {
     this.autoCurrent = false;
     this.leaveEnd();
     const index = this.view.lowerBound(next);
-    this.scrollTop = this.clampTop(this.layout === undefined ? index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2 : this.topOf(index) + this.heightOf(index) / 2 - this.viewport / 2);
+    const layout = this.layout;
+    this.scrollTop = this.clampTop(layout === undefined ? index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2 : this.matchTop(layout, index));
     this.publish(this.scrollTop);
     return true;
   }
@@ -1694,6 +1699,29 @@ export class LogViewModel {
     }
 
     return index === 0 && this.view.hasLead ? layout.markerHeight : layout.heightAt(this.view.ordinalAt(index) - this.buffer.first);
+  }
+
+  /**
+   * Where a list that wraps scrolls to put the match of the line at `index` in the middle of the view: the middle of the visual row that holds the first match of the line (a match is a line, and a line with several is shown at its first). A line
+   * that is cut and whose match is not drawn whole is expanded, so that the match is on the screen; an expansion that is refused leaves the line cut, and the last row it draws is the one shown.
+   */
+  private matchTop(layout: WrapLayout, index: number): number {
+    const entry = this.view.at(index);
+    const pattern = this.search.pattern;
+    let row = 0;
+    if (entry.kind === 'line' && pattern !== null) {
+      const first = matchRanges(entry.text, pattern, 1)[0];
+      if (first !== undefined) {
+        if (first[1] > layout.drawn(entry)) {
+          layout.toggle(entry.n - this.buffer.first, entry);
+        }
+
+        row = layout.rowOf(entry, first[0]);
+      }
+    }
+
+    // The first row of text sits in the density's row, with half of what that row has over a line above it: the middle of the row `row` of text is that, and `row` lines, and half a line.
+    return this.topOf(index) + (layout.markerHeight - layout.lineHeight) / 2 + row * layout.lineHeight + layout.lineHeight / 2 - this.viewport / 2;
   }
 
   /** The row of a list that wraps which has the offset `px`, clamped to the rows there are: the lead is the first row, and the index says which entry the rest of the offset is in. */

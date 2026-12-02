@@ -109,6 +109,11 @@ export class WrapLayout {
     return this.metrics.rowHeight;
   }
 
+  /** The height of a line of the message text, in px: what each row of a line adds after the first. */
+  get lineHeight(): number {
+    return this.metrics.lineHeight;
+  }
+
   /** How many lines are expanded. */
   get expandedCount(): number {
     return this.expanded.size;
@@ -386,6 +391,28 @@ export class WrapLayout {
   /** The position of the row at `offset` px: the last row that shows for an offset past the end, the first for one before it. */
   rowAt(offset: number): number {
     return this.index.rowAt(offset);
+  }
+
+  /** How many characters of the line its row draws now: all of them, or the first of them while the line is cut. */
+  drawn(entry: LineEntry): number {
+    return this.isCut(entry, this.textRows(entry)) && !this.isOpen(entry) ? Math.min(entry.text.length, this.cutAt(this.wide[entry.n & this.mask] === 1)) : entry.text.length;
+  }
+
+  /**
+   * The row of text of the line, from 0, that holds the character at `offset`. For a line of one-cell characters it is the offset over the columns; the rows of a line the DOM measured are not a function of the columns, so its characters are taken to be
+   * as wide as each other (the offset is in proportion to the characters drawn). It is never past the last row the line draws now, and 0 while no width is known.
+   */
+  rowOf(entry: LineEntry, offset: number): number {
+    if (this.columnCount === 0) {
+      return 0;
+    }
+
+    const rows = this.textRows(entry);
+    const cut = this.isCut(entry, rows) && !this.isOpen(entry);
+    const shown = cut ? Math.min(rows, this.rowCap) : rows;
+    const said = (this.measured[entry.n & this.mask] ?? 0) > 0;
+    const row = said ? Math.floor((offset * rows) / Math.max(1, this.drawn(entry))) : Math.floor(offset / this.columnCount);
+    return Math.max(0, Math.min(row, shown - 1));
   }
 
   // ---- the arithmetic ----
