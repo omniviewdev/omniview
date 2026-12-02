@@ -20,6 +20,8 @@ export { createLogStreams } from './LogStreams';
 export type { LogFeedStatusStore, LogOpened, LogReopened, LogSessionRecord, LogStreams, LogStreamsOptions } from './LogStreams';
 export type { LogReadChange, LogReads, LogSince, LogSinceId } from './reads';
 export { LogsBody } from './LogsBody';
+export { browserSave, nativeSave } from './save';
+export type { FileSink, NativeSaveHost, SaveDialog, SaveRoute } from './save';
 export { causeSentence, sessionStateOf, stateWords } from './state';
 export { LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID } from './tool';
 export { completeLogCard, summaryFact } from './card';

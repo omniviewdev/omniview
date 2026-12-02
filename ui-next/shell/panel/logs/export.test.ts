@@ -52,8 +52,9 @@ function recorder(): { readonly sink: FileSink; readonly parts: string[]; readon
         parts.push(part);
         events.push('write');
       },
-      finish: () => {
+      finish: async () => {
         events.push('finish');
+        return Promise.resolve('saved.log');
       },
       abort: () => {
         events.push('abort');
@@ -220,8 +221,9 @@ describe('writing the rows', () => {
           throw new Error('the disk is full');
         }
       }),
-      finish: () => {
+      finish: async () => {
         events.push('finish');
+        return Promise.resolve('saved.log');
       },
       abort: () => {
         events.push('abort');
@@ -238,7 +240,7 @@ describe('writing the rows', () => {
       write: () => {
         events.push('write');
       },
-      finish: () => {
+      finish: async () => {
         throw new Error('the browser refused the file');
       },
       abort: () => {
@@ -247,5 +249,12 @@ describe('writing the rows', () => {
     };
     await expect(writeRows({ rows: fakeRows(10), format: 'text', timestamps: 'local', sink, yieldTurn: async () => Promise.resolve() })).rejects.toThrow('the browser refused the file');
     expect(events).toEqual(['write', 'abort']);
+  });
+
+  it('answers the name the sink says the file was saved under, and nothing when the sink says none', async () => {
+    const { sink, yieldTurn } = recorder();
+    await expect(writeRows({ rows: fakeRows(10), format: 'text', timestamps: 'local', sink, yieldTurn })).resolves.toBe('saved.log');
+    const turnedDown: FileSink = { ...sink, finish: async () => Promise.resolve(undefined) };
+    await expect(writeRows({ rows: fakeRows(10), format: 'json', timestamps: 'local', sink: turnedDown, yieldTurn })).resolves.toBeUndefined();
   });
 });

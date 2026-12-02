@@ -29,7 +29,7 @@ export { isNativeWindow } from './core/native';
 export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PANEL_HOST } from './core/panel';
 export type { PanelStore, PanelState, PluginTools, Session as PanelSession, SessionInput as PanelSessionInput, SessionState as PanelSessionState, ToolInput as PanelToolInput } from './core/panel';
 export type { PanelBindings, PanelCard, PanelCardAction, PanelEmpty, PanelLink, PanelNewSession } from './panel/host';
-export { completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, summaryFact } from './panel/logs';
+export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, summaryFact } from './panel/logs';
 export type {
   LogFeedHandle,
   LogFeedStatus,
@@ -42,6 +42,7 @@ export type {
   LogSourceSelection,
   LogStreams,
   LogTarget,
+  SaveRoute,
 } from './panel/logs';
 export { copyToClipboard } from './panel/logs/clipboard';
 export { createRailChoice, loadSession, resolveWindowName, windowStorage } from './session';

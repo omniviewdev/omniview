@@ -1,6 +1,6 @@
 import type { LogTimestamps, LogViewControls } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { EXPORT_FORMATS, exportFailedNote, exportFileName, exportedNote, exportingNote, writeRows, type ExportFormat } from './export';
+import { EXPORT_FORMATS, estimateChars, exportFailedNote, exportFileName, exportedNote, exportingNote, writeRows, type ExportFormat } from './export';
 import { browserSave, type SaveRoute } from './save';
 
 // The Logs session's Export (LOGS-MS 4.5, D12): the press that writes the log to a file through the route the host has, and what the status strip says of it. The rows come from the view (`LogViewControls.rows()`: the rows Copy would
@@ -81,11 +81,18 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
     setState({ running: true, text: exportingNote(rows.lines, format, 0) });
     void (async () => {
       try {
-        await writeRows({
+        const sink = await route(file, EXPORT_FORMATS[format].type, () => estimateChars(rows, format));
+        if (sink === undefined) {
+          // The person closed the dialog: there is nothing to say of it.
+          setState(undefined);
+          return;
+        }
+
+        const saved = await writeRows({
           rows,
           format,
           timestamps: clock,
-          sink: route(file, EXPORT_FORMATS[format].type),
+          sink,
           yieldTurn: nextTurn,
           onProgress: (done, total) => {
             const percent = Math.floor((done * 100) / total);
@@ -95,7 +102,8 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
             }
           },
         });
-        setState({ running: false, text: exportedNote(rows.lines, file) });
+        // A sink that answers no name did not save the file (the person turned it down at the end): that is no export to report.
+        setState(saved === undefined ? undefined : { running: false, text: exportedNote(rows.lines, saved) });
       } catch (error) {
         setState({ running: false, text: exportFailedNote(error instanceof Error ? error.message : '') });
       } finally {

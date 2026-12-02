@@ -75,6 +75,36 @@ export function exportFailedNote(reason: string): string {
   return why === '' ? 'Could not export the log.' : `Could not export the log: ${why}.`;
 }
 
+/** What a row of the text file adds to what it says (its text and the name of its source): the clock, the level padded to five, the separators and the line feed. */
+const TEXT_ROW_CHARS = 24;
+/** What an object of the JSON file adds to what its row says (the text, the source, the name, the time and the values of the dimensions): the keys, the quotes and the braces, and the line feed. */
+const JSON_ROW_CHARS = 76;
+
+/**
+ * About how many characters the file of these rows will have, for a save route that has to know before it begins (see `SaveRoute`): the lengths of what each row says, plus a number for what its format puts around them, summed over every row without
+ * making the text of one. An estimate: the file's own length is what it is when it is written.
+ */
+export function estimateChars(rows: LogViewRows, format: ExportFormat): number {
+  let chars = 0;
+  for (let from = 0; from < rows.length; from += EXPORT_CHUNK_ROWS) {
+    for (const row of rows.read(from, from + EXPORT_CHUNK_ROWS)) {
+      chars += format === 'text' ? row.text.length + row.label.length + TEXT_ROW_CHARS : row.text.length + row.label.length + row.source.length + row.time.length + labelsChars(row.labels) + JSON_ROW_CHARS;
+    }
+  }
+
+  return chars;
+}
+
+/** The characters the values of a source's dimensions make in the JSON file: each key and value in quotes, with the colon and the comma. */
+function labelsChars(labels: Readonly<Record<string, string>>): number {
+  let chars = 0;
+  for (const [key, value] of Object.entries(labels)) {
+    chars += key.length + value.length + 6;
+  }
+
+  return chars;
+}
+
 export type WriteRows = {
   /** The rows of the list, fixed (`LogViewControls.rows()`). */
   readonly rows: LogViewRows;
@@ -92,9 +122,10 @@ export type WriteRows = {
 };
 
 /**
- * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's.
+ * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers
+ * the name the file was saved under, which the sink says (nothing when the person turned the file down at the end).
  */
-export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS }: WriteRows): Promise<void> {
+export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS }: WriteRows): Promise<string | undefined> {
   try {
     for (let from = 0; from < rows.length; from += chunk) {
       const to = Math.min(rows.length, from + chunk);
@@ -106,7 +137,7 @@ export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onP
       }
     }
 
-    await sink.finish();
+    return await sink.finish();
   } catch (error) {
     sink.abort();
     throw error;

@@ -71,19 +71,20 @@ function route(fail?: string): { readonly save: SaveRoute; readonly files: Saved
   const files: Saved[] = [];
   return {
     files,
-    save: (name, type): FileSink => {
+    save: async (name, type): Promise<FileSink> => {
       const file: Saved = { name, type, parts: [], ended: false, aborted: false };
       files.push(file);
       return {
         write: (part) => {
           file.parts.push(part);
         },
-        finish: () => {
+        finish: async () => {
           if (fail !== undefined) {
             throw new Error(fail);
           }
 
           file.ended = true;
+          return Promise.resolve(name);
         },
         abort: () => {
           file.aborted = true;
