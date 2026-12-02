@@ -57,11 +57,18 @@
 // `endHeld`); closing every tab closes each stream once)
 // and `a11y` (both engines: axe-core on the host fixture with the Logs tool open and the real log view under it, in three states: one session, two scoped twins, an ended session beside the new one its press opened; a serious or critical
 // finding fails, a moderate one is a note in the report).
+//
+// Sections added for LOGS-MS (the sources of a Logs session, in logs-sources.mjs, which has its own header and the table of its controls): `sources-strip` (the strip is a chip for each source while they fit and one summary button when they do not),
+// `sources-picker` (search, a dimension, pages on scroll, select all matching, Apply and the words of the footer), `source-states` (a state is never colour alone), `sources-filter` (turning a source off hides its lines, and every source off is a
+// list that says so), `ordering` (the lines of several sources come out in the order of their times) and `card` (the session's hover card says how many of its sources stream), on the fixture plugin's `many` (340 sources) and `few` (six).
+// PART=tool|set runs the sections of one of the two probes this file is, as the units of CI do (no unit may pass half a shard): the unit of this script is PART=tool and logs-sources-probe.mjs is PART=set. Every section is in one part and only one,
+// and the probe refuses to start when it is not. With no PART every section runs; SECTIONS (below) must name sections of the part.
 // SECTIONS=kept,memory runs only those sections (a draft run); a name that is no section, or a section that ran in no engine (`memory` measures in Chromium only), fails the run.
 // Exit code 1 when anything differs.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { SOURCES_CONTROLS, SOURCES_SECTIONS, createSourcesSections } from './logs-sources.mjs';
 
 // The negative control: one perturbation of what the page does after it loaded, which the probe must see. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
@@ -96,23 +103,40 @@ const PERTURBATIONS = {
   'more-missing': { sections: ['toolbar'], expected: /^toolbar .*: short: at 120 px the column holds/ },
   'pause-commits': { sections: ['hidden'], expected: /^hidden .*: toggling Pause at \d+ lines a second cost/ },
   'toolbar-timer': { sections: ['hidden'], expected: /^hidden .*: the panel closed: \d+ mutations/ },
+  // LOGS-MS (the sources of a Logs session): each is made in the page right before the check it is named for and undone right after, and each is for ONE check (logs-sources.mjs says what each does and which it is).
+  ...SOURCES_CONTROLS,
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-/** The controls of P1b-4a: each trips its own assertion and no other, and the run says so (see the end of this file). */
-const TOOLBAR_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer']);
+/** The controls that trip their own assertion and no other, and the run says so (see the end of this file): those of P1b-4a, the toolbar, and those of the sources of a session. */
+const OWN_ASSERTION_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer', ...Object.keys(SOURCES_CONTROLS)]);
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+/** The two parts the probe is run in, by the units of CI: the sections of the Logs tool and the sections of the sources of a session (logs-sources.mjs). Every section is in one part and only one. */
+const PARTS = {
+  tool: ['fills', 'sources', 'appears', 'hidden', 'kept', 'identity', 'a11y', 'memory', 'toolbar'],
+  set: SOURCES_SECTIONS,
+};
+const SECTION_NAMES = Object.values(PARTS).flat();
+const PART = process.env.PART ?? '';
+{
+  const problems = [
+    ...SECTION_NAMES.filter((name, index) => SECTION_NAMES.indexOf(name) !== index).map((name) => `the section ${name} is in two parts`),
+    ...Object.entries(PERTURBATIONS).flatMap(([name, control]) => control.sections.filter((section) => !SECTION_NAMES.includes(section)).map((section) => `the control ${name} names the section ${section}, which no part has`)),
+  ];
+  if (problems.length > 0) throw new Error(`PARTS must hold every section once: ${problems.join('; ')}`);
+  if (PART !== '' && PARTS[PART] === undefined) throw new Error(`PART must be one of ${Object.keys(PARTS).join(', ')} or not set, it is ${JSON.stringify(PART)}`);
+}
 // SECTIONS=kept,memory runs only those sections (a draft run: the exit code says nothing of the others). A name that is no section is an error before a browser starts, and a section that ran in no engine (`memory`
 // measures the heap in Chromium only, so SECTIONS=memory ENGINES=webkit ran nothing) fails the run: a draft that proved nothing does not pass.
-const SECTION_NAMES = ['fills', 'sources', 'appears', 'hidden', 'kept', 'identity', 'a11y', 'memory', 'toolbar'];
 const ONLY = (process.env.SECTIONS ?? '').split(',').filter(Boolean);
 for (const name of ONLY) if (!SECTION_NAMES.includes(name)) throw new Error(`SECTIONS names ${name}, which is no section of this probe: ${SECTION_NAMES.join(', ')}`);
+for (const name of ONLY) if (PART !== '' && !PARTS[PART].includes(name)) throw new Error(`SECTIONS names ${name}, which is not a section of PART=${PART}: ${PARTS[PART].join(', ')}`);
 /** The sections that really ran, in at least one engine. */
 const ran = new Set();
-const wants = (section) => (CONTROL === '' ? ONLY.length === 0 || ONLY.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
+const wants = (section) => (CONTROL === '' ? (ONLY.length > 0 ? ONLY.includes(section) : PART === '' || PARTS[PART].includes(section)) : PERTURBATIONS[CONTROL].sections.includes(section));
 const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
 const failures = [];
-const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, notes: [] };
+const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, notes: [] };
 // ASSERTION_OFF=<regex> drops the failures whose line matches, as if the assertion that says them were not there: a negative control is shown to depend on its assertion by running it with that assertion's source
 // (printed with the control's result) here, and it must then be NOT DETECTED with no other failure (rule 28: the same fault passes undetected when the assertion is removed).
 const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
@@ -1743,7 +1767,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await context.close();
 }
 
-const production = wants('fills') || wants('sources') || wants('kept') || wants('identity') || wants('a11y') || wants('memory') || wants('toolbar') ? await serveFixtures(buildFixtures('production')) : null;
+const sourceSections = createSourcesSections({ fail, report, control: CONTROL, url, ready, until });
+const production = wants('fills') || wants('sources') || wants('kept') || wants('identity') || wants('a11y') || wants('memory') || wants('toolbar') || SOURCES_SECTIONS.some(wants) ? await serveFixtures(buildFixtures('production')) : null;
 const development = wants('hidden') || wants('appears') ? await serveFixtures(buildFixtures('development')) : null;
 const axe = wants('a11y') ? readFileSync(AXE, 'utf8') : '';
 for (const engineName of engineNames) {
@@ -1783,6 +1808,13 @@ for (const engineName of engineNames) {
       ran.add('toolbar');
     }
 
+    for (const name of SOURCES_SECTIONS) {
+      if (wants(name)) {
+        await sourceSections[name](browser, engineName, viewportName, viewport, production.origin);
+        ran.add(name);
+      }
+    }
+
     if (wants('memory') && (await memory(browser, engineName, viewportName, viewport, production.origin))) ran.add('memory');
     if (wants('appears')) {
       await appears(browser, engineName, viewportName, viewport, development.origin);
@@ -1801,17 +1833,20 @@ for (const engineName of engineNames) {
 
 production?.server.close();
 development?.server.close();
-if (CONTROL === '') for (const name of ONLY) if (!ran.has(name)) fail('sections', `${name} was asked for (SECTIONS) and ran in no engine of ${engineNames.join(', ')}`);
+// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass (`memory` measures the heap in Chromium only).
+const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART];
+if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections', `${name} was asked for (${ONLY.length > 0 ? 'SECTIONS' : `PART=${PART}`}) and ran in no engine of ${engineNames.join(', ')}`);
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
+if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, notes: report.notes }, null, 1));
+console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, notes: report.notes }, null, 1));
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
   console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.map((line) => `  ${line}`).join('\n')}`);
   console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, e.g. ${detected[0]})` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`);
-  // The controls of P1b-4a trip their own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold, such as Copy arming its confirmation) fails the control.
+  // The controls of P1b-4a and of the sources of a session trip their own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold, such as Copy arming its confirmation) fails the control.
   const others = failures.filter((line) => !PERTURBATIONS[CONTROL].expected.test(line));
-  if (detected.length > 0 && others.length > 0 && TOOLBAR_CONTROLS.has(CONTROL)) {
+  if (detected.length > 0 && others.length > 0 && OWN_ASSERTION_CONTROLS.has(CONTROL)) {
     console.log(`NEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0]}`);
     process.exit(1);
   }

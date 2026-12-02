@@ -10,15 +10,28 @@
 // a target whose session ended or failed opens a new session beside it, the tabs named `x, ended` and `x (2)`; and (section `a11y`) axe on the real log view with the scoped twin tabs and with an ended session beside its
 // replacement. The toolbar (P1b-4a, section `toolbar`): the column and its five buttons, their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
 // reasons, the keys of a vertical toolbar, Pause that holds the stream and counts the lines it holds, Follow, Clear, Copy that writes every line the list draws with its source, UTC, what a session chose and keeps, the level
-// filter, and a panel too short for every button, where the last buttons are behind the `⋯` More actions menu. It builds its own fixtures, so it does not read PROBE_DIST.
+// filter, and a panel too short for every button, where the last buttons are behind the `⋯` More actions menu. It builds its own fixtures, so it does not read PROBE_DIST. The script holds two probes, `PART=tool` (all of the above, which
+// this unit runs) and `PART=set` (the sources of a Logs session, which logs-sources-probe.mjs runs as the unit `logs-sources`): the tool's took 420 s on the runner before the second existed and no unit may pass the limit.
 
 export const units = [
   {
     id: 'logs',
     name: 'Probe the Logs tool in a real engine',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    env: { REPORT: '$RUNNER_TEMP/logs-probe.json' },
+    env: { PART: 'tool', REPORT: '$RUNNER_TEMP/logs-probe.json' },
     seconds: 420,
+  },
+
+  // The sources of a Logs session (LOGS-MS, S4b, logs-sources.mjs) on the fixture plugin's two sets of sources, `many` (340 sources at a limit of 20) and `few` (six): the strip draws a chip for each source while they fit and the summary
+  // button when they do not, across a sweep of its width with no ResizeObserver loop and the keyboard focus kept; the picker (open, search, an answer to a query that was left not shown, a dimension and its more values, pages asked for on
+  // scroll and for no more than there are, select all matching, Apply, the footer's words and a limit raised); a source's state in a mark and in words (waiting, failed, ended, not openable yet, removed); turning a source off hides its
+  // lines, every source off says so and offers the choice whatever the level says, a refused selection puts the source back; the lines of two sources that came in out of the order of their times come out in the order of their times; and
+  // the card of the session counts the sources as the feed does. WebKit and Chromium at 1440 x 900 and 1280 x 800.
+  {
+    id: 'logs-sources',
+    name: 'Probe the sources of a Logs session in a real engine',
+    script: 'ui-next/shell/probes/logs-sources-probe.mjs',
+    seconds: 300,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -44,5 +57,18 @@ export const units = [
     controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer'],
     plants: 'page',
     seconds: 185,
+  },
+
+  // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is
+  // sized by its content and a ResizeObserver on it changes its own padding (the loop error), the list of a query that was left is in the picker after the answer to the query that replaced it, the picker asks for a page after the
+  // last, the chip of a source that failed draws no mark and says nothing in words, every source is off and the list says only what the level says, the rows of two sources are in the order they came in and not of their times, and
+  // two lines of one source change places.
+  {
+    id: 'logs-controls-sources',
+    name: 'Probe that the logs probe sees sources that are wrong',
+    script: 'ui-next/shell/probes/logs-probe.mjs',
+    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap'],
+    plants: 'page',
+    seconds: 150,
   },
 ];
