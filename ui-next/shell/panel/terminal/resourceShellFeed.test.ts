@@ -107,7 +107,7 @@ async function failedAtLaunch(error: unknown): Promise<TerminalFeedSnapshot> {
 /** The feed of a shell that was launched and then failed with this final frame, once it has said so. */
 async function failedByFrame(frame: Record<string, unknown>): Promise<TerminalFeedSnapshot> {
   const { frames, open, attach } = transport(); const { feed, ready } = open(); attach(); await ready;
-  frames[0].resolve({ state: 'failed', data: '', ...frame } as ResourceShellFrame);
+  frames[0].resolve({ state: 'failed', data: '', ...frame });
   await vi.waitFor(() => {
     expect(feed.getSnapshot().state).toBe('failed');
   });
@@ -160,7 +160,8 @@ describe('a resource shell that did not start, in the person\'s words', () => {
     ['the launch\'s error', async (hostile: { title: string; detail: string }) => failedAtLaunch(hostError(hostile))],
     ['the final frame', async (hostile: { title: string; detail: string }) => failedByFrame({ reason: hostile })],
   ])('cleans and bounds what the provider wrote, from %s: no escape, control or format character, one line, at most a title\'s and a sentence\'s length, and never markup', async (_where, run) => {
-    const hostile = { title: `\u001b[31mProgram\u202e not\u0000\n found\u001b]0;owned\u0007 ${'x'.repeat(300)}`, detail: `Try\t<img src=x onerror=alert(1)>\r\n${'y '.repeat(300)}` };
+    // The host's gate leaves a title of 256 characters at most and the envelope's reader refuses a longer one, so the title is long for the page's bound (80) and short for the host's.
+    const hostile = { title: `\u001b[31mProgram\u202e not\u0000\n found\u001b]0;owned\u0007 ${'x'.repeat(150)}`, detail: `Try\t<img src=x onerror=alert(1)>\r\n${'y '.repeat(300)}` };
     const { cause } = await run(hostile);
     const message = cause?.message ?? '';
     expect(message).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202e\u200b]/);
