@@ -6,11 +6,11 @@ import { SourcesFeed, type FixtureCatalogCall, type FixtureLine, type SourcesSpe
 
 export type { FixtureCatalogCall, FixtureLine } from './sourcesFeed';
 
-// The fixture's Logs sessions: the proof of `ctx.panel.logs.open` from outside the host's bundle. Ten targets of one item, the first eight each over a synthetic feed (neutral lines, the same run every time), one for
+// The fixture's Logs sessions: the proof of `ctx.panel.logs.open` from outside the host's bundle. Eleven targets of one item, the first eight each over a synthetic feed (neutral lines, the same run every time), one for
 // every state of a log the host draws: one that streams and goes on, one that ends, one that fails with a cause, one at 10,000 lines a second (what a hidden session must cost nothing for), one that follows
 // TWO sources (the log's Source column, L2: its lines take the two in turn, odd lines the first), one that follows ONE until a check says its second source speaks (`speak()`: the column appears while
 // the session is open), a TWIN of the first (its title, another id and another yard as its scope: two tabs of one title, which the strip tells apart by their scope, P1b-3d), and one that makes no line at all (the toolbar's Clear and Copy with nothing to act on, P1b-4a); and the last
-// two over a fake feed of a SET of sources (`sourcesFeed.ts`, LOGS-MS): `many`, a catalog of 340 sources over two dimensions with a limit of 20 (the strip is its summary and the picker is the way to the rest), and `few`, a catalog of six that the strip can draw as chips. The item's detail page lists
+// three over a fake feed of a SET of sources (`sourcesFeed.ts`, LOGS-MS): `many`, a catalog of 340 sources over two dimensions with a limit of 20 (the strip is its summary and the picker is the way to the rest), `few`, a catalog of six that the strip can draw as chips, and `reads`, a catalog of four whose feed declares Since and Previous and is read again when the host opens it with other options (S6). The item's detail page lists
 // them as commands in its menu, so opening one is what a plugin's resource view does and no header moves. Pressing a command again is a press for the session it opened: the host shows it (P1b-3d). The two that end or fail
 // by themselves (1.5 s after they open) can be held live by a check while they open (`hold` and `endHeld`, below), so that a check that presses one again does not race the frames of its page against that second and a half.
 
@@ -39,6 +39,9 @@ export type FixtureLogStats = { readonly emitted: number; readonly held: number;
  * `refuseSelect(message)`, which makes every selection reject with the words it is given until it is called with none (a hook of the page, so it holds for the sets opened later too), `failSource(id, failure?)`, `removeSource(id)`,
  * `stall(on?)`, which makes every source that is selected fail (also a hook of the page: a set opened while it is on has nothing that streams), `slowNext(ms, deaf?)`, which makes the next page of a catalog answer that late (the signal cuts it
  * short, unless the feed is told it is `deaf` to it: it answers whatever the host did meanwhile, as a feed that does not look at its signal does), `write(lines)`, which writes lines at once, each from a source and at a time of its own (milliseconds from now), and `summary()`, the counts of the set that was opened last and is still open.
+ *
+ * What a check does to the set that is read again (`reads`, the only one whose feed declares Since and Previous): `opens`, the options each open of it received, in order (a live list, the open that was refused included), `failNextOpen(reason)`, which makes the next open of it throw
+ * that reason, once, and `noPrevious(on?)`, which makes every source of the sets opened with the previous reading on end at once with the words that it has no previous instance (a hook of the page, as `stall`).
  */
 export type FixtureLogHooks = {
   readonly stats: () => FixtureLogStats;
@@ -55,6 +58,9 @@ export type FixtureLogHooks = {
   readonly slowNext: (ms: number, deaf?: boolean) => void;
   readonly write: (lines: readonly FixtureLine[]) => void;
   readonly summary: () => LogFeedSummaryV1 | undefined;
+  readonly opens: LogOpenOptionsV1[];
+  readonly failNextOpen: (reason: string) => void;
+  readonly noPrevious: (on?: boolean) => void;
 };
 
 const KEY = '__fixtureLogs';
@@ -70,7 +76,7 @@ type Shared = FixtureLogCounters &
     readonly holds: { on: boolean; readonly pending: Set<() => void> };
     /** The sets of sources that are open, in the order they were opened, and what a check set for them and for the ones opened later. */
     readonly sets: Set<SourcesFeed>;
-    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean } };
+    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean }; noPrevious: boolean; failure: string | undefined; reads: number };
   };
 
 /** The counters, made on first use: the plugin and its copy share one window, and so one set. */
@@ -87,7 +93,8 @@ function counters(): Shared {
   const closeCalls: number[] = [];
   const catalogCalls: FixtureCatalogCall[] = [];
   const sets = new Set<SourcesFeed>();
-  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false } };
+  const opens: LogOpenOptionsV1[] = [];
+  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false }, noPrevious: false, failure: undefined as string | undefined, reads: 0 };
   const made: FixtureLogCounters = { opened: 0, closed: 0, listeners: 0 };
   Object.defineProperties(made, {
     sources: { value: sources },
@@ -96,6 +103,7 @@ function counters(): Shared {
     holds: { value: holds },
     closeCalls: { value: closeCalls },
     catalogCalls: { value: catalogCalls },
+    opens: { value: opens },
     sets: { value: sets },
     setting: { value: setting },
     stats: {
@@ -181,6 +189,16 @@ function counters(): Shared {
     summary: {
       value: (): LogFeedSummaryV1 | undefined => [...sets].at(-1)?.current(),
     },
+    failNextOpen: {
+      value: (reason: string): void => {
+        setting.failure = reason;
+      },
+    },
+    noPrevious: {
+      value: (on = true): void => {
+        setting.noPrevious = on;
+      },
+    },
   });
   Reflect.set(window, KEY, made);
   return made as Shared;
@@ -227,7 +245,8 @@ const SPECS: readonly Spec[] = [
 /**
  * The sets of sources, after the eight above so that their indexes are what they were (`window.__logs.open(8)` and `open(9)` of the probes). Their command labels contain neither `Logs: app` nor any other label the seam presses by
  * name. `many`: a catalog of 340 sources, units 01 to 34 times parts a to j, the last two parts outside the default rule; the default rule takes 272, of which 20 stream, three fail when they are opened, two end as they are opened, two are
- * not openable yet and 245 wait for a slot. `few`: a catalog of six that is small enough to be listed whole, so that the strip draws a chip for each while they fit: a source in each state but removed (a check removes one).
+ * not openable yet and 245 wait for a slot. `few`: a catalog of six that is small enough to be listed whole, so that the strip draws a chip for each while they fit: a source in each state but removed (a check removes one). Neither declares Since or Previous: the host draws those controls only for a feed that does,
+ * and the strip's sweeps measure a filter row with only the strip in it. `reads`: a catalog of four (units u1 and u2, parts a and b) that streams at once, declares both options, writes lines tagged with the number of the read that made them, and ends `u2/b` with no previous instance when it is opened with the previous reading on.
  */
 type SetSpec = { readonly source: string; readonly command: string; readonly sources: SourcesSpec };
 
@@ -252,6 +271,25 @@ const SETS: readonly SetSpec[] = [
     source: 'few',
     command: 'Logs: a few sources (six)',
     sources: { units: ['u1', 'u2'], parts: ['a', 'b', 'c'], optional: [], failed: ['u1/b'], ended: ['u1/c'], pending: ['u2/b'], limit: 2, ceiling: 10, page: 50, seed: 32 },
+  },
+  // Four sources that all stream, whose feed declares Since and Previous in words that name no plugin's: the host draws the two controls and reads the log again, in the same session, when the reader changes one. One source has no previous instance.
+  {
+    source: 'reads',
+    command: 'Logs: read again (Since and Previous)',
+    sources: {
+      units: ['u1', 'u2'],
+      parts: ['a', 'b'],
+      optional: [],
+      failed: [],
+      ended: [],
+      pending: [],
+      withoutPrevious: ['u2/b'],
+      options: { since: { label: 'Since' }, previous: { label: 'Previous run' } },
+      limit: 4,
+      ceiling: 10,
+      page: 50,
+      seed: 33,
+    },
   },
 ];
 
@@ -374,6 +412,19 @@ function retire(live: Shared, feed: Pick<SyntheticFeed, 'stats'>): void {
  */
 function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): LogFeedV1 {
   const live = counters();
+  // A set that can be read again is opened for each read: the options are listed whatever becomes of the open, and a check can make the open refuse (the plugin that cannot make the feed).
+  let read: number | undefined;
+  if (spec.options !== undefined) {
+    live.opens.push({ ...options });
+    live.setting.reads += 1;
+    read = live.setting.reads;
+    const { failure } = live.setting;
+    if (failure !== undefined) {
+      live.setting.failure = undefined;
+      throw new Error(failure);
+    }
+  }
+
   live.opened += 1;
   const place = live.closeCalls.length;
   live.closeCalls.push(0);
@@ -383,13 +434,14 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
       calls: live.catalogCalls,
       refusal: () => live.setting.refusal,
       stalled: () => live.setting.stalled,
+      noPrevious: () => live.setting.noPrevious,
       takeSlow: () => {
         const { slow } = live.setting;
         live.setting.slow = { ms: 0, deaf: false };
         return slow;
       },
     },
-    { selection: options?.selection, limit: options?.limit },
+    { selection: options?.selection, limit: options?.limit, previous: options?.previous, read },
   );
   live.sources.add(set);
   live.sets.add(set);

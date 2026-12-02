@@ -193,8 +193,8 @@ describe('the fixture\'s Logs sessions', () => {
     }
 
     expect(vi.getTimerCount()).toBe(0);
-    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(10).fill('ended'));
-    expect(counters()).toMatchObject({ opened: 10, closed: 10 });
+    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(11).fill('ended'));
+    expect(counters()).toMatchObject({ opened: 11, closed: 11 });
   });
 
   it('drop what they held when they are closed, as the runtime\'s stream does: a stream the host keeps after closing it (A21) holds no line', () => {

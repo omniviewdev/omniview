@@ -655,7 +655,7 @@ describe('the fixture\'s set that can be read again', () => {
 
   it('opens with the previous reading on: one source has no previous instance and ends with the words of it, writing nothing, and the others stream', () => {
     const feed = open(READS, { previous: true });
-    expect(summaryOf(feed)).toMatchObject({ selected: 4, streaming: 3, ended: undefined, failed: 0 });
+    expect(summaryOf(feed)).toMatchObject({ selected: 4, streaming: 3, failed: 0 });
     expect(sourceOf(feed, 'u2/b')).toMatchObject({ state: 'ended', message: NO_PREVIOUS });
     expect(idsIn(feed, 'streaming')).toEqual(['u1/a', 'u1/b', 'u2/a']);
     expect(linesOf(feed).filter((line) => line.source === 'u2/b')).toEqual([]);

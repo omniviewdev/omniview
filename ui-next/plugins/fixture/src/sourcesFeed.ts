@@ -49,6 +49,13 @@ export type SourcesSpec = {
   readonly page: number;
   /** Makes the same lines every run. */
   readonly seed: number;
+  /**
+   * What the set's resource supports, with the words a view shows for each. Left unset the feed declares nothing, and a view draws neither Since nor Previous. A set that declares them is one a check reads again: its lines carry the
+   * number of the read that made them, and it takes the options of an open (`previous`).
+   */
+  readonly options?: LogFeedOptionsV1 | undefined;
+  /** Ids of the sources that have no previous instance: with the previous reading on they end at once, with the words of it, and write nothing. */
+  readonly withoutPrevious?: readonly string[] | undefined;
 };
 
 /** One call of the catalog, as plain data: what a check reads of what the host asked, whether it was answered, and whether the host cut it short before that (a signal that aborts after the answer is no cut). */
@@ -77,6 +84,8 @@ export type SourcesControl = {
   readonly stalled: () => boolean;
   /** How long the next page of the catalog takes, in ms, and whether the feed looks at its signal while it takes it (`deaf`: it does not, and answers whatever the host did meanwhile); it is taken once. */
   readonly takeSlow: () => { readonly ms: number; readonly deaf: boolean };
+  /** Whether no source has a previous instance, for the sets opened with the previous reading on. */
+  readonly noPrevious: () => boolean;
 };
 
 /** What `list` and `facetValues` filter by: the first dimension is the one that decides the hue, as the snapshot says. */
@@ -84,12 +93,12 @@ const DIMENSIONS: readonly LogFeedDimensionV1[] = [
   { key: 'unit', label: 'Unit' },
   { key: 'part', label: 'Part' },
 ];
-const OPTIONS: LogFeedOptionsV1 = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
 
 const FAILURE = { code: 'FORBIDDEN', message: 'Forbidden: reading this source is not allowed' };
 const ENDED_MESSAGE = 'The source finished';
 const PENDING_MESSAGE = 'No instance to read yet';
 const CLOSED_MESSAGE = 'The session was closed';
+const NO_PREVIOUS_MESSAGE = 'No previous instance';
 
 /** The clock of the writers, in ms. */
 const TICK_MS = 50;
@@ -98,6 +107,8 @@ const RATE = 0.08;
 /** How many lines a source that starts writes as its replay, and how far apart they are (the newest is the last 200 ms old). */
 const REPLAY_LINES = 6;
 const REPLAY_GAP_MS = 200;
+/** The levels of the replay of a set that is read again, in the order of its lines: a level filter keeps some of them and hides the others. */
+const READ_LEVELS: readonly LogFeedLevel[] = ['info', 'warn', 'info', 'error', 'info', 'debug'];
 /** The replay of a source that starts is over this long after it started, and the sources that start together finish one after another. */
 const REPLAY_MS = 100;
 const REPLAY_STEP_MS = 15;
@@ -123,7 +134,7 @@ function seeded(seed: number): () => number {
   };
 }
 
-type Fate = 'open' | 'pending' | 'failed' | 'ended';
+type Fate = 'open' | 'pending' | 'failed' | 'ended' | 'none';
 
 /** A source of the catalog: what it is, and what it is doing now. */
 type Entry = {
@@ -198,13 +209,17 @@ export class SourcesFeed {
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly flips = new Set<ReturnType<typeof setTimeout>>();
   private closed = false;
+  /** What the lines of a set that is read again begin with: the number of the read, so that a check tells the lines of two reads apart. Unset for the sets that are not. */
+  private readonly tag: string | undefined;
 
   constructor(
     private readonly spec: SourcesSpec,
     private readonly control: SourcesControl,
-    opened: { readonly selection?: LogSourceSelectionV1 | undefined; readonly limit?: number | undefined } = {},
+    opened: { readonly selection?: LogSourceSelectionV1 | undefined; readonly limit?: number | undefined; readonly previous?: boolean | undefined; readonly read?: number | undefined } = {},
   ) {
     this.random = seeded(spec.seed);
+    this.tag = opened.read === undefined ? undefined : `[read ${String(opened.read)}]`;
+    const lacking = new Set(opened.previous === true ? (control.noPrevious() ? spec.units.flatMap((unit) => spec.parts.map((part) => `${unit}/${part}`)) : (spec.withoutPrevious ?? [])) : []);
     const failed = new Set(spec.failed);
     const ended = new Set(spec.ended);
     const pending = new Set(spec.pending);
@@ -218,7 +233,7 @@ export class SourcesFeed {
           rank,
           default: !spec.optional.includes(part),
           lag: (rank * 37) % 90,
-          fate: failed.has(id) ? 'failed' : ended.has(id) ? 'ended' : pending.has(id) ? 'pending' : 'open',
+          fate: lacking.has(id) ? 'none' : failed.has(id) ? 'failed' : ended.has(id) ? 'ended' : pending.has(id) ? 'pending' : 'open',
           state: 'available',
           message: undefined,
           code: undefined,
@@ -269,7 +284,7 @@ export class SourcesFeed {
       ...base,
       sources: this.listed,
       summary: this.summary,
-      options: OPTIONS,
+      ...(this.spec.options === undefined ? {} : { options: this.spec.options }),
       ...(this.stalled === undefined ? {} : { stalled: this.stalled }),
       ...(this.endMessage === undefined ? {} : { endMessage: this.endMessage }),
     };
@@ -378,8 +393,11 @@ export class SourcesFeed {
     let slots = this.limit;
     for (const entry of picked) {
       entry.pinned = named.has(entry.id);
-      const failure = this.control.stalled() ? FAILURE : (this.failures.get(entry.id) ?? (entry.fate === 'failed' ? FAILURE : undefined));
-      if (failure !== undefined) {
+      const failure = entry.fate === 'none' ? undefined : this.control.stalled() ? FAILURE : (this.failures.get(entry.id) ?? (entry.fate === 'failed' ? FAILURE : undefined));
+      if (entry.fate === 'none') {
+        entry.state = 'ended';
+        entry.message = NO_PREVIOUS_MESSAGE;
+      } else if (failure !== undefined) {
         entry.state = 'failed';
         entry.code = failure.code;
         entry.message = failure.message;
@@ -413,7 +431,9 @@ export class SourcesFeed {
       } else if (entry.state === 'ended' && !entry.started) {
         entry.started = true;
         entry.replay = 'live';
-        lines.push(...this.replayOf(entry, now));
+        if (entry.fate !== 'none') {
+          lines.push(...this.replayOf(entry, now));
+        }
       } else if (entry.state === 'failed') {
         this.failureCount += 1;
         entry.failedAt = this.failureCount;
@@ -459,7 +479,7 @@ export class SourcesFeed {
 
   /** The lines a source held when it was opened: older than any it writes after, flagged as a replay. */
   private replayOf(entry: Entry, now: number): readonly LogFeedLine[] {
-    return Array.from({ length: REPLAY_LINES }, (_, index) => this.make(entry.id, now - (REPLAY_LINES - index) * REPLAY_GAP_MS, `earlier ${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)}`, { level: 'info', replay: true }));
+    return Array.from({ length: REPLAY_LINES }, (_, index) => this.make(entry.id, now - (REPLAY_LINES - index) * REPLAY_GAP_MS, this.tagged(`earlier ${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)}`), { level: this.tag === undefined ? 'info' : (READ_LEVELS[index % READ_LEVELS.length] ?? 'info'), replay: true }));
   }
 
   /** A tick of the writers: each source that streams may write a line, stamped with its own clock, which is behind the page's by its lag. */
@@ -470,7 +490,7 @@ export class SourcesFeed {
       if (entry.state === 'streaming' && entry.replay === 'live' && this.random() < RATE) {
         const roll = this.random();
         const level: LogFeedLevel = roll < 0.7 ? 'info' : roll < 0.85 ? 'warn' : roll < 0.92 ? 'error' : 'debug';
-        lines.push(this.make(entry.id, now - entry.lag, `${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)} in ${String(Math.floor(this.random() * 90) + 2)}ms`, { level }));
+        lines.push(this.make(entry.id, now - entry.lag, this.tagged(`${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)} in ${String(Math.floor(this.random() * 90) + 2)}ms`), { level }));
       }
     }
 
@@ -478,6 +498,10 @@ export class SourcesFeed {
       this.base.push(lines);
     }
   };
+
+  private tagged(text: string): string {
+    return this.tag === undefined ? text : `${this.tag} ${text}`;
+  }
 
   private pick(list: readonly string[]): string {
     return list[Math.floor(this.random() * list.length)] ?? '';
