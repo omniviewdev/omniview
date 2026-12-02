@@ -954,6 +954,50 @@ describe('PagedPicker: Apply and Cancel', () => {
   });
 });
 
+describe('PagedPicker: where the focus stays', () => {
+  it('does not let a press on the dialog take the focus out of it: the padding, the footer and its buttons are not focus targets, and the search field, the limit field and the list are', async () => {
+    const limit = { label: 'Streams at once', value: 20, min: 1, max: 100 };
+    await opened({ rows: rows(0, 4), matching: 4 }, { footer: '2 selected', limit });
+    // A press whose default is prevented takes no focus: `fireEvent` says whether the event was left alone.
+    for (const target of [popup(), button('Clear'), button('Apply'), within(popup()).getByText('2 selected')]) {
+      expect(fireEvent.mouseDown(target)).toBe(false);
+    }
+
+    for (const target of [search(), screen.getByRole('spinbutton', { name: 'Streams at once' }), list(), row('Item 000')]) {
+      expect(fireEvent.mouseDown(target)).toBe(true);
+    }
+  });
+
+  it('puts the focus on the list when Try again is pressed, since the button goes with the failure: Escape still closes the dialog', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await act(async () => {
+      catalog.pending[0]?.reject(new Error('Forbidden'));
+    });
+    act(() => {
+      button('Try again').focus();
+    });
+    fireEvent.click(button('Try again'));
+    expect(document.activeElement).toBe(list());
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts the focus on the list when Try again is pressed for a page after the first', async () => {
+    const { pending } = await opened({ rows: rows(0, 50), next: 'p2' });
+    scrollTo(list(), 24 * 40);
+    await act(async () => {
+      pending[1]?.reject(new Error('Timed out'));
+    });
+    act(() => {
+      button('Try again').focus();
+    });
+    fireEvent.click(button('Try again'));
+    expect(document.activeElement).toBe(list());
+  });
+});
+
 describe('PagedPicker: the keyboard', () => {
   /** What Tab visits in the dialog, in the order of the document: the controls that are in the tab order. */
   const stops = () =>
@@ -1261,5 +1305,41 @@ describe('PagedPicker: the facets', () => {
     await opened({ rows: rows(0, 3), matching: 3 }, { dimensions: DIMENSIONS });
     fireEvent.click(button('Group'));
     expect(facetOptions('Group')).toHaveLength(0);
+  });
+
+  it('does not let a press on the dialog of a dimension take the focus out of it, and leaves the search field and the values alone', async () => {
+    await withFacets();
+    fireEvent.click(button('Group'));
+    for (const target of [screen.getByRole('dialog', { name: 'Group' }), button('More values')]) {
+      expect(fireEvent.mouseDown(target)).toBe(false);
+    }
+
+    for (const target of [screen.getByRole('searchbox', { name: 'Search Group' }), facetList('Group'), facetOption('Group', 0)]) {
+      expect(fireEvent.mouseDown(target)).toBe(true);
+    }
+  });
+
+  it('puts the focus on the list of values when More values is pressed, since the button goes with the press: Escape closes the list and gives the focus back to its button', async () => {
+    await withFacets();
+    fireEvent.click(button('Group'));
+    act(() => {
+      button('More values').focus();
+    });
+    fireEvent.click(button('More values'));
+    expect(document.activeElement).toBe(facetList('Group'));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Group' })).toBeNull();
+    expect(document.activeElement).toBe(button('Group'));
+  });
+
+  it('puts the focus on the list of values when Clear is pressed, since the button goes with the choice', async () => {
+    await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(facetOption('Group', 0));
+    act(() => {
+      button('Clear Group').focus();
+    });
+    fireEvent.click(button('Clear Group'));
+    expect(document.activeElement).toBe(facetList('Group'));
   });
 });
