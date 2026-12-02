@@ -140,6 +140,33 @@ describe('the glyph registry', () => {
     expect(total).toBeLessThanOrEqual(30977);
   });
 
+  it('centres the ink of the Logs toolbar\'s Wrap lines and Export on the 16 artboard, as the parts probe asks of every glyph (within half a pixel)', () => {
+    // Their paths are absolute strokes of width 1 whose arcs are quarter circles, so the ink is the box of the endpoints, a half stroke wider on every side.
+    for (const name of LOG_WRAP_EXPORT_GLYPHS as IconName[]) {
+      const glyph = GLYPHS[name];
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const layer of glyph.layers) {
+        let x = 0;
+        let y = 0;
+        for (const [, command, args = ''] of layer.d.matchAll(/([MHVLA])([^MHVLA]*)/g)) {
+          const n = args.trim().split(/[\s,]+/).map(Number);
+          if (command === 'H') x = n[0] ?? x;
+          else if (command === 'V') y = n[0] ?? y;
+          else [x = 0, y = 0] = n.slice(-2);
+          xs.push(x);
+          ys.push(y);
+        }
+      }
+
+      const half = 0.5;
+      const cx = (Math.min(...xs) - half + Math.max(...xs) + half) / 2;
+      const cy = (Math.min(...ys) - half + Math.max(...ys) + half) / 2;
+      expect(Math.abs(cx - glyph.box / 2), `${name} horizontal`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(cy - glyph.box / 2), `${name} vertical`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
   it('draws the landing glyphs as their families are drawn here: Lucide on 24 in one ink stroke of 2 with no relative moveto, Int UI on 16, each a name of the registry', () => {
     for (const name of LANDING_LUCIDE_GLYPHS as IconName[]) {
       expect(isIconName(name), name).toBe(true);
