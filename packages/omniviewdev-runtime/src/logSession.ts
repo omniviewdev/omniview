@@ -33,6 +33,7 @@ import type { CancellablePromise } from '@wailsio/runtime';
 import type { Session } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
 import { AckLines, CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import { parseAppError } from './errors/parseAppError';
+import { ErrorTypes } from './errors/types';
 import { createCatalog } from './logSessionCatalog';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
@@ -540,12 +541,43 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
   };
 
-  /** The creation failed, so the host has no session of this window: there is nothing to acknowledge, and nothing to close. */
-  const refuse = (cause: LogSessionCause): void => {
+  /**
+   * The creation failed, so nothing that the host sent for the session is the session's: the host let it go, and its lines and events are of a session that was never made. The lines held, and what the table, the events and the counts said of the sources, are
+   * dropped (the contract's rule for a window whose creation fails).
+   */
+  const discard = (): void => {
+    ring = [];
+    head = 0;
+    heldChars = 0;
+    droppedSinceRead = 0;
+    droppedBySource.clear();
+    table.clear();
+    lastN = -1;
+    lastRecord = undefined;
+    sources.clear();
+    caughtUp.clear();
+    liveSources = 0;
+    liveLines = 0;
+    summary = undefined;
+    listStale = true;
+    failureStale = true;
+    changed = true;
+  };
+
+  /**
+   * The creation failed, so the host has no session of this window: there is nothing to acknowledge and nothing to close, and what was sent for it is dropped. The session fails with the cause, unless the creation was overtaken (the session was closed, its plugin
+   * stopped or its stream broke while the plugin was making it) and the host told the end of the session before it answered: the state that end gave is the session's, which the cause of the answer would only hide.
+   */
+  const refuse = (cause: LogSessionCause, overtaken = false): void => {
     hasNoSession = true;
     topics?.release();
     clearTimeout(ackTimer);
     ackTimer = undefined;
+    discard();
+    if (overtaken && (phase === 'ended' || phase === 'failed')) {
+      publish();
+      return;
+    }
     fail(cause);
   };
 
@@ -555,7 +587,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       return;
     }
     const app = parseAppError(error);
-    refuse({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app });
+    refuse({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app }, app.type === ErrorTypes.SESSION_NOT_FOUND);
   };
 
   /** Releases the slots read or dropped; once most of the array is released, or all of it, the array is rebuilt. */
@@ -732,6 +764,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     learnMarkers(answer.replay_markers ? 'yes' : 'no');
     for (const info of answer.sources ?? []) {
       hear(info, FROM_ANSWER);
+    }
+    // An answer that comes after the end of the session is older than it: the sources it lists as opening are over with the session.
+    if (phase === 'ended' || phase === 'failed') {
+      endSources();
     }
     const counts = parseSummary(answer.summary);
     if (counts !== undefined && (summary === undefined || counts.revision > summary.revision)) {
