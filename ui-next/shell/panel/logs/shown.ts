@@ -32,6 +32,8 @@ function sameLabels(a: Readonly<Record<string, string>> | undefined, b: Readonly
   return left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value);
 }
 
+const sameKnown = (a: KnownSource, b: KnownSource): boolean => a.label === b.label && a.removed === b.removed && sameLabels(a.labels, b.labels);
+
 /**
  * What the view remembers of the sources the feed lists: each new source, and what changed of one it knew (its name, its values, whether it is gone from the catalog; it keeps its place). The same map when the listing adds
  * and changes nothing. Past `KNOWN_MAX` it forgets the oldest source that the listing does not hold, and never one that it does.
@@ -41,7 +43,7 @@ export function grownKnown(known: KnownSources, listing: readonly LogSourceListi
   for (const listed of listing) {
     const now = knownOf(listed);
     const was = (grown ?? known).get(listed.id);
-    if (was === undefined || was.label !== now.label || was.removed !== now.removed || !sameLabels(was.labels, now.labels)) {
+    if (was === undefined || !sameKnown(was, now)) {
       grown ??= new Map(known);
       grown.set(listed.id, now);
     }

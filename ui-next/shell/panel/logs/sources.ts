@@ -1,4 +1,4 @@
-import type { PagedPickerPage, PagedPickerRequest, PagedPickerRow, PagedPickerState } from '@omniviewdev/kit';
+import type { PagedPickerRow, PagedPickerState } from '@omniviewdev/kit';
 import type { LogSourceFilter, LogSourceRow, LogSourceRule, LogSourceSelection } from './catalog';
 import type { LogFeedStatus, LogSourceListing, LogStalled, LogSummary } from './feed';
 
@@ -24,57 +24,12 @@ export function nameOf(source: Pick<LogSourceListing, 'id' | 'label'>): string {
   return source.label === undefined || source.label === '' ? source.id : source.label;
 }
 
-// ---- which sources the view shows ----
-
-/**
- * The ids of the listed sources the strip shows as on. For a feed with calls to choose its sources with (`catalog`): the sources the selection takes, with what the person turned on and off since (`overlay`) shown first; a
- * source that is gone from the catalog is on until the reader hides it, since what it wrote is still in the log. For a feed with none, the view's own filter: every listed source is on until the reader hides it.
- */
-export function shownIds(listing: readonly LogSourceListing[], catalog: boolean, overlay: ReadonlyMap<string, boolean>, hidden: ReadonlySet<string>): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const listed of listing) {
-    const on = !catalog || listed.state === 'removed' ? !hidden.has(listed.id) : (overlay.get(listed.id) ?? selectedOf(listed));
-    if (on) {
-      ids.add(listed.id);
-    }
-  }
-
-  return ids;
+/** Whether the session is over: it ended (a stream the registry closed says so too) or failed. It can choose its sources no more, and its strip is the view's own filter over the lines it holds. */
+export function isOver(status: Pick<LogFeedStatus, 'state'>): boolean {
+  return status.state === 'ended' || status.state === 'failed';
 }
 
-/**
- * The ids whose lines the view does not draw (`LogView`'s `hiddenSources`). For a feed with calls to choose with: every source it has listed that is not on, and not only the ones it lists now (a catalog of more than fifty sources
- * lists only the sources that are selected, so a source the person turned off is gone from the listing and its lines are still in the log), and the sources gone from the catalog that the reader hid. For a feed with none: what the
- * reader hid.
- */
-export function hiddenIds(listing: readonly LogSourceListing[], known: ReadonlySet<string>, shown: ReadonlySet<string>, hidden: ReadonlySet<string>, catalog: boolean): ReadonlySet<string> {
-  if (!catalog) {
-    return hidden;
-  }
-
-  const ids = new Set<string>();
-  const states = new Map(listing.map((listed) => [listed.id, listed.state]));
-  for (const id of hidden) {
-    // A source that came back to the catalog is not gone any more: it is shown or not as the selection says.
-    if (states.get(id) === 'removed' || !states.has(id)) {
-      ids.add(id);
-    }
-  }
-
-  for (const id of known) {
-    if (!shown.has(id)) {
-      ids.add(id);
-    }
-  }
-
-  for (const listed of listing) {
-    if (listed.state !== 'removed' && !shown.has(listed.id)) {
-      ids.add(listed.id);
-    }
-  }
-
-  return ids;
-}
+// ---- the strip ----
 
 /** The sources as the strip draws them: a source that waits for a slot says why in the feed's words, and when the feed gave none and the reason is the limit, with the number, so that the tip of a chip says it. */
 export function withReasons(listing: readonly LogSourceListing[], limit: number | undefined): readonly LogSourceListing[] {
@@ -121,6 +76,14 @@ export function turnedOn(selection: LogSourceSelection, id: string): LogSourceSe
   }
 
   return { ...selection, include: named ? selection.include : [...selection.include, id], exclude: left ? selection.exclude.filter((other) => other !== id) : selection.exclude };
+}
+
+/**
+ * The selection with a source that was left out no longer left out, and nothing else: the rules or the name it has select it again, and a source they do not select is not pinned. It is for a source that is gone from the
+ * catalog, which is turned on to show what it wrote and never selected. The same selection comes back when the source is not left out.
+ */
+export function leftIn(selection: LogSourceSelection, id: string): LogSourceSelection {
+  return selection.exclude.includes(id) ? { ...selection, exclude: selection.exclude.filter((other) => other !== id) } : selection;
 }
 
 /** The selection of "Show only this": that one source, pinned, and nothing else. A fixed selection: a source that joins the catalog later is not in it. */
@@ -246,19 +209,20 @@ export function failureNote(error: unknown, outcome: 'unchanged' | 'restored' | 
 }
 
 /**
- * The sentence the status strip says after the state: the refusal of a change (`note`: the person's news) first; else how the session ended, in the feed's words, once it has (the words of an end that a running session holds are not
- * said); else, while the session runs, that the feed stopped following its catalog, since in chips mode nothing else tells a person that the list is no longer updated.
+ * The sentence the status strip says after the state. While the session can still choose its sources: the refusal of a change (`note`: the person's news) first; else, that the feed stopped following its catalog, since in chips
+ * mode nothing else tells a person that the list is no longer updated. Once it is over: how it ended, in the feed's words, and nothing else: the person's news is over with the session, and a refusal that came before the end does
+ * not stand in front of it (the words of an end that a running session holds are not said).
  */
 export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary'>): string | undefined {
+  if (isOver(status)) {
+    return status.state === 'ended' ? status.endMessage : undefined;
+  }
+
   if (note !== undefined) {
     return note;
   }
 
-  if (status.state === 'ended') {
-    return status.endMessage;
-  }
-
-  return status.state !== 'failed' && status.summary?.catalogStopped === true ? `${CATALOG_STOPPED}.` : undefined;
+  return status.summary?.catalogStopped === true ? `${CATALOG_STOPPED}.` : undefined;
 }
 
 // ---- the picker ----
@@ -297,39 +261,4 @@ function noteOf(row: LogSourceRow, limit: number | undefined): string | undefine
 /** A row of the feed's catalog as the picker draws it. */
 export function rowOf(row: LogSourceRow, limit: number | undefined): PagedPickerRow {
   return { id: row.id, label: row.label, values: row.labels, default: row.default, state: row.state, note: noteOf(row, limit) };
-}
-
-/**
- * A page of the sources a feed LISTS, for a feed that has no catalog to ask: the listed sources that match the text, every filter and one of the states, in the order they are listed, all in one page. The picker of such a
- * feed chooses which of the listed sources the view draws, and asks nothing of the feed.
- */
-export function localPageOf(listing: readonly LogSourceListing[], request: PagedPickerRequest): PagedPickerPage {
-  const text = request.text.trim().toLowerCase();
-  const rows = listing
-    .filter((listed) => {
-      const labels = listed.labels ?? {};
-      const words = [listed.label ?? listed.id, listed.id, ...Object.values(labels)].join('\n').toLowerCase();
-      const inStates = request.states.length === 0 || request.states.includes(listed.state ?? 'streaming');
-      const inFilters = request.where.every((filter) => {
-        const value = labels[filter.key];
-        const has = value !== undefined && filter.values.includes(value);
-        return filter.not === true ? !has : has;
-      });
-      return inStates && inFilters && (text === '' || words.includes(text));
-    })
-    .map((listed): PagedPickerRow => ({ id: listed.id, label: listed.label ?? listed.id, values: listed.labels, default: true, state: listed.state ?? 'streaming', note: listed.message }));
-  return { rows, next: undefined, total: listing.length, matching: rows.length };
-}
-
-/** The ids the view has heard of, with the ones the listing now adds (not the ones gone from the catalog): the same set when it adds none. */
-export function grownKnown(known: ReadonlySet<string>, listing: readonly LogSourceListing[]): ReadonlySet<string> {
-  let grown: Set<string> | undefined;
-  for (const listed of listing) {
-    if (listed.state !== 'removed' && !known.has(listed.id)) {
-      grown ??= new Set(known);
-      grown.add(listed.id);
-    }
-  }
-
-  return grown ?? known;
 }

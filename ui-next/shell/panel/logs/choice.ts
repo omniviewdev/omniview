@@ -46,8 +46,6 @@ export type LogChoiceStore = {
   readonly request: (steps: readonly LogChoiceStep[], overlay?: ReadonlyMap<string, boolean>) => void;
   /** Hides sources in the view (or shows them again): a new set only when one changed. */
   readonly hide: (ids: Iterable<string>, hidden: boolean) => void;
-  /** Hides exactly these sources in the view. */
-  readonly setHidden: (ids: ReadonlySet<string>) => void;
   /** What the reader chose to show, in the view alone. */
   readonly setView: (selection: LogSourceSelection) => void;
 };
@@ -197,10 +195,6 @@ export function createLogChoice(initial: LogSourceSelection, select: Select | un
       if (changed) {
         set({ ...state, hidden: next });
       }
-    },
-
-    setHidden: (ids) => {
-      set({ ...state, hidden: ids });
     },
 
     setView: (selection) => {
