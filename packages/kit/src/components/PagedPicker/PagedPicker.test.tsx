@@ -397,6 +397,39 @@ describe('PagedPicker: placement', () => {
       restore();
     }
   });
+
+  // The first real run of LOGS-MS (evidence 10-c-picker-limit-40-draft): the footer says what the choice is, and before it that the changes in the dialog are not applied, and a footer that wraps makes the dialog taller. A dialog
+  // that was placed for the height it had must be placed again for the height it has now, or it stands where it no longer fits (over its button, or out of the window).
+  it('places the dialog again when the words of its footer change, since a footer that wraps makes the dialog taller', async () => {
+    // A window 1,000 px high and a button 600 px from its top: a dialog 300 px high fits below it (364 px of room), one 400 px high does not and goes above it.
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+    const geometry = Element.prototype.getBoundingClientRect;
+    const box = (top: number, height: number) => ({ x: 100, y: top, top, left: 100, right: 520, bottom: top + height, width: 420, height, toJSON: () => ({}) });
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+      if (this.getAttribute('aria-haspopup') === 'dialog') {
+        return box(600, 28);
+      }
+
+      if (this.getAttribute('data-ov-part') === 'popup') {
+        return box(0, (this.textContent ?? '').includes('Changes not applied') ? 400 : 300);
+      }
+
+      return geometry.call(this);
+    });
+    try {
+      const catalog = await opened({ rows: rows(0, 3), matching: 3 }, { footer: '20 of 340 selected, 20 stream (limit 20)' });
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+      catalog.rerender(<Harness loadPage={catalog.loadPage} loadFacetValues={catalog.loadFacetValues} footer="Changes not applied. 20 of 340 selected, 20 stream (limit 20)" />);
+      expect(popup().getAttribute('data-ov-side')).toBe('top');
+      catalog.rerender(<Harness loadPage={catalog.loadPage} loadFacetValues={catalog.loadFacetValues} footer="20 of 340 selected, 20 stream (limit 20)" />);
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+    } finally {
+      spy.mockRestore();
+      Reflect.deleteProperty(document.documentElement, 'clientHeight');
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    }
+  });
 });
 
 describe('PagedPicker: the list', () => {
