@@ -730,6 +730,43 @@ describe('PagedPicker: what it reports', () => {
     expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ text: 'Item 00' }], include: [], exclude: [] }, limit: undefined });
   });
 
+  it('keeps Select all matching from adding the rule of the text before the one that is typed: it is unavailable while the field says what the search has not caught up with, and says why', async () => {
+    const onApply = vi.fn();
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} onApply={onApply} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 8), matching: 8 });
+    type('Item 00');
+    // The query that the list shows is the one before: its rule would be "everything", with the sources that come later.
+    const all = button('Select all 8 matching');
+    expect(all.getAttribute('aria-disabled')).toBe('true');
+    expect(reasonOf(all)).toMatch(/search/i);
+    fireEvent.click(all);
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('has Select all matching again when the search has settled, by a pause or by Enter, and a space at the end of the text is no change of it', async () => {
+    const onApply = vi.fn();
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} onApply={onApply} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 8), matching: 8 });
+    type('Item 00');
+    advance(150);
+    await answer(catalog.pending[1], { rows: rows(0, 8), matching: 8 });
+    expect(button('Select all 8 matching').getAttribute('aria-disabled')).toBeNull();
+    type('Item 00 ');
+    expect(button('Select all 8 matching').getAttribute('aria-disabled')).toBeNull();
+    type('Item 001');
+    expect(button('Select all 8 matching').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    await answer(catalog.pending[2], { rows: rows(1, 1), matching: 1 });
+    fireEvent.click(button('Select all 1 matching'));
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ text: 'Item 001' }], include: [], exclude: [] }, limit: undefined });
+  });
+
   it('says "Select all matching" when the catalog does not say how many match', async () => {
     await opened({ rows: rows(0, 3) });
     expect(button('Select all matching')).toBeTruthy();
