@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SELECTION, type LogSourceRow, type LogSourceSelection } from './catalog';
+import type { LogStalled, LogSummary } from './feed';
+import {
+  CATALOG_STOPPED,
+  failureNote,
+  footerText,
+  onlyThis,
+  PICKER_STATES,
+  raiseLimitOf,
+  retrySteps,
+  rowOf,
+  sameSelection,
+  selectedOf,
+  stalledText,
+  triggerText,
+  turnedOff,
+  turnedOn,
+} from './sources';
+
+// What the host says and decides about the sources of a Logs session, as plain functions (LOGS-MS S4b): which source is selected, the selection a press of a chip makes, the words of the summary button, the picker's footer, the limit it
+// offers to raise, why nothing streams, and what a refused change says. No word of what a source is: everything comes from the feed's own counts, labels and texts.
+
+const summary = (patch: Partial<LogSummary> = {}): LogSummary => ({ total: 340, selected: 340, streaming: 20, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false, ...patch });
+
+describe('whether a listed source is selected', () => {
+  it('is what the feed says: it streams or waits for a slot', () => {
+    expect(selectedOf({ id: 'a', selected: true, state: 'waiting' })).toBe(true);
+    expect(selectedOf({ id: 'a', selected: false, state: 'available' })).toBe(false);
+  });
+
+  it('is read from the state when the feed does not say: a source that is listed and not merely known is followed', () => {
+    expect(selectedOf({ id: 'a' })).toBe(true);
+    expect(selectedOf({ id: 'a', state: 'streaming' })).toBe(true);
+    expect(selectedOf({ id: 'a', state: 'ended' })).toBe(true);
+    expect(selectedOf({ id: 'a', state: 'available' })).toBe(false);
+  });
+});
+
+describe('the selection a chip makes', () => {
+  const rules: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
+  const fixed: LogSourceSelection = { rules: [], include: ['a', 'b'], exclude: [] };
+
+  it('leaves a source out of a selection that has rules by excluding it, once, and keeps what it names', () => {
+    expect(turnedOff(rules, 'a')).toEqual({ rules: [{ defaultsOnly: true }], include: [], exclude: ['a'] });
+    const named: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: ['a'], exclude: [] };
+    expect(turnedOff(named, 'a')).toEqual({ rules: [{ defaultsOnly: true }], include: ['a'], exclude: ['a'] });
+    const left = turnedOff(rules, 'a');
+    expect(turnedOff(left, 'a')).toBe(left);
+  });
+
+  it('takes a source back by forgetting the exclusion, and pins the source no rule covers: it is not excluded and was not selected', () => {
+    const left = turnedOff(rules, 'a');
+    expect(turnedOn(left, 'a')).toEqual({ rules: [{ defaultsOnly: true }], include: [], exclude: [] });
+    expect(turnedOn(rules, 'c')).toEqual({ rules: [{ defaultsOnly: true }], include: ['c'], exclude: [] });
+    const pinned = turnedOn(rules, 'c');
+    expect(turnedOn(pinned, 'c')).toBe(pinned);
+  });
+
+  it('keeps the pin of a source that was left out and comes back with it, the exclusion beside it standing until it is taken out', () => {
+    const named: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: ['a'], exclude: [] };
+    expect(turnedOn(turnedOff(named, 'a'), 'a')).toEqual(named);
+  });
+
+  it('names what a fixed selection streams: a source is left out by forgetting its name, and taken by naming it', () => {
+    expect(turnedOff(fixed, 'a')).toEqual({ rules: [], include: ['b'], exclude: [] });
+    expect(turnedOff(fixed, 'c')).toBe(fixed);
+    expect(turnedOn(fixed, 'c')).toEqual({ rules: [], include: ['a', 'b', 'c'], exclude: [] });
+    expect(turnedOn(fixed, 'a')).toBe(fixed);
+    expect(turnedOn({ rules: [], include: [], exclude: ['c'] }, 'c')).toEqual({ rules: [], include: ['c'], exclude: [] });
+  });
+
+  it('is a fixed selection of the one source, pinned, for "Show only this", and the default rule again for "Show all"', () => {
+    expect(onlyThis('a')).toEqual({ rules: [], include: ['a'], exclude: [] });
+    expect(DEFAULT_SELECTION).toEqual({ rules: [{ defaultsOnly: true }], include: [], exclude: [] });
+  });
+
+  it('asks for a pin on a failed source that is already pinned by taking the pin away first, and then putting it back: a pin that does not change asks for nothing', () => {
+    expect(retrySteps(rules, 'a')).toEqual([{ rules: [{ defaultsOnly: true }], include: ['a'], exclude: [] }]);
+    const pinned: LogSourceSelection = { rules: [], include: ['a', 'b'], exclude: [] };
+    expect(retrySteps(pinned, 'a')).toEqual([
+      { rules: [], include: ['b'], exclude: [] },
+      { rules: [], include: ['b', 'a'], exclude: [] },
+    ]);
+  });
+
+  it('puts the exclusion of a failed source that was left out aside when it pins it again', () => {
+    const left: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: ['a'] };
+    expect(retrySteps(left, 'a')).toEqual([{ rules: [{ defaultsOnly: true }], include: ['a'], exclude: [] }]);
+  });
+});
+
+describe('whether two selections are the same', () => {
+  it('is whether they name and leave out the same sources and have the same rules, in any order', () => {
+    const one: LogSourceSelection = { rules: [{ text: 'api', where: [{ key: 'part', values: ['app', 'proxy'] }] }], include: ['a', 'b'], exclude: ['c'] };
+    const same: LogSourceSelection = { rules: [{ where: [{ key: 'part', values: ['proxy', 'app'] }], text: 'api' }], include: ['b', 'a'], exclude: ['c'] };
+    expect(sameSelection(one, same)).toBe(true);
+    expect(sameSelection(one, { ...same, exclude: [] })).toBe(false);
+    expect(sameSelection(one, { ...same, include: ['a'] })).toBe(false);
+    expect(sameSelection(one, { ...same, rules: [{ text: 'web' }] })).toBe(false);
+    expect(sameSelection(one, { ...same, rules: [] })).toBe(false);
+    expect(sameSelection(DEFAULT_SELECTION, { rules: [{ defaultsOnly: true, text: '' }], include: [], exclude: [] })).toBe(true);
+  });
+});
+
+describe('the words of the summary button', () => {
+  it('says how many sources of the whole catalog stream', () => {
+    expect(triggerText(summary(), { shown: 1, listed: 3 })).toBe('20 of 340 sources');
+  });
+
+  it('says how many more match when sources wait, with the limit, and how many failed, when there are some', () => {
+    expect(triggerText(summary({ waiting: 318 }), { shown: 1, listed: 3 })).toBe('20 of 340 sources · 318 more match (limit 20)');
+    expect(triggerText(summary({ failed: 2 }), { shown: 1, listed: 3 })).toBe('20 of 340 sources · 2 failed');
+    expect(triggerText(summary({ waiting: 318, failed: 2 }), { shown: 1, listed: 3 })).toBe('20 of 340 sources · 318 more match (limit 20) · 2 failed');
+  });
+
+  it('never says "waiting", which is the strip\'s word for lines held back', () => {
+    expect(triggerText(summary({ waiting: 318, failed: 2 }), { shown: 1, listed: 3 })).not.toMatch(/waiting/i);
+  });
+
+  it('groups the thousands as the strip does', () => {
+    expect(triggerText(summary({ total: 3_400, streaming: 1_200, waiting: 2_000, limit: 1_200 }), { shown: 1, listed: 3 })).toBe('1,200 of 3,400 sources · 2,000 more match (limit 1,200)');
+  });
+
+  it('counts what it lists when the feed says no counts, or does not know the size of the catalog', () => {
+    expect(triggerText(undefined, { shown: 3, listed: 5 })).toBe('3 of 5 sources');
+    expect(triggerText(summary({ total: undefined, streaming: 3 }), { shown: 1, listed: 7 })).toBe('3 of 7 sources');
+  });
+});
+
+describe('the footer of the picker', () => {
+  it('says how many are selected and how many stream, with the limit, for the selection that is applied', () => {
+    expect(footerText(summary({ selected: 20 }), false)).toBe('20 selected, 20 stream (limit 20)');
+    expect(footerText(summary({ selected: undefined, streaming: 3, limit: 5 }), false)).toBe('3 stream (limit 5)');
+  });
+
+  it('says how many more match when sources wait, in the words of the summary button', () => {
+    expect(footerText(summary({ waiting: 320 }), false)).toBe('340 selected, 20 stream, 320 more match (limit 20)');
+  });
+
+  it('says the changes are not applied while the draft differs', () => {
+    expect(footerText(summary({ selected: 20 }), true)).toBe('20 selected, 20 stream (limit 20), changes not applied');
+    expect(footerText(summary({ waiting: 320 }), true)).toBe('340 selected, 20 stream, 320 more match (limit 20), changes not applied');
+  });
+
+  it('says the list of sources is no longer updated when the feed stopped following its catalog', () => {
+    expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`20 selected, 20 stream (limit 20), changes not applied. ${CATALOG_STOPPED}`);
+    expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
+  });
+});
+
+describe('the limit the picker offers to raise', () => {
+  it('is the number of sources that are selected, up to what the feed allows, when sources wait', () => {
+    expect(raiseLimitOf(summary({ waiting: 320 }))).toEqual({ label: 'Raise limit to 100', value: 100 });
+    expect(raiseLimitOf(summary({ waiting: 40, selected: 60 }))).toEqual({ label: 'Raise limit to 60', value: 60 });
+  });
+
+  it('is the sources that stream and wait when the feed does not say how many are selected', () => {
+    expect(raiseLimitOf(summary({ waiting: 30, selected: undefined }))).toEqual({ label: 'Raise limit to 50', value: 50 });
+  });
+
+  it('is not offered when nothing waits, or when the limit is as high as it goes, or the number of selected sources is no more than the limit', () => {
+    expect(raiseLimitOf(summary({ waiting: 0 }))).toBeUndefined();
+    expect(raiseLimitOf(summary({ waiting: undefined }))).toBeUndefined();
+    expect(raiseLimitOf(summary({ waiting: 300, limit: 100 }))).toBeUndefined();
+    expect(raiseLimitOf(summary({ waiting: 5, selected: 20 }))).toBeUndefined();
+  });
+});
+
+describe('what the list says when nothing streams', () => {
+  const stalled = (patch: Partial<LogStalled> = {}): LogStalled => ({ failureClass: 'FORBIDDEN', failed: 20, message: 'Forbidden', ...patch });
+
+  it('says no source streams, how many failed and why, in the feed\'s sentence', () => {
+    expect(stalledText(stalled())).toBe('No source is streaming · 20 failed: Forbidden');
+    expect(stalledText(stalled({ failed: 1, message: 'The pod is gone.' }))).toBe('No source is streaming · 1 failed: The pod is gone.');
+  });
+
+  it('says the class of the failure in words when the feed gave no sentence, and says no more than the count when it gave neither', () => {
+    expect(stalledText(stalled({ message: '  ', failureClass: 'PERMISSION_DENIED' }))).toBe('No source is streaming · 20 failed: Permission denied');
+    expect(stalledText(stalled({ message: '', failureClass: undefined, failed: 3 }))).toBe('No source is streaming · 3 failed');
+  });
+});
+
+describe('what a refused change says', () => {
+  it('says the sources were not changed, and why, as the plugin said it, in one sentence', () => {
+    expect(failureNote(new Error('The log session is closed.'))).toBe('The sources were not changed: The log session is closed.');
+    expect(failureNote(new Error('the selection names too many sources'))).toBe('The sources were not changed: the selection names too many sources.');
+  });
+
+  it('says it with no reason when the plugin gave none', () => {
+    expect(failureNote(new Error('  '))).toBe('The sources were not changed.');
+    expect(failureNote(undefined)).toBe('The sources were not changed.');
+    expect(failureNote('boom')).toBe('The sources were not changed: boom.');
+  });
+});
+
+describe('a row of the picker', () => {
+  const row = (patch: Partial<LogSourceRow> = {}): LogSourceRow => ({
+    id: 'instance-001/main',
+    label: 'instance-001/main',
+    labels: { instance: 'instance-001', part: 'main' },
+    state: 'streaming',
+    selected: true,
+    pinned: false,
+    kind: 'log',
+    default: true,
+    ...patch,
+  });
+
+  it('is the feed\'s row: its id, label, values of the dimensions, whether it is in the default set, and its state', () => {
+    expect(rowOf(row(), 20)).toEqual({ id: 'instance-001/main', label: 'instance-001/main', values: { instance: 'instance-001', part: 'main' }, default: true, state: 'streaming', note: undefined });
+    expect(rowOf(row({ default: false, state: 'available', selected: false }), 20)).toMatchObject({ default: false, state: 'available' });
+  });
+
+  it('says in its note why a source waits, in the feed\'s words, or with the limit when the reason is the limit', () => {
+    expect(rowOf(row({ state: 'waiting', waitingReason: 'limit' }), 20).note).toBe('limit 20 reached');
+    expect(rowOf(row({ state: 'waiting', waitingReason: 'limit' }), undefined).note).toBe('limit reached');
+    expect(rowOf(row({ state: 'waiting', waitingReason: 'limit', message: 'The first 20 stream' }), 20).note).toBe('The first 20 stream');
+    expect(rowOf(row({ state: 'waiting', waitingReason: 'breaker' }), 20).note).toBe('held back until the failures stop');
+    expect(rowOf(row({ state: 'waiting' }), 20).note).toBeUndefined();
+  });
+
+  it('says in its note how a source failed: the feed\'s words, else the class of the failure', () => {
+    expect(rowOf(row({ state: 'failed', message: 'Forbidden', code: 'FORBIDDEN' }), 20).note).toBe('Forbidden');
+    expect(rowOf(row({ state: 'failed', code: 'FORBIDDEN' }), 20).note).toBe('FORBIDDEN');
+    expect(rowOf(row({ state: 'reconnecting', message: 'the connection was reset' }), 20).note).toBe('the connection was reset');
+  });
+});
+
+describe('the states of the picker', () => {
+  it('are the feed\'s nine, each with the word a person says and the role that gives it its glyph, so that a state is never colour alone', () => {
+    expect(PICKER_STATES.map((state) => state.id)).toEqual(['streaming', 'connecting', 'reconnecting', 'waiting', 'pending', 'ended', 'failed', 'available', 'removed']);
+    expect(PICKER_STATES.find((state) => state.id === 'failed')).toMatchObject({ label: 'Failed', role: 'error' });
+    expect(PICKER_STATES.find((state) => state.id === 'available')).toMatchObject({ label: 'Not selected' });
+    expect(PICKER_STATES.filter((state) => state.queued === true).map((state) => state.id)).toEqual(['waiting', 'pending']);
+  });
+});
