@@ -52,7 +52,16 @@ function covers(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
   return selection.rules.some((rule) => matchesRule(rule, row));
 }
 
-/** Whether the selection has a row: not when it leaves the row out, whatever else it says, and else when it names the row or a rule covers it. */
+/**
+ * Does this row match this selection: not when the selection leaves the row out, whatever else it says, and else when it names the row or a rule covers it. It is the matcher the picker ticks its rows with, and a caller
+ * can use it to say what a draft selects among the rows it holds (the rows the picker has loaded; it knows no row it is not given).
+ *
+ * It is the catalog's matcher (LOGS-MS 3.3) and agrees with a server's for text a person typed in the picker. It can differ from a server matcher for a rule the picker did not write:
+ * - It trims the text of a rule before it compares (`' web '` is `'web'`); a matcher that does not trim reads the spaces as part of the text. The picker trims what it writes, so its own rules are the same for both.
+ * - It folds the case of the label, the id and the values with the language's own mapping of whole texts (`toLowerCase`), where a server may lower one character at a time; they differ for a few letters, such as the
+ *   dotted capital I of Turkish, which the language lowers to an "i" and a combining dot.
+ * - It joins the label, the id and the values with a newline to search them as one text, where a server may use another separator; text a person types has no newline, so it never matches across two of them.
+ */
 export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
   const { include, exclude } = namesOf(selection);
   return !exclude.has(row.id) && (include.has(row.id) || covers(selection, row));

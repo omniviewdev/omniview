@@ -1,4 +1,5 @@
 export { PagedPicker } from './PagedPicker';
+export { selectionMatchesRow } from './selection';
 export type {
   PagedPickerDimension,
   PagedPickerFacet,
