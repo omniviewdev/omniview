@@ -183,14 +183,14 @@ const settle = async () => {
   });
 };
 
-const choose = async (format: 'Text' | 'JSON') => {
+const choose = async (format: 'Text' | 'JSON lines') => {
   fireEvent.click(button('Export'));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', { name: format }));
   await settle();
 };
 
 describe('the Export button', () => {
-  it('stands after Copy, with a menu of two formats named Text and JSON', () => {
+  it('stands after Copy, with a menu of two formats named Text and JSON lines', () => {
     const { save } = route();
     const feed = mount(save);
     lines(feed, 3);
@@ -198,7 +198,7 @@ describe('the Export button', () => {
     expect(button('Export').getAttribute('aria-haspopup')).toBe('menu');
     expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('download');
     fireEvent.click(button('Export'));
-    expect(within(screen.getByRole('menu', { name: 'Export logs' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Text', 'JSON']);
+    expect(within(screen.getByRole('menu', { name: 'Export logs' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Text', 'JSON lines']);
   });
 
   it('cannot apply with nothing to write, and says why: no line yet, or a level filter that hides every one', () => {
@@ -286,7 +286,7 @@ describe('an export as JSON', () => {
       vi.advanceTimersByTime(16);
     });
     expect(screen.getAllByRole('row').filter((row) => row.getAttribute('data-n') !== null)).toHaveLength(1);
-    await choose('JSON');
+    await choose('JSON lines');
     const file = files[0];
     expect(file?.name).toBe(`${FILE}.jsonl`);
     expect(file?.type).toBe('application/x-ndjson');
@@ -321,7 +321,7 @@ describe('while an export runs and when it fails', () => {
     const { save } = route('the browser refused the file');
     const feed = mount(save);
     lines(feed, 3);
-    await choose('JSON');
+    await choose('JSON lines');
     expect(note()).toBe('Could not export the log: the browser refused the file.');
     expect(button('Export').getAttribute('aria-disabled')).toBeNull();
   });
@@ -350,7 +350,7 @@ describe('behind the More button', () => {
     lines(feed, 3);
     fireEvent.click(button('More actions'));
     fireEvent.click(within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name: 'Export' }));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: 'JSON' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: 'JSON lines' }));
     await settle();
     expect(files[0]?.name).toBe(`${FILE}.jsonl`);
     cleanup();
@@ -450,7 +450,7 @@ describe('the route that asks the person first', () => {
     const feed = mount(save);
     lines(feed, 200);
     await choose('Text');
-    await choose('JSON');
+    await choose('JSON lines');
     const [text, json] = files.map((file) => file.parts.join('').length);
     expect(sizes).toHaveLength(2);
     expect(sizes[0]).toBeGreaterThanOrEqual(text ?? Number.POSITIVE_INFINITY);

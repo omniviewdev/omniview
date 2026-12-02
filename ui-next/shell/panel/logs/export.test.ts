@@ -158,7 +158,7 @@ describe('the name of the file', () => {
 
 describe('the formats', () => {
   it('say their words and what their file is: Text is a .log of text, JSON a .jsonl of JSON lines', () => {
-    expect(Object.entries(EXPORT_FORMATS).map(([id, format]) => [id, format.label, format.extension])).toEqual([['text', 'Text', 'log'], ['json', 'JSON', 'jsonl']]);
+    expect(Object.entries(EXPORT_FORMATS).map(([id, format]) => [id, format.label, format.extension])).toEqual([['text', 'Text', 'log'], ['json', 'JSON lines', 'jsonl']]);
     expect(EXPORT_FORMATS.text.type).toMatch(/^text\/plain/);
     expect(EXPORT_FORMATS.json.type).toBe('application/x-ndjson');
   });

@@ -171,10 +171,10 @@ describe('the More button and its menu', () => {
 });
 
 describe('Export (LOGS-MS 4.5, D12)', () => {
-  it('stands after Copy with a menu of two choices, Text and JSON, and is a plain command with no state of its own', () => {
+  it('stands after Copy with a menu of two choices, Text and JSON lines, and is a plain command with no state of its own', () => {
     expect(tools().at(-1)?.id).toBe('export');
     expect(tool('export').label).toBe('Export');
-    expect(tool('export').choices).toEqual([{ id: 'text', label: 'Text' }, { id: 'json', label: 'JSON' }]);
+    expect(tool('export').choices).toEqual([{ id: 'text', label: 'Text' }, { id: 'json', label: 'JSON lines' }]);
     expect(tool('export').pressed).toBeUndefined();
   });
 
