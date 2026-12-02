@@ -67,6 +67,8 @@ export class WrapLayout {
   private readonly capConstant = new Float64Array(WRAP_MAX_ROWS + 2);
   private readonly capSlope = new Float64Array(WRAP_MAX_ROWS + 2);
   private shownRows = 0;
+  /** A build that is told its entries one at a time (`begin`, `place`) looks at the lines for characters that are not one cell wide. */
+  private scanning = false;
   /** The ordinal of the line whose expansion was refused last, 0 for none: its row says why, until the rows change in any way. */
   private refusedN = 0;
   private era = 1;
@@ -196,15 +198,21 @@ export class WrapLayout {
     return removed;
   }
 
-  /** The buffer's capacity went up. The rows must be built again, with `scan`: the slots of the ring are another set. */
-  grow(capacity: number): void {
+  /**
+   * The buffer's capacity went up. True when the slots of its ring are another set (the capacity passed a power of two, so an ordinal is in another slot): what the layout kept for the lines is gone, and the rows must be built again, with `scan`, which finds
+   * the wide characters again. False when they are the same set: no row is another, and nothing is to be built or scanned.
+   */
+  grow(capacity: number): boolean {
     this.index.grow(capacity);
     const slots = slotsFor(capacity);
-    if (slots - 1 !== this.mask) {
-      this.mask = slots - 1;
-      this.wide = new Uint8Array(slots);
-      this.measured = new Uint32Array(slots);
+    if (slots - 1 === this.mask) {
+      return false;
     }
+
+    this.mask = slots - 1;
+    this.wide = new Uint8Array(slots);
+    this.measured = new Uint32Array(slots);
+    return true;
   }
 
   /**
@@ -214,49 +222,77 @@ export class WrapLayout {
    * whatever the cap comes to, and one when the rows fit.
    */
   rebuild(list: EntryList, shows: (entry: LogEntry) => boolean, scan: boolean): void {
+    this.begin(list.length, scan);
+    for (let position = 0; position < list.length; position += 1) {
+      const entry = list.at(position);
+      this.place(entry, shows(entry));
+    }
+
+    this.finish(list, shows);
+  }
+
+  /**
+   * Starts a build of the rows for a caller that is told its entries one at a time, in a pass over the buffer that it makes for another purpose (the index of the view, which a change of what shows builds in the same pass): `length` entries follow,
+   * the oldest first, each told to `place` with whether the list shows it, and `finish` ends the build. `rebuild` is the three.
+   */
+  begin(length: number, scan: boolean): void {
     this.builds += 1;
     this.refusedN = 0;
     this.rowCap = WRAP_MAX_ROWS;
     this.capConstant.fill(0);
     this.capSlope.fill(0);
     this.shownRows = 0;
-    this.build(list, shows, scan, true);
+    this.scanning = scan;
+    this.index.begin(length);
+  }
+
+  /** The next entry of the buffer of a build that `begin` started, and whether the list shows it: its row is made at the cap of 50, and counted for the cap that fits. */
+  readonly place = (entry: LogEntry, shown: boolean): void => {
+    if (entry.kind !== 'line') {
+      if (shown) {
+        this.shownRows += 1;
+      }
+
+      this.index.next(shown ? this.metrics.rowHeight : 0);
+      return;
+    }
+
+    if (this.scanning) {
+      this.wide[entry.n & this.mask] = everyCharacterIsOneCell(entry.text) ? 0 : 1;
+    }
+
+    if (!shown) {
+      this.index.next(0);
+      return;
+    }
+
+    this.count(entry);
+    this.index.next(this.heightOfLine(entry));
+  };
+
+  /**
+   * Ends a build that `begin` started, after every entry was told to `place`: the sums are made. When the rows are taller than the engines scroll the cap is the largest under which they fit, and the rows are built again at it, by one more pass over
+   * `list`, asking `shows` for each entry; when they fit, `list` is not read.
+   */
+  finish(list: EntryList, shows: (entry: LogEntry) => boolean): void {
+    this.index.end();
     if (this.index.total <= this.maxHeight + HEIGHT_EPSILON) {
       return;
     }
 
     const cap = this.fittingCap();
-    if (cap !== this.rowCap) {
-      this.rowCap = cap;
-      this.build(list, shows, false, false);
+    if (cap === this.rowCap) {
+      return;
     }
-  }
 
-  private build(list: EntryList, shows: (entry: LogEntry) => boolean, scan: boolean, count: boolean): void {
+    this.rowCap = cap;
     this.index.rebuild(list.length, (position) => {
       const entry = list.at(position);
-      const shown = shows(entry);
-      if (entry.kind !== 'line') {
-        if (count && shown) {
-          this.shownRows += 1;
-        }
-
-        return shown ? this.metrics.rowHeight : 0;
-      }
-
-      if (scan) {
-        this.wide[entry.n & this.mask] = everyCharacterIsOneCell(entry.text) ? 0 : 1;
-      }
-
-      if (!shown) {
+      if (!shows(entry)) {
         return 0;
       }
 
-      if (count) {
-        this.count(entry);
-      }
-
-      return this.heightOfLine(entry);
+      return entry.kind === 'line' ? this.heightOfLine(entry) : this.metrics.rowHeight;
     });
   }
 

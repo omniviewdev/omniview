@@ -27,6 +27,8 @@ export class HeightIndex {
   /** The slot of the oldest row. */
   private head = 0;
   private count = 0;
+  /** The row a build that is told its rows one at a time (`begin`) takes the next height for. */
+  private cursor = 0;
 
   constructor(capacity: number) {
     if (!Number.isInteger(capacity) || capacity < 1) {
@@ -131,6 +133,19 @@ export class HeightIndex {
 
   /** Builds the index again, in one pass: `length` rows, the height of each from `heightOf`, which is asked once for each row, in order. */
   rebuild(length: number, heightOf: (index: number) => number): void {
+    this.begin(length);
+    for (let index = 0; index < length; index += 1) {
+      this.next(heightOf(index));
+    }
+
+    this.end();
+  }
+
+  /**
+   * Starts a build again for a caller that is told its rows one at a time (a pass over the buffer that does other work for each entry): `length` rows follow, their heights given to `next` in order, and `end` makes the sums. Nothing of what the index held
+   * is left. `rebuild` is the three.
+   */
+  begin(length: number): void {
     if (length > this.cap) {
       throw new RangeError(`the index holds ${String(this.cap)} rows at most`);
     }
@@ -138,10 +153,17 @@ export class HeightIndex {
     this.leaves.fill(0);
     this.head = 0;
     this.count = length;
-    for (let index = 0; index < length; index += 1) {
-      this.leaves[index] = heightOf(index);
-    }
+    this.cursor = 0;
+  }
 
+  /** The height of the next row of a build that `begin` started. */
+  next(height: number): void {
+    this.leaves[this.cursor] = height;
+    this.cursor += 1;
+  }
+
+  /** Ends a build that `begin` started: the sums are made from the heights given, in O(size). */
+  end(): void {
     this.build();
   }
 

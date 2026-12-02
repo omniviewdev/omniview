@@ -1059,23 +1059,31 @@ describe('a wrapped list that is built again for a change of what shows or of wh
     expect(wrapOf(model).height).toBe(place(shown, 80).total);
   });
 
-  it('does not read the buffer for a larger capacity that keeps the slots of its ring, and reads it once, to scan the lines for wide characters again, when the slots are other: a line with a tab is still asked to be measured', () => {
-    const { model, push, published } = setup({ maxLines: 100 });
+  it('reads no entry of its own for a larger capacity that keeps the slots of its ring, and reads them once, to scan the lines for wide characters again, when the slots are other: a line with a tab is still asked to be measured', () => {
     const tabbed = `a\t${'x'.repeat(100)}`;
-    push([...varied(40), tabbed, ...varied(19, 41)]);
-    const askedFor = () => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
-    expect(askedFor()).toEqual([tabbed]);
-    const reads = vi.spyOn(LineBuffer.prototype, 'at');
-    const before = published.length;
-    // 100 and 120 are both 128 slots: the rows are the rows they were.
-    model.setMaxLines(120);
-    expect(reads.mock.calls.length).toBe(0);
-    expect(published.length).toBe(before);
-    // 300 is 512: the lines are scanned again, the entries read once, and the line is as wide as it was.
-    model.setMaxLines(300);
-    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(60);
-    expect(reads.mock.calls.length).toBeLessThanOrEqual(60 + 100);
-    expect(askedFor()).toEqual([tabbed]);
+    const texts = [...varied(40), tabbed, ...varied(19, 41)];
+    /** The entries read while the capacity goes to `capacity`, with the buffer's own (it moves every entry it keeps to the larger ring: a list that does not wrap reads them too). */
+    const reading = (wrap: boolean, capacity: number) => {
+      const world = setup({ maxLines: 100, wrap });
+      world.push(texts);
+      const reads = vi.spyOn(LineBuffer.prototype, 'at');
+      const before = world.published.length;
+      world.model.setMaxLines(capacity);
+      const count = reads.mock.calls.length;
+      reads.mockRestore();
+      return { count, published: world.published.length - before, model: world.model };
+    };
+
+    const askedFor = (model: LogViewModel) => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    // 100 and 120 are both 128 slots: the rows are the rows they were, and nothing is published.
+    const same = reading(true, 120);
+    expect(same.count).toBe(reading(false, 120).count);
+    expect(same.published).toBe(0);
+    // 300 is 512: the 60 entries are read once more, for the scan and the rows, and the line is as wide as it was.
+    const other = reading(true, 300);
+    expect(other.count - reading(false, 300).count).toBeGreaterThanOrEqual(60);
+    expect(other.count - reading(false, 300).count).toBeLessThanOrEqual(60 + 100);
+    expect(askedFor(other.model)).toEqual([tabbed]);
   });
 });
 

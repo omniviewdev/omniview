@@ -30,6 +30,12 @@ export type SourceMask = {
   readonly has: (index: number) => boolean;
 };
 
+/**
+ * What a caller that builds its own rows from the buffer (the layout of a list that wraps) is told in the pass that builds the view's index: each entry of the buffer, once, in order, and whether the view shows it. A change of what shows is one pass
+ * over the buffer (LOGS-MS 4.3) whatever is built from it.
+ */
+export type RowVisitor = (entry: LogEntry, shown: boolean) => void;
+
 export class LineView {
   private mask: SourceMask | undefined;
   private minRank = 0;
@@ -107,23 +113,26 @@ export class LineView {
     return this.entriesFrom(n);
   }
 
-  /** Shows the entries at or above `rank`: 0 shows everything. Rebuilds the index from the buffer once, in one pass. */
-  setMinRank(rank: number): void {
+  /**
+   * Shows the entries at or above `rank`: 0 shows everything. Rebuilds the index from the buffer once, in one pass, and tells `visit` each entry in it (which a view that shows everything walks the buffer for, though it holds no index). Nothing is built, and
+   * nothing told, when the rank is the one the view has.
+   */
+  setMinRank(rank: number, visit?: RowVisitor): void {
     if (rank === this.minRank) {
       return;
     }
 
     this.minRank = rank;
-    this.rebuild();
+    this.rebuild(visit);
   }
 
   /**
    * Hides the entries of the sources the mask names (a source is its interned index, the one an entry carries; a line that names none, and the marker of dropped lines, are nobody's to hide). Undefined, or a
-   * mask that hides none, shows every source. Rebuilds the index from the buffer once, in one pass. The mask is read when an entry is asked about, so it is the caller's to keep as it is until it calls again.
+   * mask that hides none, shows every source. Rebuilds the index from the buffer once, in one pass, and tells `visit` each entry in it. The mask is read when an entry is asked about, so it is the caller's to keep as it is until it calls again.
    */
-  setHidden(mask: SourceMask | undefined): void {
+  setHidden(mask: SourceMask | undefined, visit?: RowVisitor): void {
     this.mask = mask !== undefined && mask.count > 0 ? mask : undefined;
-    this.rebuild();
+    this.rebuild(visit);
   }
 
   /** Whether the view shows `entry`: it is at or above the minimum level, and its source is not hidden. A marker of dropped lines names no source and always shows. */
@@ -203,21 +212,25 @@ export class LineView {
     return this.minRank > 0 || this.mask !== undefined;
   }
 
-  /** Builds the index again from the buffer, once, in one pass over it. */
-  private rebuild(): void {
+  /** Builds the index again from the buffer, once, in one pass over it; the pass tells `visit` each entry, and is made for it when the view shows everything and holds no index. */
+  private rebuild(visit?: RowVisitor): void {
     this.start = 0;
     this.ordinals = [];
     this.shownLines = 0;
-    if (!this.filtering) {
+    const filtering = this.filtering;
+    if (!filtering && visit === undefined) {
       return;
     }
 
     for (let index = 0; index < this.source.length; index += 1) {
       const entry = this.source.at(index);
-      if (this.shows(entry)) {
+      const shown = this.shows(entry);
+      if (filtering && shown) {
         this.ordinals.push(entry.n);
         this.shownLines += entry.kind === 'line' ? 1 : 0;
       }
+
+      visit?.(entry, shown);
     }
   }
 

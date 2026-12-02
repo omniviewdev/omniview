@@ -529,12 +529,14 @@ export class LogViewModel {
     const layout = this.layout;
     let grown = false;
     if (layout !== undefined && maxLines > before) {
-      // The ring is larger: the rows are laid out again from the buffer, in one pass, and the reader keeps the line they were looking at.
+      // The ring is larger. When its slots are another set (the capacity passed a power of two) the rows are laid out again from the buffer, in one pass that scans the lines for wide characters again, and the reader keeps the line they were looking at;
+      // when they are the same set no row is another, and the buffer is not read.
       const anchor = this.anchor();
-      layout.grow(maxLines);
-      layout.rebuild(this.buffer, this.shows, true);
-      this.restore(anchor);
-      grown = true;
+      if (layout.grow(maxLines)) {
+        layout.rebuild(this.buffer, this.shows, true);
+        this.restore(anchor);
+        grown = true;
+      }
     }
 
     if (lost.length === 0) {
@@ -877,10 +879,14 @@ export class LogViewModel {
     // A list that wraps keeps the line the reader is looking at when the rows that show change: its rows are not one height, so an offset is not where a row is any more.
     const rebuilds = layout !== undefined && rank !== this.view.rank;
     const anchor = rebuilds ? this.anchor() : undefined;
-    this.view.setMinRank(rank);
     if (rebuilds) {
-      layout.rebuild(this.buffer, this.shows, false);
+      // One pass over the buffer builds the index of the view and the rows of the layout together (LOGS-MS 4.3).
+      layout.begin(this.buffer.length, false);
+      this.view.setMinRank(rank, layout.place);
+      layout.finish(this.buffer, this.shows);
       this.restore(anchor);
+    } else {
+      this.view.setMinRank(rank);
     }
 
     this.recountUnseen();
@@ -1451,8 +1457,15 @@ export class LogViewModel {
   private applyFilter(): void {
     this.filterDirty = false;
     const anchor = this.anchor();
-    this.view.setHidden(this.sources.hidden);
-    this.layout?.rebuild(this.buffer, this.shows, false);
+    const layout = this.layout;
+    if (layout === undefined) {
+      this.view.setHidden(this.sources.hidden);
+    } else {
+      // One pass over the buffer builds the index of the view and the rows of the layout together (LOGS-MS 4.3).
+      layout.begin(this.buffer.length, false);
+      this.view.setHidden(this.sources.hidden, layout.place);
+      layout.finish(this.buffer, this.shows);
+    }
     this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;
