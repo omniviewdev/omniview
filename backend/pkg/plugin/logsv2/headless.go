@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -75,7 +76,9 @@ func (c *controller) ReadResourceLogs(
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("session_id", opts.SessionID))
 	sink := newHeadlessSink(c, pluginID, opts.SessionID, tail)
-	s := &session{id: opts.SessionID, pluginID: pluginID, connectionID: request.Route.Connection, headless: true, sink: sink}
+	s := &session{
+		id: opts.SessionID, pluginID: pluginID, connectionID: request.Route.Connection, window: invocation.WindowIdentity{}, headless: true, sink: sink,
+	}
 	if err = c.reserve(s, stream); err != nil {
 		return nil, err
 	}
@@ -185,14 +188,12 @@ func readFailure(ctx context.Context, err error) error {
 func (c *controller) closeHeadless(
 	admitted context.Context, stream *pluginStream, s *session, result *hostlogs.HeadlessResult, readErr error,
 ) (*hostlogs.HeadlessResult, error) {
-	closeCtx, stop := context.WithTimeout(context.WithoutCancel(admitted), cleanupTimeout)
-	defer stop()
-	closeErr := stream.provider.CloseSession(sessionContext(closeCtx, s.connectionID), s.id)
+	closeErr := closeAtPlugin(admitted, stream.provider, s)
 	c.release(s)
-	if closeErr == nil || resourcev2.ErrorCode(closeErr) == classNotFound {
+	if closeErr == nil {
 		return result, readErr
 	}
-	c.logger.Errorw(closeCtx, "log session cleanup failed", "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(closeErr))
+	c.logger.Errorw(admitted, "log session cleanup failed", "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(closeErr))
 	cleanup := resourcev2.NewError("INTERNAL", "Log session cleanup failed.")
 	if readErr == nil {
 		return nil, cleanup

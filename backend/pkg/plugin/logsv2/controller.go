@@ -38,8 +38,8 @@ const (
 
 // Controller manages the log sessions of every plugin that serves log contract v2 (the capability log.v2).
 //
-// Every call on an existing session takes the plugin and the connection of its caller beside the session's ID, and refuses a session that is not that caller's with the error of a session that does not
-// exist: knowing the ID of a session is not enough to touch it.
+// A session belongs to the window that made it. Every call on an existing session takes the plugin and the connection of its caller beside the session's ID, and refuses a session that is not that window's, or a call
+// that no window made, with the error of a session that does not exist: knowing the ID of a session is not enough to touch it.
 type Controller interface {
 	internaltypes.Controller
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
@@ -60,6 +60,8 @@ type Controller interface {
 	GetSession(ctx context.Context, pluginID, connectionID, sessionID string) (*sdklogs.Session, error)
 	ListSessions(ctx context.Context, pluginID, connectionID string) ([]*sdklogs.Session, error)
 	CloseSession(ctx context.Context, pluginID, connectionID, sessionID string) error
+	// RetireWindow closes the sessions of a window that is gone, as CloseSession closes one.
+	RetireWindow(window invocation.WindowIdentity)
 	ReadResourceLogs(ctx context.Context, pluginID string, request HeadlessRequest) (*hostlogs.HeadlessResult, error)
 }
 
@@ -355,6 +357,11 @@ func (c *controller) createSession(
 	defer end(&err)
 	started := time.Now()
 
+	// A session belongs to the window that makes it: without one it would belong to no one, and outlive everything.
+	window, windowed := windowOf(ctx)
+	if !windowed {
+		return nil, noWindowError()
+	}
 	// What the SDK would refuse never reaches the index or the plugin.
 	if err = opts.Validate(); err != nil {
 		return nil, err
@@ -376,7 +383,7 @@ func (c *controller) createSession(
 	opts.Options.ReplayMarkers = true
 
 	s := &session{
-		id: opts.SessionID, pluginID: pluginID, connectionID: connectionID, headless: false,
+		id: opts.SessionID, pluginID: pluginID, connectionID: connectionID, window: window, headless: false,
 		sink: newWindowSink(c, pluginID, opts.SessionID),
 	}
 	if err = c.reserve(s, stream); err != nil {
@@ -444,6 +451,19 @@ func (c *controller) admitOrigins(
 	return ctx, nil
 }
 
+// windowOf is the window a call is made for: the one the binding put in its context. A call that no window made has none.
+func windowOf(ctx context.Context) (invocation.WindowIdentity, bool) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if !ok || window == nil {
+		return invocation.WindowIdentity{}, false
+	}
+	return invocation.IdentityOf(window), true
+}
+
+func noWindowError() error {
+	return resourcev2.NewError("FORBIDDEN", "Log sessions require an authenticated frontend window.")
+}
+
 // sessionIDFor is the ID of a session: the one the window chose, which must be a UUID, or a new one.
 func sessionIDFor(requested string) (string, error) {
 	if requested == "" {
@@ -495,12 +515,21 @@ func (c *controller) release(s *session) {
 
 // abandon undoes a creation that failed: the reply may have been lost after the plugin made the session, so the plugin is asked to close it, and the session leaves the index.
 func (c *controller) abandon(ctx context.Context, provider sdklogs.Provider, s *session) {
-	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer stop()
-	if err := provider.CloseSession(sessionContext(closeCtx, s.connectionID), s.id); err != nil && resourcev2.ErrorCode(err) != "NOT_FOUND" {
-		c.logger.Errorw(closeCtx, "log session cleanup failed", "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(err))
+	if err := closeAtPlugin(ctx, provider, s); err != nil {
+		c.logger.Errorw(ctx, "log session cleanup failed", "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(err))
 	}
 	c.release(s)
+}
+
+// closeAtPlugin asks the plugin to close a session that the host has let go of, or is about to. The call is bounded and is not cancelled with the caller it serves, and a plugin that does not know the session has
+// nothing to close.
+func closeAtPlugin(ctx context.Context, provider sdklogs.Provider, s *session) error {
+	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer stop()
+	if err := provider.CloseSession(sessionContext(closeCtx, s.connectionID), s.id); err != nil && resourcev2.ErrorCode(err) != classNotFound {
+		return err
+	}
+	return nil
 }
 
 // stream is the plugin a call goes to.
@@ -528,13 +557,14 @@ func (c *controller) openStream(pluginID string) (*pluginStream, error) {
 	return stream, nil
 }
 
-// owned is the session of a caller and the plugin that runs it. A caller owns the sessions of its own plugin and connection that a window shows; a session of any other is refused with the error of a session that
-// does not exist, so that the answer says nothing about who has what.
-func (c *controller) owned(pluginID, connectionID, sessionID string) (*session, *pluginStream, error) {
+// owned is the session of a caller and the plugin that runs it. A window owns the sessions it made, on the plugin and the connection it made them for; a session of any other window, a headless one, and any call that
+// no window made, are refused with the error of a session that does not exist, so that the answer says nothing about who has what.
+func (c *controller) owned(ctx context.Context, pluginID, connectionID, sessionID string) (*session, *pluginStream, error) {
+	window, _ := windowOf(ctx)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	s, ok := c.sessions[sessionID]
-	if !ok || s.headless || s.pluginID != pluginID || s.connectionID != connectionID {
+	if !ok || s.headless || s.window != window || s.pluginID != pluginID || s.connectionID != connectionID {
 		return nil, nil, apperror.SessionNotFound(sessionID)
 	}
 	stream, ok := c.plugins[pluginID]
@@ -552,7 +582,7 @@ func (c *controller) UpdateSelection(
 ) (_ sdklogs.SelectionResult, err error) {
 	ctx, end := startOp(ctx, "logs.v2.UpdateSelection", attribute.String("session_id", sessionID))
 	defer end(&err)
-	_, stream, err := c.owned(pluginID, connectionID, sessionID)
+	_, stream, err := c.owned(ctx, pluginID, connectionID, sessionID)
 	if err != nil {
 		return sdklogs.SelectionResult{}, err
 	}
@@ -567,7 +597,7 @@ func (c *controller) ListSources(
 ) (_ *sdklogs.SourcePage, err error) {
 	ctx, end := startOp(ctx, "logs.v2.ListSources", attribute.String("session_id", sessionID))
 	defer end(&err)
-	_, stream, err := c.owned(pluginID, connectionID, sessionID)
+	_, stream, err := c.owned(ctx, pluginID, connectionID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +612,7 @@ func (c *controller) ListFacetValues(
 ) (_ *sdklogs.FacetValuePage, err error) {
 	ctx, end := startOp(ctx, "logs.v2.ListFacetValues", attribute.String("session_id", sessionID))
 	defer end(&err)
-	_, stream, err := c.owned(pluginID, connectionID, sessionID)
+	_, stream, err := c.owned(ctx, pluginID, connectionID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -595,14 +625,14 @@ func (c *controller) ListFacetValues(
 func (c *controller) GetSession(ctx context.Context, pluginID, connectionID, sessionID string) (_ *sdklogs.Session, err error) {
 	ctx, end := startOp(ctx, "logs.v2.GetSession", attribute.String("session_id", sessionID))
 	defer end(&err)
-	_, stream, err := c.owned(pluginID, connectionID, sessionID)
+	_, stream, err := c.owned(ctx, pluginID, connectionID, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	return stream.provider.GetSession(sessionContext(ctx, connectionID), sessionID)
 }
 
-// ListSessions returns the snapshots of the sessions of the caller's plugin and connection, without their sources. The plugin lists every session it has, and the controller keeps the ones the caller owns.
+// ListSessions returns the snapshots of the sessions of the caller's window, plugin and connection, without their sources. The plugin lists every session it has, and the controller keeps the ones the caller owns.
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ListSessions(ctx context.Context, pluginID, connectionID string) (_ []*sdklogs.Session, err error) {
@@ -616,11 +646,12 @@ func (c *controller) ListSessions(ctx context.Context, pluginID, connectionID st
 	if err != nil {
 		return nil, err
 	}
+	window, _ := windowOf(ctx)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	sessions := make([]*sdklogs.Session, 0, len(all))
 	for _, listed := range all {
-		if s, ok := c.sessions[listed.ID]; ok && !s.headless && s.pluginID == pluginID && s.connectionID == connectionID {
+		if s, ok := c.sessions[listed.ID]; ok && !s.headless && s.window == window && s.pluginID == pluginID && s.connectionID == connectionID {
 			sessions = append(sessions, listed)
 		}
 	}
@@ -635,21 +666,49 @@ func (c *controller) ListSessions(ctx context.Context, pluginID, connectionID st
 func (c *controller) CloseSession(ctx context.Context, pluginID, connectionID, sessionID string) (err error) {
 	ctx, end := startOp(ctx, "logs.v2.CloseSession", attribute.String("session_id", sessionID))
 	defer end(&err)
-	s, stream, err := c.owned(pluginID, connectionID, sessionID)
+	s, stream, err := c.owned(ctx, pluginID, connectionID, sessionID)
 	if err != nil {
 		return err
 	}
 	c.release(s)
-	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer stop()
-	err = stream.provider.CloseSession(sessionContext(closeCtx, connectionID), sessionID)
-	if err != nil {
-		if resourcev2.ErrorCode(err) == "NOT_FOUND" {
-			return nil
-		}
+	if err = closeAtPlugin(ctx, stream.provider, s); err != nil {
 		c.logger.Warnw(ctx, "log session close failed", "pluginID", pluginID, "sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(err))
 		return err
 	}
 	c.logger.Infow(ctx, "log session closed", "pluginID", pluginID, "sessionID", sessionID, "closeReason", "requested")
 	return nil
+}
+
+// RetireWindow closes the sessions of a window that is gone. The host forgets them and asks the plugin to close each, as CloseSession does for one that the window closes itself; nobody is told, since the window
+// the sessions were for is the one that went. A close that fails does not keep the others from being asked.
+func (c *controller) RetireWindow(window invocation.WindowIdentity) {
+	ctx, end := startOp(c.baseContext(), "logs.v2.RetireWindow")
+	var err error
+	defer end(&err)
+	var retired []*session
+	var providers []sdklogs.Provider
+	c.mu.Lock()
+	for id, s := range c.sessions {
+		if s.headless || s.window != window {
+			continue
+		}
+		delete(c.sessions, id)
+		retired = append(retired, s)
+		providers = append(providers, c.plugins[s.pluginID].provider)
+	}
+	c.mu.Unlock()
+	var closing sync.WaitGroup
+	for i, s := range retired {
+		s.sink.discard()
+		closing.Add(1)
+		go func() {
+			defer closing.Done()
+			if closeErr := closeAtPlugin(ctx, providers[i], s); closeErr != nil {
+				c.logger.Warnw(ctx, "log session close failed", "pluginID", s.pluginID, "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(closeErr))
+				return
+			}
+			c.logger.Infow(ctx, "log session closed", "pluginID", s.pluginID, "sessionID", s.id, "closeReason", "window-retired")
+		}()
+	}
+	closing.Wait()
 }

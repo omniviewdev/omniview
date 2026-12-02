@@ -3,11 +3,13 @@ package logsv2
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -15,8 +17,11 @@ import (
 // value. The package comment is the contract of every call.
 // Excluded: OnPluginInit, OnPluginStart, OnPluginStop, OnPluginShutdown, OnPluginDestroy.
 type ServiceWrapper struct {
-	Ctrl  Controller
-	Realm invocation.ContextScope
+	Ctrl Controller
+	// Realm issues the windows the host serves and tells when one is gone, which ends the sessions it made.
+	Realm *invocation.WindowRealm
+	// retireOnce subscribes the wrapper to the realm's signal that a window is gone, before the first session of a window is made.
+	retireOnce sync.Once
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
@@ -57,17 +62,49 @@ func (s *ServiceWrapper) HasPlugin(pluginID string) bool { return s.Ctrl.HasPlug
 
 func (s *ServiceWrapper) ListPlugins() ([]string, error) { return s.Ctrl.ListPlugins() }
 
-// CreateSession opens a session. The request is a string of JSON.
+// CreateSession opens a session for the window that calls. The request is a string of JSON.
 func (s *ServiceWrapper) CreateSession(ctx context.Context, plugin, connectionID, encoded string) (*Session, error) {
 	var request createRequest
 	if err := decode(ctx, "logs.v2.CreateSession", encoded, &request, plugin, connectionID); err != nil {
 		return nil, err
 	}
-	session, err := s.Ctrl.CreateSession(s.realm(ctx), plugin, connectionID, request.options())
+	window, ctx, err := s.admitWindow(ctx)
 	if err != nil {
 		return nil, err
 	}
+	session, err := s.Ctrl.CreateSession(ctx, plugin, connectionID, request.options())
+	if err != nil {
+		return nil, err
+	}
+	// The realm may have retired the window after it admitted it and before the session was indexed: the retirement found no session to close, and nothing would ever close this one.
+	if _, err = s.Realm.AdmitWindow(window); err != nil {
+		_ = s.Ctrl.CloseSession(ctx, plugin, connectionID, session.ID)
+		return nil, windowRefusal(err)
+	}
 	return sessionOf(session, plugin, connectionID), nil
+}
+
+// admitWindow is the window that calls, admitted by the realm, and the context of the call as that window. A call that no window made, and a window the realm has no slot for or has retired, make no session.
+func (s *ServiceWrapper) admitWindow(ctx context.Context) (application.Window, context.Context, error) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if !ok || window == nil || s.Realm == nil {
+		return nil, ctx, noWindowError()
+	}
+	// The wrapper hears of the retirement of a window from before the first session of one is made, so that no session outlives its window.
+	s.retireOnce.Do(func() { s.Realm.OnRetire(s.Ctrl.RetireWindow) })
+	scope, err := s.Realm.AdmitWindow(window)
+	if err != nil {
+		return nil, ctx, windowRefusal(err)
+	}
+	return window, scope.Context(ctx), nil
+}
+
+// windowRefusal is the error of a window that cannot make a session: the realm's own for a window it has no slot for, and cancelled for one that is gone.
+func windowRefusal(err error) error {
+	if errors.Is(err, invocation.ErrWindowLimit) {
+		return err
+	}
+	return resourcev2.NewError("CANCELLED", "Log window is unavailable.")
 }
 
 // UpdateSelection replaces the selection of a session, and its limit unless it is zero.

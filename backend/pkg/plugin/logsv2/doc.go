@@ -20,11 +20,20 @@
 // host sends them at once. A table entry (see Events) is sent once, so output that nobody was listening to cannot be
 // asked for again.
 //
-// Every call on an existing session takes the plugin and the connection of its caller beside the ID of the session.
-// A session is the caller's when its plugin and connection are the ones it was created with. A session of another
-// caller is answered with the error of a session that does not exist (type session-not-found, status 404), whatever
-// its ID, so the answer says nothing about who has what. ListSessions lists the sessions of the caller's plugin and
-// connection only.
+// A session belongs to the window that created it. Every call on an existing session takes the plugin and the
+// connection of its caller beside the ID of the session, and the host checks the window of the call as well: the
+// window is the one the host issued to the page that makes the call, and no string a page passes. A session is the
+// caller's when its window, its plugin and its connection are the ones it was created with. A session of another
+// window or connection, and a call that no window made, is answered with the error of a session that does not
+// exist (type session-not-found, status 404), whatever its ID, so the answer says nothing about who has what.
+// ListSessions lists the sessions of the caller's window, plugin and connection only.
+//
+// A window that reloads is the same window: its new runtime finds the sessions of the old one with ListSessions and
+// closes them (the table of the sources of a session is sent once, so a runtime cannot take a session over). When a
+// window closes, or the host retires it, the host closes its sessions at the plugin as CloseSession does, and sends
+// nothing to anyone. CreateSession answers FORBIDDEN to a call that no window made and CANCELLED to a window that
+// the host has retired, and the host's RESOURCE_LIMIT to a window it has no slot for. The sessions of a headless
+// read (see Not the window's) have no window.
 //
 // The host asks the plugin for replay markers in every session it makes: a source whose entry says replay flags the
 // lines it already held when its stream opened and sends a caught_up event after them. The window cannot set it.
