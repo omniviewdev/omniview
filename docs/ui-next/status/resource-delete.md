@@ -6,6 +6,8 @@ Goal: Restore plugin-neutral Resource v2 single and bulk deletion in the desktop
 
 - 2026-12-02: Confirmed the feature on the real host in browser server mode using a private kind cluster. Cancel left the Pod intact. Confirm set its deletion timestamp; a finalizer kept it present until released. The detail page then reported removal. A limited service account could delete one of two ConfigMaps: the IDE displayed the sanitized denial and request ID for the other and retained its selection. No installed user plugin, context, or cluster was modified.
 
+- 2026-12-02: Replaced concatenated bold target descriptions with kit list rows inside the existing confirmation sheet. Verified Cancel focus, dismissal, and the 1-, 10-, and 50-resource layouts on the real host in WebKit and Chromium at 1280 × 800. With 50 targets, End reached the last target while the header and footer stayed fixed. [WebKit capture, 10 targets](resource-delete-assets/delete-10-webkit.png).
+
 ## Open acceptance requirements: selection and operation reporting
 
 - **Selection belongs to the list, not to Delete.** A second action must consume the same selection without changing the table or duplicating selection state. Render checkbox labels from inexpensive row metadata. Mounting, scrolling, and labeling checkboxes must perform zero action-target resolutions. Revalidate exact targets and capabilities when invoking and confirming an action. Measure with the packaged plugin, live updates, and selections near the end of a large list.

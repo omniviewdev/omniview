@@ -1,4 +1,4 @@
-import { ConfirmDialog, Stack, Status, Text } from '@omniviewdev/kit';
+import { ConfirmDialog, KindTile, ListRows, Stack, Status, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError, type ResourceReference } from '@omniviewdev/runtime/ui/v1';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
@@ -394,21 +394,60 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
   return { bind, ask: connection === undefined || connections === undefined ? undefined : ask };
 }
 
-function Outcome({ outcome }: { readonly outcome: ResourceDeleteOutcome }) {
-  if (outcome.status === 'accepted') {
-    return <Status role="progress" queued>Deletion requested</Status>;
+function OutcomeStatus({ status }: { readonly status: ResourceDeleteOutcome['status'] }) {
+  switch (status) {
+    case 'accepted':
+      return <Status role="progress" queued data-resource-delete-part="outcome">Requested</Status>;
+    case 'uncertain':
+      return <Status role="attention" data-resource-delete-part="outcome">Unverified</Status>;
+    case 'failed':
+      return <Status role="error" data-resource-delete-part="outcome">Not sent</Status>;
   }
+}
 
-  const { error } = outcome;
+function DeleteProblem({ error }: { readonly error: AppError }) {
   return (
-    <Stack gap={4}>
-      <Status role={outcome.status === 'uncertain' ? 'attention' : 'error'}>
-        {outcome.status === 'uncertain' ? 'Outcome unknown' : line(error.title, 120) || 'Delete failed'}
-      </Status>
-      {outcome.status === 'uncertain' ? <Text variant="title">{line(error.title, 120)}</Text> : null}
-      <Text selectable>{line(error.detail, 512)}</Text>
-      {error.requestId ? <Text selectable tone="muted">Request ID: {line(error.requestId, 120)}</Text> : null}
+    <Stack gap={4} data-resource-delete-part="problem">
+      <Text selectable>{line(error.title, 120) || 'Delete failed'}</Text>
+      <Text tone="muted" selectable>{line(error.detail, 512)}</Text>
+      {error.requestId ? (
+        <Text variant="caption" tone="muted" selectable>Request ID: {line(error.requestId, 120)}</Text>
+      ) : null}
     </Stack>
+  );
+}
+
+/** One scroll stop for the complete selection; each identity and its qualifiers can wrap independently. */
+function DeleteTargets({ targets, outcomes }: {
+  readonly targets: readonly SnapshotTarget[];
+  readonly outcomes?: readonly ResourceDeleteOutcome[] | undefined;
+}) {
+  const label = outcomes === undefined ? 'Resources to delete' : 'Resource deletion results';
+  const rows = targets.map((target, index) => {
+    const outcome = outcomes?.[index];
+    return {
+      id: target.key,
+      icon: <KindTile icon="box" />,
+      title: <Text as="p" variant="title" selectable data-resource-delete-part="name">{target.name}</Text>,
+      detail: (
+        <Stack gap={4} data-resource-delete-part="details">
+          <div className={styles.qualifiers}>
+            <Text variant="caption" tone="muted" selectable data-resource-delete-part="kind">{target.kind}</Text>
+            {target.scope ? (
+              <Text variant="caption" tone="muted" selectable data-resource-delete-part="scope">{target.scope}</Text>
+            ) : null}
+          </div>
+          {outcome === undefined || outcome.status === 'accepted' ? null : <DeleteProblem error={outcome.error} />}
+        </Stack>
+      ),
+      meta: outcome === undefined ? undefined : <OutcomeStatus status={outcome.status} />,
+    };
+  });
+
+  return (
+    <div className={styles.scroll} role="region" aria-label={`Review ${label.toLowerCase()}`} tabIndex={0} data-resource-delete-part="scroll">
+      <ListRows label={label} rows={rows} data-resource-delete-part="targets" />
+    </div>
   );
 }
 
@@ -428,39 +467,35 @@ export function ResourceDeleteQuestion({ deletes }: { readonly deletes: Resource
   const { origin, targets, phase } = open;
   const single = targets.length === 1 ? targets[0] : undefined;
   const result = phase === 'result' ? open : undefined;
-  const accepted = result?.outcomes.filter(outcome => outcome.status === 'accepted').length ?? 0;
+  const accepted = result?.outcomes.reduce((count, outcome) => count + Number(outcome.status === 'accepted'), 0) ?? 0;
   const uncertain = result?.outcomes.some(outcome => outcome.status === 'uncertain') ?? false;
-  const requestCount = targets.length === 1 ? '1 request' : `${targets.length} requests`;
+  const requestCount = targets.length === 1 ? '1 deletion request' : `${targets.length} deletion requests`;
   const title = result ? 'Delete results' : single ? `Delete ${single.kind}?` : `Delete ${targets.length} resources?`;
   const message = result
     ? result.error
-      ? line(result.error.title, 120) || 'Delete failed'
-      : `Deletion requested for ${accepted} of ${targets.length}. ${uncertain ? 'Verify unknown outcomes before trying again.' : `Review the results for ${origin.name}.`}`
+      ? `Couldn’t submit deletion on ${origin.name}.`
+      : `${accepted} of ${targets.length} deletion requests accepted on ${origin.name}.${uncertain ? ' Verify unknown outcomes before trying again.' : ''}`
     : phase === 'pending' ? `Sending ${requestCount} to ${origin.name}…` : `Request permanent deletion on ${origin.name}. This cannot be undone.`;
   return (
     <ConfirmDialog
       title={title}
       icon="trash"
       tone="danger"
-      subject={single === undefined ? undefined : { name: single.name, kind: single.kind, meta: single.scope }}
+      data-resource-delete-phase={phase}
       message={message}
       confirmLabel="Delete"
       phase={phase === 'question' ? undefined : phase}
-      error={result?.error ? line(result.error.detail, 512) : undefined}
       onConfirm={deletes.confirm}
       onCancel={deletes.close}
-      details={single && !result?.outcomes.length ? null : (
-        <ul className={styles.targets} role="list" aria-label={result ? 'Resource deletion results' : 'Resources to delete'}>
-          {targets.map((target, index) => {
-            const outcome = result?.outcomes[index];
-            return (
-              <li key={target.key} className={styles.target}>
-                {!single ? <Text as="p" variant="title">{target.name} · {target.kind}{target.scope ? ` · ${target.scope}` : ''}</Text> : null}
-                {outcome === undefined ? null : <Outcome outcome={outcome} />}
-              </li>
-            );
-          })}
-        </ul>
+      details={(
+        <Stack gap={8}>
+          {result?.error ? (
+            <div className={styles.problem} role="alert">
+              <DeleteProblem error={result.error} />
+            </div>
+          ) : null}
+          <DeleteTargets key={result === undefined ? 'targets' : 'results'} targets={targets} outcomes={result?.outcomes} />
+        </Stack>
       )}
     />
   );

@@ -12,7 +12,7 @@ import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { createResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, ResourceDeleteQuestion } from './resourceDelete';
 import type { HostRoute } from './route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/resource/v2/delete'), async original => ({
@@ -171,13 +171,65 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Delete Widget?', description: /North lab/ });
-    expect(within(dialog).getByText('alpha')).toBeVisible();
-    expect(within(dialog).getByText('Widget · Bay 2')).toBeVisible();
+    const targets = within(dialog).getByRole('list', { name: 'Resources to delete' });
+    const target = within(targets).getByRole('listitem');
+    expect(within(target).getByText('alpha')).toBeVisible();
+    expect(within(target).getByText('Widget')).toBeVisible();
+    expect(within(target).getByText('Bay 2')).toBeVisible();
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
     expect(cancel).toHaveFocus();
     await user.click(cancel);
     expect(execute).not.toHaveBeenCalled();
     expect(checkbox).toHaveFocus();
+  });
+
+  it.each([10, 50])('keeps all %i resources available to review with one keyboard scroll stop', async count => {
+    const deletes = createResourceDeletes(createNoticesStore());
+    const owner = { id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() } as const;
+    const longName = `component-${'x'.repeat(210)}-tail`;
+    const longScope = `workspace-${'y'.repeat(210)}-tail`;
+    const targets = Array.from({ length: count }, (_, index) => ({
+      ...rowTarget(index === count - 1 ? longName : `component-${index + 1}`, `instance-${index}`),
+      kind: index % 2 === 0 ? 'Widget' : 'Archive',
+      scope: index === 0 ? undefined : index === count - 1 ? longScope : 'Bay 2',
+    }));
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button" onClick={() => {
+          deletes.ask({
+            owner, connection: 'north', name: 'North lab',
+            current: () => true, stillReady: () => true, watch: () => () => undefined, refresh: () => undefined,
+          }, targets);
+        }}>Review deletion</button>
+        <ResourceDeleteQuestion deletes={deletes} />
+      </>,
+    );
+
+    const opener = screen.getByRole('button', { name: 'Review deletion' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: `Delete ${count} resources?`, description: /North lab/ });
+    const review = within(dialog).getByRole('region', { name: 'Review resources to delete' });
+    const list = within(review).getByRole('list', { name: 'Resources to delete' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(count);
+    expect(within(dialog).getAllByText(/North lab/)).toHaveLength(1);
+    expect(within(rows[0]).getByText('Widget')).toBeVisible();
+    expect(within(rows[0]).queryByText('Bay 2')).not.toBeInTheDocument();
+    expect(within(rows[count - 1]).getByText(longName)).toBeVisible();
+    expect(within(rows[count - 1]).getByText(longScope)).toBeVisible();
+    expect(within(rows[count - 1]).getByText('Archive')).toBeVisible();
+
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(review).toHaveFocus();
+    await user.tab();
+    expect(cancel).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(dialog).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('keeps pending locked, distinguishes reported outcomes, and removes only accepted rows from selection', async () => {
@@ -199,7 +251,7 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Delete 3 resources?' });
     const items = within(within(dialog).getByRole('list', { name: 'Resources to delete' })).getAllByRole('listitem');
-    expect(items.map(item => item.textContent)).toEqual(['alpha · Widget · Bay 2', 'beta · Widget · Bay 2', 'gamma · Widget · Bay 2']);
+    expect(items.map(item => within(item).getByText(/^(alpha|beta|gamma)$/).textContent)).toEqual(['alpha', 'beta', 'gamma']);
     expect(execute).not.toHaveBeenCalled();
     const confirm = inDialog().getByRole('button', { name: 'Delete' });
     await user.click(confirm);
@@ -218,15 +270,17 @@ describe('confirmed resource deletion in the window', () => {
     await act(async () => {
       release.resolve(); 
     });
-    const results = screen.getByRole('dialog', { name: 'Delete results' });
-    const [first, second, third] = within(results).getAllByRole('listitem');
+    const results = screen.getByRole('dialog', { name: 'Delete results', description: /1 of 3 deletion requests accepted on North lab/ });
+    const list = within(results).getByRole('list', { name: 'Resource deletion results' });
+    const [first, second, third] = within(list).getAllByRole('listitem');
     expect(first).toHaveTextContent('alpha');
-    expect(first).toHaveTextContent('Deletion requested');
+    expect(first).toHaveTextContent('Requested');
     expect(second).toHaveTextContent('beta');
     expect(second).toHaveTextContent('Access denied');
-    expect(second).toHaveTextContent('Outcome unknown');
+    expect(second).toHaveTextContent('Unverified');
     expect(second).toHaveTextContent('Request ID: request-2');
     expect(third).toHaveTextContent('gamma');
+    expect(third).toHaveTextContent('Not sent');
     expect(third).toHaveTextContent('Connection changed');
     expect(third).toHaveTextContent('The request was not sent.');
     const done = within(results).getByRole('button', { name: 'Done' });

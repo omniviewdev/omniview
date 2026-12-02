@@ -1,16 +1,54 @@
 @layer ov.shell {
-  .targets {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ov-spacing-8);
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .scroll {
+    max-block-size: min(18rem, 40dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .scroll:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .scroll [data-resource-delete-part='targets'] > li {
+    align-items: start;
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .scroll [data-resource-delete-part='targets'] > li + li {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .scroll [data-resource-delete-part='name'],
+  .scroll [data-resource-delete-part='details'],
+  .problem {
+    white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  .target + .target {
-    padding-block-start: var(--ov-spacing-8);
-    border-block-start: 1px solid var(--ov-border-subtle);
+  .qualifiers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--ov-spacing-8);
+    align-items: baseline;
+  }
+
+  .qualifiers > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .qualifiers [data-resource-delete-part='scope'] {
+    padding-inline-start: var(--ov-spacing-8);
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .problem {
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-error-border);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-error-bg);
   }
 }
