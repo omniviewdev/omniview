@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { ScopeLane } from './ScopeLane';
@@ -88,5 +89,70 @@ describe('a face with a picker', () => {
     rerender(<ScopeLane label="Acme scope" faces={[{ ...control, picker: undefined }]} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Connection: north');
+  });
+});
+
+describe('a face with a cue', () => {
+  const dimension: ShellLaneFace = { label: 'Zones', icon: 'folder-tree', text: 'All zones', dimension: 'zone', cue: 'Does not filter Items' };
+
+  it('draws the cue as one muted line after the face, and has assistive technology read it after the face', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Items');
+    const button = screen.getByRole('button', { name: 'Zones: All zones' });
+
+    expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
+    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Items');
+    expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button).not.toContainElement(cue);
+  });
+
+  it('draws the cue after a face that is plain text when it has a dimension and no picker, with no button', () => {
+    render(<ScopeLane label="Acme scope" faces={[dimension]} />);
+    const lane = screen.getByRole('group', { name: 'Acme scope' });
+
+    expect(within(lane).queryAllByRole('button')).toHaveLength(0);
+    expect(lane).toHaveTextContent('Zones: All zones');
+    expect(screen.getByText('Does not filter Items')).toBeInTheDocument();
+  });
+
+  it('is read with the face when it takes the focus: the button is described by the cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Items');
+
+    expect(cue.id).not.toBe('');
+    expect(screen.getByRole('button', { name: 'Zones: All zones' })).toHaveAccessibleDescription('Does not filter Items');
+  });
+
+  it('has no description on a button whose face has no cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[control]} />);
+
+    expect(screen.getByRole('button', { name: 'Connection: north' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('draws no cue line for a face without one', () => {
+    render(<ScopeLane label="Acme scope" faces={[plain]} />);
+
+    expect(document.querySelector('[data-shell-part="scopeCue"]')).toBeNull();
+  });
+});
+
+describe('a face whose picker chooses several', () => {
+  const faceOf = (chosen: readonly string[]): ShellLaneFace => ({
+    label: 'Zones',
+    icon: 'folder-tree',
+    text: chosen.length === 0 ? 'All zones' : chosen.join(', '),
+    dimension: 'zone',
+    picker: { ...picker, current: undefined, many: { all: 'All zones', chosen, onChange: vi.fn() } },
+  });
+
+  it('stays open when the choice changes, and says the new value', async () => {
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[faceOf([])]} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Zones: All zones' }));
+    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
+
+    rerender(<ScopeLane label="Acme scope" faces={[faceOf(['north'])]} />);
+
+    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Zones: north' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

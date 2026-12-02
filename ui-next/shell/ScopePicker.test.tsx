@@ -625,6 +625,76 @@ describe('what the host does after a choice', () => {
   });
 });
 
+// What the live line says when the options change while the popup is open. The host reads the values of a dimension after the picker opened (`onOpen`), so the line said how many options there were when the popup mounted ("Zones: 0") of a list that
+// is drawn a moment later (SC1): how many there are is said again when their number changes. What a choice, a state or a reason said is said once and stays: a count does not take its place.
+describe('what it says when the options change while it is open', () => {
+  const southwest: ShellPickerOption = { id: 'southwest', label: 'southwest', state: { role: 'healthy', word: 'Connected' } };
+
+  /** The picker open with nothing to pick: where a window's first open is until the host has answered. */
+  async function openEmpty() {
+    const picker = make({ options: [], current: undefined });
+    const view = render(laneOf(picker));
+    const user = userEvent.setup();
+    await user.click(face());
+    return { picker, view, user };
+  }
+
+  it('says how many options there are when the host gives them after it opened, and again each time their number changes', async () => {
+    const { picker, view } = await openEmpty();
+    expect(said()).toBe('Connections: 0');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS }));
+    expect(said()).toBe('Connections: 3');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS.slice(0, 2) }));
+    expect(said()).toBe('Connections: 2');
+  });
+
+  it('says how many of the new list a query leaves, whether it left none or some', async () => {
+    const { picker, view, user } = await openEmpty();
+    await user.keyboard('so');
+    expect(said()).toBe('No matches for "so"');
+
+    view.rerender(laneOf({ ...picker, options: OPTIONS }));
+    expect(said()).toBe('Connections: 1 of 3');
+
+    view.rerender(laneOf({ ...picker, options: [...OPTIONS, southwest] }));
+    expect(said()).toBe('Connections: 2 of 4');
+  });
+
+  it('says what an option gained, and not the count, when the number of options changes in the same answer', async () => {
+    const picker = make();
+    const view = render(laneOf(picker));
+    await userEvent.setup().click(face());
+    expect(said()).toBe('Connections: 3');
+
+    const answer = OPTIONS.filter((option) => option.id !== 'east').map((option) => (option.id === 'south' ? { ...option, reason: 'connection refused', state: { role: 'error' as const, word: 'Connection failed' } } : option));
+    view.rerender(laneOf({ ...picker, options: answer }));
+
+    expect(said()).toBe('south: connection refused');
+  });
+
+  it('says what a choice did, and not the count, when the host answers it with another number of options: a value typed in is an option from then on', async () => {
+    function Answering() {
+      const [chosen, setChosen] = useState<readonly string[]>([]);
+      const typed = chosen.filter((id) => !OPTIONS.some((option) => option.id === id)).map((id): ShellPickerOption => ({ id, label: id, state: { role: 'info', word: 'Chosen' } }));
+      return laneOf(make({ title: 'Zones', placeholder: 'Search zones', empty: 'No zones', current: undefined, options: [...OPTIONS, ...typed], many: { all: 'All zones', chosen, accept: true, onChange: setChosen } }), 'Zones');
+    }
+
+    const user = userEvent.setup();
+    render(<Answering />);
+    await user.click(face());
+    expect(said()).toBe('Zones: 3');
+
+    await user.keyboard('zzz{Enter}');
+    expect(screen.getByRole('option', { name: /^zzz/ })).toBeInTheDocument();
+    expect(said()).toBe('zzz chosen');
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(said()).toBe('north chosen');
+  });
+});
+
 describe('where it stands', () => {
   it('asks for a place with the rectangle of the face and the size it measured, and draws it there', async () => {
     const rects = new Map<string, DOMRect>();
@@ -657,5 +727,409 @@ describe('where it stands', () => {
     Reflect.deleteProperty(document.documentElement, 'clientWidth');
     Reflect.deleteProperty(document.documentElement, 'clientHeight');
     expect(within(popup()!).getAllByRole('option')).toHaveLength(3);
+  });
+});
+
+// Several choices (SC1): `picker.many` makes the list a multi-select. The host keeps the choice: the picker reports the whole new list and stays open.
+describe('several choices', () => {
+  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
+  const zoneInput = (): HTMLElement => screen.getByRole('combobox', { name: 'Zones' });
+  const rows = (): string[] => options().map((option) => option.textContent.replace(/\s+/g, ' ').trim());
+  const ticked = (): string[] => options().filter((option) => option.getAttribute('aria-selected') === 'true').map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? option.textContent.trim());
+
+  /** A host that keeps the choice as the shell's host does: whatever the picker reports becomes `chosen`. */
+  function Kept({ start, accept, note, onChange }: { readonly start: readonly string[]; readonly accept?: boolean; readonly note?: string; readonly onChange: (ids: readonly string[]) => void }) {
+    const [chosen, setChosen] = useState(start);
+    const picker = make({
+      ...ZONES,
+      current: undefined,
+      note,
+      many: {
+        all: 'All zones',
+        chosen,
+        accept,
+        onChange: (ids) => {
+          onChange(ids);
+          setChosen(ids);
+        },
+      },
+    });
+    return laneOf(picker, 'Zones');
+  }
+
+  async function openMany(props: { start?: readonly string[]; accept?: boolean; note?: string } = {}) {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const view = render(<Kept start={props.start ?? []} accept={props.accept} note={props.note} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: /^Connection:/ }));
+    return { user, onChange, ...view };
+  }
+
+  it('is a multi-select list: the all row first and checked while nothing is chosen, then one option for each value, none checked', async () => {
+    await openMany();
+
+    expect(screen.getByRole('listbox', { name: 'Zones' })).toHaveAttribute('aria-multiselectable', 'true');
+    expect(rows()[0]).toBe('All zones');
+    expect(options()).toHaveLength(4);
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(options()[0]?.querySelector('[data-ov-glyph="check"]')).not.toBeNull();
+    expect(options()[1]?.querySelector('[data-ov-glyph="check"]')).toBeNull();
+  });
+
+  it('checks the chosen options with a glyph, and not the all row', async () => {
+    await openMany({ start: ['south'] });
+
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false']);
+    expect(options().map((option) => option.querySelector('[data-ov-glyph="check"]') !== null)).toEqual([false, false, true, false]);
+    expect(ticked()).toEqual(['south']);
+  });
+
+  it('is a single choice, as it was, when the host gives no `many`', async () => {
+    await open();
+
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-multiselectable');
+    expect(options()).toHaveLength(3);
+    expect(screen.queryByText('All zones')).toBeNull();
+  });
+
+  it('adds the id of a clicked option to the whole list and stays open, then takes it away again', async () => {
+    const { user, onChange } = await openMany({ start: ['north'] });
+
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(onChange).toHaveBeenLastCalledWith(['north', 'south']);
+    expect(popup()).not.toBeNull();
+    expect(ticked()).toEqual(['north', 'south']);
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(onChange).toHaveBeenLastCalledWith(['south']);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(popup()).not.toBeNull();
+    expect(zoneInput()).toHaveFocus();
+  });
+
+  it('reports [] when the last chosen id is taken away: that is every value, never a choice of none', async () => {
+    const { user, onChange } = await openMany({ start: ['south'] });
+
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(options()[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reports [] for the all row, whatever was chosen, and keeps the picker open', async () => {
+    const { user, onChange } = await openMany({ start: ['north', 'south'] });
+
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(popup()).not.toBeNull();
+    expect(ticked()).toEqual(['All zones']);
+  });
+
+  it('does not read `onChoose` or `current`', async () => {
+    const onChoose = vi.fn();
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(laneOf(make({ ...ZONES, current: 'north', onChoose, many: { all: 'All zones', chosen: [], onChange } })));
+    await user.click(face());
+
+    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+
+    expect(onChange).toHaveBeenCalledWith(['north']);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('is chosen by the keyboard: ArrowDown to an option, Space or Enter toggles it, Escape closes and gives the focus to the face', async () => {
+    const { user, onChange } = await openMany();
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[0]?.id);
+
+    await user.keyboard('{ArrowDown}');
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[1]?.id);
+    await user.keyboard(' ');
+    expect(onChange).toHaveBeenLastCalledWith(['north']);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(['north', 'south']);
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(['north']);
+    expect(popup()).not.toBeNull();
+    expect(zoneInput()).toHaveFocus();
+
+    await user.keyboard('{ArrowUp}{ArrowUp}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith([]);
+
+    await user.keyboard('{Escape}');
+    expect(popup()).toBeNull();
+    expect(screen.getByRole('button', { name: /^Connection:/ })).toHaveFocus();
+  });
+
+  it('closes on Tab as it does in a single choice', async () => {
+    const { onChange } = await openMany();
+
+    fireEvent.keyDown(zoneInput(), { key: 'Tab' });
+
+    expect(popup()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('types a space into the field once there is a query, and toggles with Enter', async () => {
+    const { user, onChange } = await openMany();
+
+    await user.keyboard('nor ');
+
+    expect(zoneInput()).toHaveValue('nor ');
+    expect(onChange).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith(['north']);
+  });
+
+  it('hides the all row while a query is typed, and brings it back when the field is empty', async () => {
+    const { user } = await openMany();
+
+    await user.keyboard('so');
+    expect(rows()).toEqual(['south Disconnected']);
+    expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[0]?.id);
+
+    await user.clear(zoneInput());
+    expect(rows()[0]).toBe('All zones');
+    expect(options()).toHaveLength(4);
+  });
+
+  it('says what changed: the name chosen, the name removed, and the all row when every value is meant', async () => {
+    const { user } = await openMany();
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+    expect(said()).toBe('north chosen');
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(said()).toBe('south chosen');
+    await user.click(screen.getByRole('option', { name: /^south/ }));
+    expect(said()).toBe('south removed');
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+    expect(said()).toBe('All zones');
+  });
+
+  it('draws the reason of an option the host made for a chosen id the list does not have, as it does for any option', async () => {
+    const lost: ShellPickerOption = { id: 'gone', label: 'gone', state: { role: 'stopped', word: 'Not found' }, reason: 'no longer exists' };
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(laneOf(make({ ...ZONES, options: [...OPTIONS, lost], many: { all: 'All zones', chosen: ['gone'], onChange } })));
+    await user.click(face());
+
+    expect(screen.getByRole('option', { name: /^gone/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /^gone/ })).toHaveTextContent('no longer exists');
+    await user.click(screen.getByRole('option', { name: /^gone/ }));
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it('does not toggle a busy option', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const busy: ShellPickerOption = { ...OPTIONS[0], busy: true };
+    render(laneOf(make({ ...ZONES, options: [busy], many: { all: 'All zones', chosen: [], onChange } })));
+    await user.click(face());
+
+    await user.click(screen.getByRole('option', { name: /^north/ }));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe('a value that is typed', () => {
+    it('is offered as the last row when the query is no option\'s name, and chosen with the others kept', async () => {
+      const { user, onChange } = await openMany({ start: ['north'], accept: true });
+
+      await user.keyboard('west ');
+      expect(rows().at(-1)).toBe('Use "west"');
+
+      await user.click(screen.getByRole('option', { name: 'Use "west"' }));
+      expect(onChange).toHaveBeenCalledWith(['north', 'west']);
+      expect(popup()).not.toBeNull();
+    });
+
+    it('is the only row when nothing matches, and is chosen by Enter', async () => {
+      const { user, onChange } = await openMany({ accept: true });
+
+      await user.keyboard('zzz{Enter}');
+
+      expect(onChange).toHaveBeenCalledWith(['zzz']);
+      expect(document.querySelector('[data-shell-part="pickerNote"]')).toBeNull();
+    });
+
+    it('is not offered when the query is exactly the name of an option, when nothing is typed, or when the host did not ask for it', async () => {
+      const { user } = await openMany({ accept: true });
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+      await user.keyboard('north');
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+      await user.keyboard('h');
+      expect(screen.getByRole('option', { name: 'Use "northh"' })).toBeInTheDocument();
+      cleanup();
+
+      const other = await openMany();
+      await other.user.keyboard('west');
+      expect(screen.queryByRole('option', { name: /^Use/ })).toBeNull();
+    });
+  });
+
+  it('says its note above the list, and says it once when it opens', async () => {
+    await openMany({ note: 'Only some zones loaded.' });
+
+    expect(screen.getByText('Only some zones loaded.')).toHaveAttribute('data-shell-part', 'pickerHint');
+    expect(said()).toContain('Only some zones loaded.');
+  });
+
+  it('draws no note line when the host has none', async () => {
+    await open();
+    expect(document.querySelector('[data-shell-part="pickerHint"]')).toBeNull();
+  });
+});
+
+describe('several choices: what is read, and what keeps it open', () => {
+  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
+  const manyOf = (over: Partial<ShellScopePicker> = {}, accept = false): ShellScopePicker => make({ ...ZONES, current: undefined, many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
+  const lane = (): HTMLElement => screen.getByRole('group', { name: 'Acme scope' });
+
+  /** jsdom has no layout: the lane's extent (it can go 100 px less than `scrollWidth`) and the offset it is at are what the test says they are. */
+  const extent = (element: HTMLElement, scrollWidth: number, offset: number): void => {
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: scrollWidth });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: 100 });
+    Object.defineProperty(element, 'scrollLeft', { configurable: true, writable: true, value: offset });
+  };
+
+  /** What the list says under the field of what it has no row for, or `null` when it says nothing. */
+  const note = (): string | null => document.querySelector('[data-shell-part="pickerNote"]')?.textContent ?? null;
+
+  it('says the row that takes a typed value, never "No matches", when nothing matches and the value is offered', async () => {
+    const { user } = await open(manyOf({}, true));
+
+    await user.keyboard('zzz');
+
+    expect(options().map((option) => option.textContent)).toEqual(['Use "zzz"']);
+    expect(said()).toBe('Use "zzz"');
+  });
+
+  it('says No matches when nothing matches and no value is offered', async () => {
+    const { user } = await open(manyOf());
+
+    await user.keyboard('zzz');
+
+    expect(said()).toBe('No matches for "zzz"');
+  });
+
+  // The row that takes a typed value is a choice the list offers, so the notice that the list is empty (`No zones`) is no longer true of it, as `No matches` is not said where the value is offered (the test above).
+  it('says the row that takes a typed value, and not that the list is empty, when the list has no option and the value is offered', async () => {
+    const { user } = await open(manyOf({ options: [] }, true));
+    expect(note()).toBe('No zones');
+
+    await user.keyboard('west');
+
+    expect(options().map((option) => option.textContent)).toEqual(['Use "west"']);
+    expect(note()).toBeNull();
+  });
+
+  it('keeps saying that the list is empty when it has no option and no value is offered', async () => {
+    const { user } = await open(manyOf({ options: [] }));
+
+    await user.keyboard('west');
+
+    expect(note()).toBe('No zones');
+  });
+
+  it('is described by its note: the field names the line, which a live region filled at mount is not read as', async () => {
+    await open(manyOf({ note: 'Only some zones loaded.' }));
+    const hint = screen.getByText('Only some zones loaded.');
+
+    expect(hint.id).not.toBe('');
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveAttribute('aria-describedby', hint.id);
+  });
+
+  it('has no description when the host has no note', async () => {
+    await open(manyOf());
+
+    expect(screen.getByRole('combobox', { name: 'Zones' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('stays open when the scope group scrolls only because its content got narrower (the browser clamped its offset)', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 300);
+    await userEvent.setup().click(face());
+
+    // A choice made the face's text shorter, so the group's extent shrank and the browser moved its offset back.
+    extent(lane(), 250, 150);
+    fireEvent.scroll(lane());
+
+    expect(popup()).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveFocus();
+  });
+
+  // The popup is placed from the face's rectangle once, when it opens (`core/picker/place.ts`). A clamp is the one scroll that keeps it open, and it moves the face under it (the offset the group had is gone): the popup stands where the face was unless it is placed again.
+  it('stands under the face where the clamp left it: the popup is placed again from the face\'s rectangle, and only a clamp does that', async () => {
+    const rects = new Map<string, DOMRect>();
+    const rect = (left: number, top: number, width: number, height: number): DOMRect => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return rects.get(this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
+    });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+    try {
+      rects.set('scopeFace', rect(300, 6, 150, 28));
+      rects.set('picker', rect(0, 0, 320, 200));
+      render(laneOf(manyOf()));
+      extent(lane(), 400, 300);
+      await userEvent.setup().click(face());
+      expect(popup()?.style.getPropertyValue('--_left')).toBe('300px');
+      expect(popup()?.style.getPropertyValue('--_edge')).toBe('38px');
+
+      // The face's text got shorter, the group's extent shrank and the browser moved its offset back: the face is 90 px further left, and 2 px lower.
+      rects.set('scopeFace', rect(210, 8, 90, 28));
+      extent(lane(), 250, 150);
+      fireEvent.scroll(lane());
+
+      expect(popup()).not.toBeNull();
+      expect(popup()?.style.getPropertyValue('--_left')).toBe('210px');
+      expect(popup()?.style.getPropertyValue('--_edge')).toBe('40px');
+      expect(popup()).toHaveAttribute('data-side', 'below');
+    } finally {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      Reflect.deleteProperty(document.documentElement, 'clientHeight');
+    }
+  });
+
+  it('closes on a scroll the person made, the extent of the group being the same, after such a clamp too', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 300);
+    await userEvent.setup().click(face());
+    extent(lane(), 250, 150);
+    fireEvent.scroll(lane());
+    expect(popup()).not.toBeNull();
+
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
+  });
+
+  // The group's furthest offset moves when the face's text does, and nothing scrolls to say it: only an offset that the browser had to move (it was past the new end) is a clamp, and every other scroll is the person's.
+  it('closes on a scroll the person made after the face grew: the group can go further than it could, and that is no clamp', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 100);
+    await userEvent.setup().click(face());
+
+    // A choice made the face's text longer: no scroll, the offset is where it was. Then the person scrolls.
+    extent(lane(), 520, 100);
+    extent(lane(), 520, 160);
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
+  });
+
+  it('closes on a scroll the person made after the face got shorter and the offset stayed within the new end: nothing was clamped', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 100);
+    await userEvent.setup().click(face());
+
+    extent(lane(), 250, 100);
+    extent(lane(), 250, 120);
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
   });
 });

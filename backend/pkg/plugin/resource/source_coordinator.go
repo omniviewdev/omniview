@@ -623,7 +623,8 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 }
 
 // RetireSourceOwner is native-only. The caller supplies the host-issued window
-// owner, never a browser-provided view or owner identifier.
+// owner, never a browser-provided view or owner identifier. The window's scope
+// value watches (scope_values_watch.go) end with its sources.
 func (c *controller) RetireSourceOwner(owner string) {
 	if owner == "" {
 		return
@@ -659,6 +660,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 		}
 	}
 	sc.mu.Unlock()
+	c.scopeWatches.retireOwner(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)
 }

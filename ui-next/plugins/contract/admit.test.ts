@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ShellTreeNode } from '../../shell';
 import { ContractError } from '../loader/failure';
 import { admit, admitOrThrow, openable, CONTRIBUTION_EXPORT_V1 } from './admit';
-import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, SidebarNodeV1 } from './v1';
+import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, SidebarNodeV1 } from './v1';
 
 // Admission reads what a bundle hands the host as `unknown`. Each test breaks one thing in an otherwise good contribution, and the problem must name it:
 // that is what a plugin author reads in the log. The names are invented (Acme, widgets); the host knows no plugin.
@@ -782,6 +782,159 @@ describe('admit: the palette providers (a minor addition to version 1)', () => {
 
   it('is not made refuse by what it does not read: another member beside the palette, written by a newer contract, is not its business', () => {
     expect(problemsOf(contribution({ palette: { providers: { pages: match() }, somethingNewer: 1 } }))).toEqual([]);
+  });
+});
+
+// The scope a person chooses (SC1, a minor addition to version 1, on the terms of the connection marker; the rule is at the head of `v1.ts`): `scopes` is a NEW optional member of the contribution, the dimensions a person narrows a connection by, in the plugin's words. A host that predates
+// it never reads it, so it draws no control and tells no page a choice. Admission checks the declaration the host draws the control from, and refuses a malformed one by name; what a plugin's frames say of a dimension (`dimension`, `cue` on a face) is read where the lane is made (`connectionName.test.ts`).
+describe('admit: the scope dimensions (SC1, a minor addition to version 1)', () => {
+  const WORDS = { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' };
+  const zones = (patch: Loose = {}): Loose => ({ dimension: 'zone', label: 'Zones', icon: 'layers', words: { ...WORDS }, ...patch });
+  const tiers = (patch: Loose = {}): Loose => ({ dimension: 'tier', label: 'Tiers', icon: 'layers', words: { all: 'All tiers', other: 'tiers', search: 'Search tiers', empty: 'No tiers' }, select: 'one', ...patch });
+  const withScopes = (scopes: unknown) => contribution({ scopes });
+
+  it('admits one dimension, two (one that takes several values and one that takes one), one that says it takes several, and none, and hands back the plugin\'s own object', () => {
+    for (const scopes of [[zones()], [zones(), tiers()], [zones({ select: 'many' })], [tiers({ select: 'one' })], []]) {
+      const value = withScopes(scopes);
+      expect(problemsOf(value), JSON.stringify(scopes.map((each) => each.dimension))).toEqual([]);
+      expect(admit(exportsOf(value))).toMatchObject({ ok: true, contribution: value });
+    }
+  });
+
+  it('admits each text at its limit: a name of 64 characters, a label of 40, a word of every value of 24, of several of 20, of the search and of none of 40', () => {
+    const words = { all: 'a'.repeat(24), other: 'o'.repeat(20), search: 's'.repeat(40), empty: 'e'.repeat(40) };
+
+    expect(problemsOf(withScopes([zones({ dimension: 'z'.repeat(64), label: 'l'.repeat(40), words })]))).toEqual([]);
+  });
+
+  // Both directions of the contract. The older contract has no `scopes`: a bundle written against it is admitted by this host and drawn as before. A bundle written against this one is the older contract and one member more, which a host that predates it never reads.
+  describe('a plugin built against the older contract, and one built against this, load in either host', () => {
+    const older = (): Loose => {
+      const { scopes: _scopes, ...rest } = contribution({ scopes: undefined });
+      return rest;
+    };
+
+    it('this host admits a bundle written before the scopes, with no scopes at all, and hands back its own object', () => {
+      const value = older();
+      expect(Object.hasOwn(value, 'scopes')).toBe(false);
+      expect(admit(exportsOf(value))).toMatchObject({ ok: true, contribution: value });
+      expect(admit(exportsOf(withScopes(undefined))).ok).toBe(true);
+    });
+
+    it('a host that predates the scopes admits a bundle that has them: what it reads is the same, member for member, and `scopes` is the only member it does not', () => {
+      const newer = contribution({ scopes: [zones()] });
+      // The bundle as the older contract wrote it: the same object without the member, which is all a host that predates it sees.
+      const { scopes: _scopes, ...before } = newer;
+      const READ_BEFORE = ['plugin', 'rail', 'panel', 'palette', 'sidebar', 'pages', 'home', 'landing'];
+
+      expect(Object.keys(newer).filter((name) => !READ_BEFORE.includes(name))).toEqual(['scopes']);
+      expect(Object.keys(before).filter((name) => !READ_BEFORE.includes(name))).toEqual([]);
+      for (const name of Object.keys(before)) {
+        expect(newer[name], name).toBe(before[name]);
+      }
+
+      expect(admit(exportsOf(before)).ok).toBe(true);
+      expect(admit(exportsOf(newer)).ok).toBe(true);
+      // The verdict on everything else does not depend on the member: a bundle that is wrong in an older way is wrong with it and without it, in the same words.
+      expect(problemsOf({ ...newer, home: 'nowhere' })).toEqual(problemsOf({ ...before, home: 'nowhere' }));
+    });
+
+    it('is the same in types, both ways: a bundle of the older contract is a contribution, and a contribution is a bundle of the older contract with a member more', () => {
+      type Older = Omit<ContributionV1, 'scopes'>;
+      const sidebarOf: ContributionV1['sidebar'] = { label: 'Acme navigation', title: 'Acme', nodes: [{ id: 'widgets', label: 'Widgets', icon: 'box' }] };
+      const pageOf = {
+        kind: 'list',
+        definition: { title: 'Widgets', nouns: { one: 'Widget', other: 'Widgets' }, columns: [], lines: 1, getRowKey: () => 'k', searchText: () => 't' },
+        usePage: () => ({ frame: { tab: { title: 'Widgets', icon: 'box' }, path: [] }, source: { state: { kind: 'ready' }, rows: [], complete: true, refreshing: false, refresh: async () => undefined } }),
+      } satisfies ContributionV1['pages'][string];
+      const dimension: ScopeDimensionV1 = { dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } };
+      const before: Older = { plugin: { name: 'Acme' }, sidebar: sidebarOf, pages: { widgets: pageOf }, home: 'widgets' };
+      const asNew: ContributionV1 = before;
+      const newer: ContributionV1 = { ...before, scopes: [dimension, { ...dimension, dimension: 'tier', select: 'one' }] };
+      const asOlder: Older = newer;
+
+      expect(asNew.scopes).toBeUndefined();
+      expect(asOlder.home).toBe('widgets');
+    });
+  });
+
+  it.each([
+    ['scopes that are not a list', {}, 'scopes is not a list'],
+    ['scopes that are a text', 'zone', 'scopes is not a list'],
+    ['a dimension that is not an object', [3], 'scopes[0] is not an object'],
+    ['a dimension that is a list', [[]], 'scopes[0] is not an object'],
+    ['a dimension with no name', [zones({ dimension: undefined })], 'scopes[0].dimension is not a non-empty string of at most 64 characters'],
+    ['a dimension whose name is blank', [zones({ dimension: ' ' })], 'scopes[0].dimension is not a non-empty string of at most 64 characters'],
+    ['a dimension whose name is not text', [zones({ dimension: 7 })], 'scopes[0].dimension is not a non-empty string of at most 64 characters'],
+    ['a dimension whose name is too long', [zones({ dimension: 'z'.repeat(65) })], 'scopes[0].dimension is not a non-empty string of at most 64 characters'],
+    ['a dimension with no label', [zones({ label: ' ' })], 'scopes[0].label is not a non-empty string of at most 40 characters'],
+    ['a dimension whose label is too long', [zones({ label: 'l'.repeat(41) })], 'scopes[0].label is not a non-empty string of at most 40 characters'],
+    ['a dimension with no glyph', [zones({ icon: undefined })], 'scopes[0].icon is not a glyph name of at most 64 characters'],
+    ['a dimension whose glyph name is too long', [zones({ icon: 'i'.repeat(65) })], 'scopes[0].icon is not a glyph name of at most 64 characters'],
+    ['a dimension whose glyph the kit does not have: the kit draws only its own, and a glyph it does not know throws where the lane draws it', [zones({ icon: 'nowhere' })], 'scopes[0].icon "nowhere" is not a glyph the kit has'],
+    ['a dimension whose glyph is a name of 64 characters that the kit does not have', [zones({ icon: 'i'.repeat(64) })], `scopes[0].icon "${'i'.repeat(64)}" is not a glyph the kit has`],
+    ['a dimension with no words', [zones({ words: undefined })], 'scopes[0].words is not an object'],
+    ['words that are a list', [zones({ words: [] })], 'scopes[0].words is not an object'],
+    ['no word for every value', [zones({ words: { ...WORDS, all: undefined } })], 'scopes[0].words.all is not a non-empty string of at most 24 characters'],
+    ['a word for every value that does not fit the face (24 characters)', [zones({ words: { ...WORDS, all: 'a'.repeat(25) } })], 'scopes[0].words.all is not a non-empty string of at most 24 characters'],
+    ['no word for several', [zones({ words: { ...WORDS, other: ' ' } })], 'scopes[0].words.other is not a non-empty string of at most 20 characters'],
+    ['a word for several that does not fit after a count (20 characters)', [zones({ words: { ...WORDS, other: 'o'.repeat(21) } })], 'scopes[0].words.other is not a non-empty string of at most 20 characters'],
+    ['no word for the search', [zones({ words: { ...WORDS, search: 3 } })], 'scopes[0].words.search is not a non-empty string of at most 40 characters'],
+    ['a word for the search that is too long', [zones({ words: { ...WORDS, search: 's'.repeat(41) } })], 'scopes[0].words.search is not a non-empty string of at most 40 characters'],
+    ['no word for none', [zones({ words: { ...WORDS, empty: '' } })], 'scopes[0].words.empty is not a non-empty string of at most 40 characters'],
+    ['a word for none that is too long', [zones({ words: { ...WORDS, empty: 'e'.repeat(41) } })], 'scopes[0].words.empty is not a non-empty string of at most 40 characters'],
+    ['a choice of how many that is neither', [zones({ select: 'several' })], 'scopes[0].select is neither "one" nor "many"'],
+    ['a choice of how many that is null', [zones({ select: null })], 'scopes[0].select is neither "one" nor "many"'],
+    ['the second dimension\'s own fault, by its place', [zones(), tiers({ label: '' })], 'scopes[1].label is not a non-empty string of at most 40 characters'],
+  ])('refuses %s, and names it', (_name, scopes, expected) => {
+    expect(problemsOf(withScopes(scopes))).toContain(expected);
+  });
+
+  // A list read with `forEach` skips a hole, so `scopes: Array(1)` was admitted with no dimension read at all (a plugin's bundle is data a module wrote, not JSON: it can have holes). An entry that is not there is an entry that is not an object, by its place.
+  it('refuses a hole where a dimension should be, and names its place: a missing entry is not an entry that was skipped', () => {
+    const second = new Array<unknown>(2);
+    second[0] = zones();
+    const first = new Array<unknown>(2);
+    first[1] = tiers();
+
+    expect(problemsOf(withScopes(new Array<unknown>(1)))).toEqual(['scopes[0] is not an object']);
+    expect(problemsOf(withScopes(second))).toEqual(['scopes[1] is not an object']);
+    expect(problemsOf(withScopes(first))).toEqual(['scopes[0] is not an object']);
+    expect(problemsOf(withScopes([]))).toEqual([]);
+  });
+
+  it('reads no more than the entries it can name, whatever the length of the list: a list of a billion holes is refused by its count and by its first two entries', () => {
+    expect(problemsOf(withScopes(new Array<unknown>(1_000_000_000)))).toEqual([
+      'scopes has 1000000000 dimensions: a plugin brings at most 2',
+      'scopes[0] is not an object',
+      'scopes[1] is not an object',
+    ]);
+  });
+
+  it('allows a plugin two dimensions and refuses a third: the lane has two faces at most', () => {
+    const third = { dimension: 'band', label: 'Bands', icon: 'layers', words: { all: 'All bands', other: 'bands', search: 'Search bands', empty: 'No bands' } };
+
+    expect(problemsOf(withScopes([zones(), tiers()]))).toEqual([]);
+    expect(problemsOf(withScopes([zones(), tiers(), third]))).toContain('scopes has 3 dimensions: a plugin brings at most 2');
+  });
+
+  it('refuses two dimensions with one name, and says which: a choice is kept for a dimension by its name', () => {
+    expect(problemsOf(withScopes([zones(), zones({ label: 'Zones again' })]))).toEqual(['scopes[1].dimension "zone" is used twice']);
+  });
+
+  it('says every fault of a dimension, not the first only, and names the place of each', () => {
+    expect(problemsOf(withScopes([zones({ label: '', icon: 3 }), tiers({ words: {} })]))).toEqual([
+      'scopes[0].label is not a non-empty string of at most 40 characters',
+      'scopes[0].icon is not a glyph name of at most 64 characters',
+      'scopes[1].words.all is not a non-empty string of at most 24 characters',
+      'scopes[1].words.other is not a non-empty string of at most 20 characters',
+      'scopes[1].words.search is not a non-empty string of at most 40 characters',
+      'scopes[1].words.empty is not a non-empty string of at most 40 characters',
+    ]);
+  });
+
+  it('is not made refuse by what it does not read: another member beside a dimension\'s own, written by a newer contract, is not its business', () => {
+    expect(problemsOf(withScopes([zones({ somethingNewer: 1, words: { ...WORDS, somethingNewer: 1 } })]))).toEqual([]);
   });
 });
 

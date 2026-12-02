@@ -1,3 +1,4 @@
+import { isIconName, type IconName } from '@omniviewdev/kit';
 import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScopeFace, type ShellScopePicker } from '../../shell';
 
 // The ONE place a route's connection KEY becomes something a person reads (C1g). A route carries a connection by a key: the plugin's own id for it (`kind-kind-57a082bd74`), which the tab model compares and a plugin's
@@ -6,6 +7,9 @@ import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScop
 //
 // It is one place so that no surface can read the key by accident: the host makes the FACE of every tab from a route (`contributions.describe`), with the name where it has one, and every surface of the shell reads the
 // face. `connectionName.test.ts` holds the list of the files that read a route's connection parameter at all.
+
+/** The glyph of a face whose glyph the kit does not have, as the rail's `DEFAULT_RAIL_ICON` is for an entry: the kit draws its own glyphs and throws for a name it does not have, and a plugin's data is not trusted. */
+export const DEFAULT_FACE_ICON: IconName = 'package';
 
 /** The label a plugin written before the marker gives the lane's face that says the connection (the design lab's lane does too). */
 const FACE_LABEL = 'connection';
@@ -64,13 +68,34 @@ export function laneNameOf(lane: unknown): string | null | undefined {
   return undefined;
 }
 
+/** The most characters of a face's cue, the one line the host draws beside a control of a scope dimension (`ShellScopeFace.cue`). */
+export const CUE_MAX = 40;
+
+/** What the face of a scope dimension says and opens (SC1): its text, which is what is chosen in the dimension's words, and its picker, which lists the dimension's values and says what choosing one does. */
+export type ScopeControl = { readonly text: string; readonly picker: ShellScopePicker };
+
+/**
+ * What the window makes of a face that names a scope dimension (SC1), by the dimension's name: its control, or `undefined` for a name that is not a dimension the page's plugin declared. The window decides what is a control of its own (it knows the plugin's dimensions and the
+ * connection the page is read in); the lane copies the face from what it answers.
+ */
+export type ScopeControls = (dimension: string) => ScopeControl | undefined;
+
+/** What a plugin's cue says, as the shell draws it: trimmed and clipped to `CUE_MAX`. `undefined` when it is no text or says nothing. */
+function cueText(value: unknown): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text === '' ? undefined : clip(text, CUE_MAX);
+}
+
 /**
  * The lane a page published, as the shell draws it (HM1): each face the contract has, copied member by member (a plugin's own object is never handed on, so a plugin cannot give a face a picker or any other member the shell reads), and the one
  * face that says the connection (the one `laneNameOf` reads: the marked face, else a face labelled Connection) made a control by the picker `pick` makes of it, from the glyph and the text the face says (`undefined`: no picker, the face stays text).
  * A face that is not valid is left out, as `laneNameOf` leaves it out. Every face's text is clipped to `NAME_MAX` (N2), so the lane draws no longer a name than the heading does, and the picker is made from the text the lane says. `undefined` when the page published no lane.
  * `named` (LH3b) is the name the host gave the connection the page is read in (`ConnectionNames.named`): the face that says the connection says it, whatever the page published, so no lane drawn before a rename says the old name beside a tab that says the new one.
+ * `scoped` (SC1) is what the window makes of a face that names a dimension (`dimension`, text): when it makes a control of the name, the face is copied with the dimension and its cue (trimmed, clipped to `CUE_MAX`), its text is the one `scoped` makes and its picker is the one it makes, and the face keeps
+ * its label, which is its key in the lane, whatever it says. A face that names no dimension `scoped` makes a control of is text, as the plugin wrote it, with neither its dimension nor its cue; so is every face when the window makes none (a route that names no connection). The face that says the connection
+ * never takes a dimension.
  */
-export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined, named?: string): readonly ShellLaneFace[] | undefined {
+export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((face: Pick<ShellScopeFace, 'icon' | 'text'>) => ShellScopePicker | undefined) | undefined, named?: string, scoped?: ScopeControls): readonly ShellLaneFace[] | undefined {
   if (!Array.isArray(lane)) {
     return undefined;
   }
@@ -79,7 +104,15 @@ export function laneFor(lane: readonly ShellScopeFace[] | undefined, pick: ((fac
   const marked = faces.find((face) => face.role === 'connection');
   const legacy = marked ?? faces.find((face) => face.label.trim().toLowerCase() === FACE_LABEL && nameText(face.text) !== undefined);
   return faces.map((face): ShellLaneFace => {
-    const copy: ShellScopeFace = { label: face.label, icon: face.icon as ShellScopeFace['icon'], text: clip(face === legacy && named !== undefined ? named : face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
+    const glyph: ShellScopeFace['icon'] = isIconName(face.icon) ? face.icon : DEFAULT_FACE_ICON;
+    const dimension = face === legacy ? undefined : face.dimension;
+    const control = typeof dimension === 'string' ? scoped?.(dimension) : undefined;
+    if (typeof dimension === 'string' && control !== undefined) {
+      const cue = cueText(face.cue);
+      return { label: face.label, icon: glyph, text: clip(control.text, NAME_MAX), dimension, ...(cue === undefined ? {} : { cue }), picker: control.picker };
+    }
+
+    const copy: ShellScopeFace = { label: face.label, icon: glyph, text: clip(face === legacy && named !== undefined ? named : face.text, NAME_MAX), ...(face.role === 'connection' ? { role: 'connection' as const } : {}) };
     const picker = face === legacy ? pick?.(copy) : undefined;
     return picker === undefined ? copy : { ...copy, picker };
   });
