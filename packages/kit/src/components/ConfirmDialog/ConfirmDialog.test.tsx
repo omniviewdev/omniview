@@ -112,6 +112,29 @@ describe('ConfirmDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('holds focus in a locked operation and transfers it to Done when a result replaces the verb', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    const options = { title: 'Remove connections', message: MESSAGE, confirmLabel: 'Remove', onConfirm, onCancel } as const;
+    const view = render(<ConfirmDialog {...options} phase="pending" details="Working on two connections…" />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(verb());
+    fireEvent.click(close);
+    fireEvent.click(verb());
+    fireEvent(dialog(), new Event('cancel', { cancelable: true }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    view.rerender(<ConfirmDialog {...options} phase="result" details="One connection was not removed." />);
+    expect(screen.getByText('One connection was not removed.')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(document.activeElement).toBe(done);
+    fireEvent.click(done);
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
   it('says a failure in an alert at the start of the footer, and stays open', () => {
     const { onCancel } = open({ error: 'Could not remove the connection. Try again.' });
     const alert = screen.getByRole('alert');

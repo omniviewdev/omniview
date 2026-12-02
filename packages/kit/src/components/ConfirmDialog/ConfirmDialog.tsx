@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { ButtonTone } from '../Button';
 import { Field } from '../Field';
@@ -32,7 +32,11 @@ type ConfirmBase = {
   readonly confirmLabel: string;
   /** `danger` fills the confirm command with the error role and starts the focus on Cancel, so that Enter is the safe answer. Otherwise the focus starts on the confirm command. */
   readonly tone?: ButtonTone | undefined;
-  /** The confirmed operation is running: the confirm command is busy and does nothing until it ends. Cancel and Close still ask to leave. */
+  /** Content below the message, for example the items named by a bulk action or the outcome of each item. */
+  readonly details?: ReactNode;
+  /** `pending` keeps the dialog open while the submitted action runs; `result` offers only dismissal. Omit for a confirmation that may be dismissed while busy. */
+  readonly phase?: 'pending' | 'result' | undefined;
+  /** The confirm command is busy and does nothing until the operation ends. Without a `pending` phase, Cancel and Close still ask to leave. */
   readonly busy?: boolean | undefined;
   /** Why the operation failed, in one line at the start of the footer. The dialog stays open: the person tries again or leaves. */
   readonly error?: string | undefined;
@@ -64,12 +68,14 @@ export type ConfirmDialogProps = ConfirmBase &
  * dialog's decision, taken in the effects of its own content, never of the surface it is shown on: the name field, else Cancel for a danger tone, else the confirm command. Mounting is opening and unmounting is closing, so
  * the caller owns whether it is open, and what is typed goes with the dialog. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  */
-export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabel, tone = 'neutral', busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabel, tone = 'neutral', details, phase, busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
   const messageId = useId();
   const [typed, setTyped] = useState('');
-  const phrase = tier === 'destructive' ? subject?.name : undefined;
+  const awaiting = phase === 'pending';
+  const finished = phase === 'result';
+  const phrase = phase === undefined && tier === 'destructive' ? subject?.name : undefined;
   const isMismatch = phrase !== undefined && typed.trim() !== phrase;
-  const isBusy = busy === true;
+  const isBusy = busy === true || awaiting;
   const disabledReason = isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined;
   const safeAnswer = tone === 'danger' ? 'cancel' : 'primary';
   const kindLine = subject === undefined ? '' : [subject.kind, subject.meta].filter((part) => part !== undefined && part !== '').join(' · ');
@@ -82,6 +88,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
       size="narrow"
       describedBy={messageId}
       onClose={onCancel}
+      closeDisabledReason={awaiting ? 'Working' : undefined}
       footer={
         <FormActions
           lead={
@@ -92,10 +99,10 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
               </span>
             )
           }
-          cancel={{ label: 'Cancel', onSelect: onCancel }}
-          primary={{ label: confirmLabel, onSelect: onConfirm, busy, disabledReason }}
+          cancel={awaiting ? undefined : { label: finished ? 'Done' : 'Cancel', onSelect: onCancel }}
+          primary={finished ? undefined : { label: confirmLabel, onSelect: onConfirm, busy: awaiting || busy, disabledReason }}
           tone={tone}
-          autoFocus={phrase === undefined ? safeAnswer : undefined}
+          autoFocus={finished ? 'cancel' : awaiting ? 'primary' : phrase === undefined ? safeAnswer : undefined}
         />
       }
     >
@@ -112,6 +119,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
         <p id={messageId} className={styles.message} data-ov-part="message">
           {message}
         </p>
+        {details}
         {phrase === undefined ? null : (
           <Field
             label={`Type ${phrase} to confirm`}
