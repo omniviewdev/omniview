@@ -208,8 +208,8 @@ export class PagedReader<T, Q, M> {
     }
 
     const count = Math.max(from, pageOf(last)) - from + 1;
-    // A page wanted during the re-read that this one replaces is still wanted.
-    const wanted = this.moreWanted;
+    // A page that was asked for and is on its way, or was asked for while an earlier re-read was, is superseded by this one and is still wanted: it is asked for again when this has landed, from the cursor it leaves.
+    const wanted = this.moreWanted || this.paging;
     const version = this.supersede();
     this.refreshing = true;
     this.moreWanted = wanted;
