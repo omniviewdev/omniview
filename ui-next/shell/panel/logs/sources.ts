@@ -165,15 +165,27 @@ export function triggerText(summary: LogSummary | undefined, fallback: { readonl
   return parts.join(' · ');
 }
 
+/** What the picker's footer starts with while the draft in the dialog is not what is applied. */
+export const NOT_APPLIED = 'Changes not applied';
+
 /**
- * What the picker's footer says of the selection that is applied: how many of the catalog are selected (the size of the catalog is said here, and not in the button), how many stream and, when sources wait, how many more match, with the
- * limit; that the changes in the dialog are not applied while its draft differs; and that the list of sources is no longer updated when the feed stopped following its catalog.
+ * What the picker's footer says of the selection that is applied: that the changes in the dialog are not applied while its draft differs (first, since a footer that is cut loses its end, and a person must not miss that Apply has not
+ * been pressed: the first real run of LOGS-MS read "10 more match (limi…"), how many of the catalog are selected (the size of the catalog is said here, and not in the button), how many stream and, when sources wait, how many more
+ * match, with the limit; and that the list of sources is no longer updated when the feed stopped following its catalog. Each is a sentence, and the sentences are told apart by a full stop.
  */
 export function footerText(summary: LogSummary, differs: boolean): string {
   const selected = summary.selected === undefined ? undefined : summary.total === undefined ? `${n(summary.selected)} selected` : `${n(summary.selected)} of ${n(summary.total)} selected`;
   const counts = [selected, `${n(summary.streaming)} stream`, (summary.waiting ?? 0) > 0 ? `${n(summary.waiting ?? 0)} more match` : undefined].filter((part) => part !== undefined);
-  const text = `${counts.join(', ')} (limit ${n(summary.limit)})${differs ? ', changes not applied' : ''}`;
-  return summary.catalogStopped === true ? `${text}. ${CATALOG_STOPPED}` : text;
+  const sentences = [`${counts.join(', ')} (limit ${n(summary.limit)})`];
+  if (differs) {
+    sentences.unshift(NOT_APPLIED);
+  }
+
+  if (summary.catalogStopped === true) {
+    sentences.push(CATALOG_STOPPED);
+  }
+
+  return sentences.join('. ');
 }
 
 /** The limit the picker offers to raise to when sources wait: as many as are selected, up to what the feed allows, and only when that is more than the limit. */
