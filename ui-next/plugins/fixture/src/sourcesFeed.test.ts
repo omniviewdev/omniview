@@ -61,6 +61,7 @@ const summaryOf = (feed: LogFeedV1) => {
 
   return summary;
 };
+
 const listing = (feed: LogFeedV1): readonly LogFeedSourceV1[] => feed.getSnapshot().sources ?? [];
 const idsIn = (feed: LogFeedV1, state: string): string[] => listing(feed).filter((source) => source.state === state).map((source) => source.id);
 const sourceOf = (feed: LogFeedV1, id: string): LogFeedSourceV1 | undefined => listing(feed).find((source) => source.id === id);
@@ -108,7 +109,9 @@ describe('the fixture\'s set of 340 sources', () => {
     expect(sourceOf(feed, 'unit-01/part-e')).toMatchObject({ state: 'ended', message: 'The source finished' });
     expect(sourceOf(feed, 'unit-02/part-g')).toMatchObject({ state: 'pending', message: 'No instance to read yet' });
     expect(sourceOf(feed, 'unit-04/part-d')).toMatchObject({ state: 'waiting', waitingReason: 'limit' });
-    expect(sourceOf(feed, 'unit-01/part-a')).toMatchObject({ state: 'streaming', waitingReason: undefined, code: undefined });
+    expect(sourceOf(feed, 'unit-01/part-a')).toMatchObject({ state: 'streaming', selected: true, pinned: false });
+    expect(sourceOf(feed, 'unit-01/part-a')?.waitingReason).toBeUndefined();
+    expect(sourceOf(feed, 'unit-01/part-a')?.code).toBeUndefined();
     // The two parts outside the default rule are in the catalog and not in the listing.
     expect(listed.some((source) => source.labels?.part === 'part-i' || source.labels?.part === 'part-j')).toBe(false);
   });
@@ -131,7 +134,7 @@ describe('the fixture\'s set of 340 sources', () => {
 
   it('opens with the selection and the limit the host gives it when it reopens the session, and with the default selection and the limit of 20 when it gives none', () => {
     const again = open(MANY, { selection: selection({ exclude: ['unit-01/part-a'] }), limit: 5 });
-    expect(summaryOf(again)).toMatchObject({ selected: 271, streaming: 5, waiting: 261, limit: 5, revision: 1 });
+    expect(summaryOf(again)).toMatchObject({ selected: 271, streaming: 5, waiting: 259, limit: 5, revision: 1 });
     expect(sourceOf(again, 'unit-01/part-a')).toBeUndefined();
     const clamped = open(MANY, { limit: 1_000 });
     expect(summaryOf(clamped)).toMatchObject({ limit: 100, streaming: 100, waiting: 165 });
@@ -157,7 +160,7 @@ describe('the pages of its catalog', () => {
     expect(second.sources).toHaveLength(50);
     expect(second.facets).toBeUndefined();
     expect(second.total).toBeUndefined();
-    expect(second.sources[0]?.label ?? '').toBeGreaterThan(first.sources.at(-1)?.label ?? '');
+    expect((second.sources[0]?.label ?? '') > (first.sources.at(-1)?.label ?? '')).toBe(true);
   });
 
   it('pages through every source once, in seven pages, and says no cursor on the last', async () => {
@@ -244,7 +247,7 @@ describe('the values of a dimension', () => {
   it('narrows the values to the ones that hold a text, whatever its case, and has none for a key that is not a dimension', async () => {
     const feed = open(MANY);
     const some = await catalogOf(feed).facetValues('unit', 'UNIT-3', undefined);
-    expect(some.values.map((entry) => entry.value)).toEqual(['unit-03', 'unit-30', 'unit-31', 'unit-32', 'unit-33', 'unit-34']);
+    expect(some.values.map((entry) => entry.value)).toEqual(['unit-30', 'unit-31', 'unit-32', 'unit-33', 'unit-34']);
     expect(some.next).toBeUndefined();
     const parts = await catalogOf(feed).facetValues('part', 'part-', undefined);
     expect(parts.values).toHaveLength(10);
@@ -278,10 +281,11 @@ describe('a selection', () => {
 
   it('streams a source that is named before the sources that are not, in the place of the lowest of them: it is pinned, and the rest wait for a slot', async () => {
     const feed = open(MANY);
-    await catalogOf(feed).select(selection({ include: ['unit-30/part-a'] }));
-    expect(sourceOf(feed, 'unit-30/part-a')).toBeUndefined();
-    const page = await catalogOf(feed).list({ text: 'unit-30/part-a' }, undefined);
-    expect(page.sources[0]).toMatchObject({ id: 'unit-30/part-a', state: 'streaming', pinned: true, selected: true });
+    await catalogOf(feed).select(selection({ include: ['unit-30/part-i'] }));
+    expect(sourceOf(feed, 'unit-30/part-i')).toMatchObject({ state: 'streaming', pinned: true, selected: true });
+    expect(listing(feed)[0]?.id).toBe('unit-30/part-i');
+    const page = await catalogOf(feed).list({ text: 'unit-30/part-i' }, undefined);
+    expect(page.sources[0]).toMatchObject({ id: 'unit-30/part-i', state: 'streaming', pinned: true, selected: true });
     expect(summaryOf(feed)).toMatchObject({ streaming: 20, waiting: 246, selected: 273 });
     expect(idsIn(feed, 'waiting')[0]).toBe('unit-04/part-c');
   });
@@ -352,7 +356,7 @@ describe('what a check does to a set of sources', () => {
     const feed = open(MANY);
     linesOf(feed);
     hooks().removeSource('unit-01/part-a');
-    expect(sourceOf(feed, 'unit-01/part-a')).toMatchObject({ state: 'removed', selected: true });
+    expect(sourceOf(feed, 'unit-01/part-a')).toMatchObject({ state: 'removed', selected: false });
     expect(summaryOf(feed)).toMatchObject({ total: 339, selected: 271, streaming: 20, waiting: 244, revision: 2 });
     expect(idsIn(feed, 'streaming')).toContain('unit-04/part-d');
     const said = linesOf(feed).filter((line) => line.origin === 'system' && line.source === 'unit-01/part-a');
@@ -405,14 +409,15 @@ describe('what a check does to a set of sources', () => {
 
   it('keeps the calls it was asked, in order, as plain data: a page, the values of a dimension and a selection, and whether a call was cut short', async () => {
     const feed = open(MANY);
-    const first = await catalogOf(feed).list({ text: 'unit-07' }, undefined);
-    await catalogOf(feed).list({ text: 'unit-07', limit: 4 }, first.next ?? 'x');
+    const first = await catalogOf(feed).list({ text: 'unit-07', limit: 4 }, undefined);
+    expect(first.next).toBeTypeOf('string');
+    await catalogOf(feed).list({ text: 'unit-07', limit: 4 }, first.next);
     await catalogOf(feed).facetValues('unit', 'unit-3', undefined);
     await catalogOf(feed).select(selection({ include: ['unit-30/part-a'] }), 25);
     const calls = hooks().catalogCalls;
     expect(calls.map((call) => call.call)).toEqual(['list', 'list', 'facetValues', 'select']);
-    expect(calls[0]).toEqual({ call: 'list', asked: { query: { text: 'unit-07' }, cursor: undefined }, aborted: false });
-    expect(calls[1]?.asked).toEqual({ query: { text: 'unit-07', limit: 4 }, cursor: first.next ?? 'x' });
+    expect(calls[0]).toEqual({ call: 'list', asked: { query: { text: 'unit-07', limit: 4 }, cursor: undefined }, aborted: false });
+    expect(calls[1]?.asked).toEqual({ query: { text: 'unit-07', limit: 4 }, cursor: first.next });
     expect(calls[2]?.asked).toEqual({ key: 'unit', text: 'unit-3', cursor: undefined });
     expect(calls[3]?.asked).toEqual({ selection: selection({ include: ['unit-30/part-a'] }), limit: 25 });
     expect(JSON.parse(JSON.stringify(calls))).toHaveLength(4);
@@ -490,7 +495,7 @@ describe('the lines of a set of sources', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     linesOf(feed);
     await catalogOf(feed).select(selection({ include: ['unit-30/part-a'] }));
-    expect(sourceOf(feed, 'unit-04/part-c')).toBeUndefined();
+    expect(sourceOf(feed, 'unit-04/part-c')).toMatchObject({ state: 'waiting', waitingReason: 'limit' });
     await vi.advanceTimersByTimeAsync(3_000);
     const lines = linesOf(feed).filter((line) => line.source === 'unit-30/part-a');
     expect(lines.slice(0, 6).every((line) => line.replay === true)).toBe(true);
