@@ -1,13 +1,29 @@
-import type { MenuAction, MenuItem, MenuSource } from '../Menu';
+import type { MenuAction, MenuItem, MenuSource, MenuSubmenu } from '../Menu';
 
-/**
- * One entry of the header's overflow menu, as a caller gives it (and as a secondary command that did not fit becomes). It reuses the
- * kit Menu's action fields: the 16 px `icon`, and a `disabled` that is a boolean or the reason the entry cannot be used (shown as its tip).
- */
-export type OverflowEntry = Pick<MenuAction, 'id' | 'label' | 'icon' | 'disabled' | 'destructive' | 'onSelect'> & {
+type OverflowPlace = {
   /** A separator before the entry, to set a group apart. */
   readonly separatorBefore?: boolean | undefined;
 };
+
+/**
+ * An entry of the header's overflow menu that runs, as a caller gives it (and as a secondary command that did not fit becomes). It reuses the
+ * kit Menu's action fields: the 16 px `icon`, and a `disabled` that is a boolean or the reason the entry cannot be used (shown as its tip).
+ */
+export type OverflowAction = Pick<MenuAction, 'id' | 'label' | 'icon' | 'disabled' | 'destructive' | 'onSelect'> & OverflowPlace & {
+  readonly items?: undefined;
+};
+
+/**
+ * An entry that opens a submenu of the caller's own items (the targets of a secondary command that did not fit become one). It has `items` and no `onSelect`: what is chosen inside it is
+ * the caller's item, not the entry. It is never destructive. A `disabled` reason is its tip and it does not open.
+ */
+export type OverflowSubmenu = Pick<MenuSubmenu, 'id' | 'label' | 'icon' | 'disabled' | 'items'> & OverflowPlace & {
+  readonly onSelect?: undefined;
+  readonly destructive?: undefined;
+};
+
+/** One entry of the header's overflow menu: one that runs, or one that opens a submenu. */
+export type OverflowEntry = OverflowAction | OverflowSubmenu;
 
 /** Whether an entry cannot be used: the Menu reads `true` and any reason the same way. */
 export const isDisabled = (entry: Pick<OverflowEntry, 'disabled'>): boolean => entry.disabled === true || typeof entry.disabled === 'string';
@@ -27,7 +43,7 @@ export function overflowItems(entries: readonly OverflowEntry[], visible: Readon
       items.push({ kind: 'separator', id: `separator:${entry.id}` });
     }
 
-    items.push({
+    items.push(entry.items === undefined ? {
       kind: 'action',
       id: `action:${entry.id}`,
       label: entry.label,
@@ -37,6 +53,13 @@ export function overflowItems(entries: readonly OverflowEntry[], visible: Readon
       icon: entry.icon,
       disabled: entry.disabled ?? false,
       destructive: entry.destructive === true,
+    } : {
+      kind: 'submenu',
+      id: `submenu:${entry.id}`,
+      label: entry.label,
+      icon: entry.icon,
+      disabled: entry.disabled ?? false,
+      items: entry.items,
     });
   }
 

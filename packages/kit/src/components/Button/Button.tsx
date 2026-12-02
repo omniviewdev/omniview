@@ -19,6 +19,8 @@ export type ButtonProps = {
   readonly size?: ButtonSize | undefined;
   /** A 16 px glyph before the label. Decorative: the label is the name. */
   readonly icon?: IconName | undefined;
+  /** A 12 px chevron after the label: the command opens a menu. Decorative: the label is the name, and `menuTrigger` says that a menu opens. It stays while the command is unavailable, so the control keeps its shape. */
+  readonly chevron?: boolean | undefined;
   /** The command's own request is in flight: `aria-busy` at once; after a second the icon becomes the loader. The label never changes and input is not blocked. */
   readonly busy?: boolean | undefined;
   /** Why the command is unavailable. The button stays focusable with `aria-disabled`, does nothing, and has this as its description. Print the same reason where the user reads the page (design 14 P2, 04 DR1). */
@@ -29,10 +31,10 @@ export type ButtonProps = {
 } & DataAttributes;
 
 /**
- * A command in a native button: a label, an optional icon, three variants, a danger tone, three sizes. Props are closed: no
+ * A command in a native button: a label, an optional icon before it and chevron after it, three variants, a danger tone, three sizes. Props are closed: no
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
  */
-export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, busy, disabledReason, 'aria-haspopup': hasPopup, onClick, ...rest }: ButtonProps) {
+export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, disabledReason, 'aria-haspopup': hasPopup, onClick, ...rest }: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
   return (
     <button
@@ -50,6 +52,7 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
     >
       {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />}
       {children}
+      {chevron === true ? <Icon name="chevron-down" size={12} data-ov-chevron="" /> : null}
       {command.reason === undefined ? null : (
         <span id={command.reasonId} hidden>
           {command.reason}

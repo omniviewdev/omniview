@@ -50,23 +50,40 @@ func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate
 }
 
 // wireCredentialStore opens the credential store in root, the state root of the instance, with the custody that the
-// instance's descriptor selects, and registers with the manager the observer that erases a plugin's records from it
-// when the plugin is uninstalled. It runs once at the start, after the manager is built and before its Initialize,
-// which is the first thing that can call the observer.
+// instance's descriptor selects, and registers with the manager what erases a plugin's records from it when the plugin
+// is uninstalled, and settles the erasures that were left owed (plugin.CredentialRecords). It runs once at the start,
+// after the manager is built and before its Initialize, which is the first thing that can call it.
+//
+// It returns those records, and nothing else of the store: they are the one way to a plugin's records. Their OwnerView
+// settles an erasure that an uninstall of the plugin left owed before it hands out a view of the plugin's records, and
+// refuses while it cannot, so that a plugin installed again under an ID never reads or owns what the one before it left.
+// Whatever reads or writes a plugin's record takes the records from here and never opens a store, nor a custody, of its
+// own: a test fails when a package other than this one and the records' own imports credentialstore or keycustody, and
+// another fails when a declaration that the records' package exports hands on the store or a custody.
 //
 // The host runs whatever happens to the store. One that cannot be opened (a file system failure, or the time the start
-// waits for it) or is locked is logged with a fixed reason, and is not held: the observer takes the store from here for
+// waits for it) or is locked is logged with a fixed reason, and is not held: the records take the store from here for
 // each attempt, the one opened at the start while it can be used (Empty or Ready), and another opened for the attempt
 // when it cannot. A locked store stays locked until it is opened again, so each attempt looks again: a custody that
 // was unlocked, or a key that was put back, since the start is seen by the next uninstall.
 //
 // Opening creates the store's lock file in root, an empty private file, and nothing else: no store file and no key
-// before a first write.
+// before a first write. The list of erasures owed is made by the first uninstall that owes one, and by nothing else.
 func wireCredentialStore(
 	ctx context.Context, manager uninstallObserverRegistry, descriptor devcontract.InstanceDescriptor,
 	root *appstate.ScopedRoot, logger logging.Logger,
-) {
+) *plugin.CredentialRecords {
 	custody, reason := credentialCustody(descriptor, root)
+	return wireCredentialStoreWith(ctx, manager, custody, reason, root, logger)
+}
+
+// wireCredentialStoreWith is wireCredentialStore for a custody that was already selected, with the fixed reason it was
+// refused, if it was. The records are told the kind of that custody: a store file that a custody of kind
+// keycustody.KindUnavailable cannot open needs a person, and one that a custody which exists did not answer for does not.
+func wireCredentialStoreWith(
+	ctx context.Context, manager uninstallObserverRegistry, custody keycustody.Custody, reason string,
+	root *appstate.ScopedRoot, logger logging.Logger,
+) *plugin.CredentialRecords {
 	open := func(openCtx context.Context) (*credentialstore.Store, error) {
 		return credentialstore.Open(openCtx, root, custody, time.Now)
 	}
@@ -84,13 +101,15 @@ func wireCredentialStore(
 		logger.Warnw(ctx, "credential store unavailable", "reason", reason)
 	}
 
-	manager.AddUninstallObserver(plugin.NewCredentialUninstallObserver(
+	records := plugin.NewCredentialRecords(root,
 		func(attemptCtx context.Context) (*credentialstore.Store, error) {
 			if held != nil && credentialStoreUsable(held.State()) {
 				return held, nil
 			}
 			return open(attemptCtx)
-		}, custody.Kind(), logger.Named("credentials")))
+		}, custody.Kind(), logger.Named("credentials"))
+	manager.AddUninstallObserver(records)
+	return records
 }
 
 // credentialStoreUsable says whether a store can be used as it is. A locked store stays locked until it is opened

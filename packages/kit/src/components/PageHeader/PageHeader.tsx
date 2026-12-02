@@ -12,7 +12,7 @@ import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
 
-/** A command of the header: a native button named by its label. */
+/** A command of the header: a native button named by its label, or, with targets, a menu button. */
 export type PageHeaderCommand = {
   /** Names the command among the others, stably. An overflow item with the same id is dropped: a menu never repeats a button. */
   readonly id: string;
@@ -25,9 +25,16 @@ export type PageHeaderCommand = {
   readonly disabledReason?: string | undefined;
   /** The command's own request is in flight: `aria-busy` at once, and the loader after a second. */
   readonly busy?: boolean | undefined;
+  /**
+   * The targets the command can act on, when it acts on one of several: the kit Menu's items, so that a target has its glyph, a state text (`metadata`) and, when it cannot be used, the reason as a `disabled` string (its tip), set in groups
+   * and apart by separators as a menu draws them. With at least one item the command is a menu button: its label, a chevron after it, and the window's `MenuHost` opens these items when it is pressed. The press does not call `onSelect`;
+   * the chosen target's own `onSelect` runs once the menu has closed. `onSelect` stays: it is what the command does without targets. A command with a `disabledReason` draws the chevron and opens nothing. No `menu`, or an empty one, is the plain
+   * button. A secondary command that goes into the overflow menu goes in as a submenu of its targets. The utility is icon-only and does not read it.
+   */
+  readonly menu?: readonly MenuItem[] | undefined;
 };
 
-/** An item of the overflow menu: the kit Menu's action fields (`icon`, `disabled` as a flag or a reason, `destructive`) and an optional separator before it. */
+/** An entry of the overflow menu: one that runs (the kit Menu's action fields: `icon`, `disabled` as a flag or a reason, `destructive`, `onSelect`) or, with `items` and no `onSelect`, one that opens a submenu of the caller's own kit Menu items; with an optional separator before it. */
 export type PageHeaderMenuItem = OverflowEntry;
 
 /** The commands of the header, in the one order the design allows (design 12 PH2): they are drawn in this order and no other. */
@@ -40,7 +47,7 @@ export type PageHeaderCommands = {
   readonly danger?: PageHeaderCommand | undefined;
   /** One icon-only command, Refresh, before the overflow. */
   readonly utility?: PageHeaderCommand | undefined;
-  /** The overflow menu's items. The trigger is always the last control; with no item left there is no trigger. */
+  /** The overflow menu's entries, each one that runs or one that opens a submenu. The trigger is always the last control; with no entry left there is no trigger. */
   readonly menu?: readonly PageHeaderMenuItem[] | undefined;
 };
 
@@ -122,11 +129,11 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
     latest.current = { entries, visible };
   }, [entries, visible]);
 
-  // An open menu is dismissed when what it draws changes: the header's own entries, and whether the caller has anything to add.
+  // An open menu is dismissed when what it draws changes: the header's own entries (the items of a submenu among them), and whether the caller has anything to add.
   const revision = JSON.stringify([
     title,
     extend?.present === true,
-    entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true]),
+    entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore, items }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true, items ?? null]),
   ]);
   const id = useMenu(
     () => {
@@ -137,7 +144,7 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
         }
 
         const entry = current.entries.find((candidate) => candidate.id === key);
-        if (entry !== undefined && !isDisabled(entry)) {
+        if (entry !== undefined && entry.items === undefined && !isDisabled(entry)) {
           entry.onSelect();
         }
       });
@@ -148,9 +155,30 @@ function Overflow({ title, entries, visible, extend }: OverflowProps) {
   return <IconButton {...dataAttributes(extend ?? {})} icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
 }
 
+/** Whether a command acts on one of several targets: it has items to choose from. */
+const hasTargets = (command: PageHeaderCommand): command is PageHeaderCommand & { readonly menu: readonly MenuItem[] } => command.menu !== undefined && command.menu.length > 0;
+
+const NO_TARGETS: readonly MenuItem[] = [];
+
+/** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
 function Labelled({ command, variant, tone }: { readonly command: PageHeaderCommand; readonly variant: 'primary' | 'secondary'; readonly tone?: 'danger' }) {
+  const targets = hasTargets(command) ? command.menu : undefined;
+  // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. An empty reason is no reason, as the button reads it.
+  const opens = targets !== undefined && (command.disabledReason?.trim() ?? '') === '';
+  // An open menu is dismissed when what it draws changes: the command's name and its items, at any depth.
+  const id = useMenu(targets ?? NO_TARGETS, targets === undefined ? undefined : JSON.stringify([command.label, targets]));
   return (
-    <Button variant={variant} tone={tone} icon={command.icon} busy={command.busy} disabledReason={command.disabledReason} onClick={command.onSelect}>
+    <Button
+      {...dataAttributes(opens ? menuTrigger(id) : {})}
+      variant={variant}
+      tone={tone}
+      icon={command.icon}
+      chevron={targets !== undefined}
+      busy={command.busy}
+      disabledReason={command.disabledReason}
+      aria-haspopup={opens ? 'menu' : undefined}
+      onClick={opens ? undefined : command.onSelect}
+    >
       {command.label}
     </Button>
   );
@@ -174,7 +202,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * The header of a page (design 12 PH1 to PH3; the mock's `H.pageHeader`): a breadcrumb, a row with the kind tile, the one h1 and the commands,
  * and one identity line that holds the state, at most four facts, the first reason a command cannot be used and the operation slot. The commands
  * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
- * line that never wraps. Overflow commands use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * line that never wraps. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, extendMenu, operation, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
@@ -189,7 +217,9 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const secondary = commands?.secondary ?? [];
   const drawn = secondary.slice(0, MAX_SECONDARY);
   const visible = new Set([primary, ...drawn, danger, utility].flatMap((command) => (command === undefined ? [] : [command.id])));
-  const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => ({ id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: command.disabledReason }));
+  const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => hasTargets(command)
+    ? { id: command.id, label: command.label, icon: command.icon, items: command.menu, disabled: command.disabledReason }
+    : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: command.disabledReason });
   const entries = [...moved, ...(commands?.menu ?? [])];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
   const hasMenu = hasOverflow || extendMenu?.present === true;
@@ -199,6 +229,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const hasLane = labelled.length + icons > 0;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
+    chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
     hasTile: tile !== undefined,

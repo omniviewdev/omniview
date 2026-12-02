@@ -126,6 +126,16 @@
     --_border: transparent;
   }
 
+  /* The chevron of a command that opens a menu (the part draws it after the label, 12 px, set 4 px from it by the face's own gap). The artwork pins its stroke to the chevron role, as the mock's scope widgets paint theirs, and a neutral command
+     keeps that. The filled command draws it in its text colour (the chevron role on the accent fill measures 1.0 to 2.4:1 in the nine themes) and an unavailable command in the disabled icon role, as a select's arrow does. */
+  .root:where([data-ov-variant='primary']) > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
+    stroke: var(--_icon);
+  }
+
+  .root[aria-disabled='true'] > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
+    stroke: var(--_icon);
+  }
+
   .root:focus-visible {
     outline: 2px solid var(--ov-accent);
     outline-offset: 2px;

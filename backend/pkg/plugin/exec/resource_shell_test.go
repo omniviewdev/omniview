@@ -30,7 +30,9 @@ type shellTestResources struct {
 	admitted     *resource.ExtensionRootProof
 	rootCurrent  bool
 	routeRetired bool
-	guardCalls   int
+	// rootError is what the launch row's witness answers once a test sets it: the provider's Get is asked again after the attach, and says NOT_FOUND for a row that is gone, FORBIDDEN for one the person may no longer read.
+	rootError  error
+	guardCalls int
 }
 
 func (r *shellTestResources) AdmitExtensionRoot(_ context.Context, owner string, p resource.ExtensionRootProof) (resourcev2.ResourceReference, resourcev2.AccessRoute, func(context.Context) error, error) {
@@ -43,6 +45,9 @@ func (r *shellTestResources) AdmitExtensionRoot(_ context.Context, owner string,
 	}
 	return native.Reference, resourcev2.AccessRoute{Connection: native.Connection}, func(context.Context) error {
 		r.guardCalls++
+		if r.rootError != nil {
+			return r.rootError
+		}
 		if !r.rootCurrent || !reflect.DeepEqual(p, r.proof) {
 			return resourcev2.NewError("RESET_REQUIRED", "Launch row retired.")
 		}

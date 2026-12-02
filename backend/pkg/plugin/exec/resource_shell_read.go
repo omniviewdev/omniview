@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
@@ -19,10 +20,25 @@ const (
 
 // ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
 // including an empty final frame. A final state may accompany the last bytes: consume the bytes first.
+// A failed final frame carries a Reason when the provider ended a shell that never wrote anything and said why.
 type ResourceShellRead struct {
-	Data  []byte `json:"data"`
-	State string `json:"state"`
+	Data   []byte               `json:"data"`
+	State  string               `json:"state"`
+	Reason *ResourceShellReason `json:"reason,omitempty"`
 }
+
+// ResourceShellReason is the provider's own account of why it ended a shell before it wrote anything: the title and the suggestion of its classified error,
+// cleaned and bounded by the host's text gate. It is the provider's text, shown as the cause of a shell that did not start, and never an identifier or a diagnostic of the host.
+type ResourceShellReason struct {
+	Title  string `json:"title,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// The bounds of a reason's texts, in characters: the host's own bound of a title and of provider text in an error (apperror.ForResource).
+const (
+	shellReasonTitleLimit  = 256
+	shellReasonDetailLimit = 512
+)
 
 // Protected by controller.mu. No fanout, polling, unbounded channel, or per-keystroke provider read.
 // A stalled window cannot block the shared provider mux. Overflow fails this session explicitly.
@@ -31,8 +47,12 @@ type shellOutput struct {
 	pending   []byte
 	reading   bool
 	accepting bool
-	final     string
-	expiry    *time.Timer
+	// produced says the process wrote something: its replay, or a frame, was not empty.
+	produced bool
+	final    string
+	// reason is why the provider ended a shell that never wrote anything, when it said so (see shellReasonOf).
+	reason *ResourceShellReason
+	expiry *time.Timer
 }
 
 func (o *shellOutput) notify() {
@@ -70,7 +90,7 @@ func shellRead(data []byte, state string) *ResourceShellRead {
 	if data == nil {
 		data = []byte{}
 	}
-	return &ResourceShellRead{Data: data, State: state}
+	return &ResourceShellRead{Data: data, State: state, Reason: nil}
 }
 
 func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id, attachment string) (*ResourceShellRead, error) {
@@ -98,8 +118,10 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 			if final == "" {
 				return shellRead(data, shellRunning), nil
 			}
+			frame := shellRead(data, final)
+			frame.Reason = s.output.reason // only the provider's error sets one, and it fails the shell in the same step
 			c.forgetResourceShellLocked(s)
-			return shellRead(data, final), nil
+			return frame, nil
 		}
 		c.mu.Unlock()
 		select {
@@ -171,12 +193,19 @@ func (c *controller) dispatchResourceOutput(output execProviderOutput, id string
 	var overflow bool
 	switch output.Signal {
 	case sdkexec.StreamSignalNone:
-		if s.output.accepting && !s.output.enqueue(output.Data) {
-			overflow = true
-			c.finishResourceShellLocked(s, shellFailed)
+		if s.output.accepting {
+			s.output.produced = s.output.produced || len(output.Data) > 0
+			if !s.output.enqueue(output.Data) {
+				overflow = true
+				c.finishResourceShellLocked(s, shellFailed)
+			}
 		}
 	case sdkexec.StreamSignalError:
-		if s.output.accepting {
+		// A shell that never wrote anything and ends with an error did not start: the provider's own account of why goes to the person in place of the diagnostic it sent as bytes.
+		if !s.output.produced {
+			s.output.reason = shellReasonOf(output.Error)
+		}
+		if s.output.accepting && s.output.reason == nil {
 			// Preserve the provider's diagnostic in private stderr if it fits. The stream is
 			// explicitly failed either way, never reported as a successful truncated read.
 			s.output.enqueue(output.Data)
@@ -197,4 +226,19 @@ func (c *controller) dispatchResourceOutput(output execProviderOutput, id string
 		// Closing can wait for this mux to take CLOSE. Never block the mux or another window's IO.
 		go c.cleanupResourceProcess(s, created)
 	}
+}
+
+// shellReasonOf is what a provider says, in the error it ends a shell with, of why it did: its title, and its suggestion as the detail. Each is cleaned and bounded by the host's text
+// gate (apperror.PublicText), and one the gate refuses is left out. The error's message is the provider's account of what happened, which a provider that does not classify its errors
+// fills with the text of the error itself: it is never shown. Nil when the provider said nothing the gate lets through.
+func shellReasonOf(failure *sdkexec.StreamError) *ResourceShellReason {
+	if failure == nil {
+		return nil
+	}
+	title, _ := apperror.PublicText(failure.Title, shellReasonTitleLimit)
+	detail, _ := apperror.PublicText(failure.Suggestion, shellReasonDetailLimit)
+	if title == "" && detail == "" {
+		return nil
+	}
+	return &ResourceShellReason{Title: title, Detail: detail}
 }

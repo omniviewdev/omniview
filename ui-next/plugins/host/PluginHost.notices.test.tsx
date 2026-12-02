@@ -1,6 +1,8 @@
+import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installPopover, teardown } from '../../shell/notices/testing';
 import type { DetailPageV1, DetailView } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
@@ -137,5 +139,42 @@ describe('a command of a list page that fails', () => {
     expect(within(toast).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(report).toHaveBeenCalledExactlyOnceWith('[notices] a command of acme failed', expect.any(Error));
     report.mockRestore();
+  });
+});
+
+describe('a target of a command of a page that fails', () => {
+  afterEach(teardown);
+
+  it('is the same failure toast as the command\'s own, and its Retry asks for the same target again', async () => {
+    installPopover();
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const own = vi.fn<() => void>();
+    const open = vi.fn<() => Promise<void>>().mockRejectedValue(wails(TIMEOUT));
+    const targeted: DetailPageV1 = {
+      ...sprocket,
+      usePage: () => ({
+        scope: [{ label: 'Connection', icon: 'server', text: 'north' }],
+        source: {
+          state: { kind: 'ready' },
+          view: { ...view(), commands: { primary: { id: 'open', label: 'Open', onSelect: own, menu: [{ kind: 'action', id: 'a', label: 'replica a', onSelect: open }] } } },
+          refreshing: false,
+          refresh: async () => undefined,
+        },
+      }),
+    };
+    const listed: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, sprocket: targeted } }) }];
+    const user = userEvent.setup();
+    render(<MenuHost><PluginHost plugins={{ getSnapshot: () => listed, subscribe: () => () => undefined }} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} session={undefined} /></MenuHost>);
+    await user.click(await screen.findByRole('button', { name: 'Open' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'replica a' }));
+    const toast = await screen.findByRole('alert', { name: 'Error: Timed out' });
+    expect(within(toast).getByText('The cluster did not complete the request in time.')).toBeInTheDocument();
+    expect(own).not.toHaveBeenCalled();
+    await user.click(within(toast).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(toasts()).toHaveLength(1);
+    });
+    expect(report).toHaveBeenCalledTimes(2);
   });
 });

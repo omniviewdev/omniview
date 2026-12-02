@@ -349,6 +349,8 @@ func (pm *pluginManager) guardUninstallRecovery(id string) error {
 // plugin's credentials still owed an erase: the pass finishes it without waiting
 // for the user, within a time budget for the whole pass. The budget ends what an
 // erase waits for as well: it is the deadline of the context the erase is given.
+// The erasures that earlier uninstalls left owed (see CredentialRecords) are settled
+// first, under the same budget: what the budget does not reach stays owed.
 // Every other marker, and every one that could not be finished, becomes a failed
 // plugin record that blocks the ID (see restoreUninstallRecovery).
 func (pm *pluginManager) restoreUninstallRecoveries() (map[string]bool, error) {
@@ -360,6 +362,7 @@ func (pm *pluginManager) restoreUninstallRecoveries() (map[string]bool, error) {
 	deadline := time.Now().Add(pm.startupUninstallBudget())
 	ctx, cancel := context.WithDeadline(pm.installBaseContext(), deadline)
 	defer cancel()
+	pm.settleOwedAtStart(ctx)
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), uninstallRecoveryPrefix) || !strings.HasSuffix(entry.Name(), ".json") {
 			continue

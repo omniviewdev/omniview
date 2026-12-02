@@ -1,4 +1,4 @@
-import { Button, PageHeader, Stack, type PageHeaderCommands, type PageOperation } from '@omniviewdev/kit';
+import { Button, PageHeader, Stack, type MenuItem, type PageHeaderCommands, type PageOperation } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
 
 const noop = () => undefined;
@@ -107,6 +107,89 @@ export const OverflowExtended = () => (
   <PageHeader
     title="Connection"
     extendMenu={{ present: true, items: () => [{ kind: 'action', id: 'check', label: 'Check health', metadata: 'Exporter', onSelect: noop }] }}
+  />
+);
+
+// The targets of a command that acts on one of several, as the kit Menu's items (invented): in groups under a label, each with its glyph and its state as text, and the one that cannot be used with the reason that is its tip.
+const targets: readonly MenuItem[] = [
+  {
+    kind: 'group',
+    id: 'replicas',
+    label: 'Replicas',
+    items: [
+      { kind: 'action', id: 'replica-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
+      { kind: 'action', id: 'replica-b', label: 'replica b', icon: 'server', metadata: 'Running', onSelect: noop },
+    ],
+  },
+  {
+    kind: 'group',
+    id: 'workers',
+    label: 'Workers',
+    items: [
+      { kind: 'action', id: 'worker-1', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
+      { kind: 'action', id: 'worker-2', label: 'worker 2', icon: 'server', metadata: 'Running', onSelect: noop },
+    ],
+  },
+];
+
+/**
+ * A command that acts on one of several targets is a menu button: its label, a chevron after it, and the targets as a dropdown. Pressing it opens the menu and does not run the command; the chosen target's own `onSelect` runs. Here the primary and a
+ * secondary are, each filled or bordered as its place says, and Restart is the plain button it was. Open a menu to see the groups, the glyphs, the state text and the target that cannot be used.
+ */
+export const TargetMenu = () => (
+  <PageHeader
+    path={path}
+    tile={{ icon: 'layers', tone: 'blue' }}
+    title="orders-api"
+    state={{ role: 'running', label: 'Running' }}
+    facts={facts}
+    commands={{
+      ...detailCommands,
+      primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets },
+      secondary: [{ id: 'watch', label: 'Watch', icon: 'eye', onSelect: noop, menu: targets }, { id: 'restart', label: 'Restart', onSelect: noop }],
+    }}
+  />
+);
+
+/** A command with targets that cannot be used keeps its chevron, so the control does not change shape, and opens nothing: it is the button that cannot be used, with its reason in the identity line (design 14 P2). */
+export const TargetMenuDisabled = () => (
+  <PageHeader
+    path={path}
+    tile={{ icon: 'layers', tone: 'blue' }}
+    title="orders-api"
+    state={{ role: 'running', label: 'Running' }}
+    facts={facts}
+    commands={{
+      ...detailCommands,
+      primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets, disabledReason: 'No replica is running' },
+    }}
+  />
+);
+
+/** The overflow menu with submenus: an entry with `items` opens the caller's own items, and a third secondary command that has targets goes in the same way, so it is still reachable when the lane has no room for its button. */
+export const OverflowSubmenu = () => (
+  <PageHeader
+    title="Items"
+    commands={{
+      secondary: [
+        { id: 'edit', label: 'Edit', onSelect: noop },
+        { id: 'restart', label: 'Restart', onSelect: noop },
+        { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets },
+      ],
+      utility: { id: 'refresh', label: 'Refresh items', onSelect: noop },
+      menu: [
+        { id: 'copy', label: 'Copy list link', icon: 'copy', onSelect: noop },
+        {
+          id: 'send',
+          label: 'Send to',
+          icon: 'external-link',
+          items: [
+            { kind: 'action', id: 'send-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
+            { kind: 'action', id: 'send-b', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
+          ],
+        },
+      ],
+    }}
   />
 );
 

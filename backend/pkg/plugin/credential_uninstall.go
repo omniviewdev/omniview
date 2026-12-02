@@ -3,32 +3,45 @@ package plugin
 import (
 	"context"
 	"errors"
+	"sync"
 
+	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/omniview/internal/keycustody"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // credentialLeftBehind is the log line of an uninstall that completed without erasing what the credential store may
-// hold for the plugin; its fields are the plugin's ID and a fixed reason code, the store's name of its state.
-const credentialLeftBehind = "plugin uninstalled; its credential records, if any, stay in a store this host cannot open"
+// hold for the plugin, with the erasure recorded as owed; its fields are the plugin's ID and a fixed reason code, the
+// store's name of its state.
+const credentialLeftBehind = "plugin uninstalled; its credential records, if any, stay in a store this host cannot open, and their erasure is owed"
 
-// credentialEraser is what an uninstall asks of the credential store.
-type credentialEraser interface {
+// credentialNotRecorded is the log line of an uninstall that stays incomplete because the erasure it owes could not be
+// recorded; its fields are the plugin's ID and a fixed reason code: owedReasonListUnreadable or owedReasonNotRecorded.
+const credentialNotRecorded = "plugin uninstall incomplete; the erasure of its credential records could not be recorded as owed"
+
+// recordStore is what the host asks of the credential store: *credentialstore.Store has all of it, and a test puts a
+// fault in front of one.
+type recordStore interface {
 	EraseOwner(ctx context.Context, owner string) error
 	State() credentialstore.State
+	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
+	Get(ctx context.Context, id string) (credentialstore.Record, error)
+	Put(ctx context.Context, record credentialstore.Record) error
 }
 
-// credentialUninstallObserver erases the records the credential store holds for a plugin whose uninstall is durable.
-// It is not a controller; the application registers it with AddUninstallObserver. It holds no lock while it calls
-// the store: EraseOwner takes file locks and does I/O.
+// CredentialRecords is the host's side of the credential store's records, by plugin. As an uninstall observer it erases
+// the records the store holds for a plugin whose uninstall is durable; it keeps the list of the erasures that it could not
+// make, and settles them when the store can be read (credential_owed.go); and it is the one place that hands records to
+// code that acts for a plugin (OwnerView). It is not a controller; the application registers it with AddUninstallObserver.
+// It holds no lock of the manager while it calls the store: EraseOwner takes file locks and does I/O.
 //
 // What an uninstall does depends on the store this attempt has, and on the state it is in once the erase was tried:
 //
 //   - No store could be had for this attempt (the application could not open one: a file system failure, or the
 //     context of the attempt ended): an error, and the uninstall stays incomplete. That cause can end by itself, and
 //     the manager tries the erase again at the next start and whenever the plugin is uninstalled again.
-//   - Empty: there is nothing to erase, and the uninstall completes.
+//   - Empty: there is nothing to erase, and the uninstall completes. Nothing is owed.
 //   - Ready: the plugin's records are erased, and the uninstall completes only when EraseOwner answers nil. Any other
 //     answer keeps it incomplete and retried, whatever its class: a Ready store is not locked, and a custody that did
 //     not answer the erase (which EraseOwner reports as the error of a locked store, leaving the store Ready) may
@@ -37,33 +50,43 @@ type credentialEraser interface {
 //     the store was opened: an error, likewise.
 //   - Locked in a way that this installation cannot leave without a person's action (the key is missing, the file is
 //     damaged or was keyed by another kind of custody, its version is not supported, or the build has no custody at
-//     all, keycustody.KindUnavailable, and a store file exists): the uninstall completes, and a fixed reason is
-//     logged. The plugin's records are then ciphertext that this host cannot open, erasing them takes the reset of
-//     the store by a person, and holding the uninstall until then would keep the plugin's ID from ever being
-//     installed again. This is a deliberate trade. What it leaves on disk is the store file, with the plugin's
-//     records in it. Known limit: ownership is by plugin ID, so the same ID installed again owns those records once
-//     the store can be read. Closing that takes a durable list of the erasures that are owed, applied when the store
-//     next opens Ready. It is a change of its own, and it has to come before anything in a production host writes a
-//     record.
-type credentialUninstallObserver struct {
-	storeFor func(ctx context.Context) (credentialEraser, error)
+//     all, keycustody.KindUnavailable, and a store file exists): the plugin's ID is recorded on the list of erasures
+//     owed, durably, and then the uninstall completes, and a fixed reason is logged. If the ID cannot be recorded (the
+//     list cannot be written, or cannot be read: ErrOwedListUnreadable), the uninstall stays incomplete, likewise,
+//     because completing would lose what is owed. The plugin's records are ciphertext that this host cannot open,
+//     erasing them takes the reset of the store by a person or a store that can be read again, and holding the
+//     uninstall until then would keep the plugin's ID from ever being installed again, which is why it completes. What
+//     it leaves on disk is the store file, with the plugin's records in it, and the ID on the list. The records are
+//     erased when the host next has the store Ready: at the start before any plugin loads, when the plugin is
+//     installed again, and before any read or write of its records, which waits for that (OwnerView). The same ID
+//     installed again therefore never reads or owns them.
+type CredentialRecords struct {
+	storeFor func(ctx context.Context) (recordStore, error)
 	custody  keycustody.Kind
 	logger   logging.Logger
+	// mu is held for every use of the list and for each settlement of an owner, so that checking the list and acting on
+	// the answer is one step. It is held while the store is called, and is not the manager's.
+	mu   sync.Mutex
+	owed owedList
 }
 
-var _ UninstallObserver = (*credentialUninstallObserver)(nil)
+var (
+	_ UninstallObserver = (*CredentialRecords)(nil)
+	_ owedSettler       = (*CredentialRecords)(nil)
+)
 
-// NewCredentialUninstallObserver returns the observer that erases an uninstalled plugin's records from the credential
-// store. storeFor gives the store for one attempt: the one the host holds, or one opened for the attempt when the host
-// has none that can be used. It answers an error when no store can be had right now, and that keeps the uninstall
-// incomplete. custody is the kind of key custody the host wired: a store file that a build with no custody
-// (keycustody.KindUnavailable) cannot open is a state that only a person can end, while a custody that exists and did
-// not answer may answer the next time.
-func NewCredentialUninstallObserver(
-	storeFor func(ctx context.Context) (*credentialstore.Store, error), custody keycustody.Kind, logger logging.Logger,
-) UninstallObserver {
-	return &credentialUninstallObserver{
-		storeFor: func(ctx context.Context) (credentialEraser, error) {
+// NewCredentialRecords returns the host's side of the credential store's records. root is the state root, where the list
+// of erasures owed lives beside the store. storeFor gives the store for one attempt: the one the host holds, or one
+// opened for the attempt when the host has none that can be used. It answers an error when no store can be had right now,
+// and that keeps an uninstall incomplete. custody is the kind of key custody the host wired: a store file that a build
+// with no custody (keycustody.KindUnavailable) cannot open is a state that only a person can end, while a custody that
+// exists and did not answer may answer the next time.
+func NewCredentialRecords(
+	root *appstate.ScopedRoot, storeFor func(ctx context.Context) (*credentialstore.Store, error), custody keycustody.Kind,
+	logger logging.Logger,
+) *CredentialRecords {
+	return &CredentialRecords{
+		storeFor: func(ctx context.Context) (recordStore, error) {
 			store, err := storeFor(ctx)
 			if err != nil {
 				return nil, err
@@ -72,13 +95,15 @@ func NewCredentialUninstallObserver(
 		},
 		custody: custody,
 		logger:  logger,
+		mu:      sync.Mutex{},
+		owed:    owedList{root: root, fault: nil, unsynced: false},
 	}
 }
 
-// OnPluginUninstalled erases the plugin's records. The errors it returns are the store's own fixed values and the
-// context's: none carries a record, a key or a path.
-func (o *credentialUninstallObserver) OnPluginUninstalled(ctx context.Context, pluginID string) error {
-	store, err := o.storeFor(ctx)
+// OnPluginUninstalled erases the plugin's records, or records the erasure as owed. The errors it returns are the store's
+// own fixed values, this package's and the context's: none carries a record, a key or a path.
+func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID string) error {
+	store, err := c.storeFor(ctx)
 	if err != nil {
 		return err
 	}
@@ -89,24 +114,39 @@ func (o *credentialUninstallObserver) OnPluginUninstalled(ctx context.Context, p
 		return nil
 	}
 	state := store.State()
-	if !o.needsAPerson(state) {
+	if !c.needsAPerson(state) {
 		return err
 	}
-	o.logger.Warnw(ctx, credentialLeftBehind, "pluginID", pluginID, "reason", string(state))
+	if err = c.record(pluginID); err != nil {
+		reason := owedReasonNotRecorded
+		if errors.Is(err, ErrOwedListUnreadable) {
+			reason = owedReasonListUnreadable
+		}
+		c.logger.Warnw(ctx, credentialNotRecorded, "pluginID", pluginID, "reason", reason)
+		return err
+	}
+	c.logger.Warnw(ctx, credentialLeftBehind, "pluginID", pluginID, "reason", string(state))
 	return nil
+}
+
+// record puts the plugin on the list of erasures owed, and answers nil only when that is on the disk.
+func (c *CredentialRecords) record(pluginID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.owed.add(pluginID)
 }
 
 // needsAPerson says whether the store, in this state, is one that this installation cannot leave without a person's
 // action. An error of the erase in any other state keeps the uninstall incomplete, and so does a state this code does
 // not know: it never completes over what it has not decided.
-func (o *credentialUninstallObserver) needsAPerson(state credentialstore.State) bool {
+func (c *CredentialRecords) needsAPerson(state credentialstore.State) bool {
 	switch state {
 	case credentialstore.LockedKeyMissing, credentialstore.LockedKindMismatch, credentialstore.LockedDamaged,
 		credentialstore.LockedUnsupportedVersion:
 		return true
 	case credentialstore.LockedNoCustody:
 		// The store says "no custody" both for a build that has none and for a custody that did not answer.
-		return o.custody == keycustody.KindUnavailable
+		return c.custody == keycustody.KindUnavailable
 	case credentialstore.Empty, credentialstore.Ready, credentialstore.LockedCustodyLocked:
 		return false
 	}

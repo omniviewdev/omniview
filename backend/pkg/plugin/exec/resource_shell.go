@@ -2,12 +2,16 @@ package exec
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -25,6 +29,16 @@ import (
 const resourceProcessPrefix = "omniview-resource-shell/"
 
 const resourceShellInputLimit = 64 << 10
+
+// resourceShellEndWait is how long a launch waits, once the provider says the process is gone, for the frames in which it says why. The SDK sends them at once, after it drops the process
+// from GetSession: the wait only ends a launch whose provider never sends them.
+const resourceShellEndWait = 2 * time.Second
+
+// shellRefusedTitle names a shell the provider ended before it started when the provider gave no title the host can show.
+const shellRefusedTitle = "The shell could not start"
+
+// errResourceProcessGone is what the launch of a shell finds when the provider no longer has the process it created: the process ended, and the provider's frames say why.
+var errResourceProcessGone = errors.New("the provider no longer has the process")
 
 func isResourceProcessID(id string) bool { return strings.HasPrefix(id, resourceProcessPrefix) }
 
@@ -168,7 +182,8 @@ func (s *resourceShell) revalidateLaunch(ctx context.Context, rootCurrent func(c
 func (c *controller) launchReservedResourceShell(
 	pc *sdktypes.PluginContext, s *resourceShell, opts *sdkexec.SessionOptions, rootCurrent func(context.Context) error,
 ) (*ResourceShellAttachment, error) {
-	launch, cancel := context.WithCancel(pc.Context)
+	caller := pc.Context
+	launch, cancel := context.WithCancel(caller)
 	stop := context.AfterFunc(s.lifetime, cancel)
 	defer func() { stop(); cancel() }()
 	pc.Context = launch // the SDK detaches the accepted process from its creation RPC
@@ -191,21 +206,21 @@ func (c *controller) launchReservedResourceShell(
 	attempted = true
 	session, err := s.provider.CreateSession(pc, *opts)
 	if err != nil {
-		return nil, err
+		return nil, c.launchFailure(caller, s, err)
 	}
 	if session == nil || session.ID != s.process || session.CreatedAt.IsZero() || session.Attached {
 		return nil, shellUnavailable()
 	}
 	created = session.CreatedAt
 	if s.lifetime.Err() != nil || launch.Err() != nil {
-		return nil, shellUnavailable()
+		return nil, c.launchFailure(caller, s, shellUnavailable())
 	}
 	replay, err := c.attachResourceProcess(pc, s, created)
 	if err != nil {
-		return nil, err
+		return nil, c.launchFailure(caller, s, err)
 	}
 	if err = s.revalidateLaunch(launch, rootCurrent); err != nil {
-		return nil, err
+		return nil, c.launchFailure(caller, s, err)
 	}
 	c.mu.Lock()
 	if c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
@@ -214,7 +229,7 @@ func (c *controller) launchReservedResourceShell(
 	}
 	c.mu.Unlock()
 	if !published {
-		return nil, shellUnavailable()
+		return nil, c.launchFailure(caller, s, shellUnavailable())
 	}
 	if replay == nil {
 		replay = []byte{} // always base64 text on the wire, including an empty replay
@@ -227,18 +242,88 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 	s.output.accepting = true
 	c.mu.Unlock()
 	attached, replay, err := s.provider.AttachSession(pc, s.process)
+	if sessionGone(err) {
+		return nil, errResourceProcessGone
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !s.sameProcess(attached, created) || !attached.Attached || len(replay) > sdkexec.DefaultOutputBufferSize {
 		return nil, shellUnavailable()
 	}
+	if len(replay) > 0 {
+		c.mu.Lock()
+		s.output.produced = true
+		s.output.reason = nil // an error frame that came before the host had the replay was taken for the end of a shell that wrote nothing
+		c.mu.Unlock()
+	}
 	// Attach also succeeds against the SDK's retained output after process exit. Prove the process independently.
 	live, err := s.provider.GetSession(pc, s.process)
+	if sessionGone(err) {
+		return nil, errResourceProcessGone
+	}
 	if err != nil || !s.sameProcess(live, created) || !live.Attached {
 		return nil, shellUnavailable()
 	}
 	return replay, nil
+}
+
+// launchFailure is the error of a launch that failed after the provider had a process for it. A provider that ends the process while the host is still admitting it (the runtime
+// refused the command) says why in the frames it sends for the process, so a launch that finds the process gone says why the provider ended it, in the provider's words, and not that
+// the session is gone. The SDK drops a process from GetSession BEFORE it sends those frames, so a launch told "gone" waits for them, no longer than the controller's wait. It waits for
+// no other cause (a row that is gone says so at once) and not for a shell that wrote: the frames hold no reason for it. The provider's words replace only a loss (see lossOf).
+func (c *controller) launchFailure(caller context.Context, s *resourceShell, cause error) error {
+	c.mu.Lock()
+	wrote := s.output.produced
+	c.mu.Unlock()
+	if errors.Is(cause, errResourceProcessGone) && !wrote && s.lifetime.Err() == nil {
+		c.logger.Debugw(caller, "waiting for the provider to say why a shell ended", "pluginID", s.plugin)
+		wait := time.NewTimer(c.endWait())
+		defer wait.Stop()
+		select {
+		case <-s.lifetime.Done():
+		case <-caller.Done():
+		case <-wait.C:
+		}
+	}
+	c.mu.Lock()
+	reason := s.output.reason
+	c.mu.Unlock()
+	switch {
+	case reason != nil && lossOf(cause):
+		return shellRefused(reason)
+	case errors.Is(cause, errResourceProcessGone):
+		return shellUnavailable()
+	default:
+		return cause
+	}
+}
+
+// lossOf says whether a launch failed because the shell, or the call that made it, was lost, and not because the host decided against it: the call was cancelled or timed out (the context's
+// error in the host's process, the status Canceled or DeadlineExceeded across gRPC), or the process or the session is gone. The provider's account of why it ended the process explains a loss. It
+// is no reason for a denial (a refused permission, a retired row), whose own words the person reads: provider text is never shown for a denial class (see apperror.PublicText).
+func lossOf(cause error) bool {
+	var app *apperror.AppError
+	code := status.Code(cause)
+	return errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || code == codes.Canceled || code == codes.DeadlineExceeded ||
+		errors.Is(cause, errResourceProcessGone) || sessionGone(cause) || (errors.As(cause, &app) && app.Type == apperror.TypeSessionNotFound)
+}
+
+// endWait is how long a launch waits for the frames in which a provider says why it ended a process.
+func (c *controller) endWait() time.Duration {
+	if c.shellEndWait > 0 {
+		return c.shellEndWait
+	}
+	return resourceShellEndWait
+}
+
+// shellRefused is the host's account of a shell the provider ended before it started, in the provider's words.
+func shellRefused(reason *ResourceShellReason) error {
+	title := reason.Title
+	if title == "" {
+		title = shellRefusedTitle
+	}
+	return apperror.New(apperror.TypeSessionFailed, http.StatusBadGateway, title, reason.Detail)
 }
 
 func (c *controller) reserveShell(
@@ -296,7 +381,9 @@ func (c *controller) reserveShell(
 			pending:   nil,
 			reading:   false,
 			accepting: false,
+			produced:  false,
 			final:     "",
+			reason:    nil,
 			expiry:    nil,
 		},
 		created: time.Time{},
