@@ -1474,6 +1474,7 @@ export function Sheet(input: SheetProps): JSX.Element;
 export type SheetProps = {
     readonly title: string;
     readonly onClose: () => void;
+    readonly closeDisabledReason?: string | undefined;
     readonly children: ReactNode;
     readonly size?: SheetSize | undefined;
     readonly icon?: IconName | undefined;

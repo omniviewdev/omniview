@@ -10,6 +10,8 @@ export type SheetProps = {
   readonly title: string;
   /** The user asks to close: Escape, or the Close control. The sheet never closes itself: mounting is opening, so the caller stops rendering it. */
   readonly onClose: () => void;
+  /** Keep Close in the tab order but refuse Close and Escape until the operation can be dismissed. */
+  readonly closeDisabledReason?: string | undefined;
   /** The body, under the header. In a dialog size it is padded 12 px, takes the caller's content as it flows and is the one thing that scrolls; in `settings` it fills the frame and clips, and whatever scrolls inside it scrolls itself. */
   readonly children: ReactNode;
   /** The frame: `narrow` (440 px), `standard` (640 px, the default) or `wide` (900 px), each as high as its content up to the window; or `settings`, up to 1280 x 800 px with space around it. */
@@ -43,7 +45,7 @@ export type SheetProps = {
  * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). The part picks no field to focus: when nothing in the body takes the focus (a field that focuses itself in its own
  * effect wins, as `TextInput` does with `autoFocus`), the first control, Close, has it. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  */
-export function Sheet({ title, onClose, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
+export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   /** The element that had the focus when the sheet opened, kept once: React runs the effect again in StrictMode, and by then the dialog holds the focus. */
@@ -88,7 +90,9 @@ export function Sheet({ title, onClose, children, size = 'standard', icon, meta,
       onCancel={(event) => {
         // Escape is the browser's close request, and it is the caller's to answer: the browser does not close the dialog behind it.
         event.preventDefault();
-        onClose();
+        if (closeDisabledReason === undefined) {
+          onClose();
+        }
       }}
       onKeyDown={(event) => {
         // The browser makes the rest of the window inert, but an engine may still let Tab go to its own chrome or to the document: the ends wrap. Option+Tab is the Mac's Tab through every control. A chord (Control or
@@ -104,7 +108,7 @@ export function Sheet({ title, onClose, children, size = 'standard', icon, meta,
         }
       }}
     >
-      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} footer={footer} onClose={onClose}>
+      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} footer={footer} onClose={onClose} closeDisabledReason={closeDisabledReason}>
         {children}
       </SheetFrame>
     </dialog>

@@ -6,6 +6,7 @@ import {
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import type { Connection, ConnectionStatus } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { parseAppError } from '../errors/parseAppError';
+import { ErrorTypes, type AppError } from '../errors/types';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
@@ -111,6 +112,24 @@ function failureSnapshot(error: unknown, connection?: Connection): Snapshot {
     : parsed.status === 403 ? 'forbidden'
       : parsed.status === 404 ? 'not-found' : 'error';
   return { phase, connection, message: safeMessage(parsed.detail || parsed.title) };
+}
+
+function readinessProblem(phase: ConnectionReadinessPhase, message: string, failure: unknown): AppError {
+  if (failure !== undefined) {
+    const reported = parseAppError(failure);
+    if (reported.code || reported.requestId || reported.type !== ErrorTypes.INTERNAL) return reported;
+  }
+  const code = phase === 'unauthorized' ? 'UNAUTHORIZED'
+    : phase === 'forbidden' ? 'FORBIDDEN'
+      : phase === 'not-found' ? 'NOT_FOUND'
+        : phase === 'disconnected' ? 'CONNECTION_ERROR' : 'UNAVAILABLE';
+  const problem = parseAppError({ code, title: 'Connection not ready', message });
+  if (phase === 'not-found') {
+    problem.type = ErrorTypes.CONNECTION_NOT_FOUND;
+    problem.title = 'Connection not found';
+  }
+  if (phase !== 'disconnected' && problem.recovery === 'reconnect') problem.recovery = 'none';
+  return problem;
 }
 
 function invalidatePlugin(pluginID: string, message: string) {
@@ -279,20 +298,34 @@ export async function requireConnectionReady(pluginID: string, connectionID: str
   } finally { release(); }
 }
 
-/** Keep lifecycle events observed until I/O completes, then reject invalidated results. */
+/** Keep lifecycle events observed until I/O completes. Pinned operations also fence the readiness check and carry structured refusals. */
 export async function withConnectionReady<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
+  options?: { pinGeneration?: boolean },
 ): Promise<T> {
   const entry = getEntry(pluginID, connectionID);
+  const initialGeneration = entry.generation;
   const release = retain(entry);
   try {
-    try { await run(entry, 'check', true); } catch { /* Classify only connection-level check errors. */ }
-    if (entry.snapshot.phase !== 'connected') {
-      throw new Error(entry.snapshot.message || `Connection ${connectionID} is ${entry.snapshot.phase}. Connect before continuing.`);
+    const check = run(entry, 'check', true);
+    const checkVersion = entry.version;
+    let checkFailure: unknown;
+    try { await check; } catch (cause) { checkFailure = cause; }
+    const { phase, message } = entry.snapshot;
+    if (phase !== 'connected') {
+      const detail = message || `Connection ${connectionID} is ${phase}. Connect before continuing.`;
+      const refusal = new Error(detail);
+      throw options?.pinGeneration
+        ? Object.assign(refusal, readinessProblem(phase, detail, checkVersion === entry.version ? checkFailure : undefined))
+        : refusal;
     }
     const startedGeneration = entry.generation;
+    if (options?.pinGeneration && startedGeneration !== initialGeneration) {
+      const message = `Connection ${connectionID} changed before the operation began.`;
+      throw Object.assign(new Error(message), parseAppError({ code: 'RESET_REQUIRED', title: 'Connection changed', message }));
+    }
     const result = await operation();
     if (entry.generation !== startedGeneration || entry.snapshot.phase !== 'connected') {
       throw new Error(`Connection ${connectionID} changed while the operation was in progress. Retry after connecting.`);

@@ -257,6 +257,8 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // It is the OWNER's: a detail page and a custom page have it, and a contributor, a list page, an overview and a sidebar never do (decision A29). The host binds it to the plugin whose page it is, so a page names a connection of its own plugin and of no other (a key that is not one of its connections in this window is answered `failed`). A refusal is an answer and never a rejection: `invalid` has the plugin's own words for each setting it refused (at most 16, each cut to 256 characters) and changes nothing; `corrupt` is stored values the host cannot read, which only `resetAll` clears, and it empties EVERY connection's values of the plugin, which a page says where it asks. `write` with `clearAll: true` clears every value ONE connection holds, those the plugin no longer uses too, which `clear` cannot name.
 // A plugin that ran in this session and has stopped answers from the host's store with `running: false`, and one that has not run in it is `notRunning`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` takes no key, for the events are the plugin's: it calls its listener in every window after a change of the plugin's settings, of either level, when the plugin starts, stops or falls out of or into step with its stored values, and when the window's connection to the host's events comes back (a change may have gone by while it was down), and tells nothing of what changed; a listener that throws does not stop the others. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
 //
+// Confirmed resource deletion adds optional members only. An older host leaves `context.deleteResources` absent and ignores list and detail answers about deletion. The host binds the action to the owner's current page and connection, asks before sending any mutation, and reports each outcome. Acceptance does not mean the resource disappeared.
+//
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
 // `LogFeedSnapshotV1` gains `dimensions`, `summary`, `options`, `stalled` and `endMessage`; `LogFeedV1` gains `sources`, the calls that page the feed's catalog and change which of its sources stream (`list`, `facetValues`, `select`); and `LogTargetV1.open` takes an optional argument, the options the host reopens
 // the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a `LogStream`, a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
@@ -343,6 +345,16 @@ export type RouteV1 = {
   readonly params: Readonly<Record<string, string>>;
 };
 
+/** One observed resource to name in a deletion confirmation. Its label is never used to resolve the mutation target. */
+export type ResourceDeleteTargetV1 = {
+  readonly reference: ResourceReference;
+  readonly name: string;
+  readonly kind: string;
+  /** A human-readable qualifier when the name is not unique within the connection. */
+  readonly scope?: string | undefined;
+  readonly expectedRevision?: string | undefined;
+};
+
 /** What the host tells a contribution's hooks: which plugin it is (the id it is installed under), the route it is shown for and, on a host that has it, what the plugin may ask of the window's bottom panel. */
 export type ContextV1 = {
   readonly plugin: string;
@@ -353,6 +365,8 @@ export type ContextV1 = {
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */
   readonly scope?: readonly ScopeSelectionV1[] | undefined;
+  /** From an action on a ready list or detail page only. Opens the host confirmation for exact, observed targets; never supplies a plugin or connection. Absent when the host cannot offer it. */
+  readonly deleteResources?: ((targets: readonly ResourceDeleteTargetV1[]) => void) | undefined;
 };
 
 /**
@@ -376,6 +390,8 @@ export type ListPageViewV1<TRow> = {
    * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
    */
   readonly headerMenuOutlet?: MenuOutlet | undefined;
+  /** Opt in to the host's row and selection Delete actions. Return the row's exact current target, or `undefined` when it cannot be deleted. */
+  readonly deleteTarget?: ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined;
 };
 
 /**
@@ -397,6 +413,8 @@ export type DetailPageViewV1 = {
   /** At most two faces (ch16 S10). Absent or empty: no lane. The tab's title, the status bar's path and the tab's glyph are not here: they come from the route and the definition (`ui-next/page/detailIdentity.ts`). */
   readonly scope?: readonly ShellScopeFace[] | undefined;
   readonly source: DetailSource;
+  /** The reference of the displayed record, including while it refreshes. The host uses it to distinguish a pending deletion from a replacement at the same route. */
+  readonly resourceReference?: ResourceReference | undefined;
 };
 
 /**
