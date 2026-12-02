@@ -1060,6 +1060,11 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
       );
     });
     await logs.click({ timeout: timeoutMs });
+    // The plugin's Logs button of a Pod of several containers (plugin #332) is a menu button: its press opens the menu, and All containers opens the session this check reads. A Pod of one container keeps the plain button.
+    if (pod.containers.length > 1) {
+      await page.getByRole('menuitem', { name: /^All containers/ }).click({ timeout: timeoutMs });
+    }
+
     const deadline = Date.now() + timeoutMs;
     let texts = [];
     do {
