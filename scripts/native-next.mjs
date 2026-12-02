@@ -26,7 +26,7 @@ export function channelFor(name, override = '') {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const plain = `feature-nn-${slug}`;
   if (slug === name && FEATURE.test(plain)) return plain;
-  return `feature-nn-${slug.slice(0, 18).replace(/-$/, '')}-${createHash('sha1').update(name).digest('hex').slice(0, 8)}`;
+  return `feature-nnh-${slug.slice(0, 18).replace(/-$/, '')}-${createHash('sha1').update(name).digest('hex').slice(0, 8)}`;
 }
 
 // The real application data of this machine: its home, what holds its home, and every state root of a release channel (`~/.omniview*` but the

@@ -43,6 +43,12 @@ test('channelFor: each NAME has its own valid feature channel, and an override i
   assert.equal(new Set(channels).size, names.length);
   for (const channel of channels) assert.match(channel, /^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$/);
   assert.equal(channelFor('coexist'), 'feature-nn-coexist');
+  // A long NAME's hashed channel is in its own namespace: a short NAME spelling that channel's tail does not meet it.
+  const long = 'x'.repeat(60);
+  const hashed = channelFor(long);
+  assert.match(hashed, /^feature-nnh-/);
+  assert.notEqual(channelFor(hashed.slice('feature-nnh-'.length)), hashed);
+  assert.notEqual(channelFor(hashed.slice('feature-nn-'.length)), hashed);
   assert.equal(channelFor('coexist', 'feature-k5'), 'feature-k5');
   for (const bad of ['stable', 'nightly', 'local', 'feature-', 'Feature-x', 'feature-x_y']) assert.throws(() => channelFor('coexist', bad), /not a feature channel/, bad);
 });

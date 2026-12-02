@@ -281,7 +281,7 @@ It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then th
 | `UI` | `next` | `OMNIVIEW_UI` of the build; `current` builds the previous UI. |
 | `PLUGIN_DIRS` | none | Plugin checkouts, space or comma separated. |
 | `NAME` | `default` | Keeps several side by side; part of the default `DATA_DIR`, of the app's bundle id and of its channel. |
-| `CHANNEL` | `feature-nn-<NAME>` | The app's channel (`OMNIVIEW_CHANNEL`): its single-instance identity and state root name. Must be `feature-<slug>` (a `NAME` that is not a lowercase slug, or is long, gets a hash suffix). `stable` and `nightly` are refused: they are the installed app's identity. |
+| `CHANNEL` | `feature-nn-<NAME>` | The app's channel (`OMNIVIEW_CHANNEL`): its single-instance identity and state root name. Must be `feature-<slug>` (a `NAME` that is not a lowercase slug, or is long, becomes `feature-nnh-<start of NAME>-<hash>`, a form a plain `feature-nn-` channel never has). `stable` and `nightly` are refused: they are the installed app's identity. |
 | `DATA_DIR` | `~/.omniview-dev/native-next/<NAME>` | Holds `Omniview.app` (a copy), `home/` (the app's `HOME`; state root `home/.omniview-<channel>`, plugins in `plugins/<id>`, `.kube/config` a link to `KUBECONFIG`) and `app.log`. Refused when it is the real home, holds it, or is inside `~/Library` or a `~/.omniview*` state root. |
 | `KUBECONFIG` | `$KUBECONFIG`, else `~/.kube/config` | Linked, never copied or written. |
 | `LAUNCH` | `true` | `false` builds and installs only. |
