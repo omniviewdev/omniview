@@ -242,6 +242,54 @@ describe('PagedPicker: opening', () => {
   });
 });
 
+describe('PagedPicker: placement', () => {
+  /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 500 px high. jsdom has no layout. */
+  function stubWindow(height: number, top: number): () => void {
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: height });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+    const geometry = Element.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+      if (this.getAttribute('aria-haspopup') === 'dialog') {
+        return { x: 100, y: top, top, left: 100, right: 220, bottom: top + 28, width: 120, height: 28, toJSON: () => ({}) };
+      }
+
+      if (this.getAttribute('data-ov-part') === 'popup') {
+        return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 500, width: 400, height: 500, toJSON: () => ({}) };
+      }
+
+      return geometry.call(this);
+    });
+    return () => {
+      spy.mockRestore();
+      Reflect.deleteProperty(document.documentElement, 'clientHeight');
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    };
+  }
+
+  it('holds the dialog to the room its button leaves on the side with more room, so it never covers the button', async () => {
+    const restore = stubWindow(600, 300);
+    try {
+      await opened({ rows: rows(0, 3), matching: 3 });
+      // Above the button there are 292 px (its top, less the 4 px gap and the 4 px margin) and below it 264; the dialog is 500 px high.
+      expect(popup().getAttribute('data-ov-side')).toBe('top');
+      expect(popup().style.getPropertyValue('--_max')).toBe('292px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('puts no limit on the height of a dialog that fits the room', async () => {
+    const restore = stubWindow(900, 100);
+    try {
+      await opened({ rows: rows(0, 3), matching: 3 });
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+      expect(popup().style.getPropertyValue('--_max')).toBe('');
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('PagedPicker: the list', () => {
   it('is a multiselectable listbox whose rows say their place in the set, the size of the set when the catalog knows it, and which row is active', async () => {
     await opened({ rows: rows(0, 5), matching: 340 });
