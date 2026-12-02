@@ -138,6 +138,26 @@ describe('an index of row heights', () => {
     expect(index.total).toBe(0);
   });
 
+  it('is built again by a start, the height of each row told in order and an end, as `rebuild` does it for a caller that is told its rows one at a time: the same sums, and nothing of what it held before', () => {
+    const heights = [24, 0, 42, 18, 60, 0, 24];
+    const built = filled([1, 2, 3]);
+    built.begin(heights.length);
+    for (const height of heights) {
+      built.next(height);
+    }
+
+    built.end();
+    const whole = filled([]);
+    whole.rebuild(heights.length, (row) => heights[row] ?? 0);
+    expect(built.length).toBe(7);
+    expect(built.total).toBe(whole.total);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((row) => built.offsetOf(row))).toEqual([0, 24, 24, 66, 84, 144, 144, 168]);
+    expect([0, 23, 24, 65, 66, 83, 84, 143, 144, 167].map((offset) => built.rowAt(offset))).toEqual([0, 0, 2, 2, 3, 3, 4, 4, 6, 6]);
+    expect(() => {
+      built.begin(65);
+    }).toThrow(RangeError);
+  });
+
   it('is emptied by clear, and a larger capacity keeps every row it held', () => {
     const index = filled([24, 42, 24, 60], 4);
     index.shift(1);

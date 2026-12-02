@@ -1022,6 +1022,63 @@ describe('a wrapped list with markers and several sources', () => {
   });
 });
 
+describe('a wrapped list that is built again for a change of what shows or of what it keeps', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads the buffer once for a change of the level: the index of the view and the rows of the layout are built in one pass (LOGS-MS 4.3), where each was a pass of its own', () => {
+    const { model, feed, clock } = setup();
+    const texts = varied(400);
+    feed.push(texts.map((text, index) => feed.line(text, index % 3 === 0 ? 'error' : 'info')));
+    clock.advance(100);
+    const reads = vi.spyOn(LineBuffer.prototype, 'at');
+    model.setMinRank(3);
+    // The 400 entries, once, and the few rows of the window the snapshot is made of.
+    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(400);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(400 + 100);
+    const errors = texts.filter((_, index) => index % 3 === 0);
+    expect(model.getSnapshot().count).toBe(errors.length);
+    expect(wrapOf(model).height).toBe(place(errors, 80).total);
+  });
+
+  it('reads the buffer once for a change of the sources that show, in the frame that makes it', () => {
+    const sources: readonly LogFeedSource[] = [{ id: 'a' }, { id: 'b' }];
+    const { model, feed, clock } = setup({ sources });
+    const texts = varied(400);
+    feed.push(texts.map((text, index) => feed.line(text, 'info', index % 2 === 0 ? 'a' : 'b')));
+    clock.advance(400);
+    expect(model.getSnapshot().count).toBe(400);
+    const reads = vi.spyOn(LineBuffer.prototype, 'at');
+    model.setHiddenSources(new Set(['a']));
+    clock.advance(FRAME_MS * 2);
+    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(400);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(400 + 100);
+    const shown = texts.filter((_, index) => index % 2 === 1);
+    expect(model.getSnapshot().count).toBe(200);
+    expect(wrapOf(model).height).toBe(place(shown, 80).total);
+  });
+
+  it('does not read the buffer for a larger capacity that keeps the slots of its ring, and reads it once, to scan the lines for wide characters again, when the slots are other: a line with a tab is still asked to be measured', () => {
+    const { model, push, published } = setup({ maxLines: 100 });
+    const tabbed = `a\t${'x'.repeat(100)}`;
+    push([...varied(40), tabbed, ...varied(19, 41)]);
+    const askedFor = () => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    expect(askedFor()).toEqual([tabbed]);
+    const reads = vi.spyOn(LineBuffer.prototype, 'at');
+    const before = published.length;
+    // 100 and 120 are both 128 slots: the rows are the rows they were.
+    model.setMaxLines(120);
+    expect(reads.mock.calls.length).toBe(0);
+    expect(published.length).toBe(before);
+    // 300 is 512: the lines are scanned again, the entries read once, and the line is as wide as it was.
+    model.setMaxLines(300);
+    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(60);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(60 + 100);
+    expect(askedFor()).toEqual([tabbed]);
+  });
+});
+
 describe('a wrapped list that holds as many lines as it keeps', () => {
   it('has the height of the lines it holds, after every frame, over many times round its buffer', () => {
     const { model, feed, clock } = setup({ maxLines: 50 });

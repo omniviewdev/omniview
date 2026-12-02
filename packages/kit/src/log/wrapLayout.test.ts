@@ -180,6 +180,75 @@ describe('the index of a buffer that is full', () => {
     expect(layout.total).toBe(5 * 42);
   });
 
+  it('says whether the slots of its ring are another set when the capacity goes up: not while it stays within a power of two, and the lines are scanned again when it does not', () => {
+    // 5 rows are 8 slots, as 6, 7 and 8 are; 9 are 16.
+    const { layout, push, buffer, everyRow } = world(5);
+    const tabbed = line(1, `a\tb ${'x'.repeat(100)}`);
+    push(tabbed);
+    expect(layout.shape(tabbed).measure).toBe(true);
+    expect(layout.grow(7)).toBe(false);
+    // What it kept of the lines is still true: the line is still one that the DOM is asked for, and what the DOM said of it is its rows.
+    expect(layout.shape(tabbed).measure).toBe(true);
+    layout.measure(0, tabbed, 72);
+    expect(layout.grow(8)).toBe(false);
+    expect(layout.shape(tabbed)).toMatchObject({ rows: 4, measure: false });
+    // The slots are other: the buffer is scanned again, and what the DOM said was for the slots that are gone, so the line is asked again.
+    expect(layout.grow(9)).toBe(true);
+    layout.rebuild(buffer, everyRow, true);
+    expect(layout.shape(tabbed)).toMatchObject({ rows: 2, measure: true });
+  });
+
+  it('is built by a start, each entry told in order and a finish, as `rebuild` builds it: the same rows and cap, and the buffer read once, in the second pass, when the rows do not fit', () => {
+    const make = () => {
+      const world300 = world(300, { maxHeight: 200_000 });
+      for (let n = 1; n <= 300; n += 1) {
+        world300.push(lineOf(1600, n));
+      }
+
+      world300.layout.setMetrics({ ...GEOMETRY, width: 320 });
+      return world300;
+    };
+
+    const whole = make();
+    whole.layout.rebuild(whole.buffer, whole.everyRow, true);
+    const told = make();
+    let reads = 0;
+    told.layout.begin(300, true);
+    for (let position = 0; position < 300; position += 1) {
+      told.layout.place(told.buffer.at(position), true);
+    }
+
+    told.layout.finish({ length: 300, at: (index) => {
+      reads += 1;
+      return told.buffer.at(index);
+    } }, told.everyRow);
+    expect(told.layout.cap).toBe(35);
+    expect(told.layout.cap).toBe(whole.layout.cap);
+    expect(told.layout.total).toBe(whole.layout.total);
+    expect(told.heights()).toEqual(whole.heights());
+    expect(reads).toBe(300);
+  });
+
+  it('reads the buffer not at all in its finish when the rows fit', () => {
+    const { layout, push, buffer, everyRow } = world(20);
+    for (let n = 1; n <= 10; n += 1) {
+      push(lineOf(1000, n));
+    }
+
+    let reads = 0;
+    layout.begin(10, false);
+    for (let position = 0; position < 10; position += 1) {
+      layout.place(buffer.at(position), true);
+    }
+
+    layout.finish({ length: 10, at: (index) => {
+      reads += 1;
+      return buffer.at(index);
+    } }, everyRow);
+    expect(reads).toBe(0);
+    expect(layout.total).toBe(10 * (24 + 12 * 18));
+  });
+
   it('forgets everything on reset', () => {
     const { layout, push } = world(4);
     push(lineOf(100, 1));

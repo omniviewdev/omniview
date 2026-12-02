@@ -402,3 +402,57 @@ describe('a view without some sources', () => {
     expect(view.shows(sourced(1, undefined, 'error'))).toBe(true);
   });
 });
+
+// A list that wraps builds the rows of its layout in the pass that builds the index of the view (LOGS-MS 4.3: a change of what shows is one pass over the buffer): the view tells a visitor each entry, once, in order, and whether it shows it.
+describe('a view that is built again for a visitor', () => {
+  const sourced = (n: number, index: number | undefined, level?: LogLevel): LineEntry => ({ ...line(n, level), sourceIndex: index });
+
+  it('tells it every entry of the buffer once, in order, with whether the view shows it, in the pass that builds its index: for a level and for a mask', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, [(n) => sourced(n, 0, 'debug'), (n) => sourced(n, 1, 'error'), (n) => gap(n), (n) => sourced(n, 0, 'warn'), (n) => sourced(n, 1, 'info')]);
+    const seen: Array<readonly [number, boolean]> = [];
+    const visitor = (entry: LogEntry, shown: boolean) => {
+      seen.push([entry.n, shown]);
+    };
+
+    view.setMinRank(2, visitor);
+    expect(seen).toEqual([[1, false], [2, true], [3, true], [4, true], [5, false]]);
+    expect(ordinals(view)).toEqual([2, 3, 4]);
+    seen.length = 0;
+    view.setHidden({ count: 1, has: (index) => index === 1 }, visitor);
+    expect(seen).toEqual([[1, false], [2, false], [3, true], [4, true], [5, false]]);
+    expect(ordinals(view)).toEqual([3, 4]);
+    expect(view.lineCount).toBe(1);
+  });
+
+  it('tells it every entry when the view shows everything, too: the pass is the visitor\'s, and the view still holds no index', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, [(n) => line(n, 'debug'), (n) => line(n, 'error'), (n) => gap(n)]);
+    view.setMinRank(3);
+    const seen: Array<readonly [number, boolean]> = [];
+    view.setMinRank(0, (entry, shown) => {
+      seen.push([entry.n, shown]);
+    });
+    expect(seen).toEqual([[1, true], [2, true], [3, true]]);
+    expect(view.indexSize).toBe(0);
+    expect(ordinals(view)).toEqual([1, 2, 3]);
+    seen.length = 0;
+    view.setHidden(undefined, (entry, shown) => {
+      seen.push([entry.n, shown]);
+    });
+    expect(seen).toEqual([[1, true], [2, true], [3, true]]);
+  });
+
+  it('is built as it was without a visitor, and a view that shows everything walks nothing', () => {
+    const buffer = new LineBuffer(20);
+    const view = new LineView(buffer);
+    feed(buffer, view, [(n) => line(n, 'debug'), (n) => line(n, 'error')]);
+    view.setMinRank(3);
+    expect(ordinals(view)).toEqual([2]);
+    view.setMinRank(0);
+    expect(view.indexSize).toBe(0);
+    expect(ordinals(view)).toEqual([1, 2]);
+  });
+});
