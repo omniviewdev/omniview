@@ -1,10 +1,9 @@
-// The calls of a v2 session that are not about its lines: what its resource declares (once for each plugin), a page of its catalog, the values of one of its dimensions, and a new selection. The host holds the catalog and the selection (the plugin owns them);
-// nothing of the catalog is kept here but the sources the session itself lists.
+// The calls of a v2 session that are not about its lines: a page of its catalog, the values of one of its dimensions, and a new selection. The host holds the catalog and the selection (the plugin owns them); nothing of the catalog is kept here but the sources the session
+// itself lists.
 
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { Facet, FacetValue, Resource, SourcePage } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
+import type { Facet, FacetValue, SourcePage } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
 import {
-  GetSupportedResources,
   ListFacetValues,
   ListSources,
   UpdateSelection,
@@ -16,39 +15,6 @@ import { encodeRequestJSON } from './resource/v2/requestJSON';
 /** What a page holds when the caller says nothing (the host takes at most 200). */
 const PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
-
-const supported = new Map<string, Promise<readonly Resource[]>>();
-
-/**
- * What a plugin declares for the resources it serves logs for (its dimensions and options), asked once for each plugin and kept for the life of the page. An answer that lists nothing is not kept (a plugin that has not started yet lists nothing,
- * and a later session should ask again), and neither is a failure.
- */
-export function supportedResources(plugin: string): Promise<readonly Resource[]> {
-  const known = supported.get(plugin);
-  if (known !== undefined) {
-    return known;
-  }
-  const forget = (): void => {
-    if (supported.get(plugin) === asked) {
-      supported.delete(plugin);
-    }
-  };
-  const asked: Promise<readonly Resource[]> = GetSupportedResources(plugin).then(
-    (list) => {
-      if (!Array.isArray(list) || list.length === 0) {
-        forget();
-        return [];
-      }
-      return list;
-    },
-    (error: unknown) => {
-      forget();
-      throw error;
-    },
-  );
-  supported.set(plugin, asked);
-  return asked;
-}
 
 /** What the calls of the catalog need of their session. */
 export interface CatalogSession {

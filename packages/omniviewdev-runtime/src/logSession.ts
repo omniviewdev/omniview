@@ -31,9 +31,9 @@
 
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { Session } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
-import { CloseSession, CreateSession } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
+import { CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import { parseAppError } from './errors/parseAppError';
-import { createCatalog, supportedResources } from './logSessionCatalog';
+import { createCatalog } from './logSessionCatalog';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
 import type {
@@ -845,8 +845,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         }
       },
     );
-    // What the resource declares of its dimensions and options is asked once for each plugin, beside the call that opens the session.
-    supportedResources(plugin).then(
+    // What the resource declares of its dimensions and options is asked for each session, beside the call that opens the session: the host answers from what the plugin said when it started, so a plugin that was updated or started again is read again.
+    GetSupportedResources(plugin).then(
       (resources) => {
         const resource = resources.find((each) => each.resource === resourceKey);
         if (!closed && resource !== undefined) {
