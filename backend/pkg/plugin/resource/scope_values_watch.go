@@ -26,8 +26,10 @@ import (
 // THE LOOP (run). Each pass admits as the host, prepares the call as ScopeValues does (the generation, the route's catalog with the dimension declared, the
 // catalog's revision pinned) and opens the plugin's watch, which blocks until it ends. The plugin's callback only marks that it was called; the loop's own
 // goroutine then checks that the generation and the connection's configuration the watch was opened on are still current and emits. A signal that finds
-// them gone ends the pass instead, which opens again with the catalog pinned anew. Whether the watch's own end was the host's is decided by the loop's
-// context and never by the error: the plugin's error for a stopped connection is its own CANCELLED, which is no context.Canceled over the wire.
+// them gone ends the pass instead, which opens again with the catalog pinned anew. So does the generation retiring, which cancels the plugin's call: the pass
+// ends at once and does not wait for a call that ignores its context (relayScopeValuesWatch says what is left of one). Whether the watch's own end was the
+// host's is decided by the loop's context and never by the error: the plugin's error for a stopped connection is its own CANCELLED, which is no
+// context.Canceled over the wire.
 // How a watch ends decides what comes next:
 //   - A refusal that waiting does not change (UNSUPPORTED, a permission refusal, INVALID_REQUEST, which a stopped connection answers in a moment): nothing is
 //     told and nothing is asked again on a timer. The watch waits until something may have changed it: another interest, the connection starting, or the
@@ -397,6 +399,7 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 		default:
 		}
 	}
+	// This channel has room for the call's end, so the goroutine that runs the call ends when the call returns, however late, even if the pass is gone by then (relayScopeValuesWatch).
 	ended := make(chan scopeWatchEnd, 1)
 	go func() {
 		callErr := watcher.WatchScopeValues(opened, key.route, key.dimension, changed)
@@ -406,8 +409,13 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 	return generation, liveFor, err
 }
 
-// relayScopeValuesWatch tells the windows of the signals of an open watch until its pass ends, and answers how long the watch was live and why the pass ended: the plugin's call returned (endScopeValuesPass), a signal found the pass stale, or the
-// loop's own context ended.
+// relayScopeValuesWatch tells the windows of the signals of an open watch until its pass ends, and answers how long the watch was live and why the pass ended: the plugin's call returned (endScopeValuesPass), a signal found the pass stale, the
+// generation retired, or the loop's own context ended.
+//
+// A generation that retires ends the pass whether or not the plugin's call returns: opened is the context the call was given, which the host cancels then, and the pass does not wait for a plugin that ignores it and says nothing, which would keep the
+// watch from opening again on the generation that took the place (a signal is the only other thing that finds the generation gone). The call that is left is the plugin's alone, as one already is when the last interest lets go (ctx), and it is
+// bounded by it: one goroutine for each pass that ended without it, which ends when the call returns, however late, and holds nothing of the host's. What it signals or ends with then is left in the channels of the pass that is gone, which nobody
+// reads, so it reaches no pass after it. When both contexts ended, opened ends with ctx: run looks at ctx first, so that closing the last interest still stops the loop and does not open the watch again.
 func (c *controller) relayScopeValuesWatch(ctx, opened context.Context, key scopeValuesKey, generation *pluginState, now func() time.Time, signalled <-chan struct{}, ended <-chan scopeWatchEnd) (time.Duration, error) {
 	var liveSince time.Time
 	for {
@@ -418,6 +426,8 @@ func (c *controller) relayScopeValuesWatch(ctx, opened context.Context, key scop
 			}
 		case end := <-ended:
 			return c.endScopeValuesPass(opened, key, generation, now, &liveSince, signalled, end)
+		case <-opened.Done():
+			return scopeValuesLiveFor(liveSince, now()), opened.Err()
 		case <-ctx.Done():
 			// The loop ends with its context and does not look at how long the watch was live.
 			return 0, ctx.Err()

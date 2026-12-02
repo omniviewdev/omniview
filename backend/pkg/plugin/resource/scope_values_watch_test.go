@@ -972,7 +972,15 @@ func TestScopeValuesWatch_ARefusalIsNotAskedAgainOnATimerOnlyWhenSomethingMayHav
 			third := f.provider.next(t)
 			third.end <- refusal.err
 
-			// The plugin starts again: the generation that refused it is over.
+			// The connection starts once more, and what is asked now is refused before the plugin's watch is called (its catalog is refused): the watch is parked by a refusal that no call of the plugin is left to race with, which a retirement
+			// of the generation that came right after the end of a call would be. Then the plugin starts again: the generation that refused it is over.
+			refused := make(chan struct{}, 4)
+			f.provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+				refused <- struct{}{}
+				return resource.Catalog{}, refusal.err
+			}
+			f.ctrl.scopeWatches.connectionReady("p1", "conn-1")
+			waitFor(t, refused, "the refusal of the catalog")
 			successor := f.retire()
 			fourth := successor.next(t)
 
