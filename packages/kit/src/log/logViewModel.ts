@@ -109,7 +109,7 @@ export type WrapSnapshot = {
   readonly height: number;
   /** How far down the first mounted row is, in px. */
   readonly top: number;
-  /** The columns of the message cell: whole character cells, which the text is drawn at; 0 while the list has not measured them. */
+  /** The columns of the message cell: whole character cells, which the text is drawn at; 0 while the list has not been told them, and no row is mounted then. */
   readonly columns: number;
   /** The most rows a line that is cut shows: 50, or fewer when the rows would be taller than an engine scrolls. Says so to a reader (the strip's note), as `wrapCap()` does. */
   readonly cap: number;
@@ -607,7 +607,7 @@ export class LogViewModel {
 
   /**
    * The list wraps its long lines, or does not (the prop `wrap`). A list that wraps has a layout of its rows, built from the buffer in one pass; one that does not has none, and every number is the one a list of one row height has. The reader keeps the line they
-   * were looking at, and a reader who follows the end goes on following it. The columns come with `setWrapMetrics`: until they do, no line is more than one row.
+   * were looking at, and a reader who follows the end goes on following it. The columns come with `setWrapMetrics`: until they do, no row is mounted, so that a line is not drawn whole in the commit that turns wrap on, before the list is measured.
    */
   setWrap(on: boolean): void {
     if (on === (this.layout !== undefined)) {
@@ -1860,6 +1860,11 @@ export class LogViewModel {
 
   private computeWindow(): RowWindow {
     if (this.layout !== undefined) {
+      // No row is mounted for a list that has not been told its columns: a line has none to break at, and drawn whole it may be a million characters, mounted in a commit before the one that measures the list.
+      if (this.layout.columns === 0) {
+        return { start: 0, end: 0 };
+      }
+
       // The overscan is in px: a row is the height its text makes, and ten of them above the view and ten below it may be thousands of characters each.
       return windowOfPx({ count: this.view.length, rowAt: this.wrappedRowAt, viewport: this.viewport, scrollTop: this.effectiveTop(), overscan: OVERSCAN_ROWS * this.rowHeight, step: RANGE_STEP * this.rowHeight });
     }

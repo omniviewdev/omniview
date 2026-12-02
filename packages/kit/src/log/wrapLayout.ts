@@ -142,9 +142,14 @@ export class WrapLayout {
 
   /**
    * The list measured the message cell. True when the rows are to be built again: the columns moved (a width that moves by less than a cell changes no row), or the cell or the line height did. What the DOM said of lines
-   * was for the old columns, so it is forgotten, and a row that held it is asked again (`epoch`).
+   * was for the old columns, so it is forgotten, and a row that held it is asked again (`epoch`). A measure with no width or no cell is no measure: a list that is hidden (`display: none`) or not laid out yet says it, and the layout stays
+   * as it was, rows, what the DOM said of its lines and columns, so that a list that is shown again as it was is not built again and its reader is not moved. A list that was never told a width has no columns (0).
    */
   setMetrics({ lineHeight, cellWidth, width }: WrapMetrics): boolean {
+    if (!(width > 0) || !(cellWidth > 0)) {
+      return false;
+    }
+
     const columns = columnsOf(width, cellWidth);
     const line = lineHeight > 0 ? lineHeight : this.metrics.lineHeight;
     const changed = columns !== this.columnCount || line !== this.metrics.lineHeight || cellWidth !== this.cellWidth;

@@ -19,8 +19,19 @@ beforeAll(() => {
     return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
   } });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
-    const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    let width = 0;
+    let height = isProbe(this) ? LIST.row : 0;
+    // A list that wraps measures its message cell, and draws no row until it has: here the cell is as wide as 100,000 characters of 8 px, so that no line is broken or cut and the rows say the lines the examples hold, which is what these tests read.
+    const probe = this.getAttribute('data-ov-probe');
+    if (probe === 'width') {
+      width = 800_000;
+    } else if (probe === 'char') {
+      width = 800;
+    } else if (probe === 'line') {
+      height = 18;
+    }
+
+    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
   };
 });
 
