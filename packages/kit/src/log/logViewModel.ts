@@ -1484,6 +1484,7 @@ export class LogViewModel {
       this.view.setHidden(this.sources.hidden, layout.place);
       layout.finish(this.buffer, this.shows);
     }
+
     this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;

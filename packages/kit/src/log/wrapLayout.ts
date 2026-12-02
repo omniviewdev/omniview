@@ -371,6 +371,47 @@ export class WrapLayout {
     return 'toggled';
   }
 
+  // ---- where the rows are ----
+
+  /** The height of the row at `position` (from the oldest entry the buffer holds), in px. */
+  heightAt(position: number): number {
+    return this.index.heightAt(position);
+  }
+
+  /** How far down the top of the row at `position` is, in px; the number of rows is the height of all of them. */
+  offsetOf(position: number): number {
+    return this.index.offsetOf(position);
+  }
+
+  /** The position of the row at `offset` px: the last row that shows for an offset past the end, the first for one before it. */
+  rowAt(offset: number): number {
+    return this.index.rowAt(offset);
+  }
+
+  /** How many characters of the line its row draws now: all of them, or the first of them while the line is cut. */
+  drawn(entry: LineEntry): number {
+    return this.isCut(entry, this.textRows(entry)) && !this.isOpen(entry) ? Math.min(entry.text.length, this.cutAt(this.wide[entry.n & this.mask] === 1)) : entry.text.length;
+  }
+
+  /**
+   * The row of text of the line, from 0, that holds the character at `offset`. For a line of one-cell characters it is the offset over the columns; the rows of a line the DOM measured are not a function of the columns, so its characters are taken to be
+   * as wide as each other (the offset is in proportion to the characters drawn). It is never past the last row the line draws now, and 0 while no width is known.
+   */
+  rowOf(entry: LineEntry, offset: number): number {
+    if (this.columnCount === 0) {
+      return 0;
+    }
+
+    const rows = this.textRows(entry);
+    const cut = this.isCut(entry, rows) && !this.isOpen(entry);
+    const shown = cut ? Math.min(rows, this.rowCap) : rows;
+    const said = (this.measured[entry.n & this.mask] ?? 0) > 0;
+    const row = said ? Math.floor((offset * rows) / Math.max(1, this.drawn(entry))) : Math.floor(offset / this.columnCount);
+    return Math.max(0, Math.min(row, shown - 1));
+  }
+
+  // ---- the arithmetic ----
+
   /**
    * Counts what a line that shows is at each cap, for `fittingCap`. A line that is cut at a cap shows `min(rows, cap)` rows and a control (a line of text more), or all its rows and a control when it is expanded; one that is not cut shows its rows.
    * It is cut at every cap under `stops`: under its rows, and at every cap when it holds more characters than 50 rows of its kind draw.
@@ -423,47 +464,6 @@ export class WrapLayout {
 
     return fits;
   }
-
-  // ---- where the rows are ----
-
-  /** The height of the row at `position` (from the oldest entry the buffer holds), in px. */
-  heightAt(position: number): number {
-    return this.index.heightAt(position);
-  }
-
-  /** How far down the top of the row at `position` is, in px; the number of rows is the height of all of them. */
-  offsetOf(position: number): number {
-    return this.index.offsetOf(position);
-  }
-
-  /** The position of the row at `offset` px: the last row that shows for an offset past the end, the first for one before it. */
-  rowAt(offset: number): number {
-    return this.index.rowAt(offset);
-  }
-
-  /** How many characters of the line its row draws now: all of them, or the first of them while the line is cut. */
-  drawn(entry: LineEntry): number {
-    return this.isCut(entry, this.textRows(entry)) && !this.isOpen(entry) ? Math.min(entry.text.length, this.cutAt(this.wide[entry.n & this.mask] === 1)) : entry.text.length;
-  }
-
-  /**
-   * The row of text of the line, from 0, that holds the character at `offset`. For a line of one-cell characters it is the offset over the columns; the rows of a line the DOM measured are not a function of the columns, so its characters are taken to be
-   * as wide as each other (the offset is in proportion to the characters drawn). It is never past the last row the line draws now, and 0 while no width is known.
-   */
-  rowOf(entry: LineEntry, offset: number): number {
-    if (this.columnCount === 0) {
-      return 0;
-    }
-
-    const rows = this.textRows(entry);
-    const cut = this.isCut(entry, rows) && !this.isOpen(entry);
-    const shown = cut ? Math.min(rows, this.rowCap) : rows;
-    const said = (this.measured[entry.n & this.mask] ?? 0) > 0;
-    const row = said ? Math.floor((offset * rows) / Math.max(1, this.drawn(entry))) : Math.floor(offset / this.columnCount);
-    return Math.max(0, Math.min(row, shown - 1));
-  }
-
-  // ---- the arithmetic ----
 
   /** The rows the text of a line takes: what the DOM said of it, else its characters over the columns. */
   private textRows(entry: LineEntry): number {
