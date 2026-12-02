@@ -8,7 +8,7 @@
 // after forced collections (CDP) falls back once the tab of a session that held 100,000 lines is closed. A Logs session is its plugin and its target (A22, section `identity`): pressing a target whose session is running
 // shows it and starts no second stream, moves no focus, opens the panel and chooses Logs from a hidden panel or another tool; a twin of another scope makes both tabs draw their scope and closing one takes it off the other;
 // a target whose session ended or failed opens a new session beside it, the tabs named `x, ended` and `x (2)`; and (section `a11y`) axe on the real log view with the scoped twin tabs and with an ended session beside its
-// replacement. The toolbar (P1b-4a, LOGS-MS D11, section `toolbar`): the column and its six buttons (Wrap lines is the third), their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
+// replacement. The toolbar (P1b-4a, LOGS-MS D11 and D12, section `toolbar`): the column and its seven buttons (Wrap lines is the third, Export the last), their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
 // reasons, the keys of a vertical toolbar, Pause that holds the stream and counts the lines it holds, Follow, Clear, Copy that writes every line the list draws with its source, UTC, what a session chose and keeps, the level
 // filter, and a panel too short for every button, where the last buttons are behind the `⋯` More actions menu. It builds its own fixtures, so it does not read PROBE_DIST. The script holds two probes, `PART=tool` (all of the above, which
 // this unit runs) and `PART=set` (the sources of a Logs session, which logs-sources-probe.mjs runs as the unit `logs-sources`): the tool's took 420 s on the runner before the second existed and no unit may pass the limit.
@@ -28,12 +28,12 @@ export const units = [
   // lines, every source off says so and offers the choice whatever the level says, a refused selection puts the source back; the lines of two sources that came in out of the order of their times come out in the order of their times; and
   // the card of the session counts the sources as the feed does; and Since and Previous (S6): neither is in the filter row of a feed that declares neither, both are with the plugin's words for a feed that does, choosing a range reads the log
   // again in the same tab with the level filter, the find text and a hidden source kept, a reopen the plugin cannot make keeps the lines and says why, Previous ends the source with no previous instance and, when none has one, the list says that
-  // every source has ended, and both controls are Tab stops that the engine's own Tab key walks in the filter row's order (Option+Tab in WebKit on a Mac). WebKit and Chromium at 1440 x 900 and 1280 x 800.
+  // every source has ended, and both controls are Tab stops that the engine's own Tab key walks in the filter row's order (Option+Tab in WebKit on a Mac); and Export (S7, D12), the toolbar's last button: the text file is what Copy writes, the JSON file is an object a line with the origin of the engine's own lines, both are named for the session and the time in UTC, and a log of 2,500 lines is written in chunks with the strip saying how far it is while a second press is refused. WebKit and Chromium at 1440 x 900 and 1280 x 800.
   {
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 145,
+    seconds: 175,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -58,19 +58,19 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer'],
     plants: 'page',
-    seconds: 185,
+    seconds: 210,
   },
 
   // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is
   // sized by its content and a ResizeObserver on it changes its own padding (the loop error), the list of a query that was left is in the picker after the answer to the query that replaced it, the picker asks for a page after the
   // last, the chip of a source that failed draws no mark and says nothing in words, every source is off and the list says only what the level says, the rows of two sources are in the order they came in and not of their times, and
-  // two lines of one source change places, the log is read again with the level filter, the find text and the hidden source lost, and Previous is out of the Tab order by a means its attributes do not show, which only the engine's own Tab key walking the filter row sees.
+  // two lines of one source change places, the log is read again with the level filter, the find text and the hidden source lost, Previous is out of the Tab order by a means its attributes do not show, which only the engine's own Tab key walking the filter row sees, and an export whose JSON file carries no origin on the engine's own lines.
   {
     id: 'logs-controls-sources',
     name: 'Probe that the logs probe sees sources that are wrong',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters', 'previous-skipped'],
+    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters', 'previous-skipped', 'export-origin-lost'],
     plants: 'page',
-    seconds: 55,
+    seconds: 80,
   },
 ];

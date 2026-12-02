@@ -139,7 +139,7 @@ const wants = (section) => (CONTROL === '' ? (ONLY.length > 0 ? ONLY.includes(se
 const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
 const failures = [];
-const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, 'since-previous': {}, notes: [] };
+const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, 'since-previous': {}, export: {}, notes: [] };
 // ASSERTION_OFF=<regex> drops the failures whose line matches, as if the assertion that says them were not there: a negative control is shown to depend on its assertion by running it with that assertion's source
 // (printed with the control's result) here, and it must then be NOT DETECTED with no other failure (rule 28: the same fault passes undetected when the assertion is removed).
 const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
@@ -1320,11 +1320,11 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// P1b-4a, LOGS-MS D11: the toolbar of a Logs session (Follow, Pause log updates, Wrap lines, Show timestamps in UTC, Clear, Copy: the mock's order, where Wrap lines is the third button and the timestamps toggle stands where its Display options does), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
+// P1b-4a, LOGS-MS D11, D12: the toolbar of a Logs session (Follow, Pause log updates, Wrap lines, Show timestamps in UTC, Clear, Copy, Export: the mock's order, where Wrap lines is the third button, the timestamps toggle stands where its Display options does and Export is the last), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
 // at 1440 x 900 only):
 //   geometry   the toolbar's column and its buttons against the mock's own (`mock-logs-toolbar.json`, measured from the mock's Logs tool by mock-logs-toolbar-measure.mjs): the column's rectangle in the body, the first button, the
 //              pitch, the size, and the log view's rectangle (the body less the column), each within 1 px
-//   words      every button's name, glyph, state (`aria-pressed`) and tooltip; Clear and Copy of a session that has no line (the fixture's `quiet`) are unavailable, focusable, with the reason as their description and as
+//   words      every button's name, glyph, state (`aria-pressed`) and tooltip; Clear, Copy and Export of a session that has no line (the fixture's `quiet`) are unavailable, focusable, with the reason as their description and as
 //              the second line of their tooltip, and do nothing when pressed; a real pointer on a button shows its tooltip
 //   keys       real key presses: the Tab from the panel's Hide button lands on Follow, the toolbar is ONE stop, the next Tab leaves it for the find field, ArrowDown and ArrowUp move through it and stop at its ends,
 //              Home and End go to them, Enter and Space press
@@ -1374,9 +1374,9 @@ const MOCK_TOOLBAR = JSON.parse(readFileSync(new URL('./mock-logs-toolbar.json',
 const near = (a, b, within = 1) => a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= within);
 const PAINT_KEYS = ['backgroundColor', 'color', 'borderTopWidth', 'borderTopColor', 'borderTopLeftRadius'];
 
-// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does). The glyph of Wrap lines is the kit's return arrow, `undo`: the registry has no soft-wrap glyph.
-const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy' };
-const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'undo', timestamps: 'globe', clear: 'eraser', copy: 'copy' };
+// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does; D12: Export is the last, after Copy, and opens a menu of Text and JSON). The registry has no soft-wrap glyph and no download glyph: Wrap lines draws the kit's return arrow, `undo`, and Export the disk with a downward arrow, `hard-drive-download`.
+const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy', export: 'Export' };
+const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'undo', timestamps: 'globe', clear: 'eraser', copy: 'copy', export: 'hard-drive-download' };
 const TOOL_ORDER = Object.keys(TOOL_LABELS);
 const NO_LINES = 'There are no lines yet';
 const tool = (id) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="${id}"]`;
@@ -1395,10 +1395,24 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     await page.waitForSelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]');
     return id;
   };
+  // Seven buttons need a body of 229 px (seven slots): the panel's own height at 1440 x 900 holds them all; at 1280 x 800 (199 px, six slots) the last two, Copy and Export, stand behind More actions, as the mock's own do. The checks that press them raise the panel (`roomy`); the geometry is measured at the panel's own height (`own`).
+  const roomy = async () => {
+    if (viewportName === '1280x800') {
+      await page.evaluate(() => window.__panel.resize({ size: 320 }));
+      await sleep(300);
+    }
+  };
+  const own = async () => {
+    if (viewportName === '1280x800') {
+      await page.evaluate(() => window.__panel.resetHeight());
+      await sleep(300);
+    }
+  };
 
   // --- the session that has no line: the words of every button, and what cannot apply says why ---
   await make(7);
   await sleep(400);
+  await roomy();
   const quiet = await read();
   report.toolbar[`${engine} ${viewportName}`] = { quiet: quiet.tools };
   if (JSON.stringify(Object.keys(quiet.tools)) !== JSON.stringify(TOOL_ORDER)) fail(where, `the buttons are ${JSON.stringify(Object.keys(quiet.tools))}, wanted ${JSON.stringify(TOOL_ORDER)}`);
@@ -1409,14 +1423,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     if (one.glyph !== TOOL_GLYPHS[id]) fail(where, `words: the ${id} button draws "${String(one.glyph)}", wanted "${TOOL_GLYPHS[id]}"`);
   }
 
-  const want = { follow: 'true', pause: 'false', wrap: 'false', timestamps: 'false', clear: null, copy: null };
+  const want = { follow: 'true', pause: 'false', wrap: 'false', timestamps: 'false', clear: null, copy: null, export: null };
   for (const id of TOOL_ORDER) if (quiet.tools[id] !== undefined && quiet.tools[id].pressed !== want[id]) fail(where, `words: the ${id} button's aria-pressed is ${String(quiet.tools[id].pressed)}, wanted ${String(want[id])}`);
-  for (const id of ['clear', 'copy']) {
+  for (const id of ['clear', 'copy', 'export']) {
     const one = quiet.tools[id];
     if (one === undefined) continue;
     if (one.disabled !== 'true' || one.reason !== NO_LINES || one.tip !== `${TOOL_LABELS[id]}\n${NO_LINES}`) fail(where, `words: with no line ${id} is ${JSON.stringify({ disabled: one.disabled, reason: one.reason, tip: one.tip })}, wanted unavailable with "${NO_LINES}" as its description and the second line of its tip`);
   }
   for (const id of ['follow', 'pause', 'timestamps']) if (quiet.tools[id]?.disabled !== null) fail(where, `words: ${id} is unavailable with no line (${String(quiet.tools[id]?.disabled)})`);
+  await own();
   // --- the geometry and the paint against the mock's own: the column and the view beside it in the body, each button's place against the column, the glyph in its button, and the paint of a pressed, a resting and an unavailable button ---
   const mock = MOCK_TOOLBAR.data[engine]?.[viewportName]?.rest;
   const mockStates = MOCK_TOOLBAR.data[engine]?.['1440x900']?.states;
@@ -1474,7 +1489,12 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
       for (const key of PAINT_KEYS) if (paintOf(id)[key] !== wanted[key]) fail(where, `paint: the ${id} button's ${key} is ${String(paintOf(id)[key])}, the mock's ${String(wanted[key])}`);
     }
 
-    if (paintOf('copy').color !== mockStates.connectingDisabledHover.color) fail(where, `paint: the unavailable Copy's colour is ${String(paintOf('copy').color)}, the mock's ${mockStates.connectingDisabledHover.color}`);
+  }
+  // The unavailable Copy's paint, read where the button is in the column (at 1280 x 800 the panel's own height has it behind More actions).
+  await roomy();
+  if (mockStates !== undefined) {
+    const copyColor = await page.evaluate((selector) => getComputedStyle(document.querySelector(selector)).color, tool('copy'));
+    if (copyColor !== mockStates.connectingDisabledHover.color) fail(where, `paint: the unavailable Copy's colour is ${copyColor}, the mock's ${mockStates.connectingDisabledHover.color}`);
   }
 
   await press('copy', true);
@@ -1504,15 +1524,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Tab');
   walk.push(await at());
   await page.keyboard.press('Shift+Tab');
-  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
     await page.keyboard.press(key);
     walk.push(await at());
   }
   if (walk[0] !== 'follow') fail(where, `keys: the Tab from Hide panel landed on ${walk[0]}, wanted the toolbar's Follow`);
   if (stops !== 1) fail(where, `keys: ${String(stops)} buttons of the toolbar are Tab stops, wanted one`);
   if (walk[1] !== 'INPUT:Search logs') fail(where, `keys: the Tab after the toolbar landed on ${String(walk[1])}, wanted the find field (the toolbar is one stop)`);
-  const wanted = ['pause', 'wrap', 'timestamps', 'clear', 'copy', 'copy', 'clear', 'follow', 'copy', 'follow'];
-  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x6, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
+  const wanted = ['pause', 'wrap', 'timestamps', 'clear', 'copy', 'export', 'export', 'copy', 'follow', 'export', 'follow'];
+  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x7, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
   // Enter and Space press a button: Space on Follow turns it off, Enter turns Pause on, and again.
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
@@ -1559,8 +1579,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     };
   }, { perturb });
   // What the menu says: an item that cannot apply says why in its text (this session, `quiet`, has no line).
-  const words = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)' };
-  const order = ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy'];
+  const words = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)', export: 'Export (There are no lines yet)' };
+  const order = ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy', 'export'];
   const shorts = {};
   // [the panel's height, the mock's data for that height]: 120 is the panel's least (a body of 79 px holds two slots), 200 a body of 159 px (four slots)
   for (const [size, mockAt] of [[120, mockShort?.min?.slots], [200, mockShort?.at200?.slots]]) {
@@ -1619,13 +1639,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('End');
   const shortEnd = (await shape(false)).active;
   if (shortStops.join() !== 'follow' || shortDown !== 'more' || shortStop !== 'more' || shortUp.active !== 'follow' || shortUp.menu !== null || shortEnd !== 'more') fail(where, `short: the keys: Tab stops ${shortStops.join()}, ArrowDown reached ${shortDown} and ${shortStop}, ArrowUp reached ${shortUp.active} (menu ${JSON.stringify(shortUp.menu)}), End reached ${shortEnd}; wanted follow, more and more, follow with no menu, more`);
-  await page.evaluate(() => window.__panel.resetHeight());
+  // The panel grows again: to its own height at 1440 x 900, where the seven buttons fit; at 1280 x 800 its own height has the last two behind More actions, so a taller panel stands for it.
+  if (viewportName === '1280x800') await roomy();
+  else await page.evaluate(() => window.__panel.resetHeight());
   await sleep(300);
   const grown = await shape(false);
   const regrown = await read();
   if (regrown.tools.pause?.pressed !== 'false') fail(where, `short: after Pause log updates and Resume log updates from the menu the toolbar's Pause is ${String(regrown.tools.pause?.pressed)}, wanted not pressed`);
   if (grown.active !== 'pause') fail(where, `short: the panel grew while the More button had the focus and the focus is on ${grown.active}, wanted the button that took its slot (pause): the arrows would stop reaching the toolbar`);
-  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with the panel's own height again the column holds ${grown.names.join(', ')}, wanted the six buttons and no More button`);
+  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with a panel tall enough again the column holds ${grown.names.join(', ')}, wanted the seven buttons and no More button`);
   report.toolbar[`${engine} ${viewportName}`].short = { shorts, keys: { stops: shortStops, down: shortDown, stop: shortStop, up: shortUp.active, end: shortEnd }, back: grown.names };
 
   // --- the stream: the session `app` (20 lines a second) ---
@@ -1892,7 +1914,7 @@ if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, 'since-previous': report['since-previous'], notes: report.notes }, null, 1));
+console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, 'since-previous': report['since-previous'], export: report.export, notes: report.notes }, null, 1));
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
   console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.map((line) => `  ${line}`).join('\n')}`);

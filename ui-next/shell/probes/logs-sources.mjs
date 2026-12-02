@@ -25,13 +25,17 @@
 //                   the list says "Every source has ended: No previous instance"; both controls are Tab stops, and the engine's own Tab key (Option+Tab in WebKit on a Mac, which stops at no plain button without it) walks the row from the level filter
 //                   to Since, to Previous and to the strip's chip, and back with Shift
 //
+//   export          (few) Export, the toolbar's last button (LOGS-MS 4.5, D12): its menu is Text and JSON; the text file is what Copy writes, with a line feed after each line, and the JSON file is an object a line with the time (the clock of its text), the level, the source,
+//                   its name and its values and the text, and `origin: "system"` on a line the engine wrote itself (a source that was removed); both are named for the session and the time in UTC, with the extension of their format; a log of 2,500 lines is written in
+//                   chunks (the strip says how far it is, in the page where the turn between two chunks is made long enough to be seen), and the Export button is busy, unavailable and says why while it runs, and a second press writes no second file
+//
 // The controls of these sections each plant ONE fault in the page right before the check they are named for and take it back right after (a baseline the probe needs and does not find is a failure of its own, with a message the control's
 // pattern does not match, so a page that rendered nothing is no detection). Each trips its own assertion and no other (logs-probe.mjs: the end of the file), and the same fault passes undetected with that assertion removed (ASSERTION_OFF).
 import { open, sleep } from './harness.mjs';
 import { tabKeys } from './settings-lib.mjs';
 
 /** The sections of this file, in the order they run, and the controls each is named for. */
-export const SOURCES_SECTIONS = ['sources-strip', 'sources-picker', 'source-states', 'sources-filter', 'ordering', 'card', 'since-previous'];
+export const SOURCES_SECTIONS = ['sources-strip', 'sources-picker', 'source-states', 'sources-filter', 'ordering', 'card', 'since-previous', 'export'];
 
 export const SOURCES_CONTROLS = {
   // The box of the strip is sized by its content: a ResizeObserver on it that changes its own padding by a pixel each time it is told its size changed, which the engine answers with a loop error. Only that is seen: the box's width, the mode and the focus are what they were.
@@ -52,6 +56,8 @@ export const SOURCES_CONTROLS = {
   'reopen-loses-filters': { sections: ['since-previous'], expected: /^since-previous .*: filters kept: / },
   // Previous is inert while the Tab key walks the filter row, as a control that is taken out of the Tab order by anything but a `tabindex` of -1 or `disabled` (which the check of its attributes reads) would be: the walk from the level filter reaches the strip's chip after Since.
   'previous-skipped': { sections: ['since-previous'], expected: /^since-previous .*: tab walk: / },
+  // The JSON file is as a host that never wrote the origin of the engine's own lines would have written it: no `origin` in any object. (The control rewrites the file as it is read, in the page; the lines are not touched.)
+  'export-origin-lost': { sections: ['export'], expected: /^export .*: json: origin: / },
 };
 
 /** The numbers of `many` the picker's words are made of (plugins/fixture/src/sourcesFeed.test.ts pins them): the catalog, the default rule's selection, and who streams, waits, fails, ends and is not openable at the start. */
@@ -76,6 +82,32 @@ const DIALOG = '[role=dialog][aria-label="Sources"]';
 const GRID = '[data-log-session] [role=grid]';
 const TRIGGER = '[data-log-sources-picker]';
 const RO_LISTENER = `(() => { window.__roLoops = []; window.addEventListener('error', (event) => { if (/ResizeObserver loop/.test(event.message)) window.__roLoops.push(event.message); }); })();`;
+
+/**
+ * The page of the section `export`: what Copy writes to the clipboard and what the host saves are kept (an anchor that carries a download is not followed: the file is read from its Blob), and the 1 ms turn that the export gives up between two chunks of
+ * rows is 400 ms here, so that the probe's pointer, which needs a few milliseconds between two presses, finds an export of three chunks still running.
+ */
+const EXPORT_SPY = `(() => {
+  window.__copied = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });
+  window.__saved = [];
+  const blobs = new Map();
+  const create = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (blob) => { const address = create(blob); blobs.set(address, blob); return address; };
+  HTMLAnchorElement.prototype.click = function () { window.__saved.push({ name: this.download, blob: blobs.get(this.href) ?? null }); };
+  const later = window.setTimeout.bind(window);
+  window.setTimeout = (handler, delay, ...rest) => later(handler, delay === 1 ? 400 : delay, ...rest);
+})();`;
+
+/** The lines the section writes, each from one of the first chips' sources: the three levels, and the characters that a JSON string and a line of text have to carry. */
+const EXPORT_LINES = [
+  { at: -30, text: 'exp-1 plain', level: 'info' },
+  { at: -20, text: 'exp-2 "quoted" and a back\\slash', level: 'warn' },
+  { at: -10, text: 'exp-3 ünï — ✓', level: 'error' },
+];
+/** The long log of the section's last check: three chunks of the export's 1,000 rows. */
+const EXPORT_BULK = 2500;
+const EXPORT_KEYS = 'time,level,source,label,labels,text';
 
 /** Waits for two frames in the page: React has drawn what the last event changed and the engine has laid it out. */
 const FRAMES = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -948,5 +980,147 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     report['since-previous'][`${engine} ${viewportName}`] = { absent, present: { since: first.since?.text, previous: first.previous?.text }, notes: [afterSince.note, failed.note, withPrevious.note], opens: (await opensOf(page)).length, states, over: over.empty };
     await finish(where, session);
   }
-  return { 'sources-strip': sourcesStrip, 'sources-picker': sourcesPicker, 'source-states': sourceStates, 'sources-filter': sourcesFilter, ordering, card, 'since-previous': sincePrevious };
+
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // Export: the toolbar's last button writes the rows Copy would write as a file.
+  const toolOf = (id) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="${id}"]`;
+
+  async function exportFile(browser, engine, viewportName, viewport, origin) {
+    const where = `export ${engine} ${viewportName}`;
+    const session = await start(browser, viewport, origin, FEW_INDEX, EXPORT_SPY);
+    const { page } = session;
+    const ok = (condition, what) => {
+      if (!condition) fail(where, what);
+    };
+    ok(await until(page, () => Number(document.querySelector('[data-log-session] [role=grid]')?.getAttribute('aria-rowcount') ?? 0) > 3, undefined, 15000), 'the first screen of the log never filled in time');
+    // Export is the seventh button, which a panel of 1280 x 800 (six slots) keeps behind More actions: the panel is raised, so that the button is in the column where a reader presses it.
+    await page.evaluate(() => window.__panel.resize({ size: 320 }));
+    await page.evaluate(() => window.__fixtureLogs.stopSources());
+    await sleep(700);
+    const ids = ((await page.evaluate(READ_CHIPS))?.chips ?? []).map((chip) => chip.id);
+    ok(ids.length >= 3, `the strip has ${String(ids.length)} chips, wanted three or more to write the lines of the check from`);
+    const lines = EXPORT_LINES.map((line, index) => ({ ...line, source: ids[index] }));
+    await page.evaluate((written) => window.__fixtureLogs.write(written), lines);
+    ok(await until(page, () => ['exp-1', 'exp-2', 'exp-3'].every((text) => [...document.querySelectorAll('[data-log-session] [role=grid] [role=row][data-n]')].some((row) => row.textContent?.includes(text))), undefined, 8000), 'the three lines of the check were not drawn in time');
+    // A source that is removed leaves a line of the engine's own in the log (`origin: "system"`).
+    await page.evaluate((id) => window.__fixtureLogs.removeSource(id), ids[2]);
+    ok(await until(page, () => [...document.querySelectorAll('[data-log-session] [role=grid] [role=row][data-n]')].some((row) => row.textContent?.includes('removed from the catalog')), undefined, 8000), 'the line that says a source was removed was not drawn in time');
+    await sleep(300);
+
+    const press = (id, force = false) => page.locator(toolOf(id)).click({ force });
+    const choose = async (name) => {
+      await press('export');
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    await press('copy');
+    ok(await until(page, () => window.__copied.length === 1, undefined, 8000), 'Copy wrote nothing to the clipboard in time');
+    await choose('Text');
+    ok(await until(page, () => window.__saved.length === 1, undefined, 8000), 'text: no file was saved in time');
+    await choose('JSON');
+    ok(await until(page, () => window.__saved.length === 2, undefined, 8000), 'json: no file was saved in time');
+    const read = await page.evaluate(
+      async ({ perturb }) => {
+        const saved = await Promise.all(window.__saved.map(async (one) => ({ name: one.name, type: one.blob?.type ?? '', text: one.blob === null ? null : await one.blob.text() })));
+        // The control: the JSON file as a host that wrote no origin would have written it.
+        if (perturb) for (const one of saved) if (one.name.endsWith('.jsonl') && one.text !== null) one.text = one.text.replaceAll(',"origin":"system"', '');
+        const clock = (time) => {
+          if (time === null) return null;
+          const date = new Date(time);
+          const pad = (value, width = 2) => String(value).padStart(width, '0');
+          return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+        };
+        const json = saved.find((one) => one.name.endsWith('.jsonl'));
+        const times = (json?.text ?? '').split('\n').filter(Boolean).map((line) => {
+          try {
+            return JSON.parse(line).time ?? null;
+          } catch {
+            return null;
+          }
+        });
+        return { copied: window.__copied[0] ?? null, label: (document.querySelector('[data-log-session]')?.getAttribute('aria-label') ?? '').replace(/^Log, /, ''), saved, now: Date.now(), clocks: times.map(clock) };
+      },
+      { perturb: control === 'export-origin-lost' },
+    );
+
+    // The names: the session's title, a dash, the time in UTC with dashes where a time has colons, and the extension of the format.
+    // The label of the session is its title and, when it has one, its scope after a middle dot ("orders-api/few · north yard"); the name of a file is the title's.
+    const stem = read.label.split(' · ')[0].replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '');
+    const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const nameOf = (file, extension) => new RegExp(`^${escaped}-(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})Z\\.${extension}$`).exec(file?.name ?? '');
+    const [text, json] = read.saved;
+    ok(stem !== '', 'name: the session says no label in the page');
+    const named = [nameOf(text, 'log'), nameOf(json, 'jsonl')];
+    ok(named.every((found) => found !== null), `name: the files are ${JSON.stringify(read.saved.map((one) => one.name))}, wanted "${stem}-<the time in UTC: 2026-12-02T03-01-02Z>.log" and ".jsonl"`);
+    for (const found of named) {
+      if (found === null) continue;
+      const at = Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3]), Number(found[4]), Number(found[5]), Number(found[6]));
+      ok(Math.abs(read.now - at) < 120000, `name: the time in "${found[0]}" is ${String(Math.round((read.now - at) / 1000))} s from the page's own UTC clock, wanted the time of the export`);
+    }
+
+    ok(/^text\/plain/.test(text?.type ?? '') && json?.type === 'application/x-ndjson', `type: the files are ${JSON.stringify(read.saved.map((one) => one.type))}, wanted text/plain and application/x-ndjson`);
+    // The text: exactly what Copy wrote for the same list, with a line feed after the last line.
+    ok(read.copied !== null && text?.text === `${read.copied}\n`, `text: the file is not what Copy wrote: it has ${String(text?.text?.length)} characters and ${String(text?.text?.split('\n').length)} lines, Copy wrote ${String(read.copied?.length)} characters and ${String(read.copied?.split('\n').length)} lines`);
+    const textLines = (text?.text ?? '').split('\n');
+    ok(textLines.pop() === '', 'text: the file does not end with a line feed');
+    // The JSON: an object a line, one for each line of the text.
+    const jsonLines = (json?.text ?? '').split('\n');
+    ok(jsonLines.pop() === '', 'json: the file does not end with a line feed');
+    const parsed = jsonLines.map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    });
+    ok(parsed.every((row) => row !== null && typeof row === 'object'), `json: lines: ${String(parsed.filter((row) => row === null).length)} of ${String(parsed.length)} lines are not JSON`);
+    const rows = parsed.filter((row) => row !== null);
+    ok(rows.length === textLines.length, `json: lines: ${String(rows.length)} objects for the ${String(textLines.length)} lines of the text file`);
+    ok(rows.every((row) => [EXPORT_KEYS, `${EXPORT_KEYS},origin`].includes(Object.keys(row).join())), `json: fields: the objects have the keys ${JSON.stringify([...new Set(rows.map((row) => Object.keys(row).join()))])}, wanted ${EXPORT_KEYS} (and origin, last, on the engine's own lines)`);
+    ok(rows.every((row, index) => row.time === null || (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(row.time) && textLines[index]?.startsWith(`${read.clocks[index]} `))), 'json: time: the time of an object is not an RFC 3339 time in UTC, or is not the clock its line of the text file carries');
+    lines.forEach((line) => {
+      const row = rows.find((one) => one.text === line.text);
+      const [unit, part] = line.source.split('/');
+      ok(row !== undefined && row.source === line.source && row.level === line.level && row.labels?.unit === unit && row.labels?.part === part && typeof row.label === 'string' && row.label !== '' && row.origin === undefined, `json: lines of the check: "${line.text}" is ${JSON.stringify(row)}, wanted source ${line.source}, level ${line.level}, the labels unit ${unit} and part ${part}, a name and no origin`);
+    });
+    const at = lines.map((line) => rows.findIndex((one) => one.text === line.text));
+    ok(at[0] < at[1] && at[1] < at[2], `json: lines of the check: the lines are at ${JSON.stringify(at)} in the file, wanted the order of their times`);
+    const removed = rows.filter((row) => row.text === 'removed from the catalog');
+    ok(removed.length >= 1 && removed.every((row) => row.origin === 'system'), `json: origin: the line the engine wrote for the removed source is ${JSON.stringify(removed)}, wanted origin "system" on it`);
+
+    // A long log is written in chunks: the strip says how far it is, the button is busy and says why it cannot be pressed, and a second press writes nothing.
+    await page.evaluate((written) => window.__fixtureLogs.write(written), Array.from({ length: EXPORT_BULK }, (_, index) => ({ source: ids[0], at: -(EXPORT_BULK + 100 - index), text: `bulk-${index}`, level: 'info' })));
+    ok(await until(page, (count) => Number(document.querySelector('[data-log-session] [role=grid]')?.getAttribute('aria-rowcount') ?? 0) > count, EXPORT_BULK, 15000), 'the long log was not in the list in time');
+    await choose('Text');
+    const running = await page.evaluate((selector) => {
+      const button = document.querySelector(selector);
+      return { busy: button?.getAttribute('aria-busy'), disabled: button?.getAttribute('aria-disabled'), tip: button?.getAttribute('data-ov-tip'), strip: document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [aria-label="Session status"]')?.textContent ?? '' };
+    }, toolOf('export'));
+    await press('export', true);
+    await sleep(100);
+    const refused = await page.evaluate(() => ({ menu: document.querySelector('[role=menu]') !== null, saved: window.__saved.length }));
+    ok(running.busy === 'true' && running.disabled === 'true' && running.tip === 'Export\nAn export is already running' && /Exporting [\d,]+ lines as text… \d+%/.test(running.strip), `busy: while the long log is written the Export button says ${JSON.stringify(running)}, wanted aria-busy and aria-disabled true, the tip "Export" over "An export is already running", and the strip's "Exporting N lines as text… N%"`);
+    ok(!refused.menu && refused.saved === 2, `busy: a second press while the first runs left a menu open (${String(refused.menu)}) and ${String(refused.saved)} files saved, wanted no menu and the two files of before`);
+    ok(await until(page, () => window.__saved.length === 3, undefined, 15000), 'busy: the long log was not saved in time');
+    await sleep(500);
+    const done = await page.evaluate(
+      async (selector) => {
+        const button = document.querySelector(selector);
+        const long = window.__saved[2];
+        return {
+          busy: button?.getAttribute('aria-busy'),
+          disabled: button?.getAttribute('aria-disabled'),
+          saved: window.__saved.length,
+          name: long?.name ?? '',
+          lines: long?.blob == null ? -1 : (await long.blob.text()).split('\n').length - 1,
+          strip: document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [aria-label="Session status"]')?.textContent ?? '',
+        };
+      },
+      toolOf('export'),
+    );
+    ok(done.saved === 3 && done.busy === null && done.disabled === null, `busy: when the long log is whole the Export button is ${JSON.stringify({ busy: done.busy, disabled: done.disabled })} and ${String(done.saved)} files were saved, wanted it available again and three files`);
+    ok(done.lines > EXPORT_BULK && done.strip.includes(`Exported ${n(done.lines)} lines as ${done.name}.`), `whole: the long file has ${String(done.lines)} lines (the window of the list holds a few dozen, the log more than ${n(EXPORT_BULK)}) and the strip says ${JSON.stringify(done.strip)}, wanted "Exported ${n(done.lines)} lines as ${done.name}."`);
+    report.export[`${engine} ${viewportName}`] = { names: read.saved.map((one) => one.name), types: read.saved.map((one) => one.type), lines: textLines.length, system: rows.filter((row) => row.origin === 'system').length, running: running.strip, long: { lines: done.lines, strip: done.strip } };
+    await finish(where, session);
+  }
+  return { 'sources-strip': sourcesStrip, 'sources-picker': sourcesPicker, 'source-states': sourceStates, 'sources-filter': sourcesFilter, ordering, card, 'since-previous': sincePrevious, export: exportFile };
 }
