@@ -188,6 +188,13 @@ describe('a line of the JSON file', () => {
     expect(line).not.toMatch(/[\n\r]/);
     expect(parse(line).text).toBe('a\nb\t"c"\u2028d');
   });
+
+  it('has neither of the two separators that some tools break a line at, in the text or in a name: they are written as escapes and read back as they were', () => {
+    const line = jsonLine(row({ text: 'a\u2028b\u2029c', label: 'x\u2029y', labels: { unit: 'u\u2028' } }));
+    expect(line).not.toMatch(/[\u2028\u2029]/);
+    expect(line).toContain('a\\u2028b\\u2029c');
+    expect(parse(line)).toMatchObject({ text: 'a\u2028b\u2029c', label: 'x\u2029y', labels: { unit: 'u\u2028' } });
+  });
 });
 
 describe('the words of the strip', () => {

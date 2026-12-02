@@ -414,6 +414,60 @@ describe('what the view keeps across a reading', () => {
   });
 });
 
+describe('what the choice of sources keeps across a reading', () => {
+  const sourcesOf = (): LogSourceListing[] => ['a', 'b', 'c'].map((id) => ({ id, label: id, state: 'streaming', selected: true }));
+  const catalogOf = (select: LogSourceCatalog['select']): LogSourceCatalog => ({
+    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    select,
+  });
+
+  const answering = () => vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 }));
+  const chip = (id: string): HTMLElement => {
+    const found = within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').find((one) => one.getAttribute('data-ov-tip')?.split('\n')[0] === id);
+    if (found === undefined) {
+      throw new Error(`No chip says ${id}`);
+    }
+
+    return found;
+  };
+
+  const settled = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+  };
+
+  it('starts the choice of the new feed from the selection the reader had made: a source turned off before the reading is still off when the next is turned off after it', async () => {
+    const select = answering();
+    mount([running({ sources: sourcesOf(), catalog: catalogOf(select) }), running({ sources: sourcesOf(), catalog: catalogOf(select) })]);
+    fireEvent.click(chip('a'));
+    await settled();
+    expect(select.mock.calls.map(([selection]) => selection.exclude)).toEqual([['a']]);
+    fireEvent.click(previous());
+    frames();
+    fireEvent.click(chip('b'));
+    await settled();
+    // The registry tells the new feed the selection it was opened with, and the press that follows is the next call.
+    expect(select.mock.calls.map(([selection]) => [...selection.exclude].sort())).toEqual([['a'], ['a'], ['a', 'b']]);
+  });
+
+  it('keeps the lines of a source that is gone from the catalog and was turned off out of the log of the new feed: what the reader hid in the view stays hidden after the reading, and the lines of the others are drawn', async () => {
+    const gone = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'removed', selected: false }, { id: 'b', label: 'b', state: 'streaming', selected: true }, { id: 'c', label: 'c', state: 'streaming', selected: true }];
+    const next = running({ sources: sourcesOf().slice(1), catalog: catalogOf(answering()) });
+    mount([running({ sources: gone(), catalog: catalogOf(answering()) }), next]);
+    fireEvent.click(chip('a'));
+    await settled();
+    fireEvent.click(previous());
+    frames();
+    act(() => {
+      next.lines([{ source: 'a', text: 'from a' }, { source: 'b', text: 'from b' }]);
+    });
+    frames();
+    expect(cells()).toEqual(['from b']);
+  });
+});
+
 describe('the log after it was read again', () => {
   it('is the new feed\'s: what the old feed made is gone from the view, and the new feed\'s lines are there', () => {
     const first = running();

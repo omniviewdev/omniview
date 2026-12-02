@@ -6,7 +6,7 @@ import { installPopover, teardown } from '../../notices/testing';
 import { createLogStreams } from './LogStreams';
 import { LogsBody } from './LogsBody';
 import type { FileSink, SaveRoute } from './save';
-import { fakeFeed, type FakeFeed } from './testing';
+import { fakeFeed, type FakeFeed, type FakeFeedOptions } from './testing';
 import { LOGS_TOOL } from './tool';
 
 // Export (LOGS-MS 4.5, D12), through the host's body with a save route of the test's: a tool after Copy with a menu of two formats; the rows Copy would write, the whole log and not the window; a file named for the session and the
@@ -126,13 +126,13 @@ type Opened = {
 };
 
 /** The body of a session over a feed, with the registry and the panel it was made in. */
-function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): Opened {
+function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>, status: FakeFeedOptions = {}): Opened {
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
   const streams = createLogStreams(store);
   streams.attach();
-  const feed = fakeFeed({ state: 'streaming', ...(sources === undefined ? {} : { sources }) });
+  const feed = fakeFeed({ state: 'streaming', ...(sources === undefined ? {} : { sources }), ...status });
   const opened = streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed });
   const session = store.getSnapshot().sessions[opened?.id ?? ''];
   if (session === undefined) {
@@ -157,8 +157,8 @@ function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; re
   };
 }
 
-function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): FakeFeed {
-  return open(save, sources).feed;
+function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>, status: FakeFeedOptions = {}): FakeFeed {
+  return open(save, sources, status).feed;
 }
 
 const frames = (count = 1) => {
@@ -552,5 +552,22 @@ describe('an export when the session goes away', () => {
     expect(file.parts).toEqual([]);
     expect(file.ended).toBe(false);
     expect(file.aborted).toBe(true);
+  });
+});
+
+describe('the strip while the session has another word to say', () => {
+  const STOPPED = { catalogStopped: true, total: 1, selected: 1, streaming: 1, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1 };
+
+  it('says the export before it says the session\'s own word, and says that word again when the export\'s has gone: the list of sources that is no longer updated is the note until the person exports, and after it', async () => {
+    const { save } = route();
+    const feed = mount(save, undefined, { summary: STOPPED });
+    lines(feed, 3);
+    expect(note()).toBe('The list of sources is no longer updated.');
+    await choose('Text');
+    expect(note()).toBe(`Exported 3 lines as ${FILE}.log.`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(note()).toBe('The list of sources is no longer updated.');
   });
 });
