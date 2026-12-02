@@ -155,6 +155,7 @@ export type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
   LogSessionWaitingReason,

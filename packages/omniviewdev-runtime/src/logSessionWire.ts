@@ -189,10 +189,12 @@ export function parseSummary(value: unknown): LogSessionSummary | undefined {
   };
 }
 
-/** How a session's end shows: a state of the feed, and the failure to say when it is one. */
+/** How a session's end shows: a state of the feed, the failure to say when it is one, and the words the end carried. */
 export interface SessionEnd {
   readonly state: 'ended' | 'failed';
   readonly cause: LogSessionCause | undefined;
+  /** The words the end carried, whatever its cause (a read that completed names the sources it did not read); none when it carried none. A failure's default words are its cause's and not these. */
+  readonly message: string | undefined;
 }
 
 /**
@@ -203,13 +205,13 @@ export function endOf(cause: unknown, message: unknown): SessionEnd {
   const words = text(message);
   switch (cause) {
     case 'failed':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The log session failed.' } };
+      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The log session failed.' }, message: words };
     case 'plugin-stopped':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The plugin stopped.' } };
+      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The plugin stopped.' }, message: words };
     case 'connection-lost':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The connection to the plugin was lost.' } };
+      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The connection to the plugin was lost.' }, message: words };
     default:
-      return { state: 'ended', cause: undefined };
+      return { state: 'ended', cause: undefined, message: words };
   }
 }
 

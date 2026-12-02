@@ -48,6 +48,7 @@ import type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
   LogSourceSelection,
@@ -206,8 +207,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   const sources = new Map<string, SourceRecord>();
   let sourceList: readonly LogSessionSource[] = [];
   let listStale = false;
-  let sourceFailure: LogSessionCause | undefined;
-  let failureStale = false;
+  let stalled: LogSessionStalled | undefined;
+  /** The list of sources or the counts changed since the stall was read. */
+  let stalledStale = false;
   let summary: LogSessionSummary | undefined;
   let dimensions: readonly LogSessionDimension[] | undefined;
   let supportedOptions: LogSessionSupportedOptions = NO_OPTIONS;
@@ -223,6 +225,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let phase: Phase = 'starting';
   let paused = false;
   let failure: LogSessionCause | undefined;
+  /** The words the end of the session carried. */
+  let endMessage: string | undefined;
   let closed = false;
   let hasNoSession = false;
   /** Something in the snapshot changed that has not been published. */
@@ -246,7 +250,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     refused = reject;
   });
   ready.catch(() => undefined);
-  let snapshot: LogSessionSnapshot = { id, state: 'starting', paused: false, cause: undefined, sources: sourceList, dimensions, summary, options: supportedOptions };
+  let snapshot: LogSessionSnapshot = { id, state: 'starting', paused: false, cause: undefined, endMessage, stalled, sources: sourceList, dimensions, summary, options: supportedOptions };
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -273,33 +277,38 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     });
 
   /**
-   * Why nothing streams while the session stays open: every selected source failed. It reads the counts the plugin gave when it gave them, and the sources it listed otherwise. It names the failed source when the one source that is selected is it, the
-   * class the plugin gave (or the class of the failure the first failed source gave), and the words of the first failed source.
+   * Why nothing streams while the session stays open: no source holds a slot, at least one selected source failed, and none waits or is not openable yet. The listing says it at once and the counts the plugin gave say what the listing does not (a catalog that is
+   * larger than what it lists): either says that a source holds a slot, or waits, or is not openable, and the larger count of the sources that failed is the count. It names the class the plugin gave (the failure that holds promotions back) or else the class the first
+   * failed source gave, and the words of that source. The same object stands for the same reason.
    */
-  const failureOfSources = (): LogSessionCause | undefined => {
-    let selected = 0;
-    let failed = 0;
+  const stalledOf = (): LogSessionStalled | undefined => {
+    let holding = 0;
+    let waiting = 0;
+    let pending = 0;
+    let listedFailed = 0;
     let first: SourceRecord | undefined;
     for (const record of sources.values()) {
-      if (record.selected && record.state !== 'removed') {
-        selected++;
-        if (record.state === 'failed') {
-          failed++;
-          first ??= record;
-        }
+      if (!record.selected) {
+        continue;
+      }
+      if (isOpening(record.state)) {
+        holding++;
+      } else if (record.state === 'waiting') {
+        waiting++;
+      } else if (record.state === 'pending') {
+        pending++;
+      } else if (record.state === 'failed') {
+        listedFailed++;
+        first ??= record;
       }
     }
-    const every = summary?.selected ?? selected;
-    if (every === 0 || (summary?.failed ?? failed) !== every || (summary?.streaming ?? 0) > 0) {
+    const failed = Math.max(listedFailed, summary?.failed ?? 0);
+    if (failed === 0 || holding > 0 || waiting > 0 || pending > 0 || (summary?.streaming ?? 0) > 0 || (summary?.waiting ?? 0) > 0 || (summary?.pending ?? 0) > 0) {
       return undefined;
     }
     const failureClass = summary?.failureClass !== undefined && summary.failureClass !== '' ? summary.failureClass : first?.code;
-    return {
-      stage: 'source',
-      source: every === 1 ? first?.id : undefined,
-      message: first?.message ?? (every === 1 ? 'The log source failed.' : 'Every source failed.'),
-      failureClass,
-    };
+    const message = first?.message ?? (failed === 1 ? 'The log source failed.' : 'The log sources failed.');
+    return stalled !== undefined && stalled.failureClass === failureClass && stalled.failed === failed && stalled.message === message ? stalled : { failureClass, failed, message };
   };
 
   /** A new snapshot, and every listener told. The list of sources is rebuilt only when a source changed. */
@@ -309,18 +318,20 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     changed = false;
     if (listStale) {
       listStale = false;
-      failureStale = true;
+      stalledStale = true;
       sourceList = [...sources.values()].map(viewOf);
     }
-    if (failureStale) {
-      failureStale = false;
-      sourceFailure = failureOfSources();
+    if (stalledStale) {
+      stalledStale = false;
+      stalled = stalledOf();
     }
     snapshot = {
       id,
       state: phase === 'ended' || phase === 'failed' ? phase : paused ? 'paused' : phase,
       paused,
-      cause: failure ?? sourceFailure,
+      cause: failure,
+      endMessage,
+      stalled,
       sources: sourceList,
       dimensions,
       summary,
@@ -521,7 +532,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   const setSummary = (next: LogSessionSummary): void => {
     if (summary === undefined || !sameSummary(summary, next)) {
       summary = next;
-      failureStale = true;
+      stalledStale = true;
       changed = true;
     }
   };
@@ -547,6 +558,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       const end = endOf(cause, message);
       phase = end.state;
       failure = end.cause;
+      endMessage = end.message;
       endSources();
       publish();
     }
@@ -573,7 +585,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     liveLines = 0;
     summary = undefined;
     listStale = true;
-    failureStale = true;
+    stalledStale = true;
     changed = true;
   };
 

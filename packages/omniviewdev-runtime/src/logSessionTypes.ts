@@ -154,12 +154,10 @@ export interface LogSessionSupportedOptions {
   readonly tail?: LogSessionOption | undefined;
 }
 
-/** Why a session failed, or why none of its sources streams. */
+/** Why a session failed. It is the failure of the session itself, which the kit shows for a feed whose state is `failed`: that every selected source failed is a `LogSessionStalled`, and not a cause. */
 export interface LogSessionCause {
-  /** `create`: the call that opens the session failed. `session`: the session failed or ended without its plugin or its connection to it. `source`: every selected source failed. */
-  readonly stage: 'create' | 'session' | 'source';
-  /** The failing source's id, for stage `source` when the one source that is selected failed. */
-  readonly source?: string | undefined;
+  /** `create`: the call that opens the session failed. `session`: the session failed, its plugin stopped, or the connection to it was lost. */
+  readonly stage: 'create' | 'session';
   /** One sentence to show: the host's or the plugin's own message, or what the runtime makes of the failed call. */
   readonly message: string;
   /** The class of the failure (`FORBIDDEN`, `NOT_FOUND`, ...), when one is named. */
@@ -169,8 +167,21 @@ export interface LogSessionCause {
 }
 
 /**
- * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts and the declarations reach
- * subscribers at most every 50 ms; a change of the state or the pause, at once.
+ * Why nothing streams while the session stays open: no source holds a slot, at least one selected source failed, and none waits for a slot or is not openable yet, so nothing starts by itself. The session is not failed, and its `cause` stays undefined: a view says it in the place
+ * of the lines ("No source is streaming · 20 failed: Forbidden"). It is taken back as soon as a source holds a slot again.
+ */
+export interface LogSessionStalled {
+  /** The class of the failure that holds promotions back, as the plugin gives it, or else the class of the first source that failed (`FORBIDDEN`, `NOT_FOUND`, ...), when one is named. */
+  readonly failureClass?: string | undefined;
+  /** How many selected sources failed: the plugin's count when it gave one, and the listing's otherwise. */
+  readonly failed: number;
+  /** One sentence to show: the words of the first source that failed, or the runtime's own when it gave none. */
+  readonly message: string;
+}
+
+/**
+ * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the end message, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
+ * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
 export interface LogSessionSnapshot {
   /** The session's id: the one reserved before the session was created. */
@@ -179,16 +190,20 @@ export interface LogSessionSnapshot {
   readonly state: LogStreamState;
   /** True from `pause()` to `resume()`, whatever `state` says. */
   readonly paused: boolean;
-  /**
-   * Why the session failed (`state` is `failed`), or why nothing streams while it stays open: every selected source failed. Undefined otherwise. When it names the failure of the sources, it is taken back as soon as a source streams.
-   */
+  /** Why the session failed: defined when `state` is `failed`, and only then, which is how a view reads it. That every selected source failed is `stalled`. */
   readonly cause: LogSessionCause | undefined;
+  /**
+   * The words the end of the session carried, whatever its cause: a read that completed says which sources it did not read, and why. Undefined while the session runs and when the end carried none (the words of a failure that the plugin gave are the `cause`'s as well).
+   */
+  readonly endMessage?: string | undefined;
+  /** Why nothing streams while the session stays open, when every selected source failed; undefined otherwise. */
+  readonly stalled?: LogSessionStalled | undefined;
   /**
    * The sources the host listed, in the order the session heard of them: the whole catalog while it is small (50 sources), and otherwise the selected ones, which are those that hold a slot and then the rest in streaming order. A source
    * a line names that the host did not list is listed as streaming. To read the rest of a large catalog, page it with `sources.list`.
    */
   readonly sources: readonly LogSessionSource[];
-  /** The keys the sources of the resource vary by, as the plugin declares them; undefined until the plugin has been asked (once for each plugin), and when it does not list the resource. */
+  /** The keys the sources of the resource vary by, as the plugin declares them; undefined until the plugin has been asked (for each session), and when it does not list the resource. */
   readonly dimensions: readonly LogSessionDimension[] | undefined;
   /** The counts of the session; undefined until the host has said them. */
   readonly summary: LogSessionSummary | undefined;
@@ -196,11 +211,11 @@ export interface LogSessionSnapshot {
   readonly options: LogSessionSupportedOptions;
 }
 
-/** What one `read` returns: the lines, and how many were dropped before them, in all and by source. */
+/** What one `read` returns: the lines, and how many were dropped before them, in all and by source. A batch ends where the host dropped lines, whatever it was asked for, and the batch that gives the lines after it says them, so the row that says it stands where they were lost. */
 export interface LogSessionBatch extends LogBatch {
   /**
    * Of `dropped`, how many were each source's, by the id its lines carry ('' for lines that name none): the drops of the host's own bound, which it counts for each source, and those of this session's. Absent when nothing was dropped. A view
-   * puts it where the lines were dropped and counts it for each source exactly.
+   * puts it before the first line of the batch (which may hold none, for a drop that no line follows yet) and counts it for each source exactly.
    */
   readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
 }
@@ -284,13 +299,13 @@ export interface LogSession {
   /** The session's id. */
   readonly id: string;
   /**
-   * `useSyncExternalStore`'s first argument. The listener runs when `getSnapshot()` changed, and when held lines became readable after a `read` (at most once between two reads); in the second case the snapshot is the same object.
-   * Returns the function that removes the listener.
+   * `useSyncExternalStore`'s first argument. The listener runs when `getSnapshot()` changed, and when held lines (or a count of lost lines, which a batch with no line says) became readable after a `read`, at most once between two reads; in the second case the snapshot is the
+   * same object. Returns the function that removes the listener.
    */
   readonly subscribe: (listener: () => void) => () => void;
   /** `useSyncExternalStore`'s second argument. */
   readonly getSnapshot: () => LogSessionSnapshot;
-  /** Takes up to `maxLines` held lines out of the session, oldest first. Only one consumer may read a session. */
+  /** Takes up to `maxLines` held lines out of the session, oldest first. A batch ends where the host dropped lines, and the batch after it says them. Only one consumer may read a session. */
   readonly read: (maxLines: number) => LogSessionBatch;
   /** What the buffer has taken and let go; read when a frame draws. */
   readonly stats: () => LogStreamStats;
@@ -299,8 +314,8 @@ export interface LogSession {
   /** Lets reads through again; the lines held come out in slices of the consumer's choosing. */
   readonly resume: () => void;
   /**
-   * Stops listening, releases the buffer, every listener and every timer, and closes the session in the host. The returned promise settles when the host has answered; it rejects if the host refused for a reason other than not knowing
-   * the session, and the session is closed either way. Safe to call twice.
+   * Stops listening, releases the buffer, every listener and every timer, and closes the session in the host. It is the window's own end of the session, which the host tells nothing of: the state is `ended` at once (`failed` for a session that had failed). The returned
+   * promise settles when the host has answered; it rejects if the host refused for a reason other than not knowing the session, and the session is closed either way. Safe to call twice.
    */
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
