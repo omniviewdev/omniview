@@ -67,16 +67,17 @@ function configure() {
         "plugin/update_error": $$createType21,
         "plugin/update_started": $$createType20,
         "resource/connection/metadata": $$createType22,
-        "settings/changed": $$createType23,
-        "settings/state": $$createType24,
-        "source/STATE": $$createType25,
-        "windows/changed": $$createType26,
-        "windows/closed": $$createType27,
-        "windows/drag/begin": $$createType28,
-        "windows/drag/drop": $$createType29,
-        "windows/drag/end": $$createType30,
-        "windows/drag/hover": $$createType29,
-        "windows/drag/leave": $$createType31,
+        "resource/scope-values/changed": $$createType23,
+        "settings/changed": $$createType24,
+        "settings/state": $$createType25,
+        "source/STATE": $$createType26,
+        "windows/changed": $$createType27,
+        "windows/closed": $$createType28,
+        "windows/drag/begin": $$createType29,
+        "windows/drag/drop": $$createType30,
+        "windows/drag/end": $$createType31,
+        "windows/drag/hover": $$createType30,
+        "windows/drag/leave": $$createType32,
     }));
 }
 
@@ -104,14 +105,15 @@ const $$createType19 = plugin$0.UnloadedPayload.createFrom;
 const $$createType20 = plugin$0.UpdatePayload.createFrom;
 const $$createType21 = plugin$0.UpdateErrorPayload.createFrom;
 const $$createType22 = resource$0.HostConnectionMetadata.createFrom;
-const $$createType23 = settings$0.Scope.createFrom;
-const $$createType24 = window$0.SettingsState.createFrom;
-const $$createType25 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType26 = window$0.WindowsChangedEvent.createFrom;
-const $$createType27 = window$0.WindowClosedEvent.createFrom;
-const $$createType28 = window$0.DragBeginEvent.createFrom;
-const $$createType29 = window$0.DragPointerEvent.createFrom;
-const $$createType30 = window$0.DragEndEvent.createFrom;
-const $$createType31 = window$0.DragLeaveEvent.createFrom;
+const $$createType23 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType24 = settings$0.Scope.createFrom;
+const $$createType25 = window$0.SettingsState.createFrom;
+const $$createType26 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType27 = window$0.WindowsChangedEvent.createFrom;
+const $$createType28 = window$0.WindowClosedEvent.createFrom;
+const $$createType29 = window$0.DragBeginEvent.createFrom;
+const $$createType30 = window$0.DragPointerEvent.createFrom;
+const $$createType31 = window$0.DragEndEvent.createFrom;
+const $$createType32 = window$0.DragLeaveEvent.createFrom;
 
 configure();

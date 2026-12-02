@@ -118,6 +118,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
+	AddUninstallObserver(observer UninstallObserver)
 }
 
 // NewManager returns a new plugin manager.
@@ -173,6 +174,7 @@ func NewManager(
 		pluginLogMgr:       nil, // set by SetPluginLogManager
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
 		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
+		uninstallObservers: nil, // set by AddUninstallObserver
 		backendFactory:     nil, // tests only
 		telemetryConfigFn:  telemetryConfigFn,
 		pluginPprofEnabled: pluginPprofEnabled,
@@ -223,6 +225,7 @@ type pluginManager struct {
 	pluginLogMgr        *pluginlog.Manager
 	pluginStateRelease  func(pluginID string) // set by SetPluginStateReleaser
 	startupEraseBudget  time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers  []UninstallObserver
 	backendFactory      func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
 	emitter             resource.EventEmitter
 	telemetryConfigFn   func(string) (TelemetryEnvConfig, error)
@@ -310,13 +313,20 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string) {
 }
 
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {
+	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made (watchCredential):
+	// the report of its crash that comes from outside, as the controller's does, is the same crash, which is told once. This
+	// is asked before anything else, the span of the crash included, so that a report that is dropped has changed nothing of
+	// the plugin. For a plugin that has a bind it is also its retirement, which then comes before the stops of the binds
+	// below, any of which may wait for a process that does not answer.
+	if pm.retireCredential(pluginID) && expected == nil {
+		return
+	}
 	crashSpan, endCrash := pm.lifecycleScope("plugin.Crash", pluginID)
 	var crashErr error
 	defer func() { endCrash(crashErr) }()
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
-	pm.retireCredential(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
@@ -531,6 +541,15 @@ func (pm *pluginManager) SetPluginLogManager(mgr *pluginlog.Manager) {
 // begin.
 func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 	pm.pluginStateRelease = release
+}
+
+// AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps
+// state for a plugin outside every controller, the credential store's records. An uninstall calls each one after
+// the controllers, in the order they were added, under the contract of UninstallObserver. It must be called before
+// plugin operations begin, as SetPluginStateReleaser must; the manager holds no lock of its own while it calls an
+// observer.
+func (pm *pluginManager) AddUninstallObserver(observer UninstallObserver) {
+	pm.uninstallObservers = append(pm.uninstallObservers, observer)
 }
 
 // Initialize discovers and loads all installed plugins.

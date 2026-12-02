@@ -77,6 +77,7 @@ declare module "@wailsio/runtime" {
             "plugin/update_error": plugin$0.UpdateErrorPayload;
             "plugin/update_started": plugin$0.UpdatePayload;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
+            "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
             "settings/changed": settings$0.Scope;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;

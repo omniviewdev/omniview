@@ -123,6 +123,16 @@
     overflow-wrap: anywhere;
   }
 
+  /* The picker's own note: one muted line above the list, 12 px. */
+  .hint {
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
   .list {
     min-inline-size: 0;
   }
@@ -166,6 +176,26 @@
     grid-row: 1;
     justify-self: center;
     color: var(--ov-fg);
+  }
+
+  /* The check box of a picker of several choices: a 14 px square in the first column, outlined whether or not it is checked, with the check glyph inside when it is. The glyph is what says the state, not the colour. */
+  .box {
+    grid-column: 1;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+    box-sizing: border-box;
+    inline-size: 14px;
+    block-size: 14px;
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+  }
+
+  .box[data-checked] {
+    border-color: var(--ov-fg);
   }
 
   .icon {

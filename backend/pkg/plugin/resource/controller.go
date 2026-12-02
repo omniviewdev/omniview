@@ -43,6 +43,8 @@ const PluginName = "resource"
 const (
 	EventConnectionStatus = "connection/status"
 	EventSourceState      = "source/STATE"
+	// EventScopeValuesChanged says that the values of a scope dimension of a connection changed, so a window that shows them reads again (ScopeValuesChangedPayload).
+	EventScopeValuesChanged = "resource/scope-values/changed"
 )
 
 // ConnectionStatusPayload is emitted when a connection's status changes.
@@ -64,6 +66,7 @@ type ConnectionStatusPayload struct {
 func init() {
 	application.RegisterEvent[ConnectionStatusPayload](EventConnectionStatus)
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
+	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 }
 
 var tracer = otel.Tracer("omniview.resource")
@@ -86,7 +89,7 @@ type Controller interface {
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
-	// RetireSourceOwner releases a native window's sources without exposing a browser binding.
+	// RetireSourceOwner releases a native window's sources and scope value watches without exposing a browser binding.
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
@@ -175,6 +178,10 @@ type controller struct {
 	finite    finiteState
 	inventory inventorySubscriptions
 
+	// scopeWatches keeps one watch of each scope dimension a window shows (scope_values_watch.go). Its mutex is a leaf lock: never call
+	// into the controller while holding it.
+	scopeWatches *scopeValuesWatches
+
 	// Optional graph work has controller-wide bounds, independent of sources.
 	graphRetained sourceMemberLedger
 	graphScratch  sourceTransientLedger
@@ -237,6 +244,7 @@ func NewController(
 		return c.pluginStoreFn(pluginID)
 	})
 	c.sources = newSourceCoordinator(c)
+	c.scopeWatches = newScopeValuesWatches(c)
 	c.actions.emit = func(id string, snapshot ActionSnapshot) { c.emitter.Emit("action/stream/"+id, snapshot) }
 	return c
 }
@@ -268,6 +276,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
 	c.actions.stopAll()
+	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
 	return nil
 }
@@ -694,6 +703,8 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	})
 	if conn.Status == types.ConnectionStatusConnected {
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
+		// A scope watch the plugin refused for want of a started connection opens again now.
+		c.scopeWatches.connectionReady(pluginID, connectionID)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil
@@ -1028,25 +1039,14 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 	if !ok {
 		return nil, resource.NewError("UNSUPPORTED", "Scope value discovery is not supported.")
 	}
-	if _, retained := ctx.Value(observationKey{}).(Observation); retained {
-		_, catalog, err := c.routeCatalog(ctx, pluginID, route)
-		if err != nil {
-			return nil, err
-		}
-		declared := false
-		for _, descriptor := range catalog.Types {
-			for _, candidate := range descriptor.QueryDimensions {
-				if candidate.Name == dimension {
-					declared = true
-					break
-				}
-			}
-		}
-		if !declared {
-			return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
-		}
-		ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
+	_, catalog, err := c.routeCatalog(ctx, pluginID, route)
+	if err != nil {
+		return nil, err
 	}
+	if !declaresScopeDimension(catalog, dimension) {
+		return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
+	}
+	ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
 	values, err := browser.ScopeValues(ctx, route, dimension)
 	if err != nil {
 		return nil, err

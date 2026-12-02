@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -120,6 +121,22 @@ func (f *attachFixture) served(ref []byte) bool {
 	return err == nil
 }
 
+// removeTheRecord takes the record of the plugin out of the manager, as it is while a load is finishing: the manager stores it
+// after the controllers have started the plugin. The test puts it back when it is done.
+func (f *attachFixture) removeTheRecord() {
+	f.t.Helper()
+	f.pm.recordsMu.Lock()
+	record := f.pm.records[credentialPluginID]
+	delete(f.pm.records, credentialPluginID)
+	f.pm.recordsMu.Unlock()
+	require.NotNil(f.t, record, "the plugin has a record")
+	f.t.Cleanup(func() {
+		f.pm.recordsMu.Lock()
+		f.pm.records[credentialPluginID] = record
+		f.pm.recordsMu.Unlock()
+	})
+}
+
 func onAPI(credential credentialhost.CredentialID) map[string]credentialhost.CredentialID {
 	return map[string]credentialhost.CredentialID{api: credential}
 }
@@ -149,6 +166,86 @@ func TestAPluginThatHasNoBindOrDeclaresNoSlotIsAttachedNothing(t *testing.T) {
 		require.True(t, f.pm.HoldsCredentialSources(credentialPluginID), "the only plugin the controller goes on to attach")
 		require.False(t, f.pm.HoldsCredentialSources("another"))
 	})
+}
+
+// A plugin whose manifest declares the capability is held to its sources whether or not it has a bind at the moment. That is
+// decided by what the manifest declares, which is also what decides whether a process of it is bound, and not by the holder:
+// a bind that was retired, or lost, and has not been made again changes nothing of it. The attach refuses the start with the
+// class of a connection that has no credential, says nothing to the plugin and touches no registry; when the bind is made
+// again, the plugin is attached as it was.
+func TestAPluginThatDeclaresTheCapabilityIsHeldToItsSourcesWhileItHasNoBind(t *testing.T) {
+	f := newAttachFixture(t, api)
+	f.bind("c1", onAPI("cred-1"))
+	require.NoError(t, f.attach("c1", 0))
+	require.Len(t, f.attached(), 1)
+
+	f.pm.retireCredential(credentialPluginID)
+	requireStopsReturn(t, f.pm)
+
+	require.True(t, f.pm.HoldsCredentialSources(credentialPluginID), "the plugin has no bind, and is held to its sources")
+	require.Equal(t, resource.ErrCredentialRequired, f.attach("c1", 0), "a connection that was attached under this epoch is refused as well")
+	require.Equal(t, resource.ErrCredentialRequired, f.attach("c2", 0))
+	require.Len(t, f.attached(), 1, "and the plugin was told nothing")
+
+	_, err := f.pm.ReloadPlugin(credentialPluginID)
+	require.NoError(t, err)
+	require.True(t, f.pm.HoldsCredentialSources(credentialPluginID))
+	require.NoError(t, f.attach("c1", 0))
+	require.Len(t, f.attached(), 2, "the plugin that is bound again is attached as it was")
+}
+
+// A plugin that is bound is held to its sources whether or not the manager has stored its record. It stores it when a load is
+// done, after the controllers have started the plugin, and a start can be issued from inside that start, as the controller
+// issues the automatic starts of the connections of a plugin. What decides such a start is the bind the load made, which is
+// in the holder, and not what the manifest in a record declares, which is not there to be read yet.
+func TestAPluginThatIsBoundIsHeldToItsSourcesBeforeTheManagerHasStoredItsRecord(t *testing.T) {
+	t.Run("a bind and a slot", func(t *testing.T) {
+		f := newAttachFixture(t, api)
+		f.bind("c1", onAPI("cred-1"))
+		f.removeTheRecord()
+
+		require.True(t, f.pm.HoldsCredentialSources(credentialPluginID))
+		require.NoError(t, f.attach("c1", 0))
+		require.Len(t, f.attached(), 1, "the plugin was attached its set")
+	})
+	t.Run("a bind and no slot", func(t *testing.T) {
+		f := newAttachFixture(t)
+		f.bind("c1", onAPI("cred-1"))
+		f.removeTheRecord()
+
+		require.False(t, f.pm.HoldsCredentialSources(credentialPluginID))
+		require.NoError(t, f.attach("c1", 0))
+		require.Empty(t, f.attached(), "there is nothing to attach to a plugin that declares no slot")
+	})
+}
+
+// A plugin whose manifest does not declare the capability is held to nothing, and the one question a start of it asks is a
+// read of its record, which allocates nothing: it is the same for a plugin that is bound. It does not take the mutex of the
+// holder either, so a start of such a plugin waits for nobody who holds it.
+func TestAPluginThatDoesNotDeclareTheCapabilityIsHeldToNothingAndTheQuestionAllocatesNothing(t *testing.T) {
+	pm := newTestManager(t)
+	plain := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": "mock"}})
+	installPluginFixture(t, pm, "plain", []string{"resource"}, true)
+	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return plain, nil }
+	_, err := pm.LoadPlugin("plain", nil)
+	require.NoError(t, err)
+
+	require.False(t, pm.HoldsCredentialSources("plain"))
+	require.NoError(t, pm.AttachCredentialSources(t.Context(), "plain", "c1", 0))
+	require.Zero(t, testing.AllocsPerRun(100, func() { _ = pm.HoldsCredentialSources("plain") }), "the question allocates nothing")
+
+	holder := &pm.credentialBinds.mu
+	holder.Lock()
+	release := sync.OnceFunc(holder.Unlock)
+	defer release()
+	answer := make(chan bool, 1)
+	go func() { answer <- pm.HoldsCredentialSources("plain") }()
+	require.False(t, receive(t, answer, "the question of a plugin that does not declare the capability, with the mutex of the holder held by somebody else"))
+	release()
+
+	bound := newAttachFixture(t, api)
+	require.Zero(t, testing.AllocsPerRun(100, func() { _ = bound.pm.HoldsCredentialSources(credentialPluginID) }),
+		"and neither does it for a plugin that is bound")
 }
 
 // With the lease source production has (none) a connection is attached the empty set, which is the only set it can be

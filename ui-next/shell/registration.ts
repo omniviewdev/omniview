@@ -86,6 +86,13 @@ export type ShellScopeFace = {
   readonly text: string;
   /** `connection`: this face says the connection the page is read in. Absent: the face's label says what it is (a face labelled Connection is read as the connection). */
   readonly role?: 'connection' | undefined;
+  /**
+   * The scope dimension this face is the control of (SC1): the host writes the face's text from what is chosen and gives it a picker of the dimension's values. The plugin's own `text` is drawn only by a host that predates it. Absent: the face is
+   * what the plugin says, as it was.
+   */
+  readonly dimension?: string | undefined;
+  /** One line beside the face, at most 40 characters, in the plugin's words: what the choice does not do on this page ("Does not filter Nodes"). Absent: none. */
+  readonly cue?: string | undefined;
 };
 
 /** What one option of a face's picker says of its state: the word, and the role of the kit's `Status` that draws its glyph (design 13 SR1: a state is never colour alone). */
@@ -109,6 +116,21 @@ export type ShellPickerOption = {
 };
 
 /**
+ * What makes a picker one of several choices (SC1): each option is a checkbox, a first row says every value, and a choice is applied as it is made, so the picker stays open until the person leaves it. With it `current` and `onChoose` are not
+ * read. The shell knows nothing of what is chosen from: ids and a row's words.
+ */
+export type ShellPickerMany = {
+  /** What the first row says: every value ("All zones"). It is the checked one while `chosen` is empty. */
+  readonly all: string;
+  /** The ids chosen now, in no order. Empty: every value. An id that no option has is a choice whose value is not known now; the host gives it an option with a `reason`. */
+  readonly chosen: readonly string[];
+  /** The whole choice after a press, never a difference. Empty: every value. */
+  readonly onChange: (ids: readonly string[]) => void;
+  /** `true`: what is typed and matches no option can be chosen as a value (the values could not be listed). Absent: only an option can be. */
+  readonly accept?: boolean | undefined;
+};
+
+/**
  * What makes a face a control (HM1): a list the person picks from, with the words it needs. The shell draws the face as a button with a chevron, opens the list under it (type to filter, the arrows and Home and
  * End to move, Enter to choose, Escape to close) and tells the host what was chosen; the host decides what that does. The shell knows nothing of what the options are: a name, a state and an id.
  */
@@ -123,6 +145,10 @@ export type ShellScopePicker = {
   readonly options: readonly ShellPickerOption[];
   /** The option the face says now. Absent: none is known. The list opens on it. */
   readonly current: string | undefined;
+  /** One line above the list about the list itself ("Only some zones loaded."). Absent: none. */
+  readonly note?: string | undefined;
+  /** Several can be chosen (SC1). Absent: one, by `current` and `onChoose`. */
+  readonly many?: ShellPickerMany | undefined;
   /** The picker opened: the host may read again what it knows. */
   readonly onOpen?: (() => void) | undefined;
   /** An option was chosen. The picker stays open while the option is busy and closes when it is the current one. */

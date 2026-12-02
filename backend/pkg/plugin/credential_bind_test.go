@@ -484,6 +484,13 @@ type credentialClientFake struct {
 	// stopHook, when set, runs first in the stop of the bind the client made, which is a test's way to see what is true when
 	// the stop begins, or to make it fail.
 	stopHook func()
+	// fenceHook, when set, runs first in Fence, which is a test's way to see what is true when the host fences the bind.
+	fenceHook func()
+	// fences is how many times the bind was fenced, and bindDone is closed when the bind ends, as the SDK's is: by Fence, by
+	// the stop of the bind, or by lose, which is a test's way to end it as the plugin or the network does. It is nil until
+	// the bind is served, as the SDK's is.
+	fences   int
+	bindDone chan struct{}
 	// served is the callback service the bind was given.
 	served credential.HostService
 	// inventory is what the plugin's declarations hold. attach, when set, answers AttachSources (credential_attach_test.go):
@@ -571,7 +578,12 @@ func (f *credentialClientFake) ServeCredentials(ctx context.Context, service cre
 			return nil, err
 		}
 	}
+	done := make(chan struct{})
+	f.mu.Lock()
+	f.bindDone = done
+	f.mu.Unlock()
 	return func() {
+		f.closeBindDone(done)
 		f.mu.Lock()
 		hook := f.stopHook
 		f.mu.Unlock()
@@ -582,6 +594,54 @@ func (f *credentialClientFake) ServeCredentials(ctx context.Context, service cre
 		f.stops++
 		f.mu.Unlock()
 	}, nil
+}
+
+func (f *credentialClientFake) Fence() {
+	f.mu.Lock()
+	f.fences++
+	hook := f.fenceHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.endBind()
+}
+
+func (f *credentialClientFake) BindDone() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.bindDone
+}
+
+// endBind closes the channel of the bind that was served last, as the SDK closes its own when the bind ends for any reason.
+func (f *credentialClientFake) endBind() {
+	f.mu.Lock()
+	done := f.bindDone
+	f.mu.Unlock()
+	f.closeBindDone(done)
+}
+
+// closeBindDone closes the channel of a bind's end, once.
+func (f *credentialClientFake) closeBindDone(done chan struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	default:
+		close(done)
+	}
+}
+
+// lose ends the bind as a plugin that closes its callback connection does: nothing was fenced or stopped by the host.
+func (f *credentialClientFake) lose() { f.endBind() }
+
+func (f *credentialClientFake) fenced() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fences
 }
 
 func (f *credentialClientFake) serving() credential.HostService {

@@ -12,6 +12,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
+import type { WindowScopes } from './windowScopes';
 
 // What the screen of contributed pages gives the Terminal tool for a reload (#693 step 4): the terminal channels of the page, with the capabilities its window kept, read beside its session and its notifications; and a way to
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
@@ -20,7 +21,7 @@ import type { PortForwardNetwork } from './portForward';
 type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined };
+type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -500,5 +501,62 @@ describe('the way the screen gives the host to show the Settings window', () => 
     }
 
     expect(world.openSettings.mock.calls).toEqual([['/settings?section=plugins&plugin=acme'], ['']]);
+  });
+});
+
+// What the person chose in each connection (SC1): read from the slot `scopes` of the window before the host is drawn, saved to it from then on, and one set of stores for the life of the window.
+describe('the scope choices the screen gives the host (SC1)', () => {
+  const zone = { dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } } as const;
+  const saved = JSON.stringify({ version: 1, choices: [{ plugin: 'acme', connection: 'north', dimension: 'zone', values: ['inner'] }] });
+
+  async function drawnWith(slot?: string) {
+    if (slot !== undefined) {
+      world.slots.set('scopes', slot);
+    }
+
+    const view = render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    return view;
+  }
+
+  it('are the choices the window saved in the slot `scopes`, read before the host is drawn: the host starts from them', async () => {
+    await drawnWith(saved);
+
+    expect(drawn()?.scopes?.saved.store.get('acme', 'north', [zone])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+    expect(drawn()?.scopes?.saved.store.get('acme', 'south', [zone])).toEqual([{ dimension: 'zone', match: 'any' }]);
+  });
+
+  it('are every value for a window that saved none, with a store of values that has read nothing', async () => {
+    await drawnWith();
+
+    expect(drawn()?.scopes?.saved.store.get('acme', 'north', [zone])).toEqual([{ dimension: 'zone', match: 'any' }]);
+    expect(drawn()?.scopes?.values.get('acme', 'north', 'zone')).toEqual({ status: 'idle', values: [] });
+  });
+
+  it('are saved to the same slot: a choice made is written there when the host stops saving, after the ones that were read', async () => {
+    await drawnWith(saved);
+    const scopes = drawn()?.scopes;
+    const stop = scopes?.saved.attach({ lifecycle: { onHide: () => () => undefined } });
+    scopes?.saved.store.set('acme', 'south', zone, ['outer']);
+    stop?.();
+    await turns();
+
+    expect(JSON.parse(world.slots.get('scopes') ?? '{}').choices).toEqual([
+      { plugin: 'acme', connection: 'north', dimension: 'zone', values: ['inner'] },
+      { plugin: 'acme', connection: 'south', dimension: 'zone', values: ['outer'] },
+    ]);
+  });
+
+  it('are one set of stores for the life of the window, however often the screen is drawn', async () => {
+    const view = await drawnWith(saved);
+    const before = world.given.length;
+    world.inventory = { ...world.inventory, state: 'loading' };
+    view.rerender(<PluginHostScreen />);
+
+    expect(world.given.length).toBeGreaterThan(before);
+    expect(new Set(world.given.map((props) => props.scopes)).size).toBe(1);
+    expect(drawn()?.scopes).toBeDefined();
   });
 });

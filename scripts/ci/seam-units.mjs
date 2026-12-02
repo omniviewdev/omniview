@@ -41,6 +41,8 @@ export const units = [
   { id: 'rename', phases: ['rename'], seconds: 12 },
   // Scenario z, the activity provider across the page's events socket (INV422), on the shared host: a proxy cuts and refuses the page's events socket while the host begins a task; once the socket is back the Operations tool lists the task, the page's own session answers its Heartbeat, no request fails, and the end of the task reaches the row. It took 3.6 to 4.1 s of phase in both engines on the laptop (load 5), so 8 s here; the first nightly figure gives the real one.
   { id: 'activity-reconnect', phases: ['activity-reconnect'], seconds: 8 },
+  // Scenario aa, the scope a person chooses in a connection (SC1): the scope fixture (the connections plugin with one dimension, zones) on a host of its own; the face's picker (the host answers its read as unsupported), a typed zone chosen with the picker kept open, the list and the face, the lane's whole text at 1440x900 and 1280x800, the window's resize, a second tab of the connection, and a reload that restores the choice. It took 3.5 s (Chromium) and 4.7 to 5.4 s (WebKit) of phase on the laptop (load 7 to 9), so 8 s here; the first nightly figure gives the real one.
+  { id: 'scope', phases: ['scope'], seconds: 8 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },

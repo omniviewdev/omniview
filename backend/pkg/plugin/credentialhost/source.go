@@ -43,15 +43,27 @@ type Requester struct {
 // never with one of its own locks held, so an implementation may block and may call any part of the host; the only thing
 // it may call back into a Generation is the notify function it is given. Every call says who is asking and carries the
 // context of the plugin's call, which a source that waits stops waiting on when it ends. A Generation holds nothing of a
-// lease: what a source returns belongs to the caller, which wipes it when it does not pass it on.
+// lease and wipes none: a lease stays the source's, which is told when nothing will read it again (Release).
 //
 // An error of a source reaches the plugin as a class and nothing else: ErrNotConfigured and ErrSignInRequired (matched
 // with errors.Is) say what the plugin is told, a cancelled or expired context keeps its class, and any other error is
 // reported as an internal failure. Its text is never kept, wrapped or logged.
 type LeaseSource interface {
-	// Lease returns the credential's current lease, acquiring one if the source has none. The lease's bytes belong to the
-	// caller.
+	// Lease returns the credential's current lease, acquiring one if the source has none. The lease stays the source's: the
+	// Generation hands it on and gives it back through Release. A call that fails returns no lease, and a source that had
+	// made one before it failed wipes it itself. A lease that comes back with an error all the same is given back, as if
+	// the call had not failed, so that its bytes are not left for nobody to wipe.
 	Lease(ctx context.Context, who Requester, id CredentialID) (credential.Lease, error)
+	// Release gives back a lease that Lease returned: nothing reads it any more, and its bytes are the source's to wipe, or
+	// to unpin when it served them from a cache. It is called exactly once for each call of Lease that returned a lease (one
+	// with no error or, which a source is not to do, one that carries bytes with an error), with the very value that call
+	// returned. The Generation calls it when it refuses the lease itself: its reference was revoked, or the Generation was
+	// closed, while the source worked, the lease carried a handle that is a reference, or the call failed. The SDK has it
+	// called (credential.LeaseReleaser) when it has finished with a lease the Generation returned, whether it delivered the
+	// lease, refused it or withheld it because the bind was fenced. It is never called for a call of Lease that failed and
+	// returned no lease. Like every call to the source it is made with none of the Generation's locks held, so it may wait
+	// for anything; it may be called from any goroutine, concurrently with any other call and after the Generation was closed.
+	Release(lease credential.Lease)
 	// Current says which lease is the current one, without acquiring any: it reports false when the source has no lease
 	// of the credential.
 	Current(ctx context.Context, who Requester, id CredentialID) (LeaseIdentity, bool)

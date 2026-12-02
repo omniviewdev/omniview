@@ -8,6 +8,7 @@ export type {
   ShellCount,
   ShellInspector,
   ShellLaneFace,
+  ShellPickerMany,
   ShellPickerOption,
   ShellPickerState,
   ShellRail,
