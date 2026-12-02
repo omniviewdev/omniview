@@ -119,6 +119,10 @@ type Manager interface {
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
 	AddUninstallObserver(observer UninstallObserver)
+	// SetCredentialRecords wires the registry of every bind to the credentials that users enter by hand, which are kept in
+	// these records; StoredCredentials is the host-internal API of them, nil before.
+	SetCredentialRecords(records *CredentialRecords)
+	StoredCredentials() *StoredCredentials
 }
 
 // NewManager returns a new plugin manager.

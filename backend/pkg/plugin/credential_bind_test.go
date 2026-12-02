@@ -858,6 +858,8 @@ func TestABindThatFailsInAnyStepFailsTheLoadAndEndsTheProcess(t *testing.T) {
 		{credentialModeNegotiateError, bindNegotiationRefused, UnloadFailed, []string{"negotiate"}},
 		// The host does not go on to bind a plugin whose declarations it refused.
 		{credentialModeForeignDeclarations, bindDeclarationsRefused, UnloadFailed, []string{"negotiate", "declarations"}},
+		// Nor one that declares an issuer under the name that a lease of a credential that a user entered carries.
+		{credentialModeReservedIssuer, bindIssuerReserved, UnloadFailed, nil},
 		// The plugin that stalls has the bind and never answers it: the test ends the bind as a deadline does.
 		{credentialModeStall, bindTimedOut, UnloadTimedOut, []string{"negotiate", "declarations", "bind"}},
 	} {

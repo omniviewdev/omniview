@@ -70,13 +70,25 @@ func serveCredentialSources(t *testing.T, id string) {
 		watches: make(map[string]credential.ReplacementStream),
 	}
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: id})
+	valid := func(context.Context, credential.Material) error { return nil }
 	require.NoError(t, credential.RegisterPlugin(plugin, credential.PluginOpts{
-		Types: []credential.Type{{
-			ID: token, Fields: []credential.Field{{Name: "token", Secret: true, Required: true}},
-			Validate: func(context.Context, credential.Material) error { return nil },
-			Describe: consumer.run,
+		Types: []credential.Type{
+			{
+				ID: token, Fields: []credential.Field{{Name: "token", Secret: true, Required: true}},
+				Validate: valid, Describe: consumer.run,
+			},
+			// The types that a user enters a stored credential of (credential_stored_child_test.go): one with a required
+			// field, a required secret and an optional one, and one that extends a canonical type and adds an optional field.
+			{
+				ID: id + ".login/v1", Validate: valid, Fields: []credential.Field{
+					{Name: "user", Required: true}, {Name: "secret", Secret: true, Required: true}, {Name: "note"},
+				},
+			},
+			{ID: id + ".jwt/v1", Extends: credential.TypeBearer, Validate: valid, Fields: []credential.Field{{Name: "audience"}}},
+		},
+		Slots: []credential.Slot{{
+			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic},
 		}},
-		Slots: []credential.Slot{{Name: "api", Accepts: []string{token}}},
 	}))
 	controller, err := resourcev2.NewController(resourcev2.Config[credentialConsumerClient]{
 		// An empty catalog, which the host's admission of a started connection accepts: the host starts the connections of this plugin.
