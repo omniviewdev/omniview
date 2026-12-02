@@ -1,7 +1,7 @@
 import type { PanelStore, SessionId } from '../../core/panel';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSupportedOptions, LogTarget } from './feed';
-import { SINCE_CHOICES, type LogReadChange, type LogReads, type LogSince } from './reads';
+import { SINCE_CHOICES, SOURCES_BUSY, type LogReadChange, type LogReads, type LogSince } from './reads';
 import { sessionStateOf } from './state';
 import { LOGS_TOOL_ID } from './tool';
 
@@ -107,7 +107,8 @@ export type LogStreams = {
    * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out from the range and the clock at every reading, so
    * that a range that is asked for again, or kept while the other option changes, is counted back from now) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
    * state follows the new feed. A feed that has calls to choose with is asked once for the selection and the limit, as when a target is opened with them. The reading is refused, and the session is as it was (nothing is closed, nothing is
-   * told), when the session is not here, has ended or failed, or its feed has not started; when the feed does not say its resource supports the option; when the session is read that way already; and when the plugin cannot make the
+   * told), when the session is not here, has ended or failed, or its feed has not started; while a change of its sources is on its way to the feed (a call of `select` the feed has not answered: the reason is the words the controls give, `SOURCES_BUSY`);
+   * when the feed does not say its resource supports the option; when the session is read that way already (no range, or the feed's own tail where it is the tail, and the previous instance as it is); and when the plugin cannot make the
    * feed (its `open` throws, or what it gave is not a feed). The reason is in the answer, as a sentence.
    */
   readonly reopen: (session: SessionId, change: LogReadChange) => LogReopened;
@@ -137,13 +138,12 @@ type Entry = {
   ended: boolean;
   /** What a view reads when it is not the feed's own status: the status of the stream the registry closed, which says `ended` in the feed's place, and what the feeds of the session said they support when the feed in it has not said (see `viewOf`). */
   closed: { readonly from: LogFeedStatus; readonly options: LogSupportedOptions | undefined; readonly view: LogFeedStatus } | undefined;
-  /** The record's selection and limit, and the number of the last call that set them (0: none yet) and of the calls made. */
+  /** The record's selection and limit, the number of the last call that set them (0: none yet), the number of the calls made, and how many of them the feed has not answered yet: a session is not read again while there are some. */
   selection: LogSourceSelection;
   limit: number | undefined;
   applied: number;
   calls: number;
-  /** How many feeds the session has had after its first: a call to the feed that was made before a reading is answered to a feed that is gone, and changes nothing. */
-  epoch: number;
+  inflight: number;
   /** What the session is read with, and what its feeds said their resource supports. */
   since: LogSince | undefined;
   previous: boolean;
@@ -394,16 +394,20 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
     entry.calls += 1;
     const call = entry.calls;
-    const { epoch } = entry;
-    const result = await catalog.select(selection, limit);
-    // Of two calls in flight the later one's stands, whichever the feed answers first. An answer from a feed the session no longer has says what that feed did, and changes nothing.
-    if (epoch === entry.epoch && call > entry.applied) {
-      entry.applied = call;
-      entry.selection = selection;
-      entry.limit = result.limit;
-    }
+    entry.inflight += 1;
+    try {
+      const result = await catalog.select(selection, limit);
+      // Of two calls in flight the later one's stands, whichever the feed answers first.
+      if (call > entry.applied) {
+        entry.applied = call;
+        entry.selection = selection;
+        entry.limit = result.limit;
+      }
 
-    return result;
+      return result;
+    } finally {
+      entry.inflight -= 1;
+    }
   };
 
   /**
@@ -489,7 +493,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         limit: options?.limit,
         applied: 0,
         calls: 0,
-        epoch: 0,
+        inflight: 0,
         since: undefined,
         previous: false,
         options: hasOptions(first.options) ? first.options : undefined,
@@ -598,6 +602,11 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         return refused('The log is still connecting.');
       }
 
+      // A change of the sources that the feed has not answered is on its way to the feed the session has: a log read again now would be asked for the selection the record holds and the feed has not taken. It is the reason the controls give.
+      if (entry.inflight > 0) {
+        return refused(SOURCES_BUSY);
+      }
+
       // What the reader asks for must be what the feed says its resource supports (turning an option off is always allowed), and must be a change.
       const { since: asked, previous: wanted } = change;
       const choice = typeof asked === 'string' ? SINCE_CHOICES.find((one) => one.id === asked) : undefined;
@@ -665,7 +674,6 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       entry.closed = undefined;
       entry.since = reads.since;
       entry.previous = reads.previous;
-      entry.epoch += 1;
       if (hasOptions(first.options)) {
         entry.options = first.options;
       }
