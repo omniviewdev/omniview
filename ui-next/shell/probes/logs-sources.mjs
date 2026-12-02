@@ -52,8 +52,11 @@ const n = (value) => NUMBER.format(value);
 
 /** What the strip's summary button says of a session that streams `streaming` of its `selected` sources (of `total` when it is not told how many are selected: the host's words, `triggerText`). */
 const triggerOf = ({ streaming, selected, total, waiting, limit, failed }) => [`${n(streaming)} of ${n(selected ?? total)} sources`, ...(waiting > 0 ? [`${n(waiting)} more match (limit ${n(limit)})`] : []), ...(failed > 0 ? [`${n(failed)} failed`] : [])].join(' · ');
-/** What the picker's footer says of the selection that is applied, of the `many` catalog (the host's words, `footerText`). */
-const footerOf = ({ selected, streaming, waiting, limit }, differs = false) => `${[`${n(selected)} of ${n(MANY.total)} selected`, `${n(streaming)} stream`, ...(waiting > 0 ? [`${n(waiting)} more match`] : [])].join(', ')} (limit ${n(limit)})${differs ? ', changes not applied' : ''}`;
+/**
+ * What the picker's footer says of the selection that is applied, of the `many` catalog (the host's words, `footerText`). Moved for the first real run of LOGS-MS (evidence 10-c-picker-limit-40-draft): the sentence that says the changes in the
+ * dialog are not applied comes FIRST (it was the last words of a footer that was cut), the sentences are told apart by a full stop, and the footer wraps onto a second line instead of being cut.
+ */
+const footerOf = ({ selected, streaming, waiting, limit }, differs = false) => `${differs ? 'Changes not applied. ' : ''}${[`${n(selected)} of ${n(MANY.total)} selected`, `${n(streaming)} stream`, ...(waiting > 0 ? [`${n(waiting)} more match`] : [])].join(', ')} (limit ${n(limit)})`;
 
 const STRIP = '[data-log-session] [data-ov-part="source-chips"]';
 const CHIP = `${STRIP} button[aria-pressed]`;
@@ -128,6 +131,8 @@ const READ_PICKER = () => {
     scroll: list === null ? null : { top: list.scrollTop, height: list.scrollHeight, client: list.clientHeight },
     tail: dialog.querySelector('[class*="tail"]')?.textContent ?? null,
     footer: summary?.textContent ?? null,
+    // The first real run of LOGS-MS (evidence 10-c-picker-limit-40-draft): the footer was one line that cut what it did not fit ("10 more match (limi…"). It wraps now: no ellipsis and no line that never breaks.
+    footerCut: summary === undefined ? null : getComputedStyle(summary).textOverflow === 'ellipsis' || getComputedStyle(summary).whiteSpace === 'nowrap',
     buttons: [...dialog.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? ''),
     limit: field?.value ?? null,
   };
@@ -281,6 +286,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(JSON.stringify(first.filters) === JSON.stringify(['Unit', 'Part', 'Any state']), `open: the filters are ${JSON.stringify(first.filters)}, wanted Unit, Part and Any state`);
     ok(first.footer === footerOf({ selected: MANY.selected, streaming: MANY.streaming, waiting: MANY.waiting, limit: MANY.limit }), `footer: the footer says ${JSON.stringify(first.footer)} before anything is chosen, wanted ${JSON.stringify(footerOf({ selected: MANY.selected, streaming: MANY.streaming, waiting: MANY.waiting, limit: MANY.limit }))}`);
     ok(first.buttons.includes(`Select all ${n(MANY.total)} matching`) && first.buttons.includes(`Raise limit to ${n(MANY.ceiling)}`), `footer: the buttons are ${JSON.stringify(first.buttons)}, wanted Select all ${n(MANY.total)} matching and Raise limit to ${n(MANY.ceiling)}`);
+    ok(first.footerCut === false, `footer: the footer is one line that is cut (the page says ${String(first.footerCut)}), wanted a footer that wraps and cuts nothing`);
     const firstCalls = await lists(page);
     ok(firstCalls.length === 1 && firstCalls[0].cursor === null && firstCalls[0].text === '', `open: the catalog was asked ${JSON.stringify(firstCalls)} when the dialog opened, wanted one page from the start with no text`);
 
