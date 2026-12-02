@@ -280,13 +280,12 @@
     min-width: 0;
   }
 
+  /* What the footer says of the choice: it takes what the buttons beside it leave, and what does not fit goes on the lines after it. Nothing of it is cut (the first real run of LOGS-MS read "10 more match (limi…"): a long word breaks. */
   .summary {
     flex: 1 1 0;
     min-width: 0;
-    overflow: hidden;
     color: var(--ov-fg-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .group {

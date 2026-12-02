@@ -239,7 +239,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     onAway: () => {
       finish(false);
     },
-    layoutKey: `${keys.length}:${tail ?? ''}`,
+    layoutKey: `${keys.length}:${tail ?? ''}:${footer ?? ''}`,
   });
 
   // The focus goes in once the popup is placed: a box that is not drawn yet takes no focus.

@@ -29,7 +29,7 @@ The part owns its button (like `ValuePicker`) and mounts the dialog only while i
 
 ## The limit
 
-A choice that is held to a number gives `limit` (`{ label, value, min, max }`): a number field that takes what was typed on Enter or when it is left, and puts the old value back when it is not a whole number in the bounds. `raiseLimit` (`{ label, value }`) is an action that fills the field with that value. Apply reports the number with the selection. `footer` is the consumer's own line of what the draft would do; `onDraftChange` tells the consumer the draft as it changes so that the line can be computed.
+A choice that is held to a number gives `limit` (`{ label, value, min, max }`): a number field that takes what was typed on Enter or when it is left, and puts the old value back when it is not a whole number in the bounds. `raiseLimit` (`{ label, value }`) is an action that fills the field with that value. Apply reports the number with the selection. `footer` is the consumer's own line of what the draft would do; `onDraftChange` tells the consumer the draft as it changes so that the line can be computed. The footer shares its line with the buttons of the selection and wraps onto the lines after it: nothing of it is cut (the first real run of LOGS-MS read "10 more match (limi…" from a footer that was one line), so a consumer that has a sentence to say first (that the changes in the dialog are not applied) puts it first, and the dialog is placed again when the footer's words change, since its height may.
 
 ## The menu of a row
 
