@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
 import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { footerText, isOver, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, stalledText, statusNoteOf, triggerText, turnedOff, turnedOn, withReasons } from './sources';
+import { footerText, isOver, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, stalledText, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -181,12 +181,11 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
       choice.hide([...gone].filter((id) => id !== only), true);
       choice.hide([only], false);
     } else if (change.action === 'all') {
-      selection = DEFAULT_SELECTION;
-      // A source the person left out comes back; one the feed lists and its default rule does not take is the feed's to say.
-      for (const id of change.on) {
-        if (now.selection.exclude.includes(id) && !gone.has(id)) {
-          turned.set(id, true);
-        }
+      // Every source that is listed and not gone from the catalog comes back at once, by the rule or the pin that takes it (`turnedAllOn`); the sources that are gone are shown again.
+      const back = change.on.filter((id) => !gone.has(id));
+      selection = turnedAllOn(now.selection, back);
+      for (const id of back) {
+        turned.set(id, true);
       }
 
       choice.hide(gone, false);
