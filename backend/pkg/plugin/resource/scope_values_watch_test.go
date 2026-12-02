@@ -3,7 +3,9 @@ package resource
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1130,25 +1132,40 @@ func TestScopeValuesWatch_ManyWindowsAskAndLetGoTogether(t *testing.T) {
 	assert.Zero(t, interests)
 }
 
-// deafScopeWatchProvider is a plugin whose watch never looks at the context it was given: it returns only when the test lets it.
+// deafScopeWatchProvider is a plugin whose watch never looks at the context it was given: it returns only when the test lets it (letGoOfIt), and then it signals once more, as a plugin whose pass is long gone might, and returns without an error.
+// `returned` closes when the call has returned.
 type deafScopeWatchProvider struct {
 	*mockProvider
-	entered chan struct{}
-	release chan struct{}
+	entered  chan struct{}
+	release  chan struct{}
+	returned chan struct{}
+	letGo    sync.Once
+	finish   sync.Once
 }
 
-func (p *deafScopeWatchProvider) WatchScopeValues(_ context.Context, _ resource.AccessRoute, _ string, _ func()) error {
+// newDeafScopeWatchProvider is a deaf plugin that is let go of when its test ends, so that the call it holds does not outlive the test.
+func newDeafScopeWatchProvider(t *testing.T) *deafScopeWatchProvider {
+	t.Helper()
+	p := &deafScopeWatchProvider{mockProvider: &mockProvider{CatalogFunc: scopeValuesCatalog("zone")}, entered: make(chan struct{}, 4), release: make(chan struct{}), returned: make(chan struct{})}
+	t.Cleanup(p.letGoOfIt)
+	return p
+}
+
+func (p *deafScopeWatchProvider) letGoOfIt() { p.letGo.Do(func() { close(p.release) }) }
+
+func (p *deafScopeWatchProvider) WatchScopeValues(_ context.Context, _ resource.AccessRoute, _ string, changed func()) error {
+	defer p.finish.Do(func() { close(p.returned) })
 	p.entered <- struct{}{}
 	<-p.release
+	changed()
 	return nil
 }
 
 // A plugin that ignores the context it was given cannot hold the host's watch: the host's own cancel (its last interest let go) ends the pass and the loop with the plugin's call still running, and is no outage.
 func TestScopeValuesWatch_ALetGoDoesNotWaitForAPluginThatIgnoresItsContext(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	deaf := &deafScopeWatchProvider{mockProvider: &mockProvider{CatalogFunc: scopeValuesCatalog("zone")}, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	deaf := newDeafScopeWatchProvider(t)
 	registerMockPlugin(f.ctrl, "p1", deaf)
-	t.Cleanup(func() { close(deaf.release) })
 	window := newWindow()
 	id := f.watch(t, window)
 	watch := f.watchOf(zoneKey())
@@ -1159,6 +1176,91 @@ func TestScopeValuesWatch_ALetGoDoesNotWaitForAPluginThatIgnoresItsContext(t *te
 	waitFor(t, watch.done, "the end of the host's watch, with the plugin's call still running")
 	assert.Empty(t, f.clock.asked, "the host's own end is no outage")
 	assert.Zero(t, f.changes())
+}
+
+// scopeWatchCallGoroutines is how many goroutines wait for a call of a plugin's watch: each pass of a watch starts one, and it ends when the plugin's call does, whenever that is.
+func scopeWatchCallGoroutines() int {
+	var dump string
+	for size := 1 << 16; ; size *= 2 {
+		buffer := make([]byte, size)
+		if written := runtime.Stack(buffer, true); written < size {
+			dump = string(buffer[:written])
+			break
+		}
+	}
+	return strings.Count(dump, "(*controller).openScopeValuesWatch in goroutine")
+}
+
+// requireScopeWatchCallGoroutines waits until there are as many as want, which is as long as the plugin's calls take to return: the time it is given is only the backstop that fails the test.
+func requireScopeWatchCallGoroutines(t *testing.T, want int, what string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return scopeWatchCallGoroutines() == want }, 5*time.Second, time.Millisecond, "%s: there are not %d goroutines of the plugin's calls", what, want)
+}
+
+// A plugin that ignores the context it was given, and says nothing, cannot keep the host's watch from the generation that takes its plugin's place: the pass ends when its generation retires, with the plugin's call still running, and the loop opens the
+// watch again on the generation that is current. The call that is left is the plugin's alone, and it is bounded by it: one goroutine for each pass that ended without it, which ends when the call returns, whenever that is. And what the call does then,
+// signal or return, reaches nothing of the passes after it.
+func TestScopeValuesWatch_AGenerationThatRetiresEndsThePassOfAPluginThatIgnoresItsContext(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	requireScopeWatchCallGoroutines(t, 0, "before the test: the calls of the tests before it have ended")
+	deaf := []*deafScopeWatchProvider{newDeafScopeWatchProvider(t), newDeafScopeWatchProvider(t), newDeafScopeWatchProvider(t)}
+	registerMockPlugin(f.ctrl, "p1", deaf[0])
+	f.watch(t, newWindow())
+	waitFor(t, deaf[0].entered, "the plugin's watch")
+
+	// Each generation retires in turn, and the one that takes its place is as deaf: the pass ends with the plugin's call still running, the host asks for its wait, and opens the watch again on the generation that is current. One call is left for each
+	// retirement, and the open pass has its own.
+	for next := 1; next < len(deaf); next++ {
+		registerMockPlugin(f.ctrl, "p1", deaf[next])
+		f.waitAsked(t)
+		f.fire(t)
+		waitFor(t, deaf[next].entered, "the plugin's watch on the generation that took the place of the retired one")
+		requireScopeWatchCallGoroutines(t, next+1, "one for each call that was left and one for the open pass")
+	}
+	successor := f.retire()
+	f.waitAsked(t)
+	f.fire(t)
+	live := successor.next(t)
+	requireScopeWatchCallGoroutines(t, len(deaf)+1, "one for each call that was left and one for the open pass")
+	for _, left := range deaf {
+		select {
+		case <-left.returned:
+			t.Fatal("a call that was left returned before the test let it")
+		default:
+		}
+	}
+
+	// The calls that were left return at last, each with a change of its own and no error. The passes that waited for them are gone, and nobody is told.
+	told := f.changes()
+	for _, left := range deaf {
+		left.letGoOfIt()
+		waitFor(t, left.returned, "the return of a call that was left")
+	}
+	live.changed()
+	f.waitChanges(t, told+1)
+	assert.Equal(t, told+1, f.changes(), "only the change of the pass that is open is told")
+	assert.Empty(t, f.clock.asked, "and no end of a call that was left ends it")
+	requireScopeWatchCallGoroutines(t, 1, "only the call of the open pass is left: the others ended when their calls returned")
+}
+
+// A watch that was live as long as the longest wait is a new beginning when its generation retires, whether or not the plugin's call returns: the pass answers how long the watch was live when it ended.
+func TestScopeValuesWatch_ThePassOfARetiredGenerationAnswersHowLongTheWatchWasLive(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	opened, retire := context.WithCancel(context.Background())
+	signalled, ended := make(chan struct{}, 1), make(chan scopeWatchEnd, 1)
+	done := make(chan passResult, 1)
+	go func() {
+		liveFor, err := f.ctrl.relayScopeValuesWatch(context.Background(), opened, zoneKey(), f.generation(), f.clock.now, signalled, ended)
+		done <- passResult{liveFor: liveFor, err: err}
+	}()
+	signalled <- struct{}{}
+	f.waitChanges(t, 1)
+	f.clock.advance(scopeValuesReopenSlowest)
+	retire()
+
+	result := waitPass(t, done)
+	assert.Equal(t, scopeValuesReopenSlowest, result.liveFor)
+	assert.ErrorIs(t, result.err, context.Canceled)
 }
 
 // The wait before a watch that keeps ending is opened again grows to the longest and stays there: one, five, fifteen and fifteen seconds for four ends in a row, and the outage is told once.
