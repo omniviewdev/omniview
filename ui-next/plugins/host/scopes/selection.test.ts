@@ -46,6 +46,19 @@ describe('the choice of a connection', () => {
     expect(store.get('acme', 'k1', [zones])).toEqual([oneOf('zone', 'north', 'south')]);
   });
 
+  // The store tells nobody of a refusal (its listeners are for what changed), so it answers the one who asked: the window says it to the person.
+  it('answers whether the choice stands as it was asked: it does for one made, for the one held and for one taken away, and does not for one that is refused', () => {
+    const store = createScopeSelection();
+    const tooMany = Array.from({ length: MAX_VALUES + 1 }, (_, index) => `z${String(index).padStart(4, '0')}`);
+
+    expect(store.set('acme', 'k1', zones, ['north'])).toBe(true);
+    expect(store.set('acme', 'k1', zones, ['north'])).toBe(true);
+    expect(store.set('acme', 'k1', zones, tooMany)).toBe(false);
+    expect(store.get('acme', 'k1', [zones])).toEqual([oneOf('zone', 'north')]);
+    expect(store.set('acme', 'k1', zones, [])).toBe(true);
+    expect(store.set('acme', 'k1', zones, [])).toBe(true);
+  });
+
   it('holds a choice of 256 values, and refuses one of more, leaving the choice it holds and telling nobody', () => {
     const store = createScopeSelection();
     const values = Array.from({ length: MAX_VALUES }, (_, index) => `z${String(index).padStart(4, '0')}`);
@@ -75,7 +88,7 @@ describe('the choice of a connection', () => {
     const listener = vi.fn();
     store.subscribe(listener);
     // It sorts before every other, so a save that kept the first 512 would lose one that was held.
-    store.set('acme', 'a-one-too-many', zones, ['north']);
+    expect(store.set('acme', 'a-one-too-many', zones, ['north'])).toBe(false);
 
     expect(store.get('acme', 'a-one-too-many', [zones])).toEqual([any('zone')]);
     expect(listener).not.toHaveBeenCalled();
@@ -85,11 +98,11 @@ describe('the choice of a connection', () => {
     expect(read.problems).toEqual([]);
     expect(read.choices.map(({ connection: name }) => name)).toEqual(saved.choices.map(({ connection: name }) => name));
 
-    store.set('acme', connection(0), zones, ['south']);
+    expect(store.set('acme', connection(0), zones, ['south'])).toBe(true);
     expect(store.get('acme', connection(0), [zones])).toEqual([oneOf('zone', 'south')]);
-    store.set('acme', connection(1), zones, []);
+    expect(store.set('acme', connection(1), zones, [])).toBe(true);
     expect(store.get('acme', connection(1), [zones])).toEqual([any('zone')]);
-    store.set('acme', 'a-one-too-many', zones, ['north']);
+    expect(store.set('acme', 'a-one-too-many', zones, ['north'])).toBe(true);
     expect(store.get('acme', 'a-one-too-many', [zones])).toEqual([oneOf('zone', 'north')]);
     expect(store.serialise().choices).toHaveLength(MAX_CHOICES);
   });

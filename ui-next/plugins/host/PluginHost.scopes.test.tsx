@@ -532,6 +532,42 @@ describe('the face of a dimension, in the lane', () => {
     expect(screen.getByText('zones outer')).toBeInTheDocument();
   });
 
+  // A window keeps at most 512 choices (`scopes/selection.ts`), and the store tells nobody of one it refuses: the press that cannot be kept is told in the window's notices, as a row that cannot be opened is (`Couldn't open north`), and the face stays as it was.
+  const kept = (connections: readonly string[]): string => JSON.stringify({ version: 1, choices: connections.map((connection) => ({ plugin: 'acme', connection, dimension: 'zone', values: ['outer'] })) });
+  const others = Array.from({ length: 511 }, (_, index) => `c${String(index).padStart(3, '0')}`);
+
+  it('tells the person that the choice cannot be kept when the window keeps the most it can, once for each press, and the face stays as it was', async () => {
+    const { reads, scopes, selection } = await stores(kept([...others, 'other']));
+    const { user } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+    const face = control('All zones');
+    await user.click(face);
+    reads[0]?.answer.resolve(['outer', 'inner', 'middle']);
+
+    await user.click(await screen.findByRole('option', { name: /^inner/ }));
+    expect(await screen.findAllByRole('alert', { name: 'Error: Couldn\'t keep the choice of Zones' })).toHaveLength(1);
+    expect(control('All zones')).toBe(face);
+    expect(selection.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+
+    await user.click(screen.getByRole('option', { name: /^middle/ }));
+    expect(await screen.findAllByRole('alert', { name: 'Error: Couldn\'t keep the choice of Zones' })).toHaveLength(2);
+    expect(control('All zones')).toBe(face);
+  });
+
+  it('tells nothing when the window keeps the most it can and the choice is one it holds: that one is changed and taken away as it was', async () => {
+    const { reads, scopes, selection } = await stores(kept([...others, 'north']));
+    const { user } = mount([plugin('acme', [])], { link: link('acme', 'widgets', 'north'), scopes });
+    await user.click(control('outer'));
+    reads[0]?.answer.resolve(['outer', 'inner']);
+
+    await user.click(await screen.findByRole('option', { name: /^inner/ }));
+    expect(control('inner, outer')).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+
+    expect(control('All zones')).toBeInTheDocument();
+    expect(selection.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('ends the read of a connection the tab on screen leaves: the picker was opened on it, and its answer is of no use now', async () => {
     const { reads, scopes } = await stores();
     const places: readonly Place[] = [
