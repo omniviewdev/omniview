@@ -161,9 +161,9 @@ describe('the toolbar of a Logs session', () => {
     expect(bar.getAttribute('aria-orientation')).toBe('vertical');
   });
 
-  it('draws the mock\'s glyphs, and the return arrow for Wrap lines: the registry has no soft-wrap glyph', () => {
+  it('draws the mock\'s glyphs: its soft wrap for Wrap lines and its download for Export', () => {
     mount();
-    expect(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export'].map((name) => glyph(name))).toEqual(['arrow-down-to-line', 'pause', 'undo', 'globe', 'eraser', 'copy', 'hard-drive-download']);
+    expect(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export'].map((name) => glyph(name))).toEqual(['arrow-down-to-line', 'pause', 'wrap-text', 'globe', 'eraser', 'copy', 'download']);
   });
 
   it('is one Tab stop and a column of arrows: the first button takes the Tab, the arrows move down and up and stop at the ends, Home and End go to them', () => {

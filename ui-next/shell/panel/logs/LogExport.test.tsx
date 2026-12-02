@@ -151,7 +151,7 @@ describe('the Export button', () => {
     lines(feed, 3);
     expect(within(toolbar()).getAllByRole('button').map((one) => one.getAttribute('aria-label')).slice(-2)).toEqual(['Copy', 'Export']);
     expect(button('Export').getAttribute('aria-haspopup')).toBe('menu');
-    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('hard-drive-download');
+    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('download');
     fireEvent.click(button('Export'));
     expect(within(screen.getByRole('menu', { name: 'Export logs' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Text', 'JSON']);
   });

@@ -27,8 +27,8 @@ describe('the toolbar of the Logs tool', () => {
     expect(tools().map((one) => one.id)).toEqual(['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy', 'export']);
   });
 
-  it('draws glyphs of the kit\'s registry, the mock\'s for the ones it has (LuArrowDownToLine, LuPause, LuEraser, LuCopy); the registry has no soft-wrap glyph, so the return arrow stands for it', () => {
-    expect(tools().map((one) => one.icon)).toEqual(['arrow-down-to-line', 'pause', 'undo', 'globe', 'eraser', 'copy', 'hard-drive-download']);
+  it('draws glyphs of the kit\'s registry, the mock\'s: LuArrowDownToLine, LuPause, LuWrapText for Wrap lines, LuEraser, LuCopy and LuDownload for Export', () => {
+    expect(tools().map((one) => one.icon)).toEqual(['arrow-down-to-line', 'pause', 'wrap-text', 'globe', 'eraser', 'copy', 'download']);
     for (const one of tools()) {
       expect(isIconName(one.icon), one.icon).toBe(true);
     }

@@ -58,7 +58,7 @@ const EXPORT_CHOICES: readonly LogToolChoice[] = [
 
 /**
  * The buttons, in the mock's order: Wrap lines stands after Pause, where the mock draws it, and Export after Copy. The timestamps toggle stands where the mock's Display options button does: that menu (timestamps, source badges, line
- * numbers, colours, density) is a later slice. The registry has no soft-wrap glyph and no download glyph (the mock's are Int UI's), so the return arrow and the disk with a downward arrow stand for them. Copy and Export write the same rows,
+ * numbers, colours, density) is a later slice. Wrap lines draws the mock's soft wrap (`wrap-text`) and Export its download (`download`), both Int UI's. Copy and Export write the same rows,
  * so they cannot apply for the same reasons.
  */
 export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogToolsInput): readonly LogTool[] {
@@ -73,11 +73,11 @@ export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogTo
       // The mock disables it for a stream that has ended ('The stream has ended'); one that failed is as over, and a pause on it holds nothing.
       disabledReason: state.feed === 'ended' ? 'The stream has ended' : state.feed === 'failed' ? 'The stream has failed' : undefined,
     },
-    { id: 'wrap', label: 'Wrap lines', icon: 'undo', pressed: wrap },
+    { id: 'wrap', label: 'Wrap lines', icon: 'wrap-text', pressed: wrap },
     { id: 'timestamps', label: 'Show timestamps in UTC', icon: 'globe', pressed: timestamps === 'utc' },
     { id: 'clear', label: 'Clear', icon: 'eraser', disabledReason: state.held ? undefined : NO_LINES },
     { id: 'copy', label: 'Copy', icon: copied ? 'check' : 'copy', disabledReason: copyReason },
-    { id: 'export', label: 'Export', icon: 'hard-drive-download', busy: exporting, choices: EXPORT_CHOICES, disabledReason: exporting ? EXPORT_BUSY : copyReason },
+    { id: 'export', label: 'Export', icon: 'download', busy: exporting, choices: EXPORT_CHOICES, disabledReason: exporting ? EXPORT_BUSY : copyReason },
   ];
 }
 

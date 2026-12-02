@@ -1376,9 +1376,9 @@ const MOCK_TOOLBAR = JSON.parse(readFileSync(new URL('./mock-logs-toolbar.json',
 const near = (a, b, within = 1) => a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= within);
 const PAINT_KEYS = ['backgroundColor', 'color', 'borderTopWidth', 'borderTopColor', 'borderTopLeftRadius'];
 
-// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does; D12: Export is the last, after Copy, and opens a menu of Text and JSON). The registry has no soft-wrap glyph and no download glyph: Wrap lines draws the kit's return arrow, `undo`, and Export the disk with a downward arrow, `hard-drive-download`.
+// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does; D12: Export is the last, after Copy, and opens a menu of Text and JSON). Wrap lines draws the mock's soft wrap, `wrap-text`, and Export its download, `download`.
 const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy', export: 'Export' };
-const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'undo', timestamps: 'globe', clear: 'eraser', copy: 'copy', export: 'hard-drive-download' };
+const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'wrap-text', timestamps: 'globe', clear: 'eraser', copy: 'copy', export: 'download' };
 const TOOL_ORDER = Object.keys(TOOL_LABELS);
 const NO_LINES = 'There are no lines yet';
 const tool = (id) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="${id}"]`;
