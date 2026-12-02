@@ -120,14 +120,30 @@ describe('LogView: the note of the status strip', () => {
     expect(strip(view).textContent?.indexOf('Stream ended')).toBeLessThan(strip(view).textContent?.indexOf('The read ended') ?? -1);
   });
 
-  it('has none of it when the host says nothing, and no empty status for a note that is only white space', () => {
+  it('has the region at rest, empty, and for a note that is only white space: a live region that appears together with its text is not announced, so it is there before the text is', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     const view = render(<LogView label="worker" feed={feed} />);
     frame();
-    expect(within(strip(view)).queryByRole('status')).toBeNull();
+    expect(within(strip(view)).getByRole('status').textContent).toBe('');
     view.rerender(<LogView label="worker" feed={feed} statusNote="   " />);
     frame();
-    expect(within(strip(view)).queryByRole('status')).toBeNull();
+    expect(within(strip(view)).getByRole('status').textContent).toBe('');
+  });
+
+  it('puts the host\'s sentence into the region that was there, and takes it out again: the same element all along, with no tip of an empty text', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    const view = render(<LogView label="worker" feed={feed} />);
+    frame();
+    const region = within(strip(view)).getByRole('status');
+    view.rerender(<LogView label="worker" feed={feed} statusNote="The read ended." />);
+    frame();
+    expect(within(strip(view)).getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('The read ended.');
+    view.rerender(<LogView label="worker" feed={feed} />);
+    frame();
+    expect(within(strip(view)).getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('');
+    expect(region.hasAttribute('data-ov-tip')).toBe(false);
   });
 
   it('changes with what the host says and goes when the host takes it back', () => {
@@ -140,7 +156,7 @@ describe('LogView: the note of the status strip', () => {
     expect(within(strip(view)).getByRole('status').textContent).toBe('Another sentence.');
     view.rerender(<LogView label="worker" feed={feed} />);
     frame();
-    expect(within(strip(view)).queryByRole('status')).toBeNull();
+    expect(within(strip(view)).getByRole('status').textContent).toBe('');
   });
 
   it('gives the whole sentence as the tip of a note the strip had to cut, and keeps the strip one line', () => {
