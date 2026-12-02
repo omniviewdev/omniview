@@ -1,7 +1,7 @@
 // The words of the status strip (the mock's `statText`, S120): how many lines, how fast, where the list is (following, scrolled back, paused), and what was
 // dropped. A pure function of numbers, so the strip's text is one thing the tests pin.
 import { describe, expect, it } from 'vitest';
-import { droppedNote, NO_RATE, statText, type StatInput } from './statText';
+import { droppedNote, NO_RATE, statText, wrapCapNote, type StatInput } from './statText';
 
 const base: StatInput = { shown: 170, total: 170, rate: 0.7, live: true, paused: false, held: 0, following: true, unseen: 0, dropped: 0, unread: 0, capacity: 100_000 };
 const text = (over: Partial<StatInput> = {}) => statText({ ...base, ...over });
@@ -81,5 +81,19 @@ describe('what was dropped, in one number and its note', () => {
     );
     expect(droppedNote({ dropped: 30_200, unread: 30_200, capacity: 100_000 })).toBe('30,200 lines never reached the view: the feed held too many while the view was not reading.');
     expect(droppedNote({ dropped: 2, unread: 1, capacity: 100 })).toBe('1 line never reached the view: the feed held too many while the view was not reading. 1 older line was pushed out of the view, which keeps the latest 100.');
+  });
+});
+
+// LOGS-MS D11: a line that is cut shows 50 rows at most, and fewer when the log would be taller than an engine scrolls: the strip's note says how many.
+describe('what the strip says when a list that wraps shows fewer than 50 rows of a long line', () => {
+  it('says how many rows, and why there are no more', () => {
+    expect(wrapCapNote(43)).toBe('Long lines show 43 rows: the log is too tall for more');
+    expect(wrapCapNote(2)).toBe('Long lines show 2 rows: the log is too tall for more');
+    expect(wrapCapNote(1)).toBe('Long lines show 1 row: the log is too tall for more');
+  });
+
+  it('says nothing at 50, which is what a long line shows while the log fits, and nothing for a list that does not wrap', () => {
+    expect(wrapCapNote(50)).toBeUndefined();
+    expect(wrapCapNote(undefined)).toBeUndefined();
   });
 });

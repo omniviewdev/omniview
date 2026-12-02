@@ -140,15 +140,19 @@ function stubScroll(list: HTMLElement) {
   };
 }
 
-function mount(options: { readonly texts?: readonly string[]; readonly wrap?: boolean | undefined; readonly feed?: SyntheticFeed; readonly defaultQuery?: string; readonly onCommit?: () => void } = {}) {
+function mount(options: { readonly texts?: readonly string[]; readonly wrap?: boolean | undefined; readonly feed?: SyntheticFeed; readonly defaultQuery?: string; readonly statusNote?: string; readonly onCommit?: () => void } = {}) {
   const feed = options.feed ?? new SyntheticFeed({ rate: 0, clock: CLOCK });
   if (options.texts !== undefined) {
     feed.push(options.texts.map((text) => feed.line(text, 'info')));
   }
 
-  const ui = (wrap: boolean | undefined = options.wrap): ReactElement => (
+  const ui = (wrap: boolean | undefined = options.wrap, statusNote: string | undefined = options.statusNote): ReactElement => (
     <Profiler id="log" onRender={() => options.onCommit?.()}>
-      {wrap === undefined ? <LogView label="worker-0 · app" feed={feed} defaultQuery={options.defaultQuery} /> : <LogView label="worker-0 · app" feed={feed} wrap={wrap} defaultQuery={options.defaultQuery} />}
+      {wrap === undefined ? (
+        <LogView label="worker-0 · app" feed={feed} defaultQuery={options.defaultQuery} statusNote={statusNote} />
+      ) : (
+        <LogView label="worker-0 · app" feed={feed} wrap={wrap} defaultQuery={options.defaultQuery} statusNote={statusNote} />
+      )}
     </Profiler>
   );
   const view = render(ui());
@@ -727,6 +731,49 @@ describe('a view with wrap that has no width', () => {
     expect(widest.length).toBeGreaterThan(0);
     expect(Math.max(...widest)).toBeLessThanOrEqual(4000);
     expect(row(view, 2).querySelector('[data-ov-body]')?.textContent).toHaveLength(4000);
+  });
+});
+
+describe('a view with wrap whose log is too tall for its long lines to show 50 rows', () => {
+  /**
+   * 20,000 lines of 60 characters in a message cell of one column: each is 60 rows, so it is cut at the cap and is 24 + 18 x cap px, and the rows together pass the 16,000,000 px an engine scrolls above a cap of 43 (20,000 x 798 px is 15,960,000, and 20,000 x 816 is
+   * 16,320,000).
+   */
+  const tall = Array.from({ length: 20_000 }, () => 'k'.repeat(60));
+  const WORDS = 'Long lines show 43 rows: the log is too tall for more';
+  const note = (view: RenderResult) => within(within(view.container).getByRole('group', { name: 'Session status' })).getByRole('status');
+
+  beforeEach(() => {
+    CELL.width = 8;
+  });
+
+  it('says so in the note of the strip, with how many rows a long line shows: the words are in the region the strip already has, and stay the same for as long as the cap is', () => {
+    const { view } = mount({ texts: tall, wrap: true });
+    const region = note(view);
+    expect(region.textContent).toBe(WORDS);
+    frame(4);
+    expect(note(view)).toBe(region);
+    expect(region.textContent).toBe(WORDS);
+  });
+
+  it('says it when the lines are too tall and no more when they are not: a wider list shows 50 rows of a long line again, and the note is gone', () => {
+    const { view } = mount({ texts: tall, wrap: true });
+    expect(note(view).textContent).toBe(WORDS);
+    CELL.width = 640;
+    resized();
+    expect(note(view).textContent).toBe('');
+  });
+
+  it('leaves the note to the host when it has one, and says it when the host has none again', () => {
+    const { view, ui } = mount({ texts: tall, wrap: true, statusNote: 'The read ended: 3 sources were not read.' });
+    expect(note(view).textContent).toBe('The read ended: 3 sources were not read.');
+    view.rerender(ui(true, ''));
+    expect(note(view).textContent).toBe(WORDS);
+  });
+
+  it('says nothing of a list that does not wrap, which has no rows to cut', () => {
+    const { view } = mount({ texts: tall, wrap: false });
+    expect(note(view).textContent).toBe('');
   });
 });
 
