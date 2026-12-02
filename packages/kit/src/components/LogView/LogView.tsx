@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
+import { wrapCapNote } from '../../log/statText';
 import type { LogFeed, LogTimestamps } from '../../log/types';
 import { emptyText, failureWords } from '../../log/words';
 import { Button } from '../Button';
@@ -70,16 +71,18 @@ export type LogViewProps = {
   readonly emptyNotice?: string | undefined;
   /**
    * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
-   * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says, and when the session
-   * goes on while every source the feed lists has ended (a finished batch, which a follow leaves open) that is "Every source has ended", in the same region, in the place of the rate and of Following.
+   * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says, and that is, in this order,
+   * how many rows a long line shows when a list that wraps has to show fewer than 50 ("Long lines show 43 rows: the log is too tall for more"), or, when the session goes on while every source the feed lists has ended (a finished batch, which a follow
+   * leaves open), "Every source has ended", in the same region, in the place of the rate and of Following.
    */
   readonly statusNote?: string | undefined;
   /**
    * The list wraps long lines (LOGS-MS D11): a line takes the rows its characters make at the width of the message cell, instead of scrolling sideways. Default false: every line is one row of the density's height, as the mock's list is, and nothing
    * of what follows is made. Wrapped, the rows are not one height: a line's rows are its characters over the columns of the message cell (the text is monospace and breaks anywhere) and are computed; only a line with a character that is not one
-   * cell wide (a tab, a wide or a combining character) is measured by the DOM, once, when it first mounts. A line shows at most 50 rows, and a longer one ends with "Show more", a control that is a Tab stop and expands that one line ("Show less"
-   * cuts it again; the expansion is kept while the line is in the buffer). The content is kept under the height the engines can scroll, 16,000,000 px: when the rows would pass it, a line that is cut shows fewer than 50 rows. A reader at the end stays
-   * at the end when the width changes; a reader who scrolled back keeps the line they are looking at, and how far into it, when the width, the density or the sources shown change and when the head goes. Changing it keeps the lines the view holds.
+   * cell wide (a tab, a wide or a combining character) is measured by the DOM, once, when it first mounts. A line shows at most 50 rows, and a longer one ends with "Show more", a control that expands that one line ("Show less" cuts it again; the
+   * expansion is kept while the line is in the buffer). The control is reached through the list and is not a Tab stop of its own: Enter on the active line presses it, and so does a click. The content is kept under the height the engines can
+   * scroll, 16,000,000 px: when the rows would pass it, a line that is cut shows fewer than 50 rows, and the strip's note says how many ("Long lines show 43 rows: the log is too tall for more") unless the host's `statusNote` is there. A reader at the end
+   * stays at the end when the width changes; a reader who scrolled back keeps the line they are looking at, and how far into it, when the width, the density or the sources shown change and when the head goes. Changing it keeps the lines the view holds.
    */
   readonly wrap?: boolean | undefined;
 } & DataAttributes;
@@ -89,7 +92,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 /** No source is hidden: what a view that is not told is. A constant, so that a view with none hidden passes the same set every render. */
 const NO_SOURCES: ReadonlySet<string> = new Set();
 
-/** How often the list may say how far the first screen is, in ms: it is a live region, and a source that catches up must not be a sentence of its own. */
+/** How often the list may say how far the first screen is, and the strip how many rows a long line shows, in ms: each is a live region, and a source that catches up, or a row the cap loses, must not be a sentence of its own. */
 const OPENING_SAID_MS = 1000;
 
 /**
@@ -126,6 +129,8 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   const status = useSyncExternalStore(feed.subscribe, feed.getSnapshot);
   // The list is a polite live region and a screen reader says every change of its words: how far the first screen is changes with each source that catches up, so it is said at most once a second, and the last of them.
   const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
+  // The strip's note of the rows a long line shows is one too: a log that grows while it is too tall lowers the cap a row at a time, and the words that say it come once, and change at most once a second.
+  const wrapNote = useThrottled(wrapCapNote(snapshot.wrap?.cap), OPENING_SAID_MS);
   const [options, setOptions] = useState<SearchOptions>({ query: defaultQuery, regex: false, caseSensitive: false });
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -247,6 +252,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         state={status.state}
         paused={status.paused}
         hostNote={statusNote}
+        wrapNote={wrapNote}
         sources={status.sources}
         following={snapshot.following}
         onResume={() => {

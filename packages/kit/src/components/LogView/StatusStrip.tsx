@@ -12,6 +12,8 @@ type StatusStripProps = {
   readonly paused: boolean;
   /** A sentence the host adds after the state (how the session ended, what a change of sources could not do). Absent or only white space: none. */
   readonly hostNote?: string | undefined;
+  /** What the view says of how it lays its lines out, when the host has said nothing: that a list that wraps shows fewer than 50 rows of a long line (`wrapCapNote`). Absent: nothing to say. */
+  readonly wrapNote?: string | undefined;
   /** The sources the feed lists (`LogFeedSnapshot.sources`): the strip says when every one it follows has ended while the session goes on. */
   readonly sources: readonly LogFeedSource[] | undefined;
   readonly following: boolean;
@@ -47,11 +49,11 @@ function everySourceEnded(sources: readonly LogFeedSource[] | undefined): boolea
 /**
  * The status strip (the mock's `.ptool__status`, S116): a fixed 28 px lane that says what the session is doing: how many lines, how fast, whether the list
  * follows, what was dropped (one total: the lines the view evicted and the ones the feed never gave it; what it is made of is the tooltip and the accessible description), and the one way back to the live end, which is drawn only while the list is not there (scrolled back, or paused), so it never
- * covers a line. A session that is not over while every source it follows has ended (a finished batch, which a follow leaves open) says so in its note, when the host has no sentence of its own, and says no rate and no Following:
- * nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
+ * covers a line. Its note says one sentence, the host's when it has one, else the view's own: that a list that wraps shows fewer than 50 rows of a long line because the log would be too tall for more, else (a session that is not over while every source it follows has ended: a finished batch,
+ * which a follow leaves open) that every source has ended, which also says no rate and no Following: nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
  * once per frame.
  */
-export function StatusStrip({ model, state, paused: flagged, hostNote, sources, following, onResume, onJumpToLatest }: StatusStripProps) {
+export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote, sources, following, onResume, onJumpToLatest }: StatusStripProps) {
   const stats = useSyncExternalStore(model.subscribeStats, model.getStats);
   const over = OVER[state];
   // A log that is over has no pause to lift (the view lifts it); any other is paused when the feed says so, in whatever state it is, and a paused log is a live one.
@@ -60,7 +62,7 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, sources, 
   const note = droppedNote(stats);
   const finished = over === undefined && live && everySourceEnded(sources);
   const fromHost = hostNote === undefined || hostNote.trim() === '' ? undefined : hostNote;
-  const said = fromHost ?? (finished ? ALL_ENDED : undefined);
+  const said = fromHost ?? wrapNote ?? (finished ? ALL_ENDED : undefined);
   return (
     <div className={styles.strip} role="group" aria-label="Session status">
       {over === undefined ? null : <span className={styles.state}>{over}</span>}
