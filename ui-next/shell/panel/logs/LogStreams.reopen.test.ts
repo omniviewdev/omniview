@@ -3,6 +3,7 @@ import { createPanelStore, type PanelStore } from '../../core/panel';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
 import type { LogOpenOptions, LogSupportedOptions, LogTarget } from './feed';
 import { createLogStreams, type LogReopened, type LogStreams } from './LogStreams';
+import { SOURCES_BUSY } from './reads';
 import { fakeFeed, type FakeFeed, type FakeFeedOptions } from './testing';
 import { LOGS_TOOL } from './tool';
 
@@ -304,6 +305,50 @@ describe('a reading that is refused', () => {
     expect(h.streams.feedOf(id)).toBe(current);
   });
 
+  it('is the answer while a change of the sources is on its way to the feed, with the reason the controls say: a log read again now would be asked for a selection that the feed has not taken, and is read again when the feed has answered', async () => {
+    const h = harness();
+    const { catalog, select } = catalogOf();
+    const answer = Promise.withResolvers<LogSelectionResult>();
+    select.mockReturnValueOnce(answer.promise);
+    const first = running({ catalog });
+    const given = h.target(first, running());
+    const id = h.streams.open(given)?.id ?? '';
+    const pending = h.streams.select(id, ONLY_A, 40);
+    refusedWith(SOURCES_BUSY, () => h.streams.reopen(id, { previous: true }), h, id, first);
+    expect(given.open).toHaveBeenCalledTimes(1);
+    answer.resolve({ revision: 3, limit: 40 });
+    await pending;
+    expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
+    expect(given.open.mock.calls[1]?.[0]).toMatchObject({ selection: ONLY_A, limit: 40 });
+  });
+
+  it('is the answer until the last of two changes in flight is answered, whichever of them the feed answers first: the later one\'s answer does not end the wait for the earlier', async () => {
+    const h = harness();
+    const { catalog, select } = catalogOf();
+    const early = Promise.withResolvers<LogSelectionResult>();
+    const late = Promise.withResolvers<LogSelectionResult>();
+    select.mockReturnValueOnce(early.promise).mockReturnValueOnce(late.promise);
+    const first = running({ catalog });
+    const id = h.streams.open(h.target(first, running()))?.id ?? '';
+    const one = h.streams.select(id, ONLY_A, 10);
+    const two = h.streams.select(id, DEFAULT_SELECTION, 20);
+    late.resolve({ revision: 4, limit: 20 });
+    await two;
+    refusedWith(SOURCES_BUSY, () => h.streams.reopen(id, { previous: true }), h, id, first);
+    early.resolve({ revision: 3, limit: 10 });
+    await one;
+    expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
+  });
+
+  it('is not the answer for a change that the feed refused: a call that was answered with a refusal is no longer on its way', async () => {
+    const h = harness();
+    const { catalog, select } = catalogOf();
+    select.mockRejectedValueOnce(new Error('too many sources'));
+    const id = h.streams.open(h.target(running({ catalog }), running()))?.id ?? '';
+    await expect(h.streams.select(id, ONLY_A, 40)).rejects.toThrow('too many sources');
+    expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
+  });
+
   it('is the answer, with the plugin\'s own words, when the plugin\'s `open` throws: nothing was changed, the old stream is not closed and is still listened to, the log says why, and nobody is told of a new feed', () => {
     const { streams, target, warn } = harness();
     const first = running();
@@ -396,22 +441,6 @@ describe('the registry after a reading', () => {
     await settle();
     expect(warn).not.toHaveBeenCalled();
     expect(streams.recordOf(id)).toMatchObject({ previous: true });
-  });
-
-  it('does not let the answer of a change of sources that was on its way to the old feed change the record: the session has another feed now, and the change was made to the one that went', async () => {
-    const { streams, target } = harness();
-    const old = catalogOf();
-    const answer = Promise.withResolvers<LogSelectionResult>();
-    old.select.mockReturnValueOnce(answer.promise);
-    const id = streams.open(target(running({ catalog: old.catalog }), running({ catalog: catalogOf().catalog })))?.id ?? '';
-    const pending = streams.select(id, ONLY_A, 40);
-    streams.reopen(id, { previous: true });
-    await settle();
-    // What the new feed answered when it was asked for the selection the session had (the default: the old feed had not answered yet) is the record.
-    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: 20 });
-    answer.resolve({ revision: 9, limit: 99 });
-    await pending;
-    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: 20 });
   });
 
   it('closes the new feed with the session, once, and the old one stays closed once: the tab\'s closing is the session\'s end', () => {
