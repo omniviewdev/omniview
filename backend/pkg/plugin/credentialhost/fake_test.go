@@ -70,28 +70,37 @@ type fakeSubscription struct {
 }
 
 // fakeSource is an in-memory lease source that counts what is asked of it and keeps, for a test to look at, the bytes of
-// every lease it hands out.
+// every lease it hands out. It owns each lease it hands out and wipes it when it is given back (Release), or itself when
+// the call that made it fails, unless the test makes it break its contract and return the lease with the error
+// (leaseKeeps).
 type fakeSource struct {
 	mu          sync.Mutex
 	credentials map[CredentialID]*fakeCredential
 	// handed is the material of every lease handed out, the very slices.
 	handed [][]byte
+	// released is how many times the lease whose material starts at that byte was given back, releases how many leases
+	// were given back in all, and intact how many of those still had their material when they were given back.
+	released map[*byte]int
+	releases int
+	intact   int
 
 	leases, currents, rejects, subscribes int
 	// open is how many subscriptions are open.
 	open int
 
-	// The hooks run with no lock held. leaseHook runs in Lease after the lease was made, and currentHook in Current after
-	// the identity was read, each before it returns.
-	leaseHook, currentHook, rejectHook, subscribeHook func()
-	leaseErr, rejectErr, subscribeErr                 error
+	// The hooks run with no lock held. leaseHook runs in Lease after the lease was made, currentHook in Current after
+	// the identity was read, and releaseHook in Release after the lease was counted and wiped, each before it returns.
+	leaseHook, currentHook, rejectHook, subscribeHook, releaseHook func()
+	leaseErr, rejectErr, subscribeErr                              error
+	// leaseKeeps makes a Lease that fails return the lease it made together with its error, which a source is not to do.
+	leaseKeeps bool
 
 	// asked is every call that reached the source, in order.
 	asked []sourceCall
 }
 
 func newFakeSource() *fakeSource {
-	return &fakeSource{credentials: make(map[CredentialID]*fakeCredential)}
+	return &fakeSource{credentials: make(map[CredentialID]*fakeCredential), released: make(map[*byte]int)}
 }
 
 // markerKey keys the value that a test puts in the context of a call, to see that the source was given that very context.
@@ -170,7 +179,7 @@ func (s *fakeSource) Lease(ctx context.Context, who Requester, id CredentialID) 
 	s.mu.Lock()
 	s.leases++
 	s.record(ctx, "lease", who)
-	hook, err := s.leaseHook, s.leaseErr
+	hook, err, keeps := s.leaseHook, s.leaseErr, s.leaseKeeps
 	c := s.credentials[id]
 	var lease credential.Lease
 	if c != nil {
@@ -190,12 +199,53 @@ func (s *fakeSource) Lease(ctx context.Context, who Requester, id CredentialID) 
 		hook()
 	}
 	if err != nil {
-		return lease, err
+		if keeps {
+			return lease, err
+		}
+		lease.Wipe()
+		return credential.Lease{}, err
 	}
 	if c == nil {
 		return credential.Lease{}, ErrNotConfigured
 	}
 	return lease, nil
+}
+
+// Release is given a lease back, as the registry gives back each one the source returned: it counts it, by the bytes of its
+// material, notes whether anybody wiped it before, and wipes it.
+func (s *fakeSource) Release(lease credential.Lease) {
+	s.mu.Lock()
+	s.releases++
+	if token := lease.Material["token"]; len(token) > 0 {
+		s.released[&token[0]]++
+		if !wiped(token) {
+			s.intact++
+		}
+	}
+	hook := s.releaseHook
+	s.mu.Unlock()
+	lease.Wipe()
+	if hook != nil {
+		hook()
+	}
+}
+
+// givenBackIntact is how many of the leases that were given back had their material still: the source is the one that wipes.
+func (s *fakeSource) givenBackIntact() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.intact
+}
+
+// givenBack is how many leases were given back, and the most that any one lease was given back: one lease is given back once.
+func (s *fakeSource) givenBack() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	most := 0
+	for _, count := range s.released {
+		most = max(most, count)
+	}
+	return s.releases, most
 }
 
 func (s *fakeSource) Current(ctx context.Context, who Requester, id CredentialID) (LeaseIdentity, bool) {

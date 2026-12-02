@@ -22,6 +22,8 @@ import type { PortForwardNetwork } from './portForward';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
+import { createScopeValues, productionReader, productionWatcher, type LoadedScopes } from './scopes';
+import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -117,6 +119,12 @@ const loadWindowSession = async (): Promise<LoadedSession> => loadSession(window
 const loadWindowNotices = async (): Promise<LoadedNotices> => loadNotices(noticesStorage({ client: WindowClient, name: windowName }));
 
 /**
+ * What a person chose in each connection of this window (SC1), read beside its session and from the same place, in a slot of its own (`windowScopes.ts`). The read is bounded as the session's is and never rejects: a place that cannot be read, or does not
+ * answer in time, is a window that starts with every value chosen and saves none, with a note on the console.
+ */
+const loadWindowScopes = async (): Promise<LoadedScopes> => loadScopesWithin(scopesStorage({ client: WindowClient, name: windowName }));
+
+/**
  * The screen of contributed pages as the window mounts it: the installed plugins, their interfaces loading in a bounded pool beside the first paint (the
  * shell never waits for a plugin), the address, and the providers a plugin's hooks read through the host: the QueryClient and the theme are mounted above
  * by the entry, the activity provider here. A plugin that has no interface, or whose interface fails, is a state of its own tab, not of this screen.
@@ -135,9 +143,17 @@ export function PluginHostScreen() {
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   const [extensionSettings] = useState(() => createHostExtensionSettings());
+  // What each dimension of a connection offers to be chosen, read from the plugin's backend (`ResourceClient.ScopeValues`) when a picker opens and again when the host says the values changed (`productionWatcher`): one store for the life of the window, which ends the reads still in flight and the watches when the screen goes.
+  const [scopeValues] = useState(() => createScopeValues(productionReader, productionWatcher));
+  useEffect(
+    () => () => {
+      scopeValues.dispose();
+    },
+    [scopeValues],
+  );
   const inventory = useInstalledPlugins(extensionWindow);
   const link = useHashLink();
-  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly terminals: TerminalsOptions } | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions } | undefined>(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
@@ -172,11 +188,11 @@ export function PluginHostScreen() {
   useEffect(() => {
     let current = true;
     const channels = loadAppTerminalChannels();
-    void Promise.all([loadWindowSession(), loadWindowNotices()]).then(([session, notices]) => {
+    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes()]).then(([session, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ session, notices, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });
@@ -185,7 +201,7 @@ export function PluginHostScreen() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [scopeValues]);
 
   // The plugins are handed to the store before the screen is painted, in the commit the list arrives in: a tab restored from a session names a plugin that the host has not been told of until then,
   // and would be drawn for a frame as a plugin that is not installed. The plugins the host says have no page of their own are taken from it in the same commit: one that was asked for a page before the host knew so (a route-less
@@ -223,6 +239,7 @@ export function PluginHostScreen() {
               openSettingsWindow={openSettingsWindow}
               session={loaded.session}
               savedNotices={loaded.notices}
+              scopes={loaded.scopes}
               connections={productionApi}
               terminals={loaded.terminals}
               activity={activity.feed}

@@ -1,5 +1,5 @@
-/* Scope shares the window header with the tab strip. The group uses its contents' width up to a ceiling, never a reserved track.
-   Long names truncate before the tabs lose their room. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
+/* Scope shares the window header with the tab strip. The group uses its contents' width up to a ceiling, never a reserved track: half of the header, 640 px at most, which holds a connection's face, a face of 24 characters and a cue of 40 with room to spare at 1280 px.
+   When the ceiling is reached the cue gives its text up first, then long names truncate before the tabs lose their room. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
   .lane {
     /* stylelint-disable-next-line property-disallowed-list -- scope pickers and their popovers must not drag the native window */
@@ -10,7 +10,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    max-inline-size: min(30%, 400px);
+    max-inline-size: min(50%, 640px);
     block-size: 100%;
     overflow-x: auto;
     overflow-y: hidden;
@@ -104,5 +104,18 @@
     inline-size: 12px;
     block-size: 12px;
     color: var(--ov-icon);
+  }
+
+  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  .cue {
+    /* The first thing the lane gives up when it lacks room: a shrink factor far above the faces' takes all that is missing until the cue is gone, and only then do the faces give their text. */
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

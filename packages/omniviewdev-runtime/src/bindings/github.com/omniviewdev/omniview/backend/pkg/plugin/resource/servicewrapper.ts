@@ -49,6 +49,10 @@ export function CheckConnection(pluginID: string, connectionID: string): $Cancel
     });
 }
 
+export function CloseScopeValuesWatch(pluginID: string, watchID: string): $CancellablePromise<void> {
+    return $Call.ByID(3285525846, pluginID, watchID);
+}
+
 export function CloseSourceView(pluginID: string, viewID: string): $CancellablePromise<void> {
     return $Call.ByID(3301013431, pluginID, viewID);
 }
@@ -297,6 +301,10 @@ export function StreamAction(pluginID: string, encoded: string): $CancellablePro
 
 export function SyncSourceView(pluginID: string, viewID: string): $CancellablePromise<void> {
     return $Call.ByID(425657618, pluginID, viewID);
+}
+
+export function WatchScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, dimension: string): $CancellablePromise<string> {
+    return $Call.ByID(1161592594, pluginID, route, dimension);
 }
 
 // Private type creation functions

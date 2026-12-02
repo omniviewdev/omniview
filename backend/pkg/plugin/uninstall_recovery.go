@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -346,9 +347,12 @@ func (pm *pluginManager) guardUninstallRecovery(id string) error {
 // runs when the host starts, before any plugin loads. A marker whose disposal had
 // begun is an uninstall that already passed its point of no return, with the
 // plugin's credentials still owed an erase: the pass finishes it without waiting
-// for the user, within a time budget for the whole pass. Every other marker, and
-// every one that could not be finished, becomes a failed plugin record that blocks
-// the ID (see restoreUninstallRecovery).
+// for the user, within a time budget for the whole pass. The budget ends what an
+// erase waits for as well: it is the deadline of the context the erase is given.
+// The erasures that earlier uninstalls left owed (see CredentialRecords) are settled
+// first, under the same budget: what the budget does not reach stays owed.
+// Every other marker, and every one that could not be finished, becomes a failed
+// plugin record that blocks the ID (see restoreUninstallRecovery).
 func (pm *pluginManager) restoreUninstallRecoveries() (map[string]bool, error) {
 	entries, err := pm.stateRoot.ReadDir(".")
 	if err != nil {
@@ -356,13 +360,16 @@ func (pm *pluginManager) restoreUninstallRecoveries() (map[string]bool, error) {
 	}
 	blocked := make(map[string]bool)
 	deadline := time.Now().Add(pm.startupUninstallBudget())
+	ctx, cancel := context.WithDeadline(pm.installBaseContext(), deadline)
+	defer cancel()
+	pm.settleOwedAtStart(ctx)
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), uninstallRecoveryPrefix) || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
 		id := strings.TrimSuffix(strings.TrimPrefix(entry.Name(), uninstallRecoveryPrefix), ".json")
 		var stage string
-		stage, err = pm.restoreUninstallRecovery(id, time.Now().Before(deadline))
+		stage, err = pm.restoreUninstallRecovery(ctx, id, time.Now().Before(deadline))
 		if err != nil {
 			if quarantineErr := pm.quarantineBadRecoveryMarker(entry.Name(), id, err); quarantineErr != nil {
 				return nil, errors.Join(err, quarantineErr)
@@ -378,7 +385,7 @@ func (pm *pluginManager) restoreUninstallRecoveries() (map[string]bool, error) {
 	return blocked, nil
 }
 
-func (pm *pluginManager) restoreUninstallRecovery(id string, mayFinish bool) (string, error) {
+func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string, mayFinish bool) (string, error) {
 	lock := pm.pluginOpsLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -428,7 +435,7 @@ func (pm *pluginManager) restoreUninstallRecovery(id string, mayFinish bool) (st
 	// error, and is retried at the next start and by uninstalling the plugin again.
 	// Ownership that is not intact (err != nil above) is never acted on.
 	if mayFinish && err == nil && recovery.cleanupStarted {
-		finishErr := pm.finishPendingUninstall(recovery)
+		finishErr := pm.finishPendingUninstall(ctx, recovery)
 		if finishErr == nil {
 			return stage, nil
 		}

@@ -2,10 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
-import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopeFace } from '../../shell';
-import type { FrameV1 } from '../contract/v1';
+import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopeFace, type ShellScopePicker } from '../../shell';
+import type { FrameV1, ScopeDimensionV1 } from '../contract/v1';
 import { acme } from '../testing';
-import { ConnectionNames, connectionNameOf, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said } from './connectionName';
+import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
@@ -817,6 +817,113 @@ describe('the lane the shell draws', () => {
     expect(laneFor([face('Connection', NAME)], undefined, 'North prod')?.map((each) => each.text)).toEqual(['North prod']);
     expect(laneFor([face('Zone', 'All zones')], undefined, 'North prod')?.map((each) => each.text)).toEqual(['All zones']);
     expect(laneFor([face('Cluster', NAME, 'connection')], undefined, undefined)?.map((each) => each.text)).toEqual([NAME]);
+  });
+});
+
+// The faces of a lane that are the control of a scope dimension (SC1): a face names a dimension, and when the window says it is one its plugin declared, the host writes the face's text from what is chosen and gives it the picker of the dimension's values (what the window makes of a name: `ScopeControls`).
+// A face that names no dimension the window makes a control of is text, as the plugin wrote it.
+describe('the faces that are the control of a scope dimension (SC1)', () => {
+  const zones: ScopeDimensionV1 = { dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } };
+  const tiers: ScopeDimensionV1 = { dimension: 'tier', label: 'Tiers', icon: 'layers', words: { all: 'All tiers', other: 'tiers', search: 'Search tiers', empty: 'No tiers' }, select: 'one' };
+  const picker: ShellScopePicker = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones', icon: 'layers', options: [], current: undefined, onChoose: () => undefined };
+  const connectionPicker: ShellScopePicker = { ...picker, title: 'Connections' };
+  /** What the window makes of the dimensions its plugin declared: the face of a zone says `north` and opens `picker`, the face of a tier says `gold`; a name that is none of them is made nothing of. `asked` lists the names it was asked for. */
+  const scoped = (asked: string[] = [], declared: readonly ScopeDimensionV1[] = [zones]): ScopeControls => (name) => {
+    asked.push(name);
+    const found = declared.find((each) => each.dimension === name);
+    return found === undefined ? undefined : { text: found.dimension === 'zone' ? 'north' : 'gold', picker: found.dimension === 'zone' ? picker : { ...picker, title: 'Tiers' } };
+  };
+
+  const zoneFace = (patch: Record<string, unknown> = {}): ShellScopeFace => ({ label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes', ...patch });
+
+  it('makes the face of a declared dimension a control: its text is the one the window made, its dimension and its cue are kept, and its picker is the one made for it', () => {
+    const lane = laneFor([face('Cluster', NAME, 'connection'), zoneFace()], () => connectionPicker, undefined, scoped());
+
+    expect(lane?.[1]).toEqual({ label: 'Zones', icon: 'layers', text: 'north', dimension: 'zone', cue: 'Does not filter Nodes', picker });
+    // The connection face keeps its own picker, as it always had.
+    expect(lane?.[0]).toEqual({ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', picker: connectionPicker });
+  });
+
+  it('makes a control of each declared dimension a face names, each with the text and the picker made for it, in the order of the faces', () => {
+    const asked: string[] = [];
+    const lane = laneFor([zoneFace({ label: 'Tiers', dimension: 'tier', cue: undefined }), zoneFace()], undefined, undefined, scoped(asked, [zones, tiers]));
+
+    expect(lane?.map((each) => [each.label, each.dimension, each.text, each.picker?.title])).toEqual([['Tiers', 'tier', 'gold', 'Tiers'], ['Zones', 'zone', 'north', 'Zones']]);
+    expect(asked).toEqual(['tier', 'zone']);
+  });
+
+  it('leaves a face that names a dimension the plugin did not declare as the plugin wrote it, text: no control, no dimension, no cue', () => {
+    const lane = laneFor([zoneFace({ dimension: 'band' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped());
+
+    for (const each of lane ?? []) {
+      expect(each).toEqual({ label: 'Zones', icon: 'layers', text: 'All zones' });
+      expect(Object.keys(each)).toEqual(['label', 'icon', 'text']);
+    }
+
+    expect(lane).toHaveLength(5);
+  });
+
+  it('draws the default glyph for a face whose glyph the kit does not have, as the rail does for an entry: a plain face and the control of a dimension, so that no face can make the kit throw where the lane draws it', () => {
+    const lane = laneFor([{ label: 'Cluster', icon: 'nowhere', text: 'north' } as unknown as ShellScopeFace, zoneFace({ icon: 'nowhere' }), zoneFace({ icon: 'layers' })], undefined, undefined, scoped());
+
+    expect(lane?.map((each) => each.icon)).toEqual([DEFAULT_FACE_ICON, DEFAULT_FACE_ICON, 'layers']);
+    expect(lane?.[1]).toMatchObject({ dimension: 'zone', label: 'Zones' });
+  });
+
+  it('asks the window for the name of a dimension and for nothing else: a face that names none, or names what is no text, is no question', () => {
+    const asked: string[] = [];
+    laneFor([zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: null }), zoneFace({ dimension: 'zone' })], undefined, undefined, scoped(asked));
+
+    expect(asked).toEqual(['zone']);
+  });
+
+  it('leaves a face that names a dimension as the plugin wrote it when the window makes none: a route that names no connection, a window with no scope, a plugin that declares none', () => {
+    const lane = laneFor([zoneFace()], undefined, undefined, undefined);
+
+    expect(lane).toEqual([{ label: 'Zones', icon: 'layers', text: 'All zones' }]);
+    expect(Object.keys(lane?.[0] ?? {})).toEqual(['label', 'icon', 'text']);
+    expect(laneFor([zoneFace()], undefined, undefined, scoped([], []))).toEqual([{ label: 'Zones', icon: 'layers', text: 'All zones' }]);
+  });
+
+  it('never gives the connection face a dimension, though a plugin writes one on it: it is the connection, and keeps its picker exactly', () => {
+    const asked: string[] = [];
+    const lane = laneFor([{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', dimension: 'zone', cue: 'Not a cue' } as unknown as ShellScopeFace, face('Connection', 'other')], (shown) => ({ ...connectionPicker, title: shown.text }), undefined, scoped(asked));
+
+    expect(lane?.[0]).toEqual({ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', picker: { ...connectionPicker, title: NAME } });
+    expect(Object.keys(lane?.[0] ?? {})).toEqual(['label', 'icon', 'text', 'role', 'picker']);
+    expect(asked).toEqual([]);
+  });
+
+  it('bounds the cue: trimmed and clipped to 40 characters as the shell clips; a cue that is no text or says nothing is none', () => {
+    const cueOf = (cue: unknown) => laneFor([zoneFace({ cue })], undefined, undefined, scoped())?.[0]?.cue;
+
+    expect(cueOf('  Does not filter Nodes  ')).toBe('Does not filter Nodes');
+    expect(cueOf('c'.repeat(100))).toBe(clip('c'.repeat(100), 40));
+    expect(cueOf('c'.repeat(100))).toHaveLength(40);
+    expect(cueOf('c'.repeat(40))).toBe('c'.repeat(40));
+    for (const cue of ['', '   ', 7, null, undefined, {}, ['x']]) {
+      const made = laneFor([zoneFace({ cue })], undefined, undefined, scoped())?.[0];
+      expect(made?.dimension, JSON.stringify(cue)).toBe('zone');
+      expect(made !== undefined && 'cue' in made, JSON.stringify(cue)).toBe(false);
+    }
+  });
+
+  it('clips the text the window made as it clips every face\'s text, and never hands on a member the plugin added: the picker and the text are the host\'s', () => {
+    const huge: ScopeControls = () => ({ text: 'n'.repeat(1_000), picker });
+    const smuggled = zoneFace({ picker: { ...picker, title: 'Mine' }, extra: 1, onClick: () => undefined });
+    const lane = laneFor([smuggled], undefined, undefined, huge);
+
+    expect(lane?.[0]?.text).toBe(`${'n'.repeat(NAME_MAX - 1)}…`);
+    expect(lane?.[0]?.picker).toBe(picker);
+    expect(Object.keys(lane?.[0] ?? {}).sort()).toEqual(['cue', 'dimension', 'icon', 'label', 'picker', 'text']);
+  });
+
+  it('keeps the label of the face, which is the face\'s key in the lane: what the face says does not change it', () => {
+    const labels = (text: string) => laneFor([zoneFace()], undefined, undefined, () => ({ text, picker }))?.map((each) => each.label);
+
+    expect(labels('north')).toEqual(['Zones']);
+    expect(labels('All zones')).toEqual(['Zones']);
+    expect(labels('3 zones')).toEqual(['Zones']);
   });
 });
 

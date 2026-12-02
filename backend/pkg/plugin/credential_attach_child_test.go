@@ -216,21 +216,29 @@ type pluginFacts struct {
 	backend   plugintypes.PluginBackend
 }
 
+// record is what the manager's record of the plugin says now. A plugin that has none, as one that is between its unload and
+// its load is, says nothing: no phase and no process.
 func (c *attachChain) record() pluginFacts {
 	c.pm.recordsMu.RLock()
 	defer c.pm.recordsMu.RUnlock()
 	record := c.pm.records[credentialPluginID]
+	if record == nil {
+		return pluginFacts{phase: "", lastError: "", backend: nil}
+	}
 	return pluginFacts{phase: record.Phase, lastError: record.LastError, backend: record.Backend}
 }
 
-// kill ends the process of the plugin the way a crash does, and waits until the host's record of the process says that it is
-// gone, which is all the host knows of the crash until one of its own detectors acts.
+// kill ends the process of the plugin the way a crash does, and waits until the host's own handle on that process says that it
+// is gone. The record is not read after the kill: the host now finds a lost bind by itself, and the plugin may already be
+// recovering, with another process or none, by the time anybody looks.
 func (c *attachChain) kill() {
 	c.t.Helper()
 	pids := pidsIn(c.t, c.pids)
 	require.NotEmpty(c.t, pids)
+	killed := c.record().backend
+	require.NotNil(c.t, killed, "the plugin has a process to kill")
 	killProcess(pids[len(pids)-1])
-	require.Eventually(c.t, func() bool { return c.record().backend.Exited() }, 30*time.Second, 5*time.Millisecond, "the process is gone")
+	require.Eventually(c.t, func() bool { return killed.Exited() }, 30*time.Second, 5*time.Millisecond, "the process is gone")
 }
 
 // awaitDeadBind waits until the SDK's client of the bind answers that the bind is gone, which is what an attach is told once
@@ -271,10 +279,11 @@ type crash struct {
 	restarts int
 }
 
-// crashBeforeTheHostFindsOut kills the process of the plugin and starts a connection before the host has found out (for a
-// bound plugin the SDK's client of the bind already answers that the bind is gone, which is how it answers for a dead
-// process), then lets the host's own detector act (an operation on the plugin, which calls the controller's crash callback)
-// and waits until the plugin is recovered.
+// crashBeforeTheHostFindsOut kills the process of the plugin and starts a connection straight after, then lets the host's own
+// detector act (an operation on the plugin, which calls the controller's crash callback) and waits until the plugin is
+// recovered. A plugin with no bind has not been found out when its start comes. A bound plugin finds out by itself: the SDK's
+// client of its bind answers that the bind is gone, which is how it answers for a dead process, and the goroutine of the host
+// that waits for the bind (watchCredential) hands the plugin to recovery, so the start races it, and meets the bind or does not.
 func (c *attachChain) crashBeforeTheHostFindsOut(bound bool) crash {
 	c.t.Helper()
 	from := len(c.events.getEvents())
@@ -285,7 +294,9 @@ func (c *attachChain) crashBeforeTheHostFindsOut(bound bool) crash {
 	var app *apperror.AppError
 	startErr := c.start("conn-1")
 	require.ErrorAs(c.t, startErr, &app)
-	require.Equal(c.t, lifecycle.PhaseRunning, c.record().phase, "the host has not found out")
+	if !bound {
+		require.Equal(c.t, lifecycle.PhaseRunning, c.record().phase, "the host has not found out")
+	}
 
 	_, checkErr := c.ctrl.CheckConnection(c.hostContext(), credentialPluginID, "conn-1")
 	require.Error(c.t, checkErr)
@@ -294,7 +305,16 @@ func (c *attachChain) crashBeforeTheHostFindsOut(bound bool) crash {
 	}, 60*time.Second, 10*time.Millisecond, "the plugin is recovered")
 
 	require.Equal(c.t, lifecycle.PhaseRunning, c.record().phase)
-	return crash{start: app.Code, life: c.lifecycleTrace(from), restarts: len(pidsIn(c.t, c.pids))}
+	return crash{start: startClass(app), life: c.lifecycleTrace(from), restarts: len(pidsIn(c.t, c.pids))}
+}
+
+// startClass is how a failed start is told apart from another: by its code, or by its type when it has none, as the answer
+// that a plugin is not found has none.
+func startClass(app *apperror.AppError) string {
+	if app.Code != "" {
+		return app.Code
+	}
+	return app.Type
 }
 
 func (c *attachChain) bind(connection string, slots map[string]credentialhost.CredentialID) {
@@ -632,53 +652,51 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"))
 }
 
-// A plugin that closes its side of the bind while its process lives answers every attach with the unauthenticated class, and
-// so does a process that died or a bind the host itself retired: the host cannot tell them apart by the class. The attach of
-// a start fails the start, as one that is refused, and nothing of the plugin is touched: it is not marked failed, nothing is
-// said to the window, its bind stays in the holder with the registry of the bind open, no process is started again and the
-// provider is still the plugin's. Every start of a credential connection fails until the plugin is loaded again, which is to
-// fail closed.
-func TestAnAttachAnsweredUnauthenticatedByALivePluginFailsTheStartAndLeavesThePluginAlone(t *testing.T) {
-	c := newAttachChain(t)
-	c.bind("conn-1", onAPI("cred-1"))
+// A plugin that closes its side of the bind while its process lives, as one does that loses its callback connection, has a
+// bind that cannot be replaced and a process that runs on without it. The host finds that out by itself: the goroutine that
+// waits for the bind (watchCredential) ends the bind as a retirement does and hands the plugin to the recovery that a crashed
+// plugin gets, which starts it again as a new process with a new bind, and nothing waits for a start or a check to find the
+// loss. The plugin goes through the phases that a plugin whose process was killed goes through, its old process is gone, and
+// the new bind serves its connections.
+func TestAPluginThatClosesItsSideOfTheBindWhileItsProcessLivesIsRecoveredAsANewProcessWithANewBind(t *testing.T) {
+	c := newUnloadedAttachChain(t, credential.PluginID, "resource")
+	c.recoverable()
+	c.quickRecovery()
+	c.load()
+	c.adopt()
 	c.bind(credentialCloseBindConnection, onAPI("cred-1"))
 	require.NoError(t, c.start(credentialCloseBindConnection))
 	before := requireBoundCredential(t, c.pm, credentialPluginID)
+	old := pidsIn(t, c.pids)
+	oldBackend := c.record().backend
 	from := len(c.events.getEvents())
+
 	// The plugin closes its side of the bind, as a plugin that loses its callback connection does.
 	_, err := c.ctrl.CheckConnection(c.hostContext(), credentialPluginID, credentialCloseBindConnection)
 	require.NoError(t, err)
-	c.awaitDeadBind()
+	c.awaitRecovered(from)
+	c.awaitQuiet()
 
-	err = c.start("conn-1")
-
-	requireCode(t, "UNAUTHORIZED", err)
-	// Whatever retires a plugin goes through its lock, as the retirement of a failed source transport did: the facts are read
-	// under it, after any retirement that the start began.
-	lock := c.pm.pluginOpsLock(credentialPluginID)
-	lock.Lock()
-	record := c.record()
-	lock.Unlock()
-	require.Equal(t, lifecycle.PhaseRunning, record.phase)
-	require.Empty(t, record.lastError)
+	requireCrashPhases(t, c.lifecycleTrace(from))
+	require.Equal(t, 1, c.crashesCharged(), "and the crash was counted once")
+	require.Len(t, pidsIn(t, c.pids), len(old)+1, "it was started again, once")
+	requireProcessEnds(t, old[0])
+	require.NotSame(t, oldBackend, c.record().backend, "as a new process")
 	after := requireBoundCredential(t, c.pm, credentialPluginID)
-	require.Equal(t, before.generation, after.generation, "the bind is still the plugin's")
-	require.Same(t, before.credentials, after.credentials)
-	probe, err := after.credentials.Prepare("probe", nil)
-	require.NoError(t, err, "and the registry of the bind is open")
-	after.credentials.Abandon(probe)
-	require.Len(t, pidsIn(t, c.pids), 1, "no process was started again")
-	require.Empty(t, c.lifecycleTrace(from), "nothing was said of the plugin's life")
-	status, err := c.ctrl.CheckConnection(c.hostContext(), credentialPluginID, credentialCloseBindConnection)
-	require.NoError(t, err, "the provider of the plugin is registered, and the plugin answers")
-	require.Equal(t, sdktypes.ConnectionStatusConnected, status.Status)
-	requireCode(t, "UNAUTHORIZED", c.start("conn-1"))
+	require.NotEqual(t, before.generation, after.generation, "with a new bind")
+	_, prepareErr := before.credentials.Prepare("probe", nil)
+	require.ErrorIs(t, prepareErr, credentialhost.ErrClosed, "the registry of the bind that was lost is closed")
+	c.bind("conn-1", onAPI("cred-1"))
+	require.NoError(t, c.start("conn-1"))
+	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"), "and the new bind serves the plugin")
 }
 
 // A plugin whose process died is recovered by the path that finds the crash, whether a start of one of its connections came
 // before the host found it or not: the attach that the dead process cannot take fails the start, and does nothing else. The
-// plugin goes through the same phases and is started again the same number of times as one whose manifest does not declare
-// the capability, which has no bind and is started as it always was.
+// host finds the crash of a plugin that is bound by itself, through its bind, and the start races that: it is refused at the
+// attach if it meets the bind, and fails at the provider like any other if the bind has been retired. The plugin goes through
+// the same phases and is started again the same number of times as one whose manifest does not declare the capability, which
+// has no bind and is started as it always was.
 func TestAPluginWhoseProcessDiedIsRecoveredWhateverItsBindWhenAStartCameBeforeTheHostFoundOut(t *testing.T) {
 	skipCrashRecovery(t)
 	var without, with crash
@@ -699,7 +717,9 @@ func TestAPluginWhoseProcessDiedIsRecoveredWhateverItsBindWhenAStartCameBeforeTh
 		return
 	}
 
-	require.Equal(t, "UNAUTHORIZED", with.start, "the attach that the dead process cannot take fails the start")
+	require.Contains(t, []string{"UNAUTHORIZED", without.start, apperror.TypePluginNotFound}, with.start,
+		"the start fails at the attach that the dead process cannot take, or, once the host has found the crash, where any other "+
+			"does, or finds the plugin unloaded, for the recovery has unloaded it and has not loaded it again")
 	require.NotEmpty(t, without.start, "and the start of a plugin with no bind fails, at the provider")
 	require.Equal(t, without.life, with.life, "the plugin went through the same phases")
 	require.Equal(t, without.restarts, with.restarts, "and was started again the same number of times")
@@ -745,7 +765,8 @@ func TestACrashHandledWhileAnAttachIsInFlightIsRecovered(t *testing.T) {
 	close(release)
 
 	requireCode(t, "UNAUTHORIZED", receive(t, started, "the start to end"))
-	receive(t, crashed, "the recovery to end")
+	c.awaitRecovered(from)
+	receive(t, crashed, "the report of the crash to be answered")
 	require.Contains(t, c.lifecycleTrace(from), EventRecovered, "the recovery that the crash began was not called off")
 	require.Equal(t, lifecycle.PhaseRunning, c.record().phase)
 	require.Len(t, pidsIn(t, c.pids), 2, "the plugin was started again")

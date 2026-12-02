@@ -90,6 +90,8 @@ type Generation struct {
 	mu sync.Mutex
 	// closed is set once, by Close.
 	closed bool
+	// done is closed by Close, once.
+	done chan struct{}
 	// minted counts the references minted, and is the counter in front of each.
 	minted uint64
 	// connections holds every connection ID the Generation has handed a revision to, with its watermark. Never shrinks.
@@ -155,6 +157,7 @@ func NewGeneration(plugin string, source LeaseSource) *Generation {
 		source:      source,
 		mu:          sync.Mutex{},
 		closed:      false,
+		done:        make(chan struct{}),
 		minted:      0,
 		connections: make(map[string]*connection),
 		refs:        make(map[[sha256.Size]byte]*binding),
@@ -296,12 +299,16 @@ func (g *Generation) Remove(id string) {
 }
 
 // Close retires the Generation: every later Get, Invalidate and Watch is refused, every reference is revoked and every
-// open watch has ended, and a handler that has not been authorized yet, or that is waiting on the lease source, is
-// refused when it goes on and the lease it was waiting for is wiped. All of that holds when Close returns. One thing does
-// not: a Get that has already passed its re-check when Close runs is still delivered, because the Generation looks at
-// nothing after that re-check and the SDK delivers the lease unless the SDK's own bind has been fenced first (see
-// retireCredential in package plugin). That window must be closed before a lease source is wired. Closing twice does
-// nothing.
+// open watch has ended. All of that holds when Close returns, and Done is closed. A handler that has not been authorized
+// yet, or that is waiting on the lease source, is refused when it goes on, and the lease it was waiting for is given back to
+// the source then: a Get that is still blocked in the source when Close returns is refused at its re-check, and its lease is
+// returned to the source at that point, so Close does not mean that every outstanding lease has already been returned.
+//
+// A Get that passed its re-check before Close took the lock is not recalled, and Close does not decide whether its lease
+// is delivered: the Generation looks at nothing after that re-check, and the SDK's own bind decides. The host fences that
+// bind before it closes the Generation (retireCredential in package plugin), so a reply that has not passed the SDK's last
+// check by then is refused, and one that was delivered passed it while the Generation was still open. A caller that closes
+// a Generation and does not fence its bind leaves that window open. Closing twice does nothing.
 func (g *Generation) Close() {
 	g.mu.Lock()
 	if g.closed {
@@ -309,11 +316,15 @@ func (g *Generation) Close() {
 		return
 	}
 	g.closed = true
+	close(g.done)
 	ended := g.revokeLocked(slices.Collect(maps.Values(g.refs)))
 	g.connections = nil
 	g.mu.Unlock()
 	releaseAll(ended)
 }
+
+// Done is closed when the Generation is closed, which is what retiring its bind does, whoever retires it.
+func (g *Generation) Done() <-chan struct{} { return g.done }
 
 // revokeLocked revokes bindings: their references are no longer the Generation's, and their watches have ended. It
 // returns the watches whose subscriptions at the lease source are still to be ended, which the caller does once it has

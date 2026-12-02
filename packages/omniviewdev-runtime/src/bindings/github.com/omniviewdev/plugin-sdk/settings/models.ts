@@ -115,6 +115,11 @@ export class Setting {
      */
     "pendingRestart": boolean;
 
+    /**
+     * ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
+     */
+    "connectionOverridable": boolean;
+
     /** Creates a new Setting instance. */
     constructor($$source: Partial<Setting> = {}) {
         if (!("id" in $$source)) {
@@ -152,6 +157,9 @@ export class Setting {
         }
         if (!("pendingRestart" in $$source)) {
             this["pendingRestart"] = false;
+        }
+        if (!("connectionOverridable" in $$source)) {
+            this["connectionOverridable"] = false;
         }
 
         Object.assign(this, $$source);

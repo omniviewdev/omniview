@@ -35,7 +35,7 @@ func plantDatabase(t *testing.T, path string) {
 	defer db.Close()
 	secret := []byte(strings.Repeat(sentinel+"|", 3000))
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, name := range []string{"core", "plugins", "mcp", "plugin-schemas", "meta"} {
+		for _, name := range []string{"core", "plugins", "mcp", "plugin-schemas", "connection-settings", "meta"} {
 			if _, bucketErr := tx.CreateBucketIfNotExists([]byte(name)); bucketErr != nil {
 				return bucketErr
 			}

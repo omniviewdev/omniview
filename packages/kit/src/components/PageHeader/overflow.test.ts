@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { overflowItems, type OverflowEntry } from './overflow';
+import type { MenuItem } from '../Menu';
+import { overflowItems, type OverflowAction, type OverflowEntry, type OverflowSubmenu } from './overflow';
 
-const entry = (id: string, rest: Partial<OverflowEntry> = {}): OverflowEntry => ({ id, label: id.toUpperCase(), onSelect: () => undefined, ...rest });
+const entry = (id: string, rest: Partial<OverflowAction> = {}): OverflowEntry => ({ id, label: id.toUpperCase(), onSelect: () => undefined, ...rest });
+const submenu = (id: string, items: readonly MenuItem[], rest: Partial<OverflowSubmenu> = {}): OverflowEntry => ({ id, label: id.toUpperCase(), items, ...rest });
+const target = (id: string): MenuItem => ({ kind: 'action', id, label: id, onSelect: () => undefined });
 const ids = (items: ReadonlyArray<{ readonly id: string }>) => items.map((item) => item.id);
 const ignore = () => undefined;
 
@@ -58,6 +61,46 @@ describe('overflowItems', () => {
   it('passes the icon and the reason a disabled entry gives through to the menu item', () => {
     const [item] = overflowItems([entry('a', { icon: 'plus', disabled: 'Create a folder first' })], new Set(), ignore);
     expect(item).toMatchObject({ kind: 'action', icon: 'plus', disabled: 'Create a folder first' });
+  });
+
+  describe('an entry with items (the submenu form)', () => {
+    it('is a submenu row that holds the caller\'s items as they are given, with its glyph and the reason it cannot be opened', () => {
+      const items = [target('a'), target('b')];
+      const [item] = overflowItems([submenu('open', items, { icon: 'box', disabled: 'Nothing to open' })], new Set(), ignore);
+      expect(item).toEqual({ kind: 'submenu', id: 'submenu:open', label: 'OPEN', icon: 'box', disabled: 'Nothing to open', items });
+    });
+
+    it('is not disabled unless it says so', () => {
+      const [item] = overflowItems([submenu('open', [target('a')])], new Set(), ignore);
+      expect(item).toMatchObject({ kind: 'submenu', disabled: false });
+    });
+
+    it('keeps its place among the plain entries, and sets itself apart with a separator when it asks for one', () => {
+      const items = overflowItems([entry('a'), submenu('open', [target('x')], { separatorBefore: true }), entry('b')], new Set(), ignore);
+      expect(items.map((item) => item.kind)).toEqual(['action', 'separator', 'submenu', 'action']);
+      expect(ids(items)).toEqual(['action:a', 'separator:open', 'submenu:open', 'action:b']);
+    });
+
+    it('goes before the destructive entries, behind the one separator, like any entry that is not destructive', () => {
+      const items = overflowItems([entry('delete', { destructive: true }), submenu('open', [target('x')])], new Set(), ignore);
+      expect(ids(items)).toEqual(['submenu:open', 'separator:delete', 'action:delete']);
+    });
+
+    it('never repeats a command that is a button on the page', () => {
+      expect(ids(overflowItems([submenu('logs', [target('x')]), entry('a')], new Set(['logs']), ignore))).toEqual(['action:a']);
+    });
+
+    it('leaves the choice inside it to the caller\'s own item: the header\'s dispatcher is not asked', () => {
+      const calls: string[] = [];
+      const nested: MenuItem = { kind: 'action', id: 'x', label: 'X', onSelect: () => calls.push('x') };
+      const [item] = overflowItems([submenu('open', [nested])], new Set(), (id) => calls.push(`dispatch:${id}`));
+      const first = item?.kind === 'submenu' ? item.items[0] : undefined;
+      if (first?.kind === 'action') {
+        first.onSelect();
+      }
+
+      expect(calls).toEqual(['x']);
+    });
   });
 
   it('is nothing for nothing: the menu then has no trigger', () => {

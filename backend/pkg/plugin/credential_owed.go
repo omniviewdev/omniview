@@ -1,0 +1,575 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
+)
+
+// The erasures that uninstalls left owed.
+//
+// An uninstall that finds the credential store in a state only a person can end (see CredentialRecords) completes
+// without erasing, and the plugin's records stay in the store file as ciphertext this host cannot open. Ownership is by
+// plugin ID, so the same ID installed again would own them once the store could be read. The list in the state root,
+// beside the store, is what closes that: a plugin ID is recorded on it, durably, before such an uninstall completes, and
+// an ID leaves it only after the store erased the ID's records.
+//
+// The file is owedFile. Plugin IDs are not secret, and it holds nothing else. It is text, so that a person can read what
+// is owed, and it has one form, so that damage cannot pass for another list. This is version 1:
+//
+//	omniview-credentials-owed 1
+//	flux
+//	other
+//	sha256 <the digest, 64 hex digits in lower case>
+//
+// Every line ends with a line feed. The owners are one to a line, each once and in byte order, and each is 1 to
+// credentialstore.MaxOwnerBytes bytes of the letters, digits, '.', '_' and '-' that the store's own owners are made of;
+// there are 1 to maxOwed of them. The last line holds the SHA-256 of every byte before it. A list is exactly what encodeOwed
+// makes of the owners it names, and nothing else is one. So a bit turned anywhere in the file, in the middle of an ID
+// above all, which would owe another ID, or a file cut short, is found, and not read as a list that owes something else.
+// The digest finds damage; it is no defence against a writer, who can write a digest as well.
+//
+// The states of the file, and no others:
+//
+//   - There is no file: nothing is owed. A list that becomes empty is removed, and the host never writes one with no owner.
+//   - A private regular file of the form above: the owners it names are owed.
+//   - Anything else (a link, a directory, a FIFO or other file that is not a plain one, a file that is not private, or one
+//     that is not the form above for whatever reason: damaged, cut short, with something after it, of another version,
+//     naming an owner twice or out of order): the list is unreadable. What is owed is then unknown, and unknown is not
+//     the same as nothing. It fails closed in the direction of erasing: no owner's records can be read or written
+//     (ErrOwedListUnreadable), and no uninstall that owes an erasure completes, until the file is readable again or a
+//     person removes it, the way a person resets the store. The host never replaces, repairs or removes it.
+//
+// The list is written the way the plugin inventory is: a temporary file, flushed, renamed over the list, and the directory
+// flushed. A change of it is done only when the directory is flushed: if that fails, the next use of the list flushes it
+// again before it trusts what it reads. Where there is no directory flush (Windows, as for the inventory and the
+// recovery marker) the file is flushed before the rename, and the rename is the platform's. Nothing here is overwritten
+// with zeros: an ID is not a secret.
+//
+// Where the host settles the list: when it starts, before any plugin loads (restoreUninstallRecoveries); when a plugin is
+// installed under an ID on it (settleOwedBeforeInstall); and before any record of an owner is read or written
+// (CredentialRecords.OwnerView), which is the one place a reader gets records from. An owner settles by EraseOwner, and
+// leaves the list, durably, only after EraseOwner answered nil: for a store with no file, which has no record to erase,
+// it answers nil, so a store that a person reset by hand owes nothing, and the owner may write at once. A store that
+// cannot be read now (locked, or none could be had) leaves the list as it is.
+//
+// What the list defends against is damage and a crash: a bit turned in the file, a write cut short, a process that dies
+// at any step between recording an ID and removing it. It does not defend against a writer that has the user's own rights,
+// and two things follow from that, which nothing here can close:
+//
+//   - Such a writer can delete the file, or write another list. The obligation is then lost, and a plugin installed again
+//     under an ID that was on the list reads the records the old plugin left, as soon as the store can be read. A person
+//     who removes the file of a list that cannot be read, which is the way out that is given for it, does this knowingly:
+//     it is how a damaged list is given up.
+//   - An ID leaves the list when the store has no record to erase, and a store with no file has none. A store file that
+//     a person moves out of the state root, and puts back after the ID has left the list, brings the old records back to
+//     the same ID. Closing that takes tying an entry to the identity of the store it was owed over, which the store does
+//     not offer.
+//
+// Both need a writer of the state root, who can also read the store file and delete the key. The reset of a store, when
+// there is one, deletes the list with the store's files.
+const (
+	// owedFile is the name of the list, in the state root.
+	owedFile = "credentials.owed"
+	// owedTemp is where the next list is written before it is renamed over the list.
+	owedTemp = owedFile + ".new"
+	// owedHeader is the first line of a list: what the file is, and the version of its format. A reader that does not
+	// know the version cannot tell what is owed, which is not the same as nothing, so it takes the list for unreadable.
+	owedHeader = "omniview-credentials-owed 1\n"
+	// owedDigestLabel starts the last line of a list, which holds the digest of every byte before it in hex.
+	owedDigestLabel = "sha256 "
+	// owedDigestHex is the length of a SHA-256 digest in hex.
+	owedDigestHex = 2 * sha256.Size
+	// maxOwed is the most owners a list holds. The store holds records of at most credentialstore.MaxRecords owners.
+	maxOwed = credentialstore.MaxRecords
+	// maxOwedBytes is the size of the longest list there is: maxOwed owners of the longest ID each.
+	maxOwedBytes = len(owedHeader) + maxOwed*(credentialstore.MaxOwnerBytes+1) + len(owedDigestLabel) + owedDigestHex + 1
+
+	owedFileMode fs.FileMode = 0o600
+)
+
+// The steps that change the list, as the fault hook of an owedList sees them. A step is named before it is taken, so a
+// failure injected at a name leaves the directory as it is when that step is about to run.
+const (
+	owedStepCreate  = "owed-create"
+	owedStepWrite   = "owed-write"
+	owedStepSync    = "owed-sync"
+	owedStepRename  = "owed-rename"
+	owedStepRemove  = "owed-remove"
+	owedStepDirSync = "owed-dirsync"
+)
+
+// The fixed reasons the host logs for an erasure that it could not settle at the start, or could not record.
+const (
+	owedReasonListUnreadable = "list-unreadable"
+	owedReasonSettleFailed   = "settle-failed"
+	owedReasonNotRecorded    = "not-recorded"
+)
+
+var (
+	// ErrErasureOwed refuses access to a plugin's credential records: an uninstall of the plugin left their erasure owed,
+	// and it could not be settled just now. The cause that kept it (a store that is locked, an erase that failed) is
+	// joined to it.
+	ErrErasureOwed = errors.New("plugin: the erasure owed for the plugin's credential records is not settled")
+	// ErrOwedListUnreadable refuses access to the credential records of every plugin: the list of erasures owed cannot
+	// be read, or is not the form that the host writes, or what it says is not known to be on the disk, so what is owed is
+	// not known.
+	ErrOwedListUnreadable = errors.New("plugin: the list of erasures owed for credential records cannot be relied on")
+
+	errOwedNotWritten = errors.New("plugin: the erasure owed for the plugin's credential records could not be recorded")
+	errStoreNotReady  = errors.New("plugin: the credential store cannot be read now")
+)
+
+// owedList is the list of owners whose credential records are owed an erasure. It does no locking: the holder,
+// CredentialRecords, has one lock for the list and for the settlements, and calls it with the lock held.
+type owedList struct {
+	root *appstate.ScopedRoot
+	// fault is called before each step that changes a file, and may stop it there by returning an error. Tests use it
+	// to fail a step, or to stop the process at it. It is nil in the host.
+	fault func(step string) error
+	// unsynced says that the directory may hold a change of the list that is not on the disk.
+	unsynced bool
+}
+
+func (l *owedList) step(name string) error {
+	if l.fault == nil {
+		return nil
+	}
+	return l.fault(name)
+}
+
+// read returns the owners on the list, in order and each once. A list that is not there is empty. A list whose last
+// change is not known to be on the disk is flushed first, and is unreadable if that fails.
+func (l *owedList) read() ([]string, error) {
+	if l.unsynced && l.sync() != nil {
+		return nil, ErrOwedListUnreadable
+	}
+	data, found, err := l.load()
+	if err != nil || !found {
+		return nil, err
+	}
+	return parseOwed(data)
+}
+
+// load returns the bytes of the list file, and says whether there is one. A name that is not a plain file is never
+// opened: the open of a FIFO waits for a writer, and nothing can end that wait.
+func (l *owedList) load() ([]byte, bool, error) {
+	directory, err := l.root.OpenRoot(".")
+	if err != nil {
+		return nil, false, ErrOwedListUnreadable
+	}
+	info, err := directory.Lstat(owedFile)
+	_ = directory.Close()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false, nil
+	case err != nil || !info.Mode().IsRegular():
+		return nil, false, ErrOwedListUnreadable
+	}
+	file, _, err := l.root.OpenPrivateFile(owedFile, os.O_RDONLY)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, ErrOwedListUnreadable
+	}
+	defer file.Close()
+	// One byte more than the longest list is read, so that a file that goes on after a list as long as the longest is
+	// not taken for the list: whatever is after the last byte of a list is more than the list is.
+	data, err := io.ReadAll(io.LimitReader(file, int64(maxOwedBytes)+1))
+	if err != nil {
+		return nil, false, ErrOwedListUnreadable
+	}
+	return data, true, nil
+}
+
+// parseOwed reads a list: the owners it names, in order and each once. The lines are parsed, and then the bytes are
+// compared with what encodeOwed makes of the owners that were parsed, the digest included, so that nothing is a list
+// that the host did not write in just this form: a bit turned anywhere, a cut, an owner out of order or named twice, a
+// line end of another system, something after the digest.
+func parseOwed(data []byte) ([]string, error) {
+	const digestLine = len(owedDigestLabel) + owedDigestHex + 1
+	if len(data) < len(owedHeader)+digestLine || !bytes.HasPrefix(data, []byte(owedHeader)) {
+		return nil, ErrOwedListUnreadable
+	}
+	text := string(data[len(owedHeader) : len(data)-digestLine])
+	if strings.Count(text, "\n") > maxOwed {
+		return nil, ErrOwedListUnreadable
+	}
+	owners := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i, owner := range owners {
+		if !validOwedOwner(owner) || (i > 0 && owners[i-1] >= owner) {
+			return nil, ErrOwedListUnreadable
+		}
+	}
+	if !bytes.Equal(encodeOwed(owners), data) {
+		return nil, ErrOwedListUnreadable
+	}
+	return owners, nil
+}
+
+// encodeOwed is the bytes of the list of these owners, which must be valid, in order and each once.
+func encodeOwed(owners []string) []byte {
+	size := len(owedHeader) + len(owedDigestLabel) + owedDigestHex + 1
+	for _, owner := range owners {
+		size += len(owner) + 1
+	}
+	data := make([]byte, 0, size)
+	data = append(data, owedHeader...)
+	for _, owner := range owners {
+		data = append(data, owner...)
+		data = append(data, '\n')
+	}
+	digest := sha256.Sum256(data)
+	data = append(data, owedDigestLabel...)
+	data = hex.AppendEncode(data, digest[:])
+	return append(data, '\n')
+}
+
+// validOwedOwner says whether the name can be on the list: 1 to credentialstore.MaxOwnerBytes bytes of the letters, digits,
+// '.', '_' and '-' that the store's own owners are made of. It is the store's own rule, written out because the list has
+// to say it of what it reads as well as of what it writes: a line of another kind is not an owner, and none that the
+// store would refuse is ever written.
+func validOwedOwner(owner string) bool {
+	if owner == "" || len(owner) > credentialstore.MaxOwnerBytes {
+		return false
+	}
+	for i := range len(owner) {
+		if !isOwedOwnerByte(owner[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// isOwedOwnerByte says whether c is a letter, a digit, '.', '_' or '-'.
+func isOwedOwnerByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+}
+
+// add puts an owner on the list. It answers nil only when the list, with the owner on it, is on the disk.
+func (l *owedList) add(owner string) error {
+	owners, err := l.read()
+	if err != nil {
+		return err
+	}
+	at, found := slices.BinarySearch(owners, owner)
+	if found {
+		return l.flush()
+	}
+	if len(owners) >= maxOwed || !validOwedOwner(owner) {
+		return errOwedNotWritten
+	}
+	return l.write(slices.Insert(owners, at, owner))
+}
+
+// remove takes an owner off the list. It answers nil only when the list, without the owner, is on the disk.
+func (l *owedList) remove(owner string) error {
+	owners, err := l.read()
+	if err != nil {
+		return err
+	}
+	at, found := slices.BinarySearch(owners, owner)
+	if !found {
+		return l.flush()
+	}
+	return l.write(slices.Delete(owners, at, at+1))
+}
+
+// flush makes what the list says known to be on the disk: the flush that a change ends with, for the case where the
+// list already says what the caller wants.
+func (l *owedList) flush() error {
+	if l.sync() != nil {
+		return errOwedNotWritten
+	}
+	return nil
+}
+
+// write replaces the list with one of the owners, or removes it when there are none, and flushes the directory.
+func (l *owedList) write(owners []string) error {
+	var err error
+	if len(owners) == 0 {
+		err = l.erase()
+	} else {
+		err = l.replace(owners)
+	}
+	if err != nil || l.sync() != nil {
+		return errOwedNotWritten
+	}
+	return nil
+}
+
+// replace writes the owners to the temporary file, flushes it, and renames it over the list. A temporary file that a
+// write that did not finish left is removed first and never opened or followed.
+func (l *owedList) replace(owners []string) error {
+	data := encodeOwed(owners)
+	err := l.step(owedStepCreate)
+	if err != nil {
+		return err
+	}
+	if err = l.root.Remove(owedTemp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	file, err := l.root.OpenFile(owedTemp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, owedFileMode)
+	if err != nil {
+		return err
+	}
+	if err = l.step(owedStepWrite); err == nil {
+		_, err = file.Write(data)
+	}
+	if err == nil {
+		err = l.step(owedStepSync)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = l.step(owedStepRename)
+	}
+	if err == nil {
+		err = l.root.Rename(owedTemp, owedFile)
+	}
+	if err != nil {
+		_ = l.root.Remove(owedTemp)
+		return err
+	}
+	l.unsynced = true
+	return nil
+}
+
+// erase removes the list.
+func (l *owedList) erase() error {
+	if err := l.step(owedStepRemove); err != nil {
+		return err
+	}
+	if err := l.root.Remove(owedFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	l.unsynced = true
+	return nil
+}
+
+// sync flushes the directory, so that the last change of the list survives a crash.
+func (l *owedList) sync() error {
+	if err := l.step(owedStepDirSync); err != nil {
+		return err
+	}
+	if err := syncUninstallDirectory(l.root, "."); err != nil {
+		return err
+	}
+	l.unsynced = false
+	return nil
+}
+
+// owedSettler is what an UninstallObserver implements when it keeps erasures owed (CredentialRecords does): the
+// manager asks it to settle them when the host starts and when a plugin is installed. settleOwed leaves what it could
+// not settle on the list and says what went wrong, which is not that the store cannot be read; settleOwner says that
+// with errStoreNotReady. Either answers a list that cannot be relied on with ErrOwedListUnreadable.
+type owedSettler interface {
+	settleOwed(ctx context.Context) error
+	settleOwner(ctx context.Context, pluginID string) error
+}
+
+// settleOwedAtStart settles the erasures that earlier uninstalls left owed, with the budget of the start's pass over the
+// pending uninstalls, before any plugin loads. What cannot be settled stays owed. Nothing is logged for a store that
+// cannot be read: the start logged why it is not usable.
+func (pm *pluginManager) settleOwedAtStart(ctx context.Context) {
+	for _, observer := range pm.uninstallObservers {
+		settler, ok := observer.(owedSettler)
+		if !ok {
+			continue
+		}
+		if err := settler.settleOwed(ctx); err != nil {
+			reason := owedReasonSettleFailed
+			if errors.Is(err, ErrOwedListUnreadable) {
+				reason = owedReasonListUnreadable
+			}
+			pm.installLogger().Warnw(ctx, "owed credential erasures could not be settled at startup",
+				"reason", reason, "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
+}
+
+// settleOwedBeforeInstall settles what an uninstall of the plugin left owed, before the plugin is installed again under
+// its ID. A store that cannot be read now does not stop the install, because a plugin can read nothing from it; the
+// erasure stays owed, and nothing hands the plugin a record of its owner until it is settled (CredentialRecords.OwnerView).
+// A list that cannot be relied on does not stop it either: that refuses every owner already. An erase that fails in a
+// store that can be read does: the plugin would own what its predecessor left.
+func (pm *pluginManager) settleOwedBeforeInstall(ctx context.Context, pluginID string) error {
+	var errs []error
+	for _, observer := range pm.uninstallObservers {
+		settler, ok := observer.(owedSettler)
+		if !ok {
+			continue
+		}
+		err := settler.settleOwner(ctx, pluginID)
+		if err != nil && !errors.Is(err, errStoreNotReady) && !errors.Is(err, ErrOwedListUnreadable) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// settleOwed erases what every owner on the list owes, at the start of the host. An owner leaves the list when the store
+// has erased it; the others stay, and the answer joins what went wrong with them. A store that cannot be read leaves the
+// list as it is, and is not an error here.
+func (c *CredentialRecords) settleOwed(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	owners, err := c.owed.read()
+	if err != nil || len(owners) == 0 {
+		return err
+	}
+	store, err := c.storeFor(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, owner := range owners {
+		err = c.settleLocked(ctx, store, owner)
+		if errors.Is(err, errStoreNotReady) {
+			break
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// settleOwner erases what the owner owes, if it is on the list.
+func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	owners, err := c.owed.read()
+	if err != nil || !slices.Contains(owners, owner) {
+		return err
+	}
+	store, err := c.storeFor(ctx)
+	if err != nil {
+		return errors.Join(errStoreNotReady, err)
+	}
+	return c.settleLocked(ctx, store, owner)
+}
+
+// settleLocked has the store erase what the owner owes, and takes the owner off the list when it has. The caller holds
+// the lock, which is what keeps two settlements of one owner apart: the later one finds the owner gone from the list
+// and does not erase what the plugin wrote in between. A store that is locked, or whose custody did not answer, is
+// errStoreNotReady and changes nothing. An owner that the store cannot name owns no record, and leaves the list.
+func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore, owner string) error {
+	err := store.EraseOwner(ctx, owner)
+	switch {
+	case err == nil, errors.Is(err, credentialstore.ErrInvalid):
+		return c.owed.remove(owner)
+	case errors.Is(err, credentialstore.ErrLocked):
+		return errors.Join(errStoreNotReady, err)
+	default:
+		return err
+	}
+}
+
+// settled returns the store for a read or a write of the owner's records, once what an uninstall of the owner left owed has
+// been erased, and refuses when it cannot be: with ErrOwedListUnreadable when the list cannot be relied on, whoever the
+// owner is, and with ErrErasureOwed when the owner is on the list and the store could not erase it. The store is the one
+// for this attempt: the one the host holds while it can be used, else one opened now, so that a store that became
+// readable since an uninstall settles here before the first access.
+func (c *CredentialRecords) settled(ctx context.Context, owner string) (recordStore, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	owners, err := c.owed.read()
+	if err != nil {
+		return nil, err
+	}
+	store, err := c.storeFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(owners, owner) {
+		if err = c.settleLocked(ctx, store, owner); err != nil {
+			return nil, errors.Join(ErrErasureOwed, err)
+		}
+	}
+	return store, nil
+}
+
+// OwnerView returns the credential store as one owner's plugin sees it, once what an uninstall of the plugin left owed
+// has been erased. It is the one function that hands records to code that acts for a plugin: every read and every write of
+// an owner's records goes through it, and it refuses (ErrErasureOwed, ErrOwedListUnreadable) where it cannot settle first.
+//
+// How a later reader cannot get around it: OwnerRecords has no exported field and no constructor but this function, and
+// every one of its methods settles again before it touches the store, so a view obtained before an uninstall and used
+// after the plugin was installed again is checked again. The store itself is held only by CredentialRecords, in a field
+// that is not exported, and nothing that this package exports returns it, or a custody: a test of the exported
+// declarations fails when one mentions either. wireCredentialStore gives the store to NewCredentialRecords in a closure,
+// keeps no other reference, and returns these records to the host, which is where a reader takes them from. A handle that
+// other code opens with credentialstore.Open is not stopped by the compiler, and is not held to this door, so the set of
+// packages that import the store or the custody is fixed by a test, which fails when a package is added to it.
+func (c *CredentialRecords) OwnerView(ctx context.Context, owner string) (*OwnerRecords, error) {
+	if owner == "" {
+		// An empty owner matches every owner in the store's List.
+		return nil, fmt.Errorf("%w: owner", credentialstore.ErrInvalid)
+	}
+	if _, err := c.settled(ctx, owner); err != nil {
+		return nil, err
+	}
+	return &OwnerRecords{records: c, owner: owner}, nil
+}
+
+// OwnerRecords is the credential store as one owner sees it: the records of that owner and no other's. Obtain one with
+// OwnerView. Its methods are the store's, with the owner fixed, and each of them first settles an erasure that an
+// uninstall of the owner left owed, or refuses.
+type OwnerRecords struct {
+	records *CredentialRecords
+	owner   string
+}
+
+// List returns the owner's records of a kind, in order of id, without their secrets. An empty kind matches every kind.
+func (o *OwnerRecords) List(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
+	store, err := o.records.settled(ctx, o.owner)
+	if err != nil {
+		return nil, err
+	}
+	return store.List(ctx, o.owner, kind)
+}
+
+// Get returns the owner's record with the id. A record of another owner is not found, and nothing of it is returned.
+func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Record, error) {
+	store, err := o.records.settled(ctx, o.owner)
+	if err != nil {
+		return credentialstore.Record{}, err
+	}
+	record, err := store.Get(ctx, id)
+	if err != nil {
+		return credentialstore.Record{}, err
+	}
+	if record.Owner != o.owner {
+		record.Wipe()
+		return credentialstore.Record{}, credentialstore.ErrNotFound
+	}
+	return record, nil
+}
+
+// Put stores a record as the owner's, whatever owner the record names.
+func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) error {
+	store, err := o.records.settled(ctx, o.owner)
+	if err != nil {
+		return err
+	}
+	record.Owner = o.owner
+	return store.Put(ctx, record)
+}
