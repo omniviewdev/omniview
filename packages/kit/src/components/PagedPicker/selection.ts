@@ -52,8 +52,8 @@ export function isChecked(selection: PagedPickerSelection, row: PagedPickerRow):
 
 /**
  * The selection with a row ticked or left. A row a rule covers is left by excluding it, and ticked again by forgetting the exclusion: the rule selects it, and nothing is named. A row no rule covers is
- * ticked by naming it and left by forgetting the name. A name is a pin and means more than a rule, so a row that is named and covered keeps its name while it stays ticked. The same selection comes back when the row is
- * as asked.
+ * ticked by naming it and left by forgetting the name. A name is a pin and means more than a rule, so a row that is named and covered keeps its name when it is left, with the exclusion beside it (the exclusion wins
+ * while it stands), and ticking it again takes the exclusion out and finds the pin where it was. The same selection comes back when the row is as asked.
  */
 export function setChecked(selection: PagedPickerSelection, row: PagedPickerRow, checked: boolean): PagedPickerSelection {
   const covered = covers(selection, row);
@@ -66,14 +66,12 @@ export function setChecked(selection: PagedPickerSelection, row: PagedPickerRow,
     if (!covered && !include.includes(row.id)) {
       include = [...include, row.id];
     }
-  } else {
-    if (include.includes(row.id)) {
-      include = include.filter((id) => id !== row.id);
-    }
-
-    if (covered && !exclude.includes(row.id)) {
+  } else if (covered) {
+    if (!exclude.includes(row.id)) {
       exclude = [...exclude, row.id];
     }
+  } else if (include.includes(row.id)) {
+    include = include.filter((id) => id !== row.id);
   }
 
   return include === selection.include && exclude === selection.exclude ? selection : { rules: selection.rules, include, exclude };
