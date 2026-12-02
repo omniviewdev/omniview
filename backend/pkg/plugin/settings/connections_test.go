@@ -101,7 +101,10 @@ func TestAWriteAClearARefusalAndAResetAreEachToldAndAResetEmptiesEveryConnection
 
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", map[string]any{"image": "x"}, nil)
 	binding.CommitConnectionSettings(t.Context(), "flux", "b", map[string]any{"image": "y"}, nil)
+	await(t, "the write of a", told)
+	await(t, "the write of b", told)
 	reset := binding.ResetConnectionSettings(t.Context(), "flux", "a")
+	assert.Equal(t, scope, await(t, "the reset", told))
 	assert.True(t, reset.Running && reset.InSync && reset.Refusal == "")
 	for _, connection := range []string{"a", "b"} {
 		image, _ = holds(t, provider, connection)
@@ -178,4 +181,9 @@ func TestEveryMoveOfRunningAndInStepIsToldOnce(t *testing.T) {
 	uncertain.Store(false)
 	ctrl.WriteConnection(t.Context(), "slow", "a", map[string]any{"image": "y"}, nil)
 	assert.Equal(t, 1, moves(), "a send that is acknowledged: in step again")
+	ctrl.ResetConnections(t.Context(), "slow", "a")
+	assert.Equal(t, 2, moves(), "a reset sends the emptied table: out of step, then in step")
+	_, plain := startFlux(t, map[string]pkgsettings.Setting{"plain": {ID: "plain", Type: pkgsettings.Text, Default: "p"}})
+	startPlugin(t, ctrl, "plain", plain)
+	assert.Equal(t, 2, moves(), "a plugin that declares nothing overridable has nothing to send: running, then in step")
 }

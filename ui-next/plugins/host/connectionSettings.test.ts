@@ -65,10 +65,12 @@ describe('what a page reads and writes of its connections\' settings', () => {
     await acme.write('north-1', { set: { count: '9007199254740993' }, clear: ['offset'] });
     await acme.write('south-2', {});
     await acme.reset('north-1');
+    await of('other').read('east-3');
 
     expect(service.GetConnectionSettings).toHaveBeenCalledWith('acme', 'north-1');
     expect(service.CommitConnectionSettings.mock.calls).toEqual([['acme', 'north-1', { count: '9007199254740993' }, ['offset']], ['acme', 'south-2', {}, []]]);
     expect(service.ResetConnectionSettings).toHaveBeenCalledWith('acme', 'north-1');
+    expect(service.GetConnectionSettings).toHaveBeenLastCalledWith('other', 'east-3');
   });
 
   it.each([
