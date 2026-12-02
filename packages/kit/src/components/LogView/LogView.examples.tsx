@@ -183,6 +183,63 @@ export const LongLines = () => (
   </Stage>
 );
 
+const makeWrapped = () => {
+  const wrapped = new SyntheticFeed({ clock: FIXED_CLOCK, seed: 7 });
+  wrapped.emit(40);
+  wrapped.push([
+    wrapped.line(`${'key=value '.repeat(60)}end of a very long line`, 'info'),
+    wrapped.line('a short line', 'info'),
+    wrapped.line(`${'payload '.repeat(80)}`, 'warn'),
+    wrapped.line(`${'retrying after a timeout; '.repeat(20)}giving up`, 'error'),
+  ]);
+  wrapped.emit(3);
+  return wrapped;
+};
+
+/** `wrap`: a line wider than the list breaks onto as many rows as its characters make, instead of scrolling sideways, and a line that fits is the row it was. Resize the window and the rows follow, with the line you were reading kept in place. */
+export const WrappedLines = () => (
+  <Stage>
+    <Session make={makeWrapped}>{(feed) => <LogView label="worker-0 · app" feed={feed} wrap />}</Session>
+  </Stage>
+);
+
+// A payload of some 12,000 characters: more than 50 rows at the width of any stage, so the line is cut. It is made, not drawn at random, so that the example is the same on every visit.
+const PAYLOAD = JSON.stringify(Array.from({ length: 600 }, (_, index) => ({ id: index, ok: index % 7 !== 0 })));
+
+const makeCapped = () => {
+  const capped = new SyntheticFeed({ clock: FIXED_CLOCK, seed: 11 });
+  capped.emit(24);
+  capped.push([capped.line(`payload ${PAYLOAD}`, 'info')]);
+  capped.emit(4);
+  return capped;
+};
+
+/** A line of more than 50 rows shows its first 50 and "Show more": the control is a Tab stop, expands that one line, and "Show less" cuts it again. The expansion is kept while the line is in the buffer. */
+export const WrappedCappedLine = () => (
+  <Stage>
+    <Session make={makeCapped}>{(feed) => <LogView label="worker-0 · app" feed={feed} wrap />}</Session>
+  </Stage>
+);
+
+const makeWide = () => {
+  const wide = new SyntheticFeed({ clock: FIXED_CLOCK, seed: 13 });
+  wide.emit(24);
+  wide.push([
+    wide.line('デプロイが完了しました。'.repeat(14), 'info'),
+    wide.line('id\tvalue\tnote\t'.repeat(30), 'info'),
+    wide.line(`${'e\u0301'.repeat(120)} 🙂`.repeat(3), 'warn'),
+  ]);
+  wide.emit(4);
+  return wide;
+};
+
+/** Characters that are not one cell wide (wide, a tab, a combining mark) are the lines the list asks the browser for the height of, once, when the line first mounts; every other line's height is computed from its length. */
+export const WrappedWideCharacters = () => (
+  <Stage>
+    <Session make={makeWide}>{(feed) => <LogView label="worker-0 · app" feed={feed} wrap />}</Session>
+  </Stage>
+);
+
 const makeSources = () =>
   made(200, {
     sources: [
