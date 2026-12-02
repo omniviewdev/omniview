@@ -179,7 +179,7 @@ describe('LogView: the note of the status strip', () => {
   });
 });
 
-// The first real run of LOGS-MS (evidence 17-h-job-once-logs): the pods of a Job ran to the end and the session went on, as a follow does, so the strip read `10 lines · No rate · Following` over two chips that said ended. When every
+// The first real run of LOGS-MS (evidence 17-h-job-once-logs): the two sources of a finished batch ran to the end and the session went on, as a follow does, so the strip read `10 lines · No rate · Following` over two chips that said ended. When every
 // source the feed lists has ended (none is waiting, pending, connecting, streaming, reconnecting or failed) and the session is not over, the strip says so in its note, in the place of the rate and of Following. Follow and Pause
 // are the view's own: they stay as they are.
 describe('LogView: a follow session whose sources have all ended', () => {
