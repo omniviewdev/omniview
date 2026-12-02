@@ -1710,4 +1710,24 @@ describe('PagedPicker: what axe finds in the states of the list of a dimension',
     expect(facetList().getAttribute('aria-busy')).toBeNull();
     expect(await violations()).toEqual([]);
   });
+
+  it('finds nothing when a later page of values did not come, with its Try again', async () => {
+    const { facets } = await open();
+    await answer(facets[0], { values: Array.from({ length: 40 }, (_, index) => ({ value: `v${pad(index)}` })), next: 'f2' });
+    scrollTo(facetList(), 24 * 35);
+    await act(async () => {
+      facets[1]?.reject(new Error('Timed out'));
+    });
+    expect(within(screen.getByRole('dialog', { name: 'Group' })).getByText('Could not load more: Timed out')).toBeTruthy();
+    expect(facetList().getAttribute('aria-busy')).toBeNull();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when the list holds as many values as it will and says so', async () => {
+    const { facets } = await open();
+    await answer(facets[0], { values: Array.from({ length: 1000 }, (_, index) => ({ value: `v${pad(index)}` })), next: 'f2' });
+    scrollTo(facetList(), 24 * 1000);
+    expect(within(screen.getByRole('dialog', { name: 'Group' })).getByText('Showing 1,000, refine the search')).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
 });
