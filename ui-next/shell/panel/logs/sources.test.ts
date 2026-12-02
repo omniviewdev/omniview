@@ -173,7 +173,7 @@ describe('what the list says when nothing streams', () => {
 
   it('says no source streams, how many failed and why, in the feed\'s sentence', () => {
     expect(stalledText(stalled())).toBe('No source is streaming · 20 failed: Forbidden');
-    expect(stalledText(stalled({ failed: 1, message: 'The pod is gone.' }))).toBe('No source is streaming · 1 failed: The pod is gone.');
+    expect(stalledText(stalled({ failed: 1, message: 'The source is gone.' }))).toBe('No source is streaming · 1 failed: The source is gone.');
   });
 
   it('says the class of the failure in words when the feed gave no sentence, and says no more than the count when it gave neither', () => {

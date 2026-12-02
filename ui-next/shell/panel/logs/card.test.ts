@@ -138,8 +138,8 @@ describe('the host\'s card completed by the plugin\'s', () => {
   it('appends the sources the summary counts after the facts the plugin gives, and lets a fact of the plugin with the same label replace it', () => {
     const host = logCardOf(session(), record());
     const sources = ['Sources', '20 of 340 streaming'] as const;
-    expect(completeLogCard(host, { facts: [['Namespace', 'north']] }, sources).facts).toEqual([['Namespace', 'north'], sources]);
-    expect(completeLogCard(host, { facts: [['Sources', 'every pod']] }, sources).facts).toEqual([['Sources', 'every pod']]);
+    expect(completeLogCard(host, { facts: [['Region', 'north']] }, sources).facts).toEqual([['Region', 'north'], sources]);
+    expect(completeLogCard(host, { facts: [['Sources', 'every worker']] }, sources).facts).toEqual([['Sources', 'every worker']]);
     expect(completeLogCard(host, { kind: 'Stream' }, sources).facts).toBe(host.facts);
   });
 
