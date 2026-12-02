@@ -764,6 +764,20 @@ describe('a view with wrap whose log is too tall for its long lines to show 50 r
     expect(note(view).textContent).toBe('');
   });
 
+  it('changes the number at most once a second, and says the last one: a log that grows while it is too tall lowers the cap a row at a time, and a screen reader says every change of the words of a polite status', () => {
+    const { view, feed } = mount({ texts: tall, wrap: true });
+    expect(note(view).textContent).toBe(WORDS);
+    // 100 more lines of the same kind: 20,100 lines of 24 + 18 x 43 px are over the bound, and the cap is 42.
+    run(() => {
+      feed.push(Array.from({ length: 100 }, () => feed.line('k'.repeat(60), 'info')));
+    });
+    expect(note(view).textContent).toBe(WORDS);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(note(view).textContent).toBe('Long lines show 42 rows: the log is too tall for more');
+  });
+
   it('leaves the note to the host when it has one, and says it when the host has none again', () => {
     const { view, ui } = mount({ texts: tall, wrap: true, statusNote: 'The read ended: 3 sources were not read.' });
     expect(note(view).textContent).toBe('The read ended: 3 sources were not read.');
