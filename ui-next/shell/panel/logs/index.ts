@@ -21,4 +21,4 @@ export type { LogFeedStatusStore, LogOpened, LogSessionRecord, LogStreams, LogSt
 export { LogsBody } from './LogsBody';
 export { causeSentence, sessionStateOf, stateWords } from './state';
 export { LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID } from './tool';
-export { completeLogCard } from './card';
+export { completeLogCard, summaryFact } from './card';

@@ -20,6 +20,7 @@ import {
   normaliseRoute,
   platformOf,
   pluginTarget,
+  summaryFact,
   PORTS_TOOL,
   PORTS_TOOL_ID,
   revealPortsTool,
@@ -1772,7 +1773,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         }
 
         const given = cardOfSession(entries, session);
-        return session.tool === LOGS_TOOL_ID ? completeLogCard(logCardOf(session, logs.recordOf(session.id)), given) : given;
+        if (session.tool !== LOGS_TOOL_ID) {
+          return given;
+        }
+
+        const record = logs.recordOf(session.id);
+        return completeLogCard(logCardOf(session, record), given, summaryFact(record?.snapshot.summary));
       },
       emptyOf: (toolId) => {
         if (toolId === TERMINAL_TOOL_ID) {

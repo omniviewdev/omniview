@@ -8,6 +8,9 @@ import type { LogSourceListing, LogStalled, LogSummary } from './feed';
 const NUMBER = new Intl.NumberFormat('en-US');
 const n = (value: number): string => NUMBER.format(value);
 
+/** A count as the log words it: grouped in threes. */
+export const countText = n;
+
 /** What the footer says when the feed stopped following its catalog. */
 export const CATALOG_STOPPED = 'The list of sources is no longer updated';
 
