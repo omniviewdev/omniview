@@ -622,6 +622,11 @@ const RENAME_CONTROLS = {
 const ACTIVITY_CONTROLS = {
   'activity-session': /through the cut of its events connection the window's activity session stayed valid and no call of the window was refused/,
 };
+// The negative control of scenario ab, the settings each connection of a plugin holds (LH5). As in n to z it is a perturbation made just before the assertion that must see it and undone right after, and the assertion must fail with ITS words and no other. The fault is the text of one element of the second window, the line its subscriber wrote (`retexting`: put through the text node the page owns, and given back as it was found); the write that the line says is made, and waited for,
+// outside the assertion that can be removed, so with it removed (SEAM_REMOVE) the fault passes undetected. The assertion passes just before the perturbation, fails with its words under it and passes again after the undo. One run (SEAM_CONTROL=connection-settings); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out.
+const CONNECTION_SETTINGS_CONTROLS = {
+  'connection-settings-heard': /a second window follows a write made in the first with no reload: its subscriber heard the new value/,
+};
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -726,6 +731,7 @@ const PORTS_GROUP = 'ports';
 const EXTENSIONS_GROUP = 'extensions';
 const RENAME_GROUP = 'rename';
 const SCOPE_GROUP = 'scope';
+const CONNECTION_SETTINGS_GROUP = 'connection-settings';
 const ACTIVITY_GROUP = 'activity-reconnect';
 const CONTROL = process.env.SEAM_CONTROL ?? '';
 const REMOVE = process.env.SEAM_REMOVE ?? '';
@@ -736,11 +742,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined && CONNECTION_SETTINGS_CONTROLS[CONTROL] === undefined && CONTROL !== CONNECTION_SETTINGS_GROUP) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), CONNECTION_SETTINGS_GROUP, ...Object.keys(CONNECTION_SETTINGS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && CONNECTION_SETTINGS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(CONNECTION_SETTINGS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -762,9 +768,10 @@ for (const [table, names] of [
   ['EXTENSIONS_CONTROLS', Object.keys(EXTENSIONS_CONTROLS)],
   ['RENAME_CONTROLS', Object.keys(RENAME_CONTROLS)],
   ['ACTIVITY_CONTROLS', Object.keys(ACTIVITY_CONTROLS)],
+  ['CONNECTION_SETTINGS_CONTROLS', Object.keys(CONNECTION_SETTINGS_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP]],
+  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP, CONNECTION_SETTINGS_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -813,6 +820,7 @@ const PHASE_IDS = [
   'rename',
   'activity-reconnect',
   'scope',
+  'connection-settings',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -838,6 +846,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: EXTENSIONS_GROUP, proves: Object.keys(EXTENSIONS_CONTROLS) },
     { run: RENAME_GROUP, proves: Object.keys(RENAME_CONTROLS) },
     { run: ACTIVITY_GROUP, proves: Object.keys(ACTIVITY_CONTROLS) },
+    { run: CONNECTION_SETTINGS_GROUP, proves: Object.keys(CONNECTION_SETTINGS_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -17153,6 +17162,145 @@ async function checkScope(browser, engine, binary, work) {
 }
 
 /**
+ * ab. The settings each connection of a plugin holds (LH5), through `context.settings.connection` of a custom page, on a host of its own whose plugin is the connections fixture written with `{ connectionSettings: true }`: its one setting, `note`, may be held by each connection (`ConnectionOverridable`) and refuses the note `refused` in its own words. The page (`connection-settings-pages.tsx`) reads, writes and clears the note of the connection north and says each answer in one line,
+ * and its subscriber says what it heard in another. The plugin-level note is set with the host's own call (`global-1`), so the read shows what a connection inherits; a second window opens the page and does not reload. A write of `pinned-a` answers the connection's own note beside the inherited one, a read says the same, and the second window's subscriber hears it; a note the setting refuses is answered in the setting's words and changes nothing (the next read is as before); a clear gives the inherited
+ * note back, in both windows; a change of the plugin-level note reaches the second window's subscriber; a key nobody lists is `failed` and never reaches the host. No page wrote an error, no line of the console and nothing the host wrote holds a note. The one negative control (`withControls`; CONNECTION_SETTINGS_CONTROLS) is the second window's hearing of the write.
+ */
+async function checkConnectionSettings(browser, engine, binary, work) {
+  const dir = await mkdtemp(path.join(work, `connection-settings-${engine}-`));
+  const host = await startHost(dir, await freePort(), undefined, async (plugins) => [await writeConnectionsPlugin(plugins, binary, { connectionSettings: true })]);
+  const { asserting: control, verdict } = withControls(CONNECTION_SETTINGS_GROUP, CONNECTION_SETTINGS_CONTROLS);
+  /** A control is proved in three runs of its assertion: it passes just BEFORE the perturbation, fails with ITS words under it, and passes again after the undo. SEAM_REMOVE leaves the assertion out of all three. */
+  const asserting = async (name, perturb, undo, assertion) => {
+    if ((CONTROL === CONNECTION_SETTINGS_GROUP || CONTROL === name) && REMOVE !== name) await assertion();
+    await control(name, perturb, undo, assertion);
+  };
+  const errors = [];
+  const messages = [];
+  let first;
+  let second;
+  const answerOf = (target) => target.getByLabel('Last answer', { exact: true });
+  const heardBy = (target) => target.getByLabel('Heard', { exact: true });
+  const noteSays = (inherited, own) => `note inherited=[${inherited}] own=[${own}] running=true inSync=true withheld=0`;
+  const setInherited = async (note) => callBound(host.base, SETTINGS_SERVICE, 'Commit', { kind: 'plugin', pluginId: CONNECTIONS_ID }, { note });
+  const press = async (target, label) => target.getByRole('button', { name: label, exact: true }).click();
+  /** What a page says once the host has answered, in the words of the assertion that reads it: waited for (15 s, and quietly when it does not come), so that a wrong product fails in its own assertion. */
+  const says = async (words, read, wanted) => {
+    await waitUntil(words, async () => (await read()) === wanted, 15_000).catch(() => undefined);
+    assert.equal(await read(), wanted, words);
+  };
+  const watching = (target, label) => {
+    PAGE_LABELS.set(target, label);
+    target.on('pageerror', (error) => errors.push(`${label}: ${error.message}`));
+    target.on('console', (message) => messages.push(message.text()));
+  };
+  /** The text of an element of the page put to another, through the text node the page owns (a text put in its place would leave the page's own node out of the document), and its undo, which gives back the text the control FOUND. */
+  const retexting = (locator, to) => {
+    let element;
+    let was;
+    const set = async (next) =>
+      element.evaluate((node, text) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let own = walker.nextNode();
+        while (own !== null && (own.nodeValue ?? '').trim() === '') own = walker.nextNode();
+        const found = own?.nodeValue ?? null;
+        if (own !== null) own.nodeValue = text;
+        return found;
+      }, next);
+    return {
+      perturb: async () => {
+        element = await locator.elementHandle();
+        was = await set(to);
+      },
+      undo: async () => {
+        await set(was);
+      },
+    };
+  };
+
+  try {
+    await setInherited('global-1');
+    first = await freshPage(browser, host.base);
+    watching(first, 'the first window of scenario ab, at the connection settings page');
+    await open(first, host.base, `#${CONNECTIONS_ID}/connection-settings`);
+    await first.getByText('The note of north.').waitFor({ timeout: 60_000 });
+
+    // 1. A read shows the note every connection inherits and none of its own.
+    await press(first, 'Read north');
+    await says(`${engine}: a read shows the inherited note and none of the connection's own`, async () => answerOf(first).textContent(), noteSays('global-1', 'none'));
+
+    // 2. A second window, which is never loaded again.
+    second = await freshPage(browser, host.base);
+    watching(second, 'the second window of scenario ab, at the same page');
+    await open(second, host.base, `#${CONNECTIONS_ID}/connection-settings`);
+    await second.getByText('The note of north.').waitFor({ timeout: 60_000 });
+    let loads = 0;
+    second.on('framenavigated', () => {
+      loads += 1;
+    });
+    assert.equal(await heardBy(second).textContent(), 'heard nothing', `${engine}: the second window has heard nothing before the first writes`);
+
+    // 3. A write, and a read that shows it; the second window hears it.
+    await first.getByLabel('Note', { exact: true }).fill('pinned-a');
+    await press(first, 'Write north');
+    await says(`${engine}: a write answers the connection's own note beside the inherited one`, async () => answerOf(first).textContent(), noteSays('global-1', 'pinned-a'));
+    await press(first, 'Read north');
+    await says(`${engine}: a read shows the connection's own note`, async () => answerOf(first).textContent(), noteSays('global-1', 'pinned-a'));
+    await waitUntil("the second window's subscriber to hear the write", async () => /own=\[pinned-a\]/.test((await heardBy(second).textContent()) ?? ''), 15_000);
+    const fault = retexting(heardBy(second), 'heard nothing');
+    await asserting('connection-settings-heard', fault.perturb, fault.undo, async () => {
+      assert.match((await heardBy(second).textContent()) ?? '', /^heard \d+: note inherited=\[global-1\] own=\[pinned-a\] running=true inSync=true withheld=0$/, `${engine}: a second window follows a write made in the first with no reload: its subscriber heard the new value`);
+    });
+    assert.equal(loads, 0, `${engine}: the second window was not loaded again`);
+
+    // 4. A note the setting refuses is answered in the setting's words and changes nothing.
+    await first.getByLabel('Note', { exact: true }).fill('refused');
+    await press(first, 'Write north');
+    await says(`${engine}: a note the setting refuses is answered in the setting's own words`, async () => answerOf(first).textContent(), 'refused: {"note":"That note is not allowed."}');
+    await press(first, 'Read north');
+    await says(`${engine}: a refused note changed nothing`, async () => answerOf(first).textContent(), noteSays('global-1', 'pinned-a'));
+
+    // 5. A clear gives the inherited note back, in both windows.
+    await press(first, 'Clear north');
+    await says(`${engine}: a clear gives the inherited note back`, async () => answerOf(first).textContent(), noteSays('global-1', 'none'));
+    await waitUntil("the second window's subscriber to hear the clear", async () => /own=\[none\]/.test((await heardBy(second).textContent()) ?? ''), 15_000);
+    assert.match((await heardBy(second).textContent()) ?? '', /^heard \d+: note inherited=\[global-1\] own=\[none\] running=true inSync=true withheld=0$/, `${engine}: the second window heard the clear`);
+
+    // 6. A change of the plugin-level note, which the connections inherit, reaches the second window; a key nobody lists is `failed`.
+    await setInherited('global-2');
+    await waitUntil("the second window's subscriber to hear the plugin-level change", async () => /inherited=\[global-2\]/.test((await heardBy(second).textContent()) ?? ''), 15_000);
+    await press(first, 'Read a connection nobody lists');
+    await says(`${engine}: a key nobody lists is refused`, async () => answerOf(first).textContent(), 'refused: failed');
+
+    // 7. Everything one connection holds is cleared, and every connection's values of the plugin are reset.
+    await first.getByLabel('Note', { exact: true }).fill('pinned-a');
+    await press(first, 'Write north');
+    await says(`${engine}: a write after the plugin-level change answers the connection's own note`, async () => answerOf(first).textContent(), noteSays('global-2', 'pinned-a'));
+    await press(first, 'Clear all of north');
+    await says(`${engine}: clearing everything the connection holds gives the inherited note back`, async () => answerOf(first).textContent(), noteSays('global-2', 'none'));
+    await press(first, 'Write north');
+    await says(`${engine}: the connection holds a note of its own again`, async () => answerOf(first).textContent(), noteSays('global-2', 'pinned-a'));
+    await press(first, 'Reset all');
+    await says(`${engine}: a reset of every connection's values is answered`, async () => answerOf(first).textContent(), 'reset');
+    await press(first, 'Read north');
+    await says(`${engine}: a reset left the connection no note of its own`, async () => answerOf(first).textContent(), noteSays('global-2', 'none'));
+
+    assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
+    assert.deepEqual(messages.filter((line) => /pinned-a|refused|global-/.test(line) && !/Failed to load resource/.test(line)), [], `${engine}: no line of the console holds a note`);
+    assert.equal(/pinned-a|global-1|global-2/.test(host.output()), false, `${engine}: nothing the host wrote holds a note`);
+    verdict(engine);
+    console.log(`${engine}: a read showed the inherited note, a write the connection's own, a second window that was never loaded again heard the write, the clear and a change of the plugin-level note, a note the setting refuses was answered in its own words and changed nothing, a key nobody lists was refused, and no page, console line or host output held a note`);
+  } finally {
+    for (const page of [first, second]) if (page !== undefined && !page.isClosed()) await page.close().catch(() => undefined);
+    host.child.kill();
+    await untilExited(new Promise((resolve) => {
+      if (host.child.exitCode !== null) resolve();
+      else host.child.once('exit', resolve);
+    }));
+  }
+}
+
+/**
  * z. The activity provider across the page's events socket (INV422), on the shared host. In server mode a page hears the host on one WebSocket that the runtime opens again a second after it drops, and nothing that was told while it was down is replayed. The host used to make a window anew for
  * each connection of that socket and to bind the page's activity session to the window it was issued to, so after a cut every call the provider makes with its session (the Heartbeat every 10 s, the Attach, the Unsubscribe) was answered 422 `activity session unavailable`. Here the page reaches the
  * host through a TCP proxy that cuts its events socket and refuses it until it is let back, with the Operations tool on screen. While the socket is down the host begins a task (a session of the check's own: the page cannot hear it). With the socket back the tool lists that task within 10 s (the
@@ -17516,6 +17664,18 @@ try {
         continue;
       }
 
+      if (CONTROL === CONNECTION_SETTINGS_GROUP || CONNECTION_SETTINGS_CONTROLS[CONTROL] !== undefined) {
+        // Scenario ab alone with the perturbation of its control, saying whether its own assertion saw it (`checkConnectionSettings`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(CONNECTION_SETTINGS_GROUP, name, async () => checkConnectionSettings(browser, name, await connectionsFixture(), work));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
       // SEAM_TERMINAL_REPEAT=<n> runs the terminal scenarios (r, r2, r3, r4, r5, r6 the cuts of the page's sockets, r7 the isolation of two pages, r8 find, the menu and the links) alone, n times in a row (once when only SEAM_TERMINAL_ONLY is set), for a developer who works on the Terminal tool (each run starts several shells of this
       // machine and ends them). SEAM_TERMINAL_ONLY=r3,r5 narrows it to the scenarios it names.
       if (process.env.SEAM_TERMINAL_REPEAT !== undefined || process.env.SEAM_TERMINAL_ONLY !== undefined) {
@@ -17640,6 +17800,7 @@ try {
         [RENAME_GROUP]: async () => checkRename(browser, name, await connectionsFixture(), work),
         [ACTIVITY_GROUP]: async () => checkActivityReconnect(browser, () => host, name),
         [SCOPE_GROUP]: async () => checkScope(browser, name, await connectionsFixture(), work),
+        [CONNECTION_SETTINGS_GROUP]: async () => checkConnectionSettings(browser, name, await connectionsFixture(), work),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);

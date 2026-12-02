@@ -28,6 +28,7 @@ type recordStore interface {
 	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	Get(ctx context.Context, id string) (credentialstore.Record, error)
 	Put(ctx context.Context, record credentialstore.Record) error
+	Delete(ctx context.Context, id string) error
 }
 
 // CredentialRecords is the host's side of the credential store's records, by plugin. As an uninstall observer it erases
@@ -60,6 +61,16 @@ type recordStore interface {
 //     erased when the host next has the store Ready: at the start before any plugin loads, when the plugin is
 //     installed again, and before any read or write of its records, which waits for that (OwnerView). The same ID
 //     installed again therefore never reads or owns them.
+//
+// An erase and a write of the plugin's records never overlap, and a write never lands after the erase. The erase takes the gate of
+// the writes (writeGate) for the store's erase and for nothing else, and every write that StoredCredentials makes takes the same
+// gate for the whole of its read-modify-write. A write that is under way when a plugin is uninstalled is therefore finished
+// first, and what it wrote is erased with the rest; a write that comes after the erase finds the plugin's records gone; and a
+// plugin that is not bound can have none made (an uninstall unloads the plugin, which retires its bind, before it erases). So
+// once OnPluginUninstalled has answered nil, nothing writes a record of that plugin until it is installed and bound again. The gate
+// is one for all plugins, not one for each: every call of the store takes the store's own lock for as long as it runs, and a
+// write rewrites the whole sealed file, so that the store lets one call at a time through and a gate for each plugin would keep
+// no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it.
 type CredentialRecords struct {
 	storeFor func(ctx context.Context) (recordStore, error)
 	custody  keycustody.Kind
@@ -68,7 +79,38 @@ type CredentialRecords struct {
 	// the answer is one step. It is held while the store is called, and is not the manager's.
 	mu   sync.Mutex
 	owed owedList
+	// writes is the gate of the writes of the records and of the erase of them.
+	writes writeGate
 }
+
+// writeGate is the gate that a write of a plugin's records and the erase of them take, one holder at a time, so that they do
+// not overlap. Its zero value is open, and a wait for it ends with the context of the waiter, which then holds nothing.
+type writeGate struct {
+	once sync.Once
+	slot chan struct{}
+}
+
+func (g *writeGate) enter(ctx context.Context) error {
+	g.once.Do(func() { g.slot = make(chan struct{}, 1) })
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case g.slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *writeGate) leave() { <-g.slot }
+
+// enterWrites takes the gate of the writes of the records, or fails with the error of the context when it ends first. A caller
+// that writes a plugin's record takes it before it reads what it will write from, and keeps it until it has written: that is
+// what keeps the erase of an uninstall from running in between. Every call is paired with leaveWrites.
+func (c *CredentialRecords) enterWrites(ctx context.Context) error { return c.writes.enter(ctx) }
+
+func (c *CredentialRecords) leaveWrites() { c.writes.leave() }
 
 var (
 	_ UninstallObserver = (*CredentialRecords)(nil)
@@ -97,17 +139,20 @@ func NewCredentialRecords(
 		logger:  logger,
 		mu:      sync.Mutex{},
 		owed:    owedList{root: root, fault: nil, unsynced: false},
+		writes:  writeGate{once: sync.Once{}, slot: nil},
 	}
 }
 
 // OnPluginUninstalled erases the plugin's records, or records the erasure as owed. The errors it returns are the store's
-// own fixed values, this package's and the context's: none carries a record, a key or a path.
+// own fixed values, this package's and the context's: none carries a record, a key or a path. The store's erase runs under the
+// gate of the writes, so that a write of the plugin's records that is under way is finished first; a wait for the gate that
+// the context ends is an error, and keeps the uninstall incomplete as a store that cannot be had does.
 func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID string) error {
 	store, err := c.storeFor(ctx)
 	if err != nil {
 		return err
 	}
-	err = store.EraseOwner(ctx, pluginID)
+	err = c.erase(ctx, store, pluginID)
 	if err == nil || errors.Is(err, credentialstore.ErrInvalid) {
 		// ErrInvalid is the store's refusal of an owner it cannot name: the one argument EraseOwner has. A plugin ID
 		// that is not 1 to credentialstore.MaxOwnerBytes of its alphabet can own no record, so nothing is owed.
@@ -127,6 +172,16 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 	}
 	c.logger.Warnw(ctx, credentialLeftBehind, "pluginID", pluginID, "reason", string(state))
 	return nil
+}
+
+// erase has the store erase the plugin's records with no write of them under way and none starting: the gate of the writes is held
+// for that one call and for nothing else, not for the owed list that a failed erase leads to.
+func (c *CredentialRecords) erase(ctx context.Context, store recordStore, pluginID string) error {
+	if err := c.enterWrites(ctx); err != nil {
+		return err
+	}
+	defer c.leaveWrites()
+	return store.EraseOwner(ctx, pluginID)
 }
 
 // record puts the plugin on the list of erasures owed, and answers nil only when that is on the disk.

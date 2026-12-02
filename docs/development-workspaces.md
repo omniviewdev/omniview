@@ -274,14 +274,15 @@ For a desktop window of the new UI with a plugin built from its checkout, withou
 task dev:native-next PLUGIN_DIRS=~/path/to/omniview-plugin-kubernetes
 ```
 
-It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with the `feature-ui-next` channel, so nothing of the installed Omniview is read or written. Parameters (`task --summary dev:native-next`):
+It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with a channel of its own per `NAME` (`feature-nn-<NAME>`), which is also its single-instance identity (`com.omniview.<channel>`): it starts while the installed Omniview or another `NAME` runs, and nothing of the installed Omniview is read or written. A channel and its `NAME` can run only once at a time. Parameters (`task --summary dev:native-next`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `UI` | `next` | `OMNIVIEW_UI` of the build; `current` builds the previous UI. |
 | `PLUGIN_DIRS` | none | Plugin checkouts, space or comma separated. |
-| `NAME` | `default` | Keeps several side by side; part of the default `DATA_DIR` and of the app's bundle id. |
-| `DATA_DIR` | `~/.omniview-dev/native-next/<NAME>` | Holds `Omniview.app` (a copy), `home/` (the app's `HOME`; state root `home/.omniview-feature-ui-next`, plugins in `plugins/<id>`, `.kube/config` a link to `KUBECONFIG`) and `app.log`. Refused when it is the real home, holds it, or is inside `~/Library` or a `~/.omniview*` state root. |
+| `NAME` | `default` | Keeps several side by side; part of the default `DATA_DIR`, of the app's bundle id and of its channel. |
+| `CHANNEL` | `feature-nn-<NAME>` | The app's channel (`OMNIVIEW_CHANNEL`): its single-instance identity and state root name. Must be `feature-<slug>` (a `NAME` that is not a lowercase slug, or is long, becomes `feature-nnh-<start of NAME>-<hash>`, a form a plain `feature-nn-` channel never has). `stable` and `nightly` are refused: they are the installed app's identity. |
+| `DATA_DIR` | `~/.omniview-dev/native-next/<NAME>` | Holds `Omniview.app` (a copy), `home/` (the app's `HOME`; state root `home/.omniview-<channel>`, plugins in `plugins/<id>`, `.kube/config` a link to `KUBECONFIG`) and `app.log`. Refused when it is the real home, holds it, or is inside `~/Library` or a `~/.omniview*` state root. |
 | `KUBECONFIG` | `$KUBECONFIG`, else `~/.kube/config` | Linked, never copied or written. |
 | `LAUNCH` | `true` | `false` builds and installs only. |
 | `CLEAN` | `false` | `true` replaces `DATA_DIR` once the builds have succeeded, so a failed build leaves the old instance; only a directory the task made (it holds `.native-next`). |

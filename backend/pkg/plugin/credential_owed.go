@@ -532,7 +532,9 @@ func (c *CredentialRecords) OwnerView(ctx context.Context, owner string) (*Owner
 
 // OwnerRecords is the credential store as one owner sees it: the records of that owner and no other's. Obtain one with
 // OwnerView. Its methods are the store's, with the owner fixed, and each of them first settles an erasure that an
-// uninstall of the owner left owed, or refuses.
+// uninstall of the owner left owed, or refuses. It does not keep a write from the erase that an uninstall of the owner makes:
+// whoever reads a record to write it back takes the gate of the writes first (CredentialRecords.enterWrites), before it reads, and
+// keeps it until it has written, which is what makes the erase wait for the write and what makes a later write find the owner gone.
 type OwnerRecords struct {
 	records *CredentialRecords
 	owner   string
@@ -572,4 +574,26 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 	}
 	record.Owner = o.owner
 	return store.Put(ctx, record)
+}
+
+// Delete removes the owner's record with the id. A record of another owner is not found, and none of it is removed: the store
+// removes by id alone, so the owner is checked here, by reading the record first. The two calls are not one step. That does
+// not let an owner remove another's record, because an id is the owner's until this removes it and the store refuses a
+// record whose id it holds for another owner; it would, for an id that another owner could be given in the instant between the
+// two calls, which an id that the host makes at random is not.
+func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
+	store, err := o.records.settled(ctx, o.owner)
+	if err != nil {
+		return err
+	}
+	record, err := store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	owned := record.Owner == o.owner
+	record.Wipe()
+	if !owned {
+		return credentialstore.ErrNotFound
+	}
+	return store.Delete(ctx, id)
 }

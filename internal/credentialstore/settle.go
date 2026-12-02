@@ -138,15 +138,15 @@ func (s *Store) classify(name string, found seen) (*candidate, error) {
 		return c, nil
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, int64(maxFileBytes)+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(s.maxFile)+1))
 	if err != nil {
 		return nil, err
 	}
-	image, err := parseFile(data)
+	image, err := parseFile(data, s.maxFile)
 	switch {
 	case errors.Is(err, errUnsupportedVersion):
 		c.class = classUnsupported
-	case err != nil && isWipe(data):
+	case err != nil && isWipe(data, s.maxFile):
 		c.class = classZero
 	case err != nil:
 		c.class = classJunk
@@ -160,8 +160,8 @@ func (s *Store) classify(name string, found seen) (*candidate, error) {
 // and no more than the format allows. An empty file is not a wipe (the wipe overwrites what
 // there is and never truncates), and neither is a file larger than any the store wrote, which
 // the wipe removes without overwriting.
-func isWipe(data []byte) bool {
-	if len(data) == 0 || len(data) > maxFileBytes {
+func isWipe(data []byte, limit int) bool {
+	if len(data) == 0 || len(data) > limit {
 		return false
 	}
 	for _, b := range data {

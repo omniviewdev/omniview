@@ -164,7 +164,7 @@ function virtualOldEntry() {
 }
 
 /** The entry of the bundle of each variant that has one of its own; every other variant builds `src/entry.tsx`. */
-const ENTRIES = { connections: 'src/entry-connections.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx' };
+const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx' };
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';
@@ -245,10 +245,11 @@ export async function writePlugin(root, id, binary = undefined) {
  * Builds the connections plugin (`fixture-f-conn`) into `<root>/fixture-f-conn/`: its bundle, and with `binary` (the path `buildConnectionsProcess` answered) `bin/plugin` and the capabilities `resource`, `settings`
  * and `ui`. Without a binary it is a plugin with no process, which lists no connections. Its `connection-mode` file (next to `bin/`) is the check's to write. With `landing` its bundle declares a landing (KL2: `src/entry-landing.tsx`),
  * the page it is opened at when no connection is named; without it the plugin is what it always was. With `scopes` its bundle declares one scope dimension, zones, whose face its list of items places and whose rows depend on what is chosen (SC1: `src/entry-scopes.tsx`); the process is the same,
- * and implements no `ScopeValues`, so the picker of the face takes a typed zone. Another variant of the fifth plugin, never combined with `landing`.
+ * and implements no `ScopeValues`, so the picker of the face takes a typed zone. Another variant of the fifth plugin, never combined with `landing`. With `connectionSettings` its bundle has one page more, `connection-settings`, that reads, writes and subscribes to the one setting the process declares for its connection north
+ * (LH5, `src/connection-settings-pages.tsx`); the process is the same, and its setting is one that each connection may hold (`ConnectionOverridable`). Another variant, never combined with `landing` or `scopes`.
  */
-export async function writeConnectionsPlugin(root, binary = undefined, { landing = false, scopes = false } = {}) {
-  const variant = landing ? 'landing' : scopes ? 'scopes' : undefined;
+export async function writeConnectionsPlugin(root, binary = undefined, { landing = false, scopes = false, connectionSettings = false } = {}) {
+  const variant = landing ? 'landing' : scopes ? 'scopes' : connectionSettings ? 'connectionSettings' : undefined;
   return install(root, CONNECTIONS_ID, variant === undefined ? CONNECTIONS : { ...CONNECTIONS, variant }, binary, ['resource']);
 }
 

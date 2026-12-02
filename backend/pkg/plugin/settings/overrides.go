@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,9 +12,11 @@ import (
 
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
@@ -23,12 +26,7 @@ import (
 // maxRefusalRounds bounds the sends of one delivery after the plugin names stored entries it refuses (it names at most 16 each time).
 const maxRefusalRounds = 8
 
-// ConnectionSetting is a setting a connection may override: Inherited is the plugin-level value, Value the connection's own (in effect when set).
-type ConnectionSetting struct {
-	ID, Label        string
-	Type             pkgsettings.SettingType
-	Inherited, Value any
-}
+const maxFields, maxMessage = 16, 256 // what a page is told of a refusal: at most this many settings, each in at most this many characters
 
 // OverrideChange is one connection's change: Patch sets a setting or, with nil, clears it; Clear drops every override of the connection instead.
 type OverrideChange struct {
@@ -41,7 +39,7 @@ type OverrideChange struct {
 // acknowledged the stored table: not from a start until it is sent, nor from the store of a change until it is acknowledged, nor after a send that may not have arrived, until the
 // next change or start. Withheld counts the stored entries, of any connection, that the plugin does not hold (not overridable now, or refused): kept until cleared or edited.
 type ConnectionView struct {
-	Settings        []ConnectionSetting
+	Settings        []settingsservice.ConnectionSetting
 	Running, InSync bool
 	Withheld        int
 }
@@ -106,14 +104,20 @@ func (c *controller) ConnectionSettings(pluginID, connection string) (Connection
 	view := ConnectionView{Settings: nil, Running: running, InSync: running && !c.slot(pluginID).unsynced.Load(), Withheld: stored - len(entries(table))}
 	for _, id := range slices.Sorted(maps.Keys(schema)) {
 		if setting := schema[id]; setting.Overridable() {
-			view.Settings = append(view.Settings, ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
+			view.Settings = append(view.Settings, settingsservice.ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
 		}
 	}
 	return view, nil
 }
 
-// ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it.
+// ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it. A plugin that has not run in this session and has nothing stored is not found, and nothing is written for it.
 func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error {
+	c.mu.RLock()
+	_, known := c.schemaCache[pluginID]
+	c.mu.RUnlock()
+	if table, err := c.store.LoadOverrides(pluginID); !known && err == nil && len(table) == 0 {
+		return apperror.PluginNotFound(pluginID)
+	}
 	slot := c.slot(pluginID)
 	if err := slot.lock.Acquire(ctx, 1); err != nil {
 		return err
@@ -122,7 +126,7 @@ func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error 
 	client, schema, err := c.running(pluginID)
 	committer, ok := client.(sdksettings.OverridesCommitter)
 	live := err == nil && ok && declares(schema)
-	slot.unsynced.Store(live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
+	c.markSync(pluginID, live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
 	if _, err = c.store.ReplaceOverrides(pluginID, nil); err != nil {
 		return err
 	}
@@ -136,7 +140,7 @@ func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error 
 // A send that fails (an error comes with an empty view, which is not in sync) loses nothing: the entries stay stored and go with the next change or start.
 func (c *controller) resendOverrides(ctx context.Context, pluginID string, schema map[string]pkgsettings.Setting, logger logging.Logger) {
 	if c.store == nil || !declares(schema) {
-		c.slot(pluginID).unsynced.Store(false) // OnPluginStart marked the start as not in sync: with nothing to send, nothing is out of it
+		c.markSync(pluginID, false) // OnPluginStart marked the start as not in sync: with nothing to send, nothing is out of it
 		return
 	}
 	if view, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false}); !view.InSync {
@@ -159,7 +163,7 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 			for connection, values := range echo {
 				maps.Copy(stored[connection], values)
 			}
-			c.slot(pluginID).unsynced.Store(true) // the plugin holds the old table until it acknowledges this one
+			c.markSync(pluginID, true) // the plugin holds the old table until it acknowledges this one
 			_, err := c.store.ReplaceOverrides(pluginID, stored)
 			return err
 		}
@@ -169,7 +173,7 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 				result, err = committer.CommitOverrides(ctx, send, persist)
 			}
 			c.slot(pluginID).refused.Store(refused)
-			c.slot(pluginID).unsynced.Store(!synced(result, err))
+			c.markSync(pluginID, !synced(result, err))
 			return nil
 		}
 		named, refusal := refusalOf(err, change)
@@ -264,4 +268,100 @@ func (c *controller) slot(pluginID string) *overridesSlot {
 	found, _ := c.slots.LoadOrStore(pluginID, &overridesSlot{lock: semaphore.NewWeighted(1), unsynced: atomic.Bool{}, refused: atomic.Value{}})
 	slot, _ := found.(*overridesSlot)
 	return slot
+}
+
+func (c *controller) ReadConnection(pluginID, connection string) settingsservice.ConnectionResult {
+	return resultOf(c.ConnectionSettings(pluginID, connection))
+}
+
+// WriteConnection checks each value with the plugin's own validator before anything is stored, so that a refusal has the setting's words and not the SDK's fixed text. A number arrives as its digits
+// and goes on as a json.Number, which the plugin reads exactly (Wails would decode a JSON number into a float64). With clearAll that is the whole change.
+func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) settingsservice.ConnectionResult {
+	if clearAll {
+		return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: nil, Clear: true}))
+	}
+	c.mu.RLock()
+	schema := c.schemaCache[pluginID]
+	c.mu.RUnlock()
+	patch, bad := make(map[string]any, len(set)+len(unset)), []pkgsettings.FieldViolation{}
+	for _, id := range slices.Sorted(maps.Keys(set)) {
+		if err := ctx.Err(); err != nil {
+			return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, err)
+		}
+		value := set[id]
+		if text, ok := value.(string); ok && (schema[id].Type == pkgsettings.Integer || schema[id].Type == pkgsettings.Float) {
+			if _, err := json.Marshal(json.Number(text)); text != "" && err == nil { // a text that is not a JSON number stays text, which the plugin refuses; json.Number("") would be 0
+				value = json.Number(text)
+			}
+		}
+		if check, err := c.ValidateSetting(pluginID, id, value); err == nil && !check.Valid {
+			bad = append(bad, pkgsettings.FieldViolation{Field: id, Description: check.Message})
+		}
+		patch[id] = value
+	}
+	if len(bad) > 0 {
+		return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: bad})
+	}
+	for _, id := range unset {
+		patch[id] = nil
+	}
+	return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: patch, Clear: false}))
+}
+
+func (c *controller) ResetConnections(ctx context.Context, pluginID string) settingsservice.ConnectionResult {
+	return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, c.ResetOverrides(ctx, pluginID))
+}
+
+// digits is a number as the text a page reads exactly (its JSON.parse rounds 9007199254740993); a value that is no number, such as a text stored before its setting became one, is left as it is.
+func digits(value any) any {
+	if text, err := json.Marshal(value); err == nil && (text[0] == '-' || '0' <= text[0] && text[0] <= '9') {
+		return string(text)
+	}
+	return value
+}
+
+// resultOf is a view, or why there is none, as the page is told: numbers as digits, a refusal as a word, and nothing of err, which may name a value.
+func resultOf(view ConnectionView, err error) settingsservice.ConnectionResult {
+	for i, setting := range view.Settings {
+		if setting.Type == pkgsettings.Integer || setting.Type == pkgsettings.Float {
+			view.Settings[i].Inherited, view.Settings[i].Value = digits(setting.Inherited), digits(setting.Value)
+		}
+	}
+	result := settingsservice.ConnectionResult{Settings: view.Settings, Running: view.Running, InSync: view.InSync, Withheld: view.Withheld, Refusal: "", Fields: nil}
+	var invalid *pkgsettings.ValidationError
+	var app *apperror.AppError
+	switch {
+	case err == nil:
+	case errors.As(err, &invalid):
+		result.Refusal, result.Fields = "invalid", make(map[string]string, min(len(invalid.Violations), maxFields))
+		for _, violation := range invalid.Violations[:min(len(invalid.Violations), maxFields)] {
+			words := []rune(violation.Description)
+			result.Fields[violation.Field] = string(words[:min(len(words), maxMessage)])
+		}
+	case errors.As(err, &app) && app.Type == apperror.TypePluginNotFound, status.Code(err) == codes.Unavailable:
+		result.Refusal = "notRunning"
+	case errors.Is(err, sdksettings.ErrOverridesUnsupported), errors.Is(err, settingsstore.ErrNotOverridable):
+		result.Refusal = "unsupported"
+	case errors.Is(err, settingsstore.ErrOverridesCorrupt):
+		result.Refusal = "corrupt"
+	default:
+		result.Refusal = "failed"
+	}
+	return result
+}
+
+// OnConnectionSettingsChange sets who is told when a plugin's connection settings view may have moved: it started or stopped, or its sync state flipped.
+func (c *controller) OnConnectionSettingsChange(told func(pluginID string)) { c.changed = told }
+
+func (c *controller) notify(pluginID string) {
+	if c.changed != nil {
+		c.changed(pluginID)
+	}
+}
+
+// markSync records whether the plugin may not hold the stored table, and tells the windows when that moves.
+func (c *controller) markSync(pluginID string, unsynced bool) {
+	if c.slot(pluginID).unsynced.Swap(unsynced) != unsynced {
+		c.notify(pluginID)
+	}
 }

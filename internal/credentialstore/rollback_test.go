@@ -320,7 +320,7 @@ func TestTheOldFileIsKeptWhenTheStoreFileReadBackIsNotWhatWasWritten(t *testing.
 
 	require.ErrorIs(t, err, ErrCommitIncomplete, "what is on the disk is not what was written: the change is not finished")
 	assert.Equal(t, []string{oldName}, strayNames(t, f.dir), "and the old file is kept")
-	kept, err := parseFile([]byte(files(t, f.dir)[oldName]))
+	kept, err := parseFile([]byte(files(t, f.dir)[oldName]), maxFileBytes)
 	require.NoError(t, err, "whole, as it was")
 	assert.NotZero(t, kept.header.generation)
 	got, err := os.ReadFile(f.storePath())

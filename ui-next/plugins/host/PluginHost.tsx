@@ -65,12 +65,13 @@ import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget } from '../contract/sidebarTargets';
-import type { ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, ScopeDimensionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
+import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, ScopeDimensionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
+import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
@@ -696,6 +697,7 @@ type OwnerPageProps = {
   readonly memory: PageMemory;
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
   readonly panelHost: PanelHostV1;
+  readonly connectionSettings?: ConnectionSettingsV1 | undefined;
   /** The tab model and the tab this page is drawn for, and what the window knows of its connections: the owner's outlets are placed in the tab on screen, in a connection that is connected. */
   readonly tabs: TabsStore;
   readonly tabId: TabId;
@@ -719,7 +721,7 @@ function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, memory, selection, readIn }: OwnerPageProps) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, connections, entries, panelHost, connectionSettings, memory, selection, readIn }: OwnerPageProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -728,7 +730,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const connection = connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
-  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, params, panelHost, chosen]);
+  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, params, panelHost, connectionSettings, chosen]);
   const { scope, source } = page.usePage(context);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
   const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(page.definition, route.params));
@@ -830,6 +832,7 @@ type CustomProps = {
   readonly panelHost: PanelHostV1;
   /** What the plugin asks of the window about its connections: `context.connections`. */
   readonly connections: ConnectionsHostV1;
+  readonly connectionSettings: ConnectionSettingsV1;
   /** What the window knows of its connections and the installed plugins: the menus the page registers are placed in the tab on screen, in the connection it is read in. */
   readonly hostConnections: HostConnections | undefined;
   readonly entries: readonly PluginEntry[];
@@ -852,7 +855,7 @@ type CustomProps = {
  * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`), and the cleanup of the instance below drops it. Its lifecycle is written once, at the head of `contract/v1.ts`.
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
-function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, hostConnections, entries, settings: settingsControl, inspectors, selection, readIn }: CustomProps) {
+function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, connections, connectionSettings, hostConnections, entries, settings: settingsControl, inspectors, selection, readIn }: CustomProps) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'custom') {
     throw new Error(`The plugin has no custom page "${pageId}"`);
@@ -942,8 +945,9 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
           settingsControl.open(pluginTarget(entry.id));
         }
       },
+      connection: connectionSettings,
     }),
-    [settingsControl, entry.id, standing],
+    [settingsControl, entry.id, standing, connectionSettings],
   );
   // The quick view: a call that finds the page gone does nothing, and a record that is not admitted draws nothing and takes the one on screen away, so that the region never says more than the page's last call.
   const inspector = useMemo<NonNullable<CustomPageContextV1['inspector']>>(
@@ -1121,6 +1125,7 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
   const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection }), [tabs, platform, route.plugin, connection]);
   // What a page keeps is the tab's `pageState`: the same object for as long as the tab is, so the page's own hooks may depend on it.
   const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
+  const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
   if (hosted !== undefined) {
@@ -1144,12 +1149,12 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
     <LinkProvider handler={handler}>
       <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page} fallback={(retry) => <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} readIn={panelConnection} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'overview' ? (
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
+          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
         ) : (
           <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} memory={memory} tabs={tabs} tabId={tabId} connections={connections} entries={entries} selection={selection} readIn={panelConnection} />
         )}

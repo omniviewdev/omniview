@@ -24,9 +24,11 @@ const (
 	credentialStoreCustodyRefused = "development-custody-refused"
 )
 
-// uninstallObserverRegistry is the part of the plugin manager that the credential store is wired through.
-type uninstallObserverRegistry interface {
+// credentialStoreManager is the part of the plugin manager that the credential store is wired through: what erases a plugin's
+// records when it is uninstalled, and the stored credentials that its registries are served from.
+type credentialStoreManager interface {
 	AddUninstallObserver(observer plugin.UninstallObserver)
+	SetCredentialRecords(records *plugin.CredentialRecords)
 }
 
 // credentialCustody selects the key custody of an instance from the descriptor that instance.Resolve made for it, and
@@ -51,8 +53,10 @@ func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate
 
 // wireCredentialStore opens the credential store in root, the state root of the instance, with the custody that the
 // instance's descriptor selects, and registers with the manager what erases a plugin's records from it when the plugin
-// is uninstalled, and settles the erasures that were left owed (plugin.CredentialRecords). It runs once at the start,
-// after the manager is built and before its Initialize, which is the first thing that can call it.
+// is uninstalled, and settles the erasures that were left owed (plugin.CredentialRecords). It also hands the records to the
+// manager, which makes of them the credentials that users enter by hand and serves them to the plugins as leases; nothing is
+// stored until a user enters one. It runs once at the start, after the manager is built and before its Initialize, which is
+// the first thing that can call it.
 //
 // It returns those records, and nothing else of the store: they are the one way to a plugin's records. Their OwnerView
 // settles an erasure that an uninstall of the plugin left owed before it hands out a view of the plugin's records, and
@@ -70,7 +74,7 @@ func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate
 // Opening creates the store's lock file in root, an empty private file, and nothing else: no store file and no key
 // before a first write. The list of erasures owed is made by the first uninstall that owes one, and by nothing else.
 func wireCredentialStore(
-	ctx context.Context, manager uninstallObserverRegistry, descriptor devcontract.InstanceDescriptor,
+	ctx context.Context, manager credentialStoreManager, descriptor devcontract.InstanceDescriptor,
 	root *appstate.ScopedRoot, logger logging.Logger,
 ) *plugin.CredentialRecords {
 	custody, reason := credentialCustody(descriptor, root)
@@ -81,7 +85,7 @@ func wireCredentialStore(
 // refused, if it was. The records are told the kind of that custody: a store file that a custody of kind
 // keycustody.KindUnavailable cannot open needs a person, and one that a custody which exists did not answer for does not.
 func wireCredentialStoreWith(
-	ctx context.Context, manager uninstallObserverRegistry, custody keycustody.Custody, reason string,
+	ctx context.Context, manager credentialStoreManager, custody keycustody.Custody, reason string,
 	root *appstate.ScopedRoot, logger logging.Logger,
 ) *plugin.CredentialRecords {
 	open := func(openCtx context.Context) (*credentialstore.Store, error) {
@@ -109,6 +113,7 @@ func wireCredentialStoreWith(
 			return open(attemptCtx)
 		}, custody.Kind(), logger.Named("credentials"))
 	manager.AddUninstallObserver(records)
+	manager.SetCredentialRecords(records)
 	return records
 }
 

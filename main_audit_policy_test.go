@@ -258,6 +258,8 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/devserver.ServiceWrapper.StartDevServer",
 		// Settings, ports and remote mutations.
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.ResetConnectionSettings",
 		plugin + "/networker.ServiceWrapper.StartResourcePortForwardingSession",
 		plugin + "/resource.ServiceWrapper.Mutate",
 		plugin + "/resource.ServiceWrapper.Action",

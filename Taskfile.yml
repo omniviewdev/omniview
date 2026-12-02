@@ -232,10 +232,11 @@ tasks:
   dev:native-next:
     summary: "Build the native macOS app (new UI), install plugins from checkouts into an isolated data directory, and launch it there"
     desc: |
-      task dev:native-next [UI=next] [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
+      task dev:native-next [UI=next] [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [CHANNEL=feature-nn-<NAME>] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
       UI          next (default, the new UI) or current: becomes OMNIVIEW_UI of the build.
       PLUGIN_DIRS plugin checkouts, space or comma separated (default none); each is built with its hack/package.sh and installed into DATA_DIR.
-      NAME        keeps several side by side (default "default"); names the default DATA_DIR and the app's bundle id.
+      NAME        keeps several side by side (default "default"); names the default DATA_DIR, the app's bundle id and its channel.
+      CHANNEL     the app's channel, which is its single-instance identity and state root name (default feature-nn-<NAME>), so the installed app and other NAMEs run beside it; a feature-<slug>.
       DATA_DIR    everything the app reads and writes: its copy, its HOME, its state root. Refused when it is, or is inside, the real application data.
       KUBECONFIG  linked, read-only, as the app's ~/.kube/config (default: $KUBECONFIG, else ~/.kube/config).
       LAUNCH      false builds and installs only.
@@ -249,6 +250,7 @@ tasks:
     env:
       NATIVE_NEXT_DATA_DIR: '{{.DATA_DIR}}'
       NATIVE_NEXT_NAME: '{{.NAME}}'
+      NATIVE_NEXT_CHANNEL: '{{.CHANNEL | default ""}}'
       NATIVE_NEXT_PLUGIN_DIRS: '{{.PLUGIN_DIRS | default ""}}'
       NATIVE_NEXT_KUBECONFIG: '{{.KUBECONFIG | default (env "KUBECONFIG") | default (printf "%s/.kube/config" (env "HOME"))}}'
       NATIVE_NEXT_CLEAN: '{{.CLEAN | default "false"}}'

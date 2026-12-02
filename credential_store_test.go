@@ -185,14 +185,18 @@ func TestAProductionInstanceNeverGetsTheDevelopmentCustody(t *testing.T) {
 	assert.Empty(t, reason)
 }
 
-// observerSpy is the manager's side of the wiring: it keeps the observers that are registered with it.
+// observerSpy is the manager's side of the wiring: it keeps the observers that are registered with it, and the records that it
+// is given the stored credentials of.
 type observerSpy struct {
 	observers []plugin.UninstallObserver
+	records   *plugin.CredentialRecords
 }
 
 func (s *observerSpy) AddUninstallObserver(observer plugin.UninstallObserver) {
 	s.observers = append(s.observers, observer)
 }
+
+func (s *observerSpy) SetCredentialRecords(records *plugin.CredentialRecords) { s.records = records }
 
 // recordingLogger is a logger whose records a test reads.
 func recordingLogger() (logging.Logger, *logtest.RecordingSink) {
@@ -282,6 +286,7 @@ func TestWiringTheCredentialStoreOpensItInTheInstancesStateRootAndRegistersTheOb
 			require.Len(t, spy.observers, 1, "the observer that erases a plugin's records is registered")
 			require.NotNil(t, records)
 			assert.Same(t, records, spy.observers[0], "and it is the records that are returned: the one door to a plugin's records")
+			assert.Same(t, records, spy.records, "and the manager is given them, to serve the credentials that users enter from")
 			assert.Empty(t, unavailableReasons(sink), "an empty store is not a reason to log")
 			after := stateListing(t, root.ResolvePath(""))
 			added := map[string]string{}

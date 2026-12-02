@@ -43,6 +43,8 @@ export const units = [
   { id: 'activity-reconnect', phases: ['activity-reconnect'], seconds: 8 },
   // Scenario aa, the scope a person chooses in a connection (SC1): the scope fixture (the connections plugin with one dimension, zones) on a host of its own; the face's picker (the host answers its read as unsupported), a typed zone chosen with the picker kept open, the list and the face, the lane's whole text at 1440x900 and 1280x800, the window's resize, a second tab of the connection, and a reload that restores the choice. It took 3.5 s (Chromium) and 4.7 to 5.4 s (WebKit) of phase on the laptop (load 7 to 9), so 8 s here; the first nightly figure gives the real one.
   { id: 'scope', phases: ['scope'], seconds: 8 },
+  // Scenario ab, the settings each connection of a plugin holds (LH5): the connections fixture written with `connectionSettings` on a host of its own; a read, a write, a refused note, a clear and a change of the plugin-level note through `context.settings.connection`, with a second window that hears each with no reload. Measured by the first run.
+  { id: 'connection-settings', phases: ['connection-settings'], seconds: 10 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },
@@ -76,6 +78,8 @@ export const units = [
   { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
   // The controls of scenario y: one run of the whole table (7 controls, each proved in three runs of its assertion). It took 7 to 12 s in both engines on the laptop, so 12 s here; the first nightly figure gives the real one.
   { id: 'controls-rename', runs: ['rename'], seconds: 12 },
+  // The control of scenario ab: one run of its one control (proved in three runs of its assertion). The phase's own figure plus the control's three runs; the first nightly figure gives the real one.
+  { id: 'controls-connection-settings', runs: ['connection-settings'], seconds: 12 },
   // The control of scenario z: one run of its one control (proved in three runs of its assertion). The phase took 3.6 to 5.1 s on the laptop, and the host's start on the runner is about 15 s, so 20 s here; the first nightly figure gives the real one.
   { id: 'controls-activity-reconnect', runs: ['activity-reconnect'], seconds: 20 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).

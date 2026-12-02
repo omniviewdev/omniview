@@ -70,13 +70,25 @@ func serveCredentialSources(t *testing.T, id string) {
 		watches: make(map[string]credential.ReplacementStream),
 	}
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: id})
+	valid := func(context.Context, credential.Material) error { return nil }
 	require.NoError(t, credential.RegisterPlugin(plugin, credential.PluginOpts{
-		Types: []credential.Type{{
-			ID: token, Fields: []credential.Field{{Name: "token", Secret: true, Required: true}},
-			Validate: func(context.Context, credential.Material) error { return nil },
-			Describe: consumer.run,
+		Types: []credential.Type{
+			{
+				ID: token, Fields: []credential.Field{{Name: "token", Secret: true, Required: true}},
+				Validate: valid, Describe: consumer.run,
+			},
+			// The types that a user enters a stored credential of (credential_stored_child_test.go): one with a required
+			// field, a required secret and an optional one, and one that extends a canonical type and adds an optional field.
+			{
+				ID: id + ".login/v1", Validate: valid, Fields: []credential.Field{
+					{Name: "user", Required: true}, {Name: "secret", Secret: true, Required: true}, {Name: "note"},
+				},
+			},
+			{ID: id + ".jwt/v1", Extends: credential.TypeBearer, Validate: valid, Fields: []credential.Field{{Name: "audience"}}},
+		},
+		Slots: []credential.Slot{{
+			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic},
 		}},
-		Slots: []credential.Slot{{Name: "api", Accepts: []string{token}}},
 	}))
 	controller, err := resourcev2.NewController(resourcev2.Config[credentialConsumerClient]{
 		// An empty catalog, which the host's admission of a started connection accepts: the host starts the connections of this plugin.
@@ -87,6 +99,12 @@ func serveCredentialSources(t *testing.T, id string) {
 		},
 		Lifecycle: &resourcev2.Lifecycle[credentialConsumerClient]{
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
+				// A host test makes discovery fail by creating the file it named: the plugin then runs on with what it has.
+				if file := os.Getenv(credentialChildLoadFailsEnv); file != "" {
+					if _, err := os.Stat(file); err == nil {
+						return nil, errors.New("discovery failed")
+					}
+				}
 				var connections []types.Connection
 				for _, id := range credentialConsumerConnections() {
 					connections = append(connections, types.Connection{ID: id})
@@ -102,7 +120,11 @@ func serveCredentialSources(t *testing.T, id string) {
 	})
 	require.NoError(t, err)
 	consumer.controller = controller
-	sdk.RegisterResourcePlugin(plugin, controller)
+	provider := resourcev2.Provider(controller)
+	if os.Getenv(credentialChildWatchEnv) != "" {
+		provider = &credentialBrowser{Controller: controller, changed: make(chan struct{}, 1)}
+	}
+	sdk.RegisterResourcePlugin(plugin, provider)
 	_, err = controller.LoadConnections(context.Background())
 	require.NoError(t, err)
 	closer, ok := plugin.GetPluginMap()[credential.PluginID].(io.Closer)
@@ -289,4 +311,57 @@ func credentialConsumerNotification(stream credential.ReplacementStream) (string
 		return credentialConsumerClass(err), err
 	}
 	return fmt.Sprintf("ok:%d:%s", next.Revision, next.Status), nil
+}
+
+// credentialBrowser is the plugin's controller with a connection watch, as a plugin that discovers its connections from a file
+// has: the host is told, with a frame, whenever the connections of the plugin changed (credentialChildWatchEnv). It is told of
+// every overlay that is applied, which is the one change of its connections this plugin makes, and the host reads the list
+// again on each frame.
+type credentialBrowser struct {
+	*resourcev2.Controller[credentialConsumerClient]
+	changed chan struct{}
+}
+
+func (b *credentialBrowser) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := b.Controller.Features(ctx)
+	if err == nil {
+		features.Traits = append(features.Traits, resourcev2.FeatureConnectionBrowser)
+	}
+	return features, err
+}
+
+func (b *credentialBrowser) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+	err := b.Controller.ApplyConnectionOverlay(ctx, overlay)
+	select {
+	case b.changed <- struct{}{}:
+	default:
+	}
+	return err
+}
+
+func (*credentialBrowser) UpdateConnection(context.Context, types.Connection) (types.Connection, error) {
+	return types.Connection{}, resourcev2.NewError("UNSUPPORTED", "")
+}
+
+func (*credentialBrowser) DeleteConnection(context.Context, string) error {
+	return resourcev2.NewError("UNSUPPORTED", "")
+}
+
+func (b *credentialBrowser) WatchConnections(ctx context.Context, out chan<- []types.Connection) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-b.changed:
+			connections, err := b.ListConnections(ctx)
+			if err != nil {
+				return err
+			}
+			select {
+			case out <- connections:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
 }

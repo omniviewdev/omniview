@@ -15,10 +15,12 @@ import (
 
 // The credential sources of a connection are attached to its plugin, and acknowledged by it, before the connection is
 // started: the resource controller calls AttachCredentialSources between the checks of a start and the call that starts
-// the connection, for a plugin that holds sources (HoldsCredentialSources) and a connection that it lists, and calls
-// RevokeCredentialSources before a profile change becomes visible to the plugin. Everything a source is lives in the
-// credential registry of the plugin's bind (package credentialhost); this file only sequences it with the SDK's client of
-// that bind. Nothing a plugin says reaches an error, a log or an event: an attach ends in a class and in nothing else
+// the connection, for a plugin that holds sources (HoldsCredentialSources) and a connection that it lists or that the host
+// holds or binds sources for, and calls RevokeCredentialSources before a profile change becomes visible to the plugin.
+// Before it asks for an attach that would replace the sources a running client holds it asks what the attach would do
+// (CredentialSourcesAttachment) and stops that client first. Everything a source is lives in the credential registry of
+// the plugin's bind (package credentialhost); this file only sequences it with the SDK's client of that bind. Nothing a
+// plugin says reaches an error, a log or an event: an attach ends in a class and in nothing else
 // (resource.CredentialRefusalError).
 
 // maxCredentialSources is how many sources one attach carries at most. It is the SDK's own limit, which the host cannot
@@ -30,6 +32,12 @@ const maxCredentialSources = 32
 type credentialAttachment struct {
 	epoch uint64
 	slots map[string]credentialhost.CredentialID
+}
+
+// current reports whether the attachment is the set that a start under epoch, bound as desired, would attach: attached
+// under that epoch to those credentials. It is only asked of a connection that has an attachment.
+func (a credentialAttachment) current(epoch uint64, desired map[string]credentialhost.CredentialID) bool {
+	return a.epoch == epoch && maps.Equal(a.slots, desired)
 }
 
 var _ resource.CredentialSources = (*pluginManager)(nil)
@@ -116,7 +124,9 @@ func (pm *pluginManager) attachWithoutBind(pluginID string) error {
 // one for every call it makes) must not do that. The epoch moves when the connection is stopped or its profile is
 // retired, so that the first start after either attaches a set of fresh references under a greater revision; the
 // previous set is revoked in the registry before the new one is minted, and replaced in the plugin when it is
-// acknowledged. A plain stop revokes nothing.
+// acknowledged. A plain stop revokes nothing. The caller that asks for a replacement of sources a client of the connection
+// holds has stopped that client before (CredentialSourcesAttachment): the SDK does not redirect a running client to a new
+// set, it ends its sources.
 //
 // The attach is Prepare, AttachSources and Commit, and every other end of it is Abandon: a refusal, a context that ended,
 // a deadline, a transport error and a reply that never came all leave the references revoked and the revision spent
@@ -148,13 +158,51 @@ func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, 
 	held, attached := process.attached[connectionID]
 	pm.credentialBinds.mu.Unlock()
 
-	if attached && held.epoch == epoch && maps.Equal(held.slots, desired) {
+	if attached && held.current(epoch, desired) {
 		return nil
 	}
 	if !credentialSetValid(process.slots, desired) {
 		return resource.ErrCredentialRequired
 	}
 	return pm.attachCredentialSet(ctx, process, connectionID, epoch, desired)
+}
+
+// CredentialSourcesAttachment says what AttachCredentialSources would do for the connection under epoch, and does nothing:
+// one read of the holder under its mutex, no call to a plugin or to the controller. A start asks it before it asks for the
+// attach, to stop a client that the attach would end the sources of.
+//
+//   - CredentialAttachmentCurrent: a set that binds a credential is on record, attached under this epoch to what the
+//     connection is bound to now. The attach leaves it alone and the plugin is taken to hold it.
+//   - CredentialAttachmentReplaced: the attach sends the plugin a set that binds a credential, or a set in place of one that
+//     did, which ends the sources of a client of the connection that is running.
+//   - CredentialAttachmentNone: every other case. The attach sends the empty set where the host holds none or an empty one,
+//     or is refused, or has no bind to be made to, and no client that runs holds anything of it.
+//
+// A plugin with nothing bound is always in the last case, whatever its epochs do.
+func (pm *pluginManager) CredentialSourcesAttachment(
+	pluginID, connectionID string, epoch uint64,
+) resource.CredentialAttachment {
+	pm.credentialBinds.mu.Lock()
+	defer pm.credentialBinds.mu.Unlock()
+	process, bound := pm.credentialBinds.processes[pluginID]
+	if !bound || len(process.slots) == 0 {
+		return resource.CredentialAttachmentNone
+	}
+	desired := pm.credentialBinds.desired[pluginID][connectionID]
+	held, attached := process.attached[connectionID]
+	switch {
+	case !credentialSetValid(process.slots, desired):
+		return resource.CredentialAttachmentNone
+	case attached && held.current(epoch, desired):
+		if len(desired) == 0 {
+			return resource.CredentialAttachmentNone
+		}
+		return resource.CredentialAttachmentCurrent
+	case len(desired) == 0 && (!attached || len(held.slots) == 0):
+		return resource.CredentialAttachmentNone
+	default:
+		return resource.CredentialAttachmentReplaced
+	}
 }
 
 // credentialSetValid reports whether the SDK takes desired for a plugin that declared slots: bound to declared slots

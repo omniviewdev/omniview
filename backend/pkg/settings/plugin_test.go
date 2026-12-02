@@ -9,7 +9,10 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-type uncertainPlugin struct{ value any }
+type uncertainPlugin struct {
+	Plugins
+	value any
+}
 
 func (p *uncertainPlugin) Snapshot(string) (pkgsettings.Category, error) {
 	return pkgsettings.Category{
@@ -46,4 +49,14 @@ func TestPluginDurableUncertaintyKeepsRawIDs(t *testing.T) {
 	values, err := store.LoadPluginSettings(scope.PluginID)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"raw.dotted.id": "saved"}, values)
+}
+
+func TestConnectionSettingsAreFailedBeforeThePluginSideIsAttached(t *testing.T) {
+	s, err := Initialize(Options{Store: openStore(t), Categories: definitions()})
+	require.NoError(t, err)
+	binding := &Binding{Service: s}
+
+	require.Equal(t, "failed", binding.GetConnectionSettings("flux", "a").Refusal)
+	require.Equal(t, "failed", binding.CommitConnectionSettings(t.Context(), "flux", "a", nil, nil, false).Refusal)
+	require.Equal(t, "failed", binding.ResetConnectionSettings(t.Context(), "flux").Refusal)
 }

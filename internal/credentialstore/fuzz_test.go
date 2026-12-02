@@ -93,7 +93,7 @@ func FuzzParseFile(f *testing.F) {
 	f.Add([]byte(fileMagic))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		image, err := parseFile(data)
+		image, err := parseFile(data, maxFileBytes)
 		if err != nil {
 			if !errors.Is(err, errMalformed) && !errors.Is(err, errUnsupportedVersion) {
 				t.Fatalf("the parser answered with an error that is neither malformed nor unsupported")

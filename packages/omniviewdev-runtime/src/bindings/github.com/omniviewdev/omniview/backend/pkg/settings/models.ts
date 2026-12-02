@@ -181,6 +181,90 @@ export class CommitResult {
     }
 }
 
+/**
+ * ConnectionResult answers a read or a write of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
+ * or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993. A reset of every connection's settings answers Refusal alone.
+ */
+export class ConnectionResult {
+    "settings": ConnectionSetting[];
+    "running": boolean;
+    "inSync": boolean;
+    "withheld": number;
+    "refusal"?: string;
+    "fields"?: { [_ in string]?: string };
+
+    /** Creates a new ConnectionResult instance. */
+    constructor($$source: Partial<ConnectionResult> = {}) {
+        if (!("settings" in $$source)) {
+            this["settings"] = [];
+        }
+        if (!("running" in $$source)) {
+            this["running"] = false;
+        }
+        if (!("inSync" in $$source)) {
+            this["inSync"] = false;
+        }
+        if (!("withheld" in $$source)) {
+            this["withheld"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionResult {
+        const $$createField0_0 = $$createType4;
+        const $$createField5_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("settings" in $$parsedSource) {
+            $$parsedSource["settings"] = $$createField0_0($$parsedSource["settings"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField5_0($$parsedSource["fields"]);
+        }
+        return new ConnectionResult($$parsedSource as Partial<ConnectionResult>);
+    }
+}
+
+/**
+ * ConnectionSetting is a setting that each connection of a plugin may hold its own value of: Inherited is what a connection without one uses, Value its own (nil when none). A number is a json.Number until ConnectionResult says it.
+ */
+export class ConnectionSetting {
+    "id": string;
+    "label": string;
+    "type": settings$0.SettingType;
+    "inherited": any;
+    "value"?: any;
+
+    /** Creates a new ConnectionSetting instance. */
+    constructor($$source: Partial<ConnectionSetting> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = settings$0.SettingType.$zero;
+        }
+        if (!("inherited" in $$source)) {
+            this["inherited"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionSetting instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionSetting {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionSetting($$parsedSource as Partial<ConnectionSetting>);
+    }
+}
+
 export class Scope {
     "kind": string;
     "pluginId"?: string;
@@ -230,9 +314,9 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField0_0 = $$createType3;
-        const $$createField1_0 = $$createType4;
-        const $$createField2_0 = $$createType7;
+        const $$createField0_0 = $$createType6;
+        const $$createField1_0 = $$createType7;
+        const $$createField2_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField0_0($$parsedSource["scope"]);
@@ -251,13 +335,16 @@ export class Snapshot {
 const $$createType0 = AppearancePreferences.createFrom;
 const $$createType1 = AppearanceMaterial.createFrom;
 const $$createType2 = Snapshot.createFrom;
-const $$createType3 = Scope.createFrom;
-var $$createType4 = (function $$initCreateType4(...args: any[]): any {
-    if ($$createType4 === $$initCreateType4) {
-        $$createType4 = $$createType6;
+const $$createType3 = ConnectionSetting.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = $Create.Map($Create.Any, $Create.Any);
+const $$createType6 = Scope.createFrom;
+var $$createType7 = (function $$initCreateType7(...args: any[]): any {
+    if ($$createType7 === $$initCreateType7) {
+        $$createType7 = $$createType9;
     }
-    return $$createType4(...args);
+    return $$createType7(...args);
 });
-const $$createType5 = settings$0.Category.createFrom;
-const $$createType6 = $Create.Map($Create.Any, $$createType5);
-const $$createType7 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = settings$0.Category.createFrom;
+const $$createType9 = $Create.Map($Create.Any, $$createType8);
+const $$createType10 = $Create.Map($Create.Any, $Create.Any);
