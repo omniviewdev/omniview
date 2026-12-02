@@ -831,6 +831,8 @@ export class LogViewModel {
     // the frame is the one place the view changes.
     const status = this.stream.getSnapshot();
     let changed = this.sources.learn(status.sources, status.dimensions);
+    // The tags as the frame found them: a line that names a source the listing did not carry can change the words of the others (a value that shortens what the Source column leaves out), and the rows say it in this frame, not when that line is shown.
+    const tags = this.sources.tags();
     // The reader's change of which sources show is made here, once, however many changes came since the last frame.
     if (this.filterDirty) {
       this.applyFilter();
@@ -964,6 +966,10 @@ export class LogViewModel {
 
     // A second source is heard of when its line is READ, and the column comes in that frame, though the line may be held by the stage and come after it: the shape of the log changes once, and not under a reader later.
     if (this.buffer.next > nextBefore || (this.sources.count > 1) !== this.snapshot.sourceColumn) {
+      changed = true;
+    }
+
+    if (this.sources.tags() !== tags) {
       changed = true;
     }
 

@@ -5,7 +5,10 @@
 //
 // What the column says and which hue a source has (LOGS-MS 4.4, owner decision D9). A feed says which keys its sources vary by (`LogFeedSnapshot.dimensions`, in order; else the key order of the first source's `labels`)
 // and gives each source its values. The DIMENSIONS THAT VARY are those with two different values among the sources heard of. The column says a source's values of them, in order, joined with ' · ', and the full name
-// (the label, else the id) is for the tip and the copy; nothing is cut from a value. The HUE goes by the first dimension that varies, one hue to each of its values: a value takes the hue least used among the values
+// (the label, else the id) is for the tip and the copy. Of each value the column leaves out what every known value of its dimension starts with (the first real run, evidence 24: the names of the instances of one set share
+// their start, `web-7b56c9d8f4-abcde` and `web-7b56c9d8f4-fghij`, a cell cut in the middle kept that start and lost the only word that told them apart, and every row read `web-7b56… · sidecar`): the longest prefix they all
+// share, cut back to just after its last separator (`-`, `_`, `.`, `/` or `:`) so that a word is never split, and only when two values are known at least and no value is that prefix and no more. The prefix is worked out when
+// the set of values changes and for no row, so a value has the same words until another value comes or goes; the sources whose words change then have a new tag, and no other source has. The HUE goes by the first dimension that varies, one hue to each of its values: a value takes the hue least used among the values
 // that have one (the first of the series when several are) when its first source DELIVERS A LINE, and keeps it for the life of the view, so from two to seven values all differ and a value keeps its hue while others
 // come and go (a value the feed stops listing still counts: its lines are in the log, and it may come back). A source that is selected and has said nothing yet takes no hue, so sources that wait for a slot leave the
 // series to the ones that stream. A source with no value for that dimension, and every source when no dimension varies, has a hue of its own, given the same way. A feed that says nothing of a source's state follows it: it has its hue when it is listed.
@@ -25,6 +28,9 @@ export const SOURCE_HUES: readonly LogHue[] = ['blue', 'purple', 'cyan', 'green'
 
 /** What stands between the values of the dimensions in what a column says. */
 const JOINER = ' · ';
+
+/** What a prefix of a value is cut back to: the characters that stand between the words of a name. */
+const SEPARATORS = '-_./:';
 
 /** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
 export type SourceTag = {
@@ -68,6 +74,90 @@ function nameOf(source: LogFeedSource): string {
 function labelsOf(source: LogFeedSource): Readonly<Record<string, string>> | undefined {
   const labels: unknown = source.labels;
   return typeof labels === 'object' && labels !== null && !Array.isArray(labels) ? (labels as Readonly<Record<string, string>>) : undefined;
+}
+
+/** The longest start that two texts have in common. */
+function commonStart(a: string, b: string): string {
+  const most = Math.min(a.length, b.length);
+  let end = 0;
+  while (end < most && a.charCodeAt(end) === b.charCodeAt(end)) {
+    end += 1;
+  }
+
+  return a.slice(0, end);
+}
+
+/**
+ * What the column leaves out of every value of a dimension: the longest start they all have, cut back to just after its last separator, so that a word is never split. `values` holds the distinct values the sources heard of
+ * have for the dimension (the keys; the counts are the set's). Nothing ('') when fewer than two values are known (the start of one value is the value), when they share no whole word, and when a value is that start and no more:
+ * the column would say nothing of it, so none of the values loses the start and each says what it is.
+ */
+function sharedPrefix(values: ReadonlyMap<string, number>): string {
+  if (values.size < 2) {
+    return '';
+  }
+
+  const keys = values.keys();
+  let start = keys.next().value ?? '';
+  for (const value of keys) {
+    start = commonStart(start, value);
+  }
+
+  let cut = start.length;
+  while (cut > 0 && !SEPARATORS.includes(start.charAt(cut - 1))) {
+    cut -= 1;
+  }
+
+  for (const value of values.keys()) {
+    if (value.length === cut) {
+      return '';
+    }
+  }
+
+  return start.slice(0, cut);
+}
+
+/**
+ * The values the sources heard of have for one key, and what the column leaves out of them. A value is counted once for each source that has it, so that a value that a source gives up while another still has it is
+ * still in the set; the prefix is worked out again only after a value came or went, and not when a source says what it said, and never for a row.
+ */
+class ValueSet {
+  private readonly counts = new Map<string, number>();
+  private shared = '';
+  private stale = false;
+
+  /** Two values or more are known: the key tells sources apart. */
+  get varies(): boolean {
+    return this.counts.size > 1;
+  }
+
+  /** What the column leaves out of every value of the key (see `sharedPrefix`). */
+  get prefix(): string {
+    if (this.stale) {
+      this.shared = sharedPrefix(this.counts);
+      this.stale = false;
+    }
+
+    return this.shared;
+  }
+
+  add(value: string): void {
+    const count = this.counts.get(value);
+    this.counts.set(value, (count ?? 0) + 1);
+    if (count === undefined) {
+      this.stale = true;
+    }
+  }
+
+  remove(value: string): void {
+    const count = this.counts.get(value) ?? 0;
+    if (count > 1) {
+      this.counts.set(value, count - 1);
+    } else if (count === 1) {
+      this.counts.delete(value);
+      this.stale = true;
+    }
+  }
 }
 
 /** The sources the reader hides, as the view asks about them: by interned index. A flat array of flags, so that asking is an index and no lookup. */
@@ -119,6 +209,10 @@ export class LogSources {
   private hiddenIds: ReadonlySet<string> = new Set();
   /** The keys that vary across the sources heard of, in the order of the dimensions: what a column says. */
   private varying: readonly string[] = [];
+  /** The values the sources heard of have for each key, by key: which keys vary and what the column leaves out of their values. */
+  private readonly valueSets = new Map<string, ValueSet>();
+  /** How much of the start of a value the column leaves out, for each of the keys in `varying`. */
+  private lefts: readonly number[] = [];
   /** The dimension the hues are given by: the first that varies. Undefined while none does. */
   private hueBy: string | undefined;
   /** The hue of each value of `hueBy` and of each source that has no value for it: never forgotten, so that a value or a source that comes back has the hue it had. */
@@ -250,7 +344,7 @@ export class LogSources {
       const known = this.known.get(source.id);
       if (known !== undefined) {
         known.label = nameOf(source);
-        known.labels = labelsOf(source);
+        this.setLabels(known, labelsOf(source));
       } else if (source.state !== 'available') {
         // A feed that says nothing of the state of a source follows it, and the source has its hue now; one it says is selected has it when its first line comes.
         this.register(source.id, nameOf(source), labelsOf(source), source.state === undefined);
@@ -273,6 +367,7 @@ export class LogSources {
     const known: Known = { id, slot, label, labels, hued, tag: undefined };
     this.known.set(id, known);
     this.order.push(known);
+    this.countValues(labels, 'add');
     if (this.hiddenIds.has(id)) {
       this.hidden.mark(slot - 1);
     }
@@ -281,11 +376,50 @@ export class LogSources {
   }
 
   /**
-   * Works out the dimensions that vary from the sources heard of, and the hue each source that has its place in the series has and what its column says, and gives a new tag to each of those whose name, words or hue is
-   * not what its tag says. Returns whether any did (a source that is new has none, and does).
+   * A source has the values the feed last gave it. The new values are counted before the old are let go, so that a value the source keeps is never out of the set: the set changes (and the prefix of the column is worked out
+   * again) only when a value came or went.
+   */
+  private setLabels(known: Known, labels: Readonly<Record<string, string>> | undefined): void {
+    if (labels !== known.labels) {
+      this.countValues(labels, 'add');
+      this.countValues(known.labels, 'remove');
+      known.labels = labels;
+    }
+  }
+
+  /** Counts the values of a source's labels into the sets of their keys, or takes them out. */
+  private countValues(labels: Readonly<Record<string, string>> | undefined, how: 'add' | 'remove'): void {
+    if (labels === undefined) {
+      return;
+    }
+
+    for (const key of Object.keys(labels)) {
+      const value = valueOf(labels, key);
+      if (value === undefined) {
+        continue;
+      }
+
+      let set = this.valueSets.get(key);
+      if (set === undefined) {
+        set = new ValueSet();
+        this.valueSets.set(key, set);
+      }
+
+      if (how === 'add') {
+        set.add(value);
+      } else {
+        set.remove(value);
+      }
+    }
+  }
+
+  /**
+   * Works out the dimensions that vary from the sources heard of (the keys, in order, that have two different values among the sources that have one), the hue each source that has its place in the series has and what its
+   * column says, and gives a new tag to each of those whose name, words or hue is not what its tag says. Returns whether any did (a source that is new has none, and does).
    */
   private refresh(): boolean {
-    this.varying = this.varyingKeys(this.declaredKeys ?? this.keysOfLabels());
+    this.varying = (this.declaredKeys ?? this.keysOfLabels()).filter((key) => this.valueSets.get(key)?.varies === true);
+    this.lefts = this.varying.map((key) => this.valueSets.get(key)?.prefix.length ?? 0);
     const hueBy = this.varying[0];
     if (hueBy !== this.hueBy) {
       this.regive(hueBy);
@@ -326,36 +460,14 @@ export class LogSources {
     return keys;
   }
 
-  /** The keys, in order, that have two different values among the sources that have one. */
-  private varyingKeys(keys: readonly string[]): string[] {
-    const varying: string[] = [];
-    for (const key of keys) {
-      let first: string | undefined;
-      for (const known of this.order) {
-        const value = valueOf(known.labels, key);
-        if (value === undefined) {
-          continue;
-        }
-
-        if (first === undefined) {
-          first = value;
-        } else if (value !== first) {
-          varying.push(key);
-          break;
-        }
-      }
-    }
-
-    return varying;
-  }
-
-  /** What the column says of a source: its values of the dimensions that vary, joined; its full name when it has none. */
+  /** What the column says of a source: its values of the dimensions that vary, each without the start that every known value of its dimension has (see `sharedPrefix`), joined; its full name when it has none. */
   private textOf(known: Known): string {
     let text = '';
-    for (const key of this.varying) {
+    for (const [index, key] of this.varying.entries()) {
       const value = valueOf(known.labels, key);
       if (value !== undefined) {
-        text = text === '' ? value : `${text}${JOINER}${value}`;
+        const said = value.slice(this.lefts[index] ?? 0);
+        text = text === '' ? said : `${text}${JOINER}${said}`;
       }
     }
 

@@ -214,7 +214,7 @@ const makeOrdered = () => made(300, { sources: SERVICE, dimensions: SERVICE_DIME
 /**
  * Several sources whose lines reach the feed out of order: each source's clock is a little off (up to 40 ms) and each line is a little late (up to 80 ms), a source's own lines in the order it wrote them. The view
  * holds what it reads for 150 ms and shows it in the order of the clocks, so the clock column goes forward. The Source column says the values of the dimensions that vary, the group and the part, with one hue for each
- * group (the first dimension the feed declares); the whole label is the tip of the name, and a copy says it too.
+ * group (the first dimension the feed declares): the three groups start alike, and the column leaves out what they share, so it says the word that tells them apart; the whole label is the tip of the name, and a copy says it too.
  */
 export const SourcesInOrder = () => (
   <Stage>
