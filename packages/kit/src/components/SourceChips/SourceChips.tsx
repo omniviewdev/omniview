@@ -141,13 +141,6 @@ export function SourceChips({ label, sources, dimensions, shown, onShownChange, 
     latest.current.sources = sources;
   });
 
-  useEffect(
-    () => () => {
-      clearTimeout(timer.current);
-    },
-    [],
-  );
-
   const settle = () => {
     clearTimeout(timer.current);
     timer.current = undefined;
@@ -176,6 +169,20 @@ export function SourceChips({ label, sources, dimensions, shown, onShownChange, 
     settle();
     report({ on, off });
   };
+
+  // A view that is hidden (React's `Activity`) releases its effects, and the timer of the burst with them, while the presses it had not reported stay in the state: the chips still show them, so they are reported, after a
+  // new pause, when the effects come back. A strip that is taken away for good reports nothing.
+  const resume = useEffectEvent(() => {
+    if (latest.current.pending.size > 0) {
+      timer.current = setTimeout(flush, DEBOUNCE);
+    }
+  });
+  useEffect(() => {
+    resume();
+    return () => {
+      clearTimeout(timer.current);
+    };
+  }, []);
 
   const press = (id: string) => {
     const was = latest.current.pending.get(id) ?? latest.current.shown.has(id);
