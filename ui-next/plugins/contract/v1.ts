@@ -242,6 +242,12 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // a member it does not know, so a host that predates them admits a bundle that uses them. It draws a command that has a `menu` as the plain button that calls its `onSelect` (a plugin gives such a command the `onSelect` that is right when no target is chosen, or one that does nothing), and an entry with `items` as an entry that has nothing to run, so that choosing it is an error
 // (the failure notice, where the host guards the page's commands) and never another action. The host that ships them opens a menu of targets through the window's `MenuHost`, as the overflow menu is opened, and dismisses it when what it draws changes (a target's label, glyph, state text or availability, or one more or fewer).
 //
+// The title of a resource shell's tab (action-target-menus) is minor, on the terms of the target menus: `ResourceShellRequestV1` gains ONE NEW optional member, `title`, what the session's tab is called. A resource that a shell opens in one place of several (a worker of one item) is named by its owner for that place, in the form a log
+// session of one place has (`orders-api/app`), where the host's own name for the tab, the resource's id, made two such shells one name told apart only as twins (`orders-api`, `orders-api (2)`). (1) Nothing that exists is removed, renamed or given another meaning: a request with no `title` is named by the resource's id as it was, and the title is no
+// selector, no part of the locator a session's menu is checked against and not told to the producer. (2) Every bundle written before it is admitted and drawn as before: admission reads no shell request (a plugin makes one when a person asks for a shell), and a bundle that never gives a `title` opens the tab it did. (3) Rule (3) turns round here, as
+// for `ctx.panel`: a host that predates the member reads a request of three members and refuses one that has a fourth (`This resource shell is unavailable.`), so a bundle that gives a `title` opens no shell there and never one that is named otherwise than it asked; the handle has no member to test for, so a plugin gives `title` to the host it was built
+// for. The host that ships it gives the text the bounds the panel gives every title (its text gate, 200 characters), takes an empty or blank one as none, refuses one that is not text before anything starts, numbers two sessions of one name as twins as it always did, and keeps the name the person saw in the saved panel, so a restored window shows the same tab.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -792,6 +798,12 @@ export type ResourceShellRequestV1 = {
   readonly route: Pick<RouteV1, 'page' | 'params'>;
   /** Producer-specific selectors (for example, a selected child). Each must agree with the original route parameters. */
   readonly params?: Readonly<Record<string, string>>;
+  /**
+   * What the session's tab is called. Name the place the shell is in, in the form a log session of one place has (`orders-api/app`): the tab cuts a long name with a head that gives way and a tail that stays whole, so what tells sessions apart goes last, and two sessions of one name are told apart as twins (`orders-api/app`, `orders-api/app (2)`).
+   * Text: the host's text gate cleans it (one line, escapes and control and format characters out, white space one space) and cuts it at 200 characters, what the panel keeps of a title, with the gate's ellipsis. Absent, or nothing once cleaned, the tab is named by the resource's id, as it was before the member. Anything that is not text refuses the request.
+   * The name is the tab's and no more: it is no selector, no part of the locator a session's menu is checked against, and it is not told to the producer.
+   */
+  readonly title?: string | undefined;
 };
 
 /** What a plugin brings to the bottom panel. At most two tools of its own (ch16 S114); the sessions it opens in a tool of the host, by the host tool's id. */
