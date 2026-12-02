@@ -51,6 +51,24 @@ func (s *Store) LoadOverrides(pluginID string) (settings.Overrides, error) {
 	return table, err
 }
 
+// LoadPluginSettingsExact is LoadPluginSettings with numbers as json.Number, so an integer beyond 2^53 reads as it was stored (a writer that gave the store a float64 stored it rounded).
+func (s *Store) LoadPluginSettingsExact(pluginID string) (map[string]any, error) {
+	if s == nil || s.db == nil {
+		return nil, ErrUnavailable
+	}
+	values := map[string]any{}
+	err := s.db.View(func(tx *bolt.Tx) error {
+		data := tx.Bucket(pluginsBucket).Get([]byte(pluginID))
+		if data == nil {
+			return nil
+		}
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		return decoder.Decode(&values)
+	})
+	return values, err
+}
+
 // ApplyOverridePatch returns table with patch applied to one connection: a nil value clears a setting, any other sets it, even when equal to the plugin-level value (a pin).
 func ApplyOverridePatch(table settings.Overrides, schema map[string]settings.Setting, connection string, patch map[string]any) (settings.Overrides, error) {
 	next, values := make(settings.Overrides, len(table)+1), make(map[string]any, len(table[connection])+len(patch))
@@ -70,49 +88,19 @@ func ApplyOverridePatch(table settings.Overrides, schema map[string]settings.Set
 	return next, nil
 }
 
-// PatchOverrides applies a patch to the plugin's stored table (one setting of one connection, or several) and returns the new table.
-func (s *Store) PatchOverrides(pluginID string, schema map[string]settings.Setting, connection string, patch map[string]any) (settings.Overrides, error) {
-	return s.updateOverrides(pluginID, false, func(table settings.Overrides) (settings.Overrides, error) {
-		return ApplyOverridePatch(table, schema, connection, patch)
-	})
-}
-
-// ClearConnectionOverrides removes every override of one connection and returns the table as stored.
-func (s *Store) ClearConnectionOverrides(pluginID, connection string) (settings.Overrides, error) {
-	return s.updateOverrides(pluginID, false, func(table settings.Overrides) (settings.Overrides, error) {
-		delete(table, connection)
-		return table, nil
-	})
-}
-
-// ReplaceOverrides stores table as the plugin's whole table (the persist step of the plugin's commit) and returns it as
-// stored. It does not read what it replaces, so it also replaces an unreadable entry.
+// ReplaceOverrides stores table as the plugin's whole table, without reading what it replaces (so it also replaces an unreadable one), and returns it as stored.
 func (s *Store) ReplaceOverrides(pluginID string, table settings.Overrides) (settings.Overrides, error) {
-	return s.updateOverrides(pluginID, true, func(settings.Overrides) (settings.Overrides, error) { return table, nil })
-}
-
-// updateOverrides stores what edit makes of the plugin's table in one write transaction: bbolt admits one writer at a
-// time, so no update is lost, and the call returns once it is durable. An unreadable entry is refused unless replace is set.
-func (s *Store) updateOverrides(pluginID string, replace bool, edit func(settings.Overrides) (settings.Overrides, error)) (settings.Overrides, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrUnavailable
 	}
 	var stored settings.Overrides
 	err := s.persistOperation("settings.Overrides", "", pluginID, func() error {
+		data, err := encodeOverrides(table)
+		if err != nil {
+			return err
+		}
 		return s.db.Update(func(tx *bolt.Tx) error {
-			bucket, key := tx.Bucket([]byte(overridesBucketName)), []byte(pluginID)
-			table, err := decodeOverrides(bucket.Get(key))
-			if err != nil && !replace {
-				return err
-			}
-			if table, err = edit(table); err != nil {
-				return err
-			}
-			data, err := encodeOverrides(table)
-			if err != nil {
-				return err
-			}
-			if err = bucket.Put(key, data); err == nil {
+			if err = tx.Bucket([]byte(overridesBucketName)).Put([]byte(pluginID), data); err == nil {
 				stored, err = decodeOverrides(data)
 			}
 			return err
