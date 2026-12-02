@@ -1,6 +1,8 @@
 import { extensionRootOf, type ExtensionRootV1, type ResourceReference } from '@omniviewdev/runtime/ui/v1';
 import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { PanelHostV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '../contract/v1';
+import { line } from '../../shell/core/notices/text';
+import { LIMITS } from '../../shell/core/panel';
 import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
 import type { TerminalFeedHandle } from '../../shell/panel/terminal/feed';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
@@ -140,7 +142,7 @@ export function createResourceShells({ plugins, connections, sessions, activated
       throw refused();
     }
 
-    const saved = members(request, ['record', 'route', 'params']);
+    const saved = members(request, ['record', 'route', 'params', 'title']);
     const { record } = saved, route = members(saved.route, ['page', 'params']);
     if (!word(route.page) || !Object.hasOwn(entry.contribution.pages, route.page) || entry.contribution.pages[route.page]?.kind !== 'detail') {
       throw refused();
@@ -154,6 +156,15 @@ export function createResourceShells({ plugins, connections, sessions, activated
         throw refused();
       }
     }
+
+    // The tab's name is the plugin's when it gives one (a shell is in one place of the resource, which only the plugin knows), through the host's text gate and cut where the panel cuts a title. It is no identity and no reason to refuse a shell, so a name that
+    // is nothing once cleaned is none and the resource's id names the tab as before; a name that is not text is a request that is not one.
+    const { title } = saved;
+    if (title !== undefined && typeof title !== 'string') {
+      throw refused();
+    }
+
+    const named = line(title, LIMITS.text);
 
     const root = extensionRootOf(record);
     const proof = root && extensionRootProof(root);
@@ -181,7 +192,7 @@ export function createResourceShells({ plugins, connections, sessions, activated
       }
 
       // The panel allocates its own ID. A new launch must never acquire a restored tab or disclose the native session ID.
-      const opened = sessions.open({ plugin: entry.id, id: 'resource-shell', title: proof.reference.address.id,
+      const opened = sessions.open({ plugin: entry.id, id: 'resource-shell', title: named || proof.reference.address.id,
         open: () => {
           pending.launch = openResourceShellFeed(transport, entry.id, id, encoded); return pending.launch.feed;
         } }, { focus: true });

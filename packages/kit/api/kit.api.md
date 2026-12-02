@@ -51,6 +51,7 @@ export type ButtonProps = {
     readonly tone?: ButtonTone | undefined;
     readonly size?: ButtonSize | undefined;
     readonly icon?: IconName | undefined;
+    readonly chevron?: boolean | undefined;
     readonly busy?: boolean | undefined;
     readonly disabledReason?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
@@ -1003,6 +1004,7 @@ export type PageHeaderCommand = {
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
     readonly busy?: boolean | undefined;
+    readonly menu?: readonly MenuItem[] | undefined;
 };
 
 // @public

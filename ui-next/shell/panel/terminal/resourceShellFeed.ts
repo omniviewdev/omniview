@@ -1,8 +1,13 @@
+import { ErrorTypes, parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { line } from '../../core/notices/text';
+import { LIMITS } from '../../core/notices/types';
 import type { TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot } from './feed';
 import { createHeldOutput } from './heldOutput';
 
 /** A window-authenticated read waits for bytes or a terminal state. No stdout, error or attachment is broadcast. */
-export type ResourceShellFrame = { readonly data: string; readonly state: 'running' | 'ended' | 'failed' | 'detached' };
+export type ResourceShellFrame = { readonly data: string; readonly state: 'running' | 'ended' | 'failed' | 'detached'; readonly reason?: ResourceShellReason | null | undefined };
+/** Why the provider ended a shell that never wrote anything, in its own words (a failed final frame only). The host has cleaned and bounded them; the page reads them as untrusted all the same. */
+export type ResourceShellReason = { readonly title?: string | undefined; readonly detail?: string | undefined };
 export type ResourceShellTransport = {
   readonly create: (owner: string, encoded: string) => PromiseLike<{ readonly id: string; readonly attachment: string; readonly replay: string }>;
   readonly read: (id: string, attachment: string, signal: AbortSignal) => PromiseLike<ResourceShellFrame>;
@@ -41,6 +46,28 @@ function encoded(data: Uint8Array): string {
   }
 
   return btoa(text);
+}
+
+/**
+ * What the provider said of a shell it ended before it started (its title and its detail), as the one sentence the failure's words carry. Its texts are the provider's, so each goes through the host's text gate (`line`: no escape,
+ * control or format character, one line) and is cut at a notice's bounds (a title at 80, a sentence at 120): never markup, never unbounded. Only a string is text. Nothing when neither is usable.
+ */
+function reasonWords(title: unknown, detail: unknown): string {
+  const sentences: string[] = [];
+  for (const [value, max] of [[title, LIMITS.title], [detail, LIMITS.detail]] as const) {
+    const text = typeof value === 'string' ? line(value, max) : '';
+    if (text !== '') {
+      sentences.push(/[.!?…]$/.test(text) ? text : `${text}.`);
+    }
+  }
+
+  return sentences.join(' ');
+}
+
+/** Why a launch failed: the provider's reason when the host says the provider ended the process (`omniview:session/failed`), and else the generic sentence. */
+function launchFailureWords(error: unknown): string {
+  const read = parseAppError(error);
+  return (read.type === ErrorTypes.SESSION_FAILED ? reasonWords(read.title, read.detail) : '') || 'The resource shell could not start.';
 }
 
 /** The attachment never leaves this closure. A menu can ask if it is live, not use its I/O methods. */
@@ -104,10 +131,14 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         switch (frame.state) {
           case 'ended': finish({ state: 'ended' }, false); return;
           case 'detached': finish({ state: 'ended', detached: { by: 'taken-over' } }, false); return;
-          case 'failed':
+          case 'failed': {
             // The host forgot the shell when it sent this final frame: a close now is only answered "Session not found".
-            finish({ state: 'failed', cause: { stage: 'session', message: 'The resource shell failed. Its output may be incomplete.' } }, false);
+            // A reason is the provider's own account of why it ended a shell that never wrote anything: that is a start that failed. Without one, or with nothing usable, the failure is the generic one.
+            const why = reasonWords(frame.reason?.title, frame.reason?.detail);
+            finish({ state: 'failed', cause: why === '' ? { stage: 'session', message: 'The resource shell failed. Its output may be incomplete.' } : { stage: 'start', message: why } }, false);
             return;
+          }
+
           case 'running':
             if (!bytes.length) {
               throw new Error('Empty live shell frame');
@@ -252,8 +283,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
       }
 
       snapshot = { state: 'running' }; tell(); void receive(); void flush(); void fit();
-    } catch {
-      fail('start', 'The resource shell could not start.');
+    } catch (error) {
+      fail('start', launchFailureWords(error));
     }
   })();
   const verify = async (signal = lifetime.signal, encodedRoot = '') => {

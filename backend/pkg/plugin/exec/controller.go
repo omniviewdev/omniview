@@ -205,6 +205,8 @@ type controller struct {
 	// when: CreateSession records the session after its plugin has answered, and a short command can end, and its CLOSE be
 	// dispatched, before that. c.mu guards it.
 	endedFirst map[endedFirst]time.Time
+	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
+	shellEndWait time.Duration
 }
 
 type execProviderStream struct {
