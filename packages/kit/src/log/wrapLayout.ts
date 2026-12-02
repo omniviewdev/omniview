@@ -3,13 +3,17 @@
 //
 // Where a height comes from. A marker is one row. A line is monospace text that breaks anywhere: its rows are its characters over the columns of the message cell (`wrapRows`), computed, never measured. A line that
 // holds a character that is not one cell wide (a tab, a wide or a combining character, anything but the printable ASCII: found once, when the line is appended) has its rows said by the DOM when it first mounts,
-// and those rows are the line's until the columns change or the line is expanded or cut. A line shows 50 rows at most and ends in a control that expands that one line, and the expansion is kept for as long as the line is in the buffer.
+// and those rows are the line's until the columns change or the line is expanded or cut. A line shows 50 rows at most and ends in a control that expands that one line, and the expansion is kept for as long as the line is in the buffer. When the rows
+// would be taller than an engine scrolls, a line that is cut shows fewer: the cap starts again from 50 at every build of the rows and is the largest under which they fit (`rebuild`).
 //
 // What it keeps for each entry the buffer holds, by the entry's ordinal in a ring of slots: whether its characters are all one cell, and the rows the DOM said. A row the filter hides is in the index with a height of 0, so a change of filter
 // is a build of the index again in one pass, and an offset is never in it.
 import { HeightIndex, slotsFor } from './heightIndex';
 import type { LineEntry, LogEntry } from './types';
 import { columnsOf, everyCharacterIsOneCell, visualRows, WRAP_MAX_HEIGHT, WRAP_MAX_ROWS, wrappedHeight } from './wrapRows';
+
+/** A sum of heights is the bound by this much of a px at most: the heights are doubles, and a row of a density that is not a whole px sums in another order than the count of the cap does. */
+const HEIGHT_EPSILON = 1e-6;
 
 /** What the list measures: a line of the message and a character cell, in px, and the width of the message cell. */
 export type WrapMetrics = { readonly lineHeight: number; readonly cellWidth: number; readonly width: number };
@@ -51,6 +55,13 @@ export class WrapLayout {
   private cellWidth = 0;
   private columnCount = 0;
   private rowCap = WRAP_MAX_ROWS;
+  /**
+   * What a build of the rows counted for the cap, by the cap from 1 to 50 (a difference array: `capConstant[c]` and `capSlope[c]` are what the rows gain at cap `c` over the rows at cap `c - 1`): the lines of text the rows hold beyond their first,
+   * as a constant and as a multiple of the cap, and how many rows show. A line that is cut shows `min(rows, cap)` rows and a control, so it is a multiple of the cap for the caps under its rows and a constant above them.
+   */
+  private readonly capConstant = new Float64Array(WRAP_MAX_ROWS + 2);
+  private readonly capSlope = new Float64Array(WRAP_MAX_ROWS + 2);
+  private shownRows = 0;
   private era = 1;
   private builds = 0;
 
@@ -83,9 +94,9 @@ export class WrapLayout {
     return this.builds;
   }
 
-  /** The content is taller than the engines scroll, and a line that is cut can still show fewer rows: the model asks for `shrinkCap` and a build of the rows again. */
+  /** The content is taller than the engines scroll, and a line that is cut can still show fewer rows (lines were added): the model builds the rows again, which chooses the cap that fits. */
   get tooTall(): boolean {
-    return this.index.total > this.maxHeight && this.rowCap > 1;
+    return this.index.total > this.maxHeight + HEIGHT_EPSILON && this.rowCap > 1;
   }
 
   /** How high all the rows are, in px. */
@@ -185,26 +196,58 @@ export class WrapLayout {
   }
 
   /**
-   * Builds the rows again from the buffer, in one pass over it: each entry is asked once whether the list shows it. The heights come from the columns, the line height and the density as they are now and from what the DOM
-   * said of each line; with `scan` the lines are looked at for characters that are not one cell wide, which is done once, when a line is appended (so not again for a change of columns or of filter).
+   * Builds the rows again from the buffer: each entry is asked once whether the list shows it. The heights come from the columns, the line height and the density as they are now and from what the DOM said of each line; with `scan` the lines are
+   * looked at for characters that are not one cell wide, which is done once, when a line is appended (so not again for a change of columns or of filter). The cap of a line that is cut starts again from 50. When the rows are then taller than the
+   * engines scroll, the same pass has counted what they would be at each cap, a line that is expanded as it is and a line that is cut by its rows (`count`), and the rows are built again at the largest cap that fits: two passes over the buffer at most,
+   * whatever the cap comes to, and one when the rows fit.
    */
   rebuild(list: EntryList, shows: (entry: LogEntry) => boolean, scan: boolean): void {
     this.builds += 1;
+    this.rowCap = WRAP_MAX_ROWS;
+    this.capConstant.fill(0);
+    this.capSlope.fill(0);
+    this.shownRows = 0;
+    this.build(list, shows, scan, true);
+    if (this.index.total <= this.maxHeight + HEIGHT_EPSILON) {
+      return;
+    }
+
+    const cap = this.fittingCap();
+    if (cap !== this.rowCap) {
+      this.rowCap = cap;
+      this.build(list, shows, false, false);
+    }
+  }
+
+  private build(list: EntryList, shows: (entry: LogEntry) => boolean, scan: boolean, count: boolean): void {
     this.index.rebuild(list.length, (position) => {
       const entry = list.at(position);
+      const shown = shows(entry);
       if (entry.kind !== 'line') {
-        return shows(entry) ? this.metrics.rowHeight : 0;
+        if (count && shown) {
+          this.shownRows += 1;
+        }
+
+        return shown ? this.metrics.rowHeight : 0;
       }
 
       if (scan) {
         this.wide[entry.n & this.mask] = everyCharacterIsOneCell(entry.text) ? 0 : 1;
       }
 
-      return shows(entry) ? this.heightOfLine(entry) : 0;
+      if (!shown) {
+        return 0;
+      }
+
+      if (count) {
+        this.count(entry);
+      }
+
+      return this.heightOfLine(entry);
     });
   }
 
-  /** Forgets every row, and the expansions: the log was cleared. The cap of a line that is cut is the one it was made with. */
+  /** Forgets every row, and the expansions: the log was cleared. The cap of a line that is cut is 50 again. */
   reset(): void {
     this.index.clear();
     this.expanded.clear();
@@ -276,17 +319,56 @@ export class WrapLayout {
   }
 
   /**
-   * The content is taller than the engines scroll: a line that is cut shows fewer rows from now. True when the cap moved, and the rows are to be built again (and this asked again: one build may not be enough, the lines that are not
-   * cut do not get shorter). The cap is never less than one row.
+   * Counts what a line that shows is at each cap, for `fittingCap`. A line that is cut at a cap shows `min(rows, cap)` rows and a control (a line of text more), or all its rows and a control when it is expanded; one that is not cut shows its rows.
+   * It is cut at every cap under `stops`: under its rows, and at every cap when it holds more characters than 50 rows of its kind draw.
    */
-  shrinkCap(): boolean {
-    const total = this.index.total;
-    if (total <= this.maxHeight || this.rowCap <= 1) {
-      return false;
+  private count(entry: LineEntry): void {
+    this.shownRows += 1;
+    const rows = this.textRows(entry);
+    const columns = this.columnCount;
+    if (columns === 0 || (rows === 1 && entry.text.length <= columns)) {
+      // One row, whatever the cap.
+      return;
     }
 
-    this.rowCap = Math.max(1, Math.min(this.rowCap - 1, Math.floor((this.rowCap * this.maxHeight) / total)));
-    return true;
+    const stops = entry.text.length > this.cutAt(this.wide[entry.n & this.mask] === 1) ? WRAP_MAX_ROWS + 1 : Math.min(rows, WRAP_MAX_ROWS + 1);
+    if (this.isOpen(entry)) {
+      this.countCaps(1, stops - 1, rows, 0);
+    } else {
+      this.countCaps(1, Math.min(rows, stops - 1), 0, 1);
+      this.countCaps(rows + 1, stops - 1, rows, 0);
+    }
+
+    this.countCaps(stops, WRAP_MAX_ROWS, rows - 1, 0);
+  }
+
+  /** Adds `constant + slope x cap` lines of text to what the rows are at each cap from `from` to `to`. */
+  private countCaps(from: number, to: number, constant: number, slope: number): void {
+    if (from > to) {
+      return;
+    }
+
+    this.capConstant[from] = (this.capConstant[from] ?? 0) + constant;
+    this.capConstant[to + 1] = (this.capConstant[to + 1] ?? 0) - constant;
+    this.capSlope[from] = (this.capSlope[from] ?? 0) + slope;
+    this.capSlope[to + 1] = (this.capSlope[to + 1] ?? 0) - slope;
+  }
+
+  /** The largest cap from 1 to 50 under which the rows the last build counted fit the bound, and 1 when none does: the heights at each cap are summed from the differences, in 50 steps and no pass over the buffer. */
+  private fittingCap(): number {
+    let constant = 0;
+    let slope = 0;
+    let fits = 1;
+    const rows = this.shownRows * this.metrics.rowHeight;
+    for (let cap = 1; cap <= WRAP_MAX_ROWS; cap += 1) {
+      constant += this.capConstant[cap] ?? 0;
+      slope += this.capSlope[cap] ?? 0;
+      if (rows + (constant + slope * cap) * this.metrics.lineHeight <= this.maxHeight + HEIGHT_EPSILON) {
+        fits = cap;
+      }
+    }
+
+    return fits;
   }
 
   // ---- where the rows are ----
@@ -314,9 +396,9 @@ export class WrapLayout {
     return said > 0 ? said : visualRows(entry.text.length, this.columnCount);
   }
 
-  /** The characters of a line that is cut which are drawn: 50 rows of the columns, twice that for a line that may have characters narrower than a cell, so that the drawn text always fills 50 rows. */
+  /** The characters of a line that is cut which are drawn: 50 rows of the columns, twice that for a line that may have characters narrower than a cell, so that the drawn text always fills 50 rows. They do not depend on the cap, so what the DOM said of them is true at every cap. */
   private cutAt(wide: boolean): number {
-    return this.rowCap * this.columnCount * (wide ? 2 : 1);
+    return WRAP_MAX_ROWS * this.columnCount * (wide ? 2 : 1);
   }
 
   /** Whether the line is cut while it is not expanded: it takes more rows than the cap, or it is longer than what is drawn of it. No column, no cut. */

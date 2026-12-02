@@ -11,7 +11,7 @@ export const WRAP_MAX_ROWS = 50;
 /**
  * The most px of rows a wrapped list holds. The cap of 50 rows alone allows 100,000 lines x (24 + 49 x 18 + 18) = 92,400,000 px, which is more than an engine can lay out (Chromium and WebKit stop at
  * 33,554,428 px, Gecko at 17,895,697), and above 2^24 = 16,777,216 px a float of a scroll offset no longer keeps every whole pixel. Under this bound the content is a height that every engine scrolls to the pixel; when
- * the rows would pass it, a line that is cut shows fewer rows (`WrapLayout.shrinkCap`), and an expansion that would pass it is refused.
+ * the rows would pass it, a line that is cut shows fewer rows (the largest cap under which they fit, chosen at every build of the rows: `WrapLayout.rebuild`), and an expansion that would pass it is refused.
  */
 export const WRAP_MAX_HEIGHT = 16_000_000;
 

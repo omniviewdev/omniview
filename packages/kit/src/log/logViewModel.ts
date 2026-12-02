@@ -1612,7 +1612,7 @@ export class LogViewModel {
     this.issue(this.scrollTop);
   }
 
-  /** The rows are laid out again for other columns, another line height or another density, in one pass: the reader keeps the line they were looking at, and a reader who follows the end stays at it. */
+  /** The rows are laid out again for other columns, another line height or another density: the reader keeps the line they were looking at, and a reader who follows the end stays at it. The layout chooses the cap of a line that is cut (from 50). */
   private relayout(anchor: Anchor | undefined): void {
     const layout = this.layout;
     if (layout === undefined) {
@@ -1620,15 +1620,11 @@ export class LogViewModel {
     }
 
     layout.rebuild(this.buffer, this.shows, false);
-    while (layout.shrinkCap()) {
-      layout.rebuild(this.buffer, this.shows, false);
-    }
-
     this.restore(anchor);
     this.publish(this.following ? 'end' : undefined);
   }
 
-  /** The rows are taller than an engine scrolls: a line that is cut shows fewer rows, in as many builds of the rows as it takes, and the reader keeps the line they were looking at. */
+  /** The rows are taller than an engine scrolls: they are built again, with the largest cap of a line that is cut under which they fit, and the reader keeps the line they were looking at. */
   private guardHeight(): void {
     const layout = this.layout;
     if (layout === undefined) {
@@ -1636,10 +1632,7 @@ export class LogViewModel {
     }
 
     const anchor = this.anchor();
-    while (layout.shrinkCap()) {
-      layout.rebuild(this.buffer, this.shows, false);
-    }
-
+    layout.rebuild(this.buffer, this.shows, false);
     this.restore(anchor);
   }
 
