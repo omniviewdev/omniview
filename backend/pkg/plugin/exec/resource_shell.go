@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -204,7 +206,7 @@ func (c *controller) launchReservedResourceShell(
 	attempted = true
 	session, err := s.provider.CreateSession(pc, *opts)
 	if err != nil {
-		return nil, err
+		return nil, c.launchFailure(caller, s, err)
 	}
 	if session == nil || session.ID != s.process || session.CreatedAt.IsZero() || session.Attached {
 		return nil, shellUnavailable()
@@ -240,6 +242,9 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 	s.output.accepting = true
 	c.mu.Unlock()
 	attached, replay, err := s.provider.AttachSession(pc, s.process)
+	if sessionGone(err) {
+		return nil, errResourceProcessGone
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +254,7 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 	if len(replay) > 0 {
 		c.mu.Lock()
 		s.output.produced = true
+		s.output.reason = nil // an error frame that came before the host had the replay was taken for the end of a shell that wrote nothing
 		c.mu.Unlock()
 	}
 	// Attach also succeeds against the SDK's retained output after process exit. Prove the process independently.
@@ -264,10 +270,13 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 
 // launchFailure is the error of a launch that failed after the provider had a process for it. A provider that ends the process while the host is still admitting it (the runtime
 // refused the command) says why in the frames it sends for the process, so a launch that finds the process gone says why the provider ended it, in the provider's words, and not that
-// the session is gone. The SDK drops a process from GetSession BEFORE it sends those frames, so a launch told "gone" waits for them, no longer than the controller's wait.
+// the session is gone. The SDK drops a process from GetSession BEFORE it sends those frames, so a launch told "gone" waits for them, no longer than the controller's wait. It waits for
+// no other cause (a row that is gone says so at once) and not for a shell that wrote: the frames hold no reason for it. The provider's words replace only a loss (see lossOf).
 func (c *controller) launchFailure(caller context.Context, s *resourceShell, cause error) error {
-	gone := errors.Is(cause, errResourceProcessGone) || sessionGone(cause)
-	if gone && s.lifetime.Err() == nil {
+	c.mu.Lock()
+	wrote := s.output.produced
+	c.mu.Unlock()
+	if errors.Is(cause, errResourceProcessGone) && !wrote && s.lifetime.Err() == nil {
 		c.logger.Debugw(caller, "waiting for the provider to say why a shell ended", "pluginID", s.plugin)
 		wait := time.NewTimer(c.endWait())
 		defer wait.Stop()
@@ -281,13 +290,23 @@ func (c *controller) launchFailure(caller context.Context, s *resourceShell, cau
 	reason := s.output.reason
 	c.mu.Unlock()
 	switch {
-	case reason != nil:
+	case reason != nil && lossOf(cause):
 		return shellRefused(reason)
 	case errors.Is(cause, errResourceProcessGone):
 		return shellUnavailable()
 	default:
 		return cause
 	}
+}
+
+// lossOf says whether a launch failed because the shell, or the call that made it, was lost, and not because the host decided against it: the call was cancelled or timed out (the context's
+// error in the host's process, the status Canceled or DeadlineExceeded across gRPC), or the process or the session is gone. The provider's account of why it ended the process explains a loss. It
+// is no reason for a denial (a refused permission, a retired row), whose own words the person reads: provider text is never shown for a denial class (see apperror.PublicText).
+func lossOf(cause error) bool {
+	var app *apperror.AppError
+	code := status.Code(cause)
+	return errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || code == codes.Canceled || code == codes.DeadlineExceeded ||
+		errors.Is(cause, errResourceProcessGone) || sessionGone(cause) || (errors.As(cause, &app) && app.Type == apperror.TypeSessionNotFound)
 }
 
 // endWait is how long a launch waits for the frames in which a provider says why it ended a process.
