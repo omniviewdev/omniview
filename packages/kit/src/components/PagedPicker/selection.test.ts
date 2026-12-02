@@ -87,10 +87,20 @@ describe('setChecked', () => {
     expect(setChecked(selection, DB, true)).toEqual({ rules: [], include: ['db-1'], exclude: [] });
   });
 
-  it('keeps the name of a row a rule covers while it is ticked, and moves it to the exclusions when it is left: a name is a pin, and a pin is more than a rule', () => {
+  it('keeps the name of a row a rule covers when it is left, and puts the exclusion beside it: the exclusion wins, and ticking the row again takes it out and leaves the name where it was', () => {
     const pinned = with_({ rules: [{ text: 'web' }], include: ['web-1'] });
     expect(setChecked(pinned, WEB, true)).toBe(pinned);
-    expect(setChecked(pinned, WEB, false)).toEqual({ rules: [{ text: 'web' }], include: [], exclude: ['web-1'] });
+    const left = setChecked(pinned, WEB, false);
+    expect(left).toEqual({ rules: [{ text: 'web' }], include: ['web-1'], exclude: ['web-1'] });
+    expect(isChecked(left, WEB)).toBe(false);
+    const back = setChecked(left, WEB, true);
+    expect(back).toEqual(pinned);
+    expect(sameSelection(back, pinned)).toBe(true);
+  });
+
+  it('forgets the name of a row no rule covers when it is left: nothing else says that it was chosen', () => {
+    const named = with_({ rules: [{ text: 'web' }], include: ['db-1'] });
+    expect(setChecked(named, DB, false)).toEqual({ rules: [{ text: 'web' }], include: [], exclude: [] });
   });
 
   it('is the same selection when the row is as asked, and never edits the one it was given', () => {

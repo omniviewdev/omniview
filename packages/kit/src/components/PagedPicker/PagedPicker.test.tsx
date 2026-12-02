@@ -685,6 +685,18 @@ describe('PagedPicker: what it reports', () => {
     expect(onApply).toHaveBeenCalledWith({ selection: { rules: [{ defaultsOnly: true }], include: [], exclude: [] }, limit: undefined });
   });
 
+  it('keeps the pin of a row a rule also covers when it is left and ticked again: the draft is as it was, and nothing is reported', async () => {
+    const onApply = vi.fn();
+    const pinned: PagedPickerSelection = { rules: [{ text: 'Item' }], include: ['item-001'], exclude: [] };
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: pinned, onApply });
+    fireEvent.click(row('Item 001'));
+    expect(option('Item 001')?.getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(row('Item 001'));
+    expect(option('Item 001')?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('adds the rule of the search once when the reader says Select all matching, says how many match, and ticks what the rule covers', async () => {
     const onApply = vi.fn();
     const catalog = holding();
