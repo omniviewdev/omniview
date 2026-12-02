@@ -43,13 +43,20 @@ export type SourceChipsProps = {
   readonly picker: ReactElement<PagedPickerProps, typeof PagedPicker>;
   /** What a chip's menu has after "Show only this" and "Show all": the entries for this source (retry it, open what it is of). */
   readonly menuItems?: ((source: LogFeedSource) => readonly MenuItem[]) | undefined;
+  /**
+   * How many sources the producer has in all, when the listing may hold only some of them: a catalog of more than 50 sources lists only the ones that are selected, so the listing is part of the catalog. The chips are
+   * the whole catalog, and show only when the listing is all of it (`total` absent, or no more than the sources listed); a listing that is part of the catalog is the summary, whatever room there is, because the picker
+   * is the way to the rest. A catalog of one source has no strip.
+   */
+  readonly total?: number | undefined;
 } & DataAttributes;
 
 /** What a source is called when the view has no words for it: its name, else its id. */
 const nameOf = (source: LogFeedSource): string => (source.label === undefined || source.label === '' ? source.id : source.label);
 
 /**
- * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not.
+ * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not, or when the
+ * listing is only part of the catalog (`total`).
  *
  * The box never sizes from its content (`flex: 1 1 0; min-width: 0; overflow: hidden`): the row's other controls never move for a chip. One ResizeObserver watches it; the width of each chip is its text, measured
  * once from a canvas in the font the chips are drawn in, plus what the chip draws round it, and at most 240 px. The chips show while they fit and the summary when they do not, and come back only when they fit with 24 px to
@@ -57,7 +64,7 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
  * Source column of the log (the view's own registry, so a chip and a row agree), a glyph for a state worth one with the words in its tooltip and its description (never colour alone), and a menu (a right press, or Shift+F10).
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function SourceChips({ label, sources, dimensions, shown, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
+export function SourceChips({ label, sources, dimensions, shown, total, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
   const box = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -76,14 +83,18 @@ export function SourceChips({ label, sources, dimensions, shown, onShownChange, 
   const latest = useRef({ shown, onShownChange, sources, pending: NO_PRESSES });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const present = sources.length > 0;
+  // The strip is for a catalog of more than one source, and its listing is all of the catalog unless the producer says the catalog is bigger.
+  const whole = total === undefined || total <= sources.length;
+  const present = Math.max(total ?? 0, sources.length) > 1;
   const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? nameOf(source)), [sources, tags]);
 
-  // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it.
-  const total = look.width === 0 ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined)));
+  // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it; a listing that
+  // is part of the catalog is never the chips, so nothing is measured for it.
+  const needed = look.width === 0 || !whole ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined)));
 
-  // The chips while they fit, the summary when they do not, and the chips back with 24 px to spare. A picker that is open stays: it is the summary's. The focus is told before the change, and handed on after it.
-  const next = pickerOpen ? mode : nextMode(mode, total, look.width);
+  // The chips while they fit, the summary when they do not (and when the listing is part of the catalog), and the chips back with 24 px to spare. A picker that is open stays: it is the summary's. The focus is told before
+  // the change, and handed on after it.
+  const next = pickerOpen ? mode : whole ? nextMode(mode, needed, look.width) : 'summary';
   if (next !== mode) {
     setMode(next);
     setHandedTo(document.activeElement?.closest(`[data-ov-chips="${id}"]`) == null ? undefined : next);
