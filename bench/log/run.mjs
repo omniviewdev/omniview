@@ -16,6 +16,10 @@
 //                        view comes back to the one that has read the lot (LOGS-MS S3). `--sources 100`
 //                toggle: `--lines` lines (100,000) from `--sources` (100) sources are in the view, the reader has scrolled into the middle of them, and the host hides one source, then all but the one the reader's first
 //                        line is of, then none, `--toggles` times (3): how long the view takes to rebuild its index (the model's own `applyFilter`) and whether the first line the reader sees is kept
+//                sweep: (`--wrap`, LOGS-MS S8) `--lines` lines (100,000) of mixed length are in a wrapped list, the stage is made 10 widths in turn (wrapFigures.mjs `SWEEP_WIDTHS`), first with the reader scrolled into the middle (the line
+//                        first in view must be kept) and then with the list following (the end must stay pinned): how long the layout takes to build its index again for each (p95, max), the frames over the budget
+//                giant: (`--wrap`) one line of `--bytes` (1 MiB) among `--lines` (100,000) normal ones: the frames of its arrival, the mount of its row (the DOM text it holds must be bounded by the 50 rows it draws), and
+//                        its expansion and cut, twice
 //   --configs    comma list of `variant[:rate][/overscan]`: kit | control; rate in lines a second (follow); overscan in rows beyond the viewport (default 10).
 //                The kit's overscan is a constant of its built package: another value is patched into a second build of the page (vite.config.ts).
 //   --rounds     trials per config (default 10)
@@ -31,6 +35,11 @@
 //                harness can read the stage and the sink; its frames carry the cost of that call and a few array writes a line, so read the budgets of a plain run for the budgets
 //   --lines, --toggles   the lines of backlog and toggle (100000) and the rounds of hide 1, hide 99, show all in a toggle trial (3)
 //   --toolbar    mount the host's LogSession (the Logs tool's toolbar beside the kit's view, in the flex row the tool gives it) in the kit variant instead of the bare LogView; the control is unchanged. Tag such a run apart (--tag)
+//   --wrap       mount the kit's LogView with `wrap` (the lines take the rows their characters make; at most 50 until expanded). A follow trial with it reads the time the height index spends in each frame, which needs the tap
+//                build (below): its frames carry the cost of that call and of the timers around the index's calls, and the order figures are not read unless `--tap` or a disorder asks. The control and the scroll cells ignore it
+//   --text       `mixed`: the feed's lines are 80 to 2,000 characters (page/mixedText.ts), the lines a wrapped list takes rows for; `normal` (default) is the feed's own, a few dozen characters
+//   --tap-build  the tap build without reading anything of it: the control of a wrap cell (wrap off, the same page), whose frames carry the same call at the head of `attach()` as the wrapped cell's
+//   --bytes      the length of the line of the giant cell, in characters (1048576)
 //   --dist       the built page (default bench/log/.dist-matrix); a patched overscan is built beside it as <dist>-o<rows>, the tap build as <dist>-tap; --no-build reuses them
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -39,6 +48,7 @@ import {
   ENGINES, STAGE_HEIGHT, buildPage, calibrate, cdpMetrics, environment, here, load1, metricsDelta, openPage, pageIdentity, pointerOverList, quiet, scrollWindow, serve, series, sleep, wheel,
 } from './lib.mjs';
 import { orderMetrics } from './order.mjs';
+import { SWEEP_WIDTHS, giantFigures, sweepFigures } from './wrapFigures.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -62,6 +72,10 @@ const { values: args } = parseArgs({
     tap: { type: 'boolean', default: false },
     lines: { type: 'string', default: '100000' },
     toggles: { type: 'string', default: '3' },
+    wrap: { type: 'boolean', default: false },
+    text: { type: 'string', default: 'normal' },
+    'tap-build': { type: 'boolean', default: false },
+    bytes: { type: 'string', default: String(2 ** 20) },
   },
 });
 
@@ -71,8 +85,8 @@ if (!(engine in ENGINES)) {
 }
 
 const workload = args.workload;
-if (!['follow', 'scroll', 'backlog', 'toggle'].includes(workload)) {
-  throw new Error('--workload must be follow, scroll, backlog or toggle');
+if (!['follow', 'scroll', 'backlog', 'toggle', 'sweep', 'giant'].includes(workload)) {
+  throw new Error('--workload must be follow, scroll, backlog, toggle, sweep or giant');
 }
 
 const cpu = Number(args.cpu);
@@ -99,14 +113,36 @@ const skewMs = disorder.has('skew') ? Number(args['skew-ms']) : 0;
 /** The cells that drive the view as its host does: hide it and show it, tell it which sources to hide. */
 const hosted = workload === 'backlog' || workload === 'toggle';
 /** The order cells read the model the kit makes: the page is the tap build (vite.config.ts), built apart from the others. */
-const tapped = args.tap || disorder.size > 0 || hosted;
+const orderTapped = args.tap || disorder.size > 0 || hosted;
+const wrapped = args.wrap;
+const text = args.text;
+if (text !== 'normal' && text !== 'mixed') {
+  throw new Error(`--text must be normal or mixed, not ${text}`);
+}
+
+/** The wrap cells read the layout of the model (its height index, its builds, its arrays): the same tap build. */
+const layoutCell = wrapped && (workload === 'follow' || workload === 'sweep' || workload === 'giant');
+if ((workload === 'sweep' || workload === 'giant') && !wrapped) {
+  throw new Error(`the ${workload} workload is a cell of a list that wraps: --wrap`);
+}
+
+if (wrapped && toolbar) {
+  throw new Error('--wrap is the bare LogView\'s: the host\'s LogSession (--toolbar) does not take it');
+}
+
+const tapped = orderTapped || args['tap-build'] || layoutCell;
 const lines = Number(args.lines);
 const toggles = Number(args.toggles);
+const bytes = Number(args.bytes);
+if (workload === 'giant' && lines > 100_000) {
+  throw new Error('the giant cell puts the line at a place of the buffer that it would lose its place in past the 100,000 lines the buffer holds: --lines at most 100000');
+}
+
 if (hosted && sources < 2) {
   throw new Error(`the ${workload} workload is a log of several sources: --sources 100`);
 }
 
-const tag = args.tag ?? `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${disorder.size > 0 ? `-${[...disorder].join('-')}` : ''}${toolbar ? '-toolbar' : ''}`;
+const tag = args.tag ?? `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${disorder.size > 0 ? `-${[...disorder].join('-')}` : ''}${toolbar ? '-toolbar' : ''}${wrapped ? '-wrap' : ''}${text === 'mixed' ? '-mixed' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 
@@ -122,7 +158,7 @@ const configs = (args.configs ?? '').split(',').filter(Boolean).map((token) => {
   }
 
   if (tapped && (match[1] !== 'kit' || Number(match[3] ?? 10) !== 10)) {
-    throw new Error(`config ${token}: the order cells read the model of the kit with its own overscan, so they have no control and no other overscan`);
+    throw new Error(`config ${token}: the cells that read the model (the order cells, --tap, --tap-build, --wrap's) read the model of the kit with its own overscan, so they have no control and no other overscan`);
   }
 
   return { name: token, variant: match[1], rate, overscan: Number(match[3] ?? 10) };
@@ -157,6 +193,7 @@ const pageUrl = (config) => {
   const query = new URLSearchParams({
     variant: config.variant, rate: String(config.rate), height: String(height), overscan: String(config.overscan), sources: String(sources),
     ...(toolbar ? { toolbar: '1' } : {}), ...(jitterMs > 0 ? { jitter: String(jitterMs) } : {}), ...(skewMs > 0 ? { skew: String(skewMs) } : {}), ...(hosted ? { host: '1' } : {}),
+    ...(wrapped ? { wrap: '1' } : {}), ...(text === 'mixed' ? { text } : {}),
   });
   return `${servers.get(distOf(config)).url}?${query}`;
 };
@@ -186,9 +223,34 @@ async function requireModel(page) {
   return state;
 }
 
+/**
+ * What a wrap cell needs of the page before it starts: the kit's model has a layout (the view was mounted with `wrap`) and the harness could time its height index. A page that does not say so has nothing to read, and a cell that read
+ * nothing is an error and not a clean run.
+ */
+async function requireWrap(page) {
+  const state = await page.evaluate(() => window.__bench.wrapState());
+  if (!state.tapped) {
+    throw new Error('the page did not tell of the kit\'s model: it is not the tap build (OV_BENCH_TAP=1, bench/log/vite.config.ts), or the head of `attach()` in the built kit is not what the patch looks for');
+  }
+
+  if (!state.wrapped) {
+    throw new Error('the kit\'s model has no layout: the view was not mounted with `wrap` (?wrap=1)');
+  }
+
+  if (!state.instrumented) {
+    throw new Error(`the layout of the kit's model could not be timed: ${state.problem ?? 'its members'} is not where the bench expects it (page/harness.ts instrumentLayout)`);
+  }
+
+  return state;
+}
+
 async function followTrial(browser, config) {
   const { context, page, cdp, info, problems } = await openPage(browser, pageUrl(config), { cpu });
   try {
+    if (layoutCell) {
+      await requireWrap(page);
+    }
+
     const idle = await page.evaluate(() => window.__bench.idle(1000));
     // The buffer is at its cap before anything is measured: the steady state of a long session, every new line evicting an old one.
     await page.evaluate(() => {
@@ -205,7 +267,7 @@ async function followTrial(browser, config) {
 
     const metricsBefore = await cdpMetrics(cdp);
     const statsBefore = await page.evaluate(() => window.__bench.stats());
-    if (tapped) {
+    if (orderTapped) {
       await requireModel(page);
       await page.evaluate(() => {
         window.__bench.orderBegin();
@@ -215,7 +277,7 @@ async function followTrial(browser, config) {
     const from = await page.evaluate(() => window.__bench.begin());
     await sleep(measureMs);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
-    const recorded = tapped ? await page.evaluate(() => window.__bench.orderEnd()) : undefined;
+    const recorded = orderTapped ? await page.evaluate(() => window.__bench.orderEnd()) : undefined;
     const statsAfter = await page.evaluate(() => window.__bench.stats());
     const metricsAfter = await cdpMetrics(cdp);
     await page.evaluate(() => {
@@ -232,7 +294,7 @@ async function followTrial(browser, config) {
     const emitted = statsAfter.received - statsBefore.received;
     const work = record.work.filter((value) => !Number.isNaN(value));
     return {
-      engine, workload, cpu, sources, toolbar, disorder: { jitterMs, skewMs }, tapped, config: config.name, variant: config.variant, rate: config.rate, overscan: config.overscan, height,
+      engine, workload, cpu, sources, toolbar, disorder: { jitterMs, skewMs }, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, rate: config.rate, overscan: config.overscan, height,
       info, idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
       geometry, filled,
       frames: {
@@ -270,6 +332,8 @@ async function followTrial(browser, config) {
       longFrames: record.longFrames.length,
       rootWrites,
       shape,
+      index: layoutCell ? indexFigures(record, windowMs) : undefined,
+      layout: layoutCell ? await page.evaluate(() => window.__bench.wrapState()) : undefined,
       ordering: recorded === undefined ? undefined : orderMetrics(recorded),
       problems,
     };
@@ -476,7 +540,129 @@ async function toggleTrial(browser, config) {
   }
 }
 
-const trialOf = { follow: followTrial, scroll: scrollTrial, backlog: backlogTrial, toggle: toggleTrial };
+/** What the height index cost in a window of frames: the time it spent in each frame, the share of the window, and its calls. */
+function indexFigures(record, windowMs) {
+  return {
+    frames: record.indexMs.length,
+    perFrameMs: series(record.indexMs, 3),
+    totalMs: Math.round(sum(record.indexMs) * 100) / 100,
+    shareOfWindow: Math.round((sum(record.indexMs) / windowMs) * 100000) / 100000,
+    calls: record.indexCalls,
+    callsPerFrame: Math.round((record.indexCalls / Math.max(1, record.indexMs.length)) * 10) / 10,
+  };
+}
+
+/**
+ * The width-change sweep (LOGS-MS S8): `lines` lines of mixed length in a wrapped list, and the stage made `SWEEP_WIDTHS` wide in turn, twice: with the reader scrolled into the middle, where the line first in view must be the line they had, and
+ * with the list following, where it must stay at the end. Each step is timed by the layout's own build of its index (every build of the step), and by the frames from the change to three frames after it.
+ */
+async function sweepTrial(browser, config) {
+  const { context, page, cdp, info, problems } = await openPage(browser, pageUrl(config), { cpu });
+  try {
+    await requireWrap(page);
+    await page.evaluate((count) => {
+      window.__bench.fill(count);
+    }, lines);
+    const filled = await page.evaluate(() => window.__bench.drained());
+    await sleep(1000);
+    const geometry = await page.evaluate(() => window.__bench.geometry());
+    const before = await page.evaluate(() => window.__bench.wrapState());
+    const metricsBefore = await cdpMetrics(cdp);
+    const steps = [];
+    // The reader scrolls away from the end into the middle of the log, and reads from there.
+    await page.evaluate((top) => window.__bench.scrollTo(top), Math.floor(geometry.scrollHeight / 2));
+    await sleep(500);
+    const anchor = await page.evaluate(() => window.__bench.firstVisible());
+    const away = await page.evaluate(() => window.__bench.finalState());
+    if (anchor === undefined || away.following) {
+      throw new Error(`the reader is not scrolled back (first line ${JSON.stringify(anchor)}, following ${String(away.following)}): the cell would measure another reader`);
+    }
+
+    for (const px of SWEEP_WIDTHS) {
+      steps.push({ phase: 'back', ...(await page.evaluate((width) => window.__bench.setWidth(width), px)) });
+    }
+
+    // Back to the end: the list follows it, and goes on following it through the widths.
+    await page.evaluate(() => window.__bench.scrollToEnd());
+    await sleep(500);
+    const atEnd = await page.evaluate(() => window.__bench.finalState());
+    if (!atEnd.following || !atEnd.atEnd) {
+      throw new Error(`the list is not at its end and following it before the second half of the sweep (following ${String(atEnd.following)}, at the end ${String(atEnd.atEnd)})`);
+    }
+
+    for (const px of SWEEP_WIDTHS) {
+      steps.push({ phase: 'end', ...(await page.evaluate((width) => window.__bench.setWidth(width), px)) });
+    }
+
+    const metricsAfter = await cdpMetrics(cdp);
+    return {
+      engine, workload, cpu, sources, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, height, lines, widths: SWEEP_WIDTHS,
+      info, filled, geometry, anchor: { n: anchor.n }, before,
+      steps,
+      ...sweepFigures(steps, anchor.n),
+      after: await page.evaluate(() => window.__bench.wrapState()),
+      cdp: metricsDelta(metricsBefore, metricsAfter),
+      problems,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * One line of `--bytes` characters among normal ones (LOGS-MS S8, D11: a line shows at most 50 rows until expanded): it reaches the view as the `lines / 2`-th of `lines` lines (the frames of its arrival), the reader scrolls to it (the mount
+ * of its row, and how much text the DOM holds of it), and expands it and cuts it again, twice (the click and the frames after it).
+ */
+async function giantTrial(browser, config) {
+  const { context, page, cdp, info, problems } = await openPage(browser, pageUrl(config), { cpu });
+  try {
+    await requireWrap(page);
+    const position = Math.floor(lines / 2);
+    await page.evaluate((count) => {
+      window.__bench.fill(count);
+    }, position);
+    await page.evaluate(() => window.__bench.drained());
+    const arrival = await page.evaluate((count) => window.__bench.pushGiant(count), bytes);
+    await page.evaluate((count) => {
+      window.__bench.fill(count);
+    }, lines - position - 1);
+    const filled = await page.evaluate(() => window.__bench.drained());
+    await sleep(1000);
+    const geometry = await page.evaluate(() => window.__bench.geometry());
+    const metricsBefore = await cdpMetrics(cdp);
+    const mount = await page.evaluate((place) => window.__bench.mountGiant(place), position);
+    const figures = giantFigures(mount);
+    if (mount.control !== 'Show more') {
+      throw new Error(`the row of the line of ${bytes} characters is drawn with the control ${JSON.stringify(mount.control)}, and not cut with "Show more"`);
+    }
+
+    const toggled = [];
+    for (const expected of ['Show more', 'Show less', 'Show more', 'Show less']) {
+      const result = await page.evaluate(() => window.__bench.toggleGiant());
+      if (result.pressed !== expected) {
+        throw new Error(`the control of the line of ${bytes} characters said ${JSON.stringify(result.pressed)} where ${JSON.stringify(expected)} was expected: the line did not go ${expected === 'Show more' ? 'open' : 'shut'}`);
+      }
+
+      toggled.push({ ...result, longTaskMaxMs: result.longTasks.length === 0 ? 0 : Math.max(...result.longTasks) });
+    }
+
+    const metricsAfter = await cdpMetrics(cdp);
+    return {
+      engine, workload, cpu, sources, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, height, lines, bytes,
+      info, filled, geometry, position,
+      arrival: { ...arrival, longTaskMaxMs: arrival.longTasks.length === 0 ? 0 : Math.max(...arrival.longTasks) },
+      mount: { ...mount, longTaskMaxMs: mount.longTasks.length === 0 ? 0 : Math.max(...mount.longTasks) },
+      boundedText: figures,
+      toggled,
+      cdp: metricsDelta(metricsBefore, metricsAfter),
+      problems,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+const trialOf = { follow: followTrial, scroll: scrollTrial, backlog: backlogTrial, toggle: toggleTrial, sweep: sweepTrial, giant: giantTrial };
 const run = trialOf[workload];
 
 const orderWords = (ordering) =>
@@ -490,11 +676,16 @@ const wordsOf = {
     `held ${result.held}  drain ${result.back.drainMs} ms in ${result.back.frames} frames  frame p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95} max ${result.frames.workSummary.max}  long tasks ${result.longTasks} (max ${result.longTaskMaxMs} ms)${orderWords(result.ordering)}`,
   toggle: (result) =>
     `rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (${Object.entries(result.rebuildBy).map(([step, figures]) => `${step} ${figures.max}`).join(', ')})  frame max ${result.frameMax.max} ms  first line kept ${result.firstLineKept.kept}/${result.firstLineKept.of}`,
+  sweep: (result) =>
+    `index rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (scrolled back max ${result.rebuildBy.back.max}, following max ${result.rebuildBy.end.max})  frames over 20 ms ${result.frames.over20} of ${result.frames.count} (over 33 ms ${result.frames.over33}, longest ${result.frames.intervalMax} ms, work max ${result.frames.workMax} ms)  first line kept ${result.keptFirstLine.kept}/${result.keptFirstLine.of}  end pinned ${result.pinnedEnd.pinned}/${result.pinnedEnd.of}`,
+  giant: (result) =>
+    `arrival work max ${round1(result.arrival.workMax)} ms  mount ${round1(result.mount.toRowMs)} ms (frame work max ${round1(result.mount.workMax)}, interval max ${round1(result.mount.intervalMax)})  row text ${result.boundedText.rowTextLength} chars (limit ${result.boundedText.limit}, bounded ${String(result.boundedText.bounded)})  expand ${result.toggled.filter((entry) => entry.pressed === 'Show more').map((entry) => `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}, ${entry.rowTextLength} chars`).join(' | ')}  cut ${result.toggled.filter((entry) => entry.pressed === 'Show less').map((entry) => `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}`).join(' | ')}`,
 };
 
 function frameWords(result) {
   const f = result.frames;
-  return `p50 ${f.interval.p50} p95 ${f.interval.p95} max ${f.interval.max}  work p95 ${f.workSummary.p95} max ${f.workSummary.max}  rows max ${result.rows.max}${result.commits.perSecond === undefined ? '' : `  commits/s ${result.commits.perSecond}`}`;
+  const index = result.index === undefined ? '' : `  index/frame p50 ${result.index.perFrameMs.p50} p95 ${result.index.perFrameMs.p95} max ${result.index.perFrameMs.max} ms (${round1(result.index.shareOfWindow * 100)}% of the window, ${result.index.callsPerFrame} calls/frame)`;
+  return `p50 ${f.interval.p50} p95 ${f.interval.p95} max ${f.interval.max}  work p95 ${f.workSummary.p95} max ${f.workSummary.max}  rows max ${result.rows.max}${result.commits.perSecond === undefined ? '' : `  commits/s ${result.commits.perSecond}`}${index}`;
 }
 const trials = [];
 const started = new Date().toISOString();

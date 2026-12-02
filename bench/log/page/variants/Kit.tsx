@@ -22,7 +22,7 @@ const NO_SOURCES: ReadonlySet<string> = new Set();
  * The host's side of the order cells (backlog, toggle): the view that is hidden and shown again, as a tab that is not the one in front is (React's `Activity` releases the effects of what it hides, so the model lets go of the
  * feed, which goes on holding), and the sources the reader hides. The harness drives both through `window.__benchHost`.
  */
-function Hosted({ feed }: { readonly feed: LogFeed }) {
+function Hosted({ feed, wrap }: { readonly feed: LogFeed; readonly wrap: boolean }) {
   const [visible, setVisible] = useState(true);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NO_SOURCES);
   useEffect(() => {
@@ -33,16 +33,16 @@ function Hosted({ feed }: { readonly feed: LogFeed }) {
   }, []);
   return (
     <Activity mode={visible ? 'visible' : 'hidden'}>
-      <LogView label="bench · app" feed={feed} hiddenSources={hidden} />
+      <LogView label="bench · app" feed={feed} hiddenSources={hidden} wrap={wrap} />
     </Activity>
   );
 }
 
-export default function KitVariant({ feed, toolbar, host }: { readonly feed: LogFeed; readonly toolbar: boolean; readonly host: boolean }) {
+export default function KitVariant({ feed, toolbar, host, wrap }: { readonly feed: LogFeed; readonly toolbar: boolean; readonly host: boolean; readonly wrap: boolean }) {
   return (
     <ThemeProvider>
       {host ? (
-        <Hosted feed={feed} />
+        <Hosted feed={feed} wrap={wrap} />
       ) : toolbar ? (
         <MenuHost>
           <div className={`${logs.log} bench-log-box`}>
@@ -50,7 +50,7 @@ export default function KitVariant({ feed, toolbar, host }: { readonly feed: Log
           </div>
         </MenuHost>
       ) : (
-        <LogView label="bench · app" feed={feed} />
+        <LogView label="bench · app" feed={feed} wrap={wrap} />
       )}
     </ThemeProvider>
   );

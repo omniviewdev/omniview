@@ -10,10 +10,13 @@
 //   toolbar   1 mounts the host's LogSession (the Logs tool's toolbar beside the kit's view) in the kit variant instead of the bare LogView; the control ignores it
 //   jitter    ms: how late a line may reach the feed after it was written (SyntheticFeed `jitter`), a source's own lines in order. skew: ms, how far a source's clock may be from the others' (SyntheticFeed `skew`). With either the
 //             feed writes on the real clock, and a fill (`__bench.fill`) is written to end a second before the stream that follows it, so that nothing the stream writes is older than the fill
+//   wrap      1 mounts the kit's LogView with `wrap` (the lines that are longer than the message cell take the rows their characters make); the control ignores it
+//   text      mixed makes the feed's lines 80 to 2,000 characters (mixedText.ts: the text the feed made, padded); the default is the feed's own lines
 //   host      1 mounts the kit's view where the order cells drive it: hidden and shown again (React's `Activity`) and told which sources to hide, through `window.__benchHost` (variants/Kit.tsx)
 // The page exposes `window.__bench` (harness.ts); nothing runs until the runner calls it.
 import { SyntheticFeed } from '../../../packages/kit/src/components/LogView/syntheticFeed';
 import { Harness } from './harness';
+import { lengthenLines } from './mixedText';
 
 declare global {
   interface Window {
@@ -50,6 +53,11 @@ async function start() {
     ...(sourceCount > 0 ? { sources } : {}),
     ...(disorder ? { jitter, skew, clock: () => Date.now() + clockShift } : {}),
   });
+  if (params.get('text') === 'mixed') {
+    lengthenLines(feed);
+    harness.lengthen = lengthenLines;
+  }
+
   if (disorder) {
     harness.shiftClock = (ms) => {
       clockShift = ms;
@@ -67,7 +75,7 @@ async function start() {
   }
 
   const { mountKit } = await import('./variants/mountKit');
-  const mounted = mountKit(stage, feed, params.get('profile') === '1' && import.meta.env.BENCH_REACT_BUILD === 'profiling', params.get('toolbar') === '1', params.get('host') === '1');
+  const mounted = mountKit(stage, feed, params.get('profile') === '1' && import.meta.env.BENCH_REACT_BUILD === 'profiling', params.get('toolbar') === '1', params.get('host') === '1', params.get('wrap') === '1');
   harness.attach(mounted.probe, feed, mounted.unmount);
 }
 

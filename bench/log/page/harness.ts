@@ -11,6 +11,7 @@
 //   held         the lines the source holds for the reader (the backlog)
 import type { LogFeedBatch, LogFeedLine } from '../../../packages/kit/src/log/types';
 import type { SyntheticFeed } from '../../../packages/kit/src/components/LogView/syntheticFeed';
+import { GIANT_MARK, giantText } from './mixedText';
 
 /** What a variant tells the harness about its markup. */
 export type Probe = {
@@ -39,6 +40,28 @@ declare global {
   }
 }
 
+type IndexMember = 'push' | 'shift' | 'set' | 'offsetOf' | 'rowAt' | 'rebuild';
+
+/** The height index of a wrapped list (packages/kit/src/log/heightIndex.ts), read the way the wrap cells read it: its calls are timed, and the sizes of its arrays are counted. */
+type IndexLike = Record<IndexMember, (...args: unknown[]) => unknown> & { readonly leaves: Float64Array; readonly tree: Float64Array };
+
+/** The layout of a wrapped list (wrapLayout.ts): what the sweep and the cell of a line of a mebibyte read, and the arrays that are the per-line measures. */
+type LayoutLike = {
+  readonly index: IndexLike;
+  rebuild: (...args: unknown[]) => void;
+  readonly columns: number;
+  readonly cap: number;
+  readonly rebuilds: number;
+  readonly total: number;
+  readonly expandedCount: number;
+  readonly wide: Uint8Array;
+  readonly measured: Uint32Array;
+  readonly offsetOf: (position: number) => number;
+};
+
+/** The calls of the index that are timed: each is O(log n) or one pass, and the cheap reads (`heightAt`) are left out, since the timer would cost more than the call. */
+const INDEX_CALLS: readonly IndexMember[] = ['push', 'shift', 'set', 'offsetOf', 'rowAt', 'rebuild'];
+
 /**
  * What the order cells read of the kit's model: members the product keeps to itself, read in the bench's own copy of the built package (the tap build). A change in the model that moves one is a failed cell, with the
  * name of the member, and not a quiet wrong number.
@@ -48,6 +71,8 @@ type TappedModel = {
   readonly sink: { line: (line: LogFeedLine, slot: number) => void };
   applyFilter: () => void;
   readonly unsubscribe: (() => void) | undefined;
+  /** The layout of a list that wraps; undefined for a list that does not. */
+  readonly layout: LayoutLike | undefined;
 };
 
 /** The table of the frame that read each line is indexed by `seq` modulo its size: no line stays in the stage or the feed for two million lines. */
@@ -111,6 +136,18 @@ export class Harness {
   private seqs: number[] = [];
   /** How long each rebuild of the view's index took (the model's `applyFilter`), in ms, since the page began. */
   private readonly rebuilds: number[] = [];
+  /** How long each build of the rows of a wrapped list in one pass took (the layout's `rebuild`: a change of width, of filter or of the line height), in ms, since the layout was instrumented. */
+  private readonly layoutBuilds: number[] = [];
+  /** The time the calls of the height index took (`INDEX_CALLS`), in ms, and how many there were, since the layout was instrumented: read at the start of every frame. */
+  private indexCum = 0;
+  private indexCalls = 0;
+  private readonly indexAt = new Float64Array(CAPACITY);
+  private readonly indexCallsAt = new Float64Array(CAPACITY);
+  /** Why the layout could not be instrumented, when it could not: the name of the member that is not where the bench expects it. */
+  private layoutProblem: string | undefined;
+  private layoutTapped = false;
+  /** Makes another feed's lines the lines this one's are (the page sets it with `?text=mixed`): the reference of `expectedMatches` is made with it. */
+  lengthen: ((feed: SyntheticFeed) => void) | undefined;
 
   /** Resolves with the page's facts once the variant is mounted. */
   readonly ready: Promise<unknown>;
@@ -287,6 +324,8 @@ export class Harness {
     }
 
     this.commitsAt[index] = window.__benchCommits?.length ?? 0;
+    this.indexAt[index] = this.indexCum;
+    this.indexCallsAt[index] = this.indexCalls;
     this.heldAt[index] = this.feed?.stats().held ?? Number.NaN;
     this.rows[index] = this.windowElement()?.childElementCount ?? 0;
     const everyFrame = this.sampleScroll;
@@ -322,6 +361,12 @@ export class Harness {
       commitsPerFrame.push((this.commitsAt[index + 1] ?? 0) - (this.commitsAt[index] ?? 0));
     }
 
+    // The time the height index spent in each frame (as for commits: between the start of that frame and the start of the next), and its calls.
+    const indexMs: number[] = [];
+    for (let index = from; index + 1 < to; index += 1) {
+      indexMs.push((this.indexAt[index + 1] ?? 0) - (this.indexAt[index] ?? 0));
+    }
+
     const sampledEnd = Array.from(this.atEnd.subarray(from, to)).filter((value) => value >= 0);
     return {
       frames: to - from,
@@ -331,6 +376,8 @@ export class Harness {
       rows: slice(this.rows),
       held: slice(this.heldAt),
       commitsPerFrame,
+      indexMs,
+      indexCalls: (this.indexCallsAt[Math.max(from, to - 1)] ?? 0) - (this.indexCallsAt[from] ?? 0),
       commitsTotal: (this.commitsAt[Math.max(from, to - 1)] ?? 0) - (this.commitsAt[from] ?? 0),
       atEndSamples: sampledEnd.length,
       atEndTrue: sampledEnd.filter((value) => value === 1).length,
@@ -416,6 +463,17 @@ export class Harness {
     await nextFrame();
   }
 
+  /** The reader goes to the end of the log: the offset is the height of the content, which the engine clamps to the end (a number as large as a double holds is not one every engine clamps). */
+  async scrollToEnd() {
+    const scroller = this.probe?.scroller();
+    if (scroller !== null && scroller !== undefined) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    await nextFrame();
+    await nextFrame();
+  }
+
   /**
    * The old viewer's own workload (bench/render/log-viewer.bench.tsx): `pages` one-page steps down from the top, `gapMs` apart. Each sample runs from the
    * scroll event that moves the window to the end of the frame that shows the new rows.
@@ -464,6 +522,7 @@ export class Harness {
   expectedMatches(query: string, regex: boolean, lines: number): number {
     const pattern = new RegExp(regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const reference = new (this.feed!.constructor as new (options: { seed: number; maxHeld: number }) => SyntheticFeed)({ seed: 1, maxHeld: lines + 1 });
+    this.lengthen?.(reference);
     reference.emit(lines);
     let count = 0;
     for (const line of reference.read(lines).lines) {
@@ -634,6 +693,56 @@ export class Harness {
       rebuild();
       this.rebuilds.push(performance.now() - at);
     };
+
+    this.instrumentLayout(model);
+  }
+
+  /**
+   * A list that wraps has a layout, with a height index inside it (wrapLayout.ts, heightIndex.ts), kept for the life of the model: its calls are timed, and so is each build of the rows in one pass, so that a frame says how long the index
+   * took in it and a change of width how long it was rebuilt. A member that is not where this expects it is a failed cell, which names it (`wrapState`).
+   */
+  private instrumentLayout(model: TappedModel) {
+    const layout = model.layout;
+    if (layout === undefined) {
+      return;
+    }
+
+    const missing = [
+      ['layout.index', typeof layout.index === 'object' && layout.index !== null],
+      ['layout.rebuild', typeof layout.rebuild === 'function'],
+      ['layout.offsetOf', typeof layout.offsetOf === 'function'],
+      ['layout.columns', typeof layout.columns === 'number'],
+      ['layout.wide', layout.wide instanceof Uint8Array],
+      ['layout.measured', layout.measured instanceof Uint32Array],
+      ...INDEX_CALLS.map((name) => [`layout.index.${name}`, typeof layout.index?.[name] === 'function'] as const),
+      ['layout.index.leaves', layout.index?.leaves instanceof Float64Array],
+      ['layout.index.tree', layout.index?.tree instanceof Float64Array],
+    ].find(([, present]) => present !== true);
+    if (missing !== undefined) {
+      this.layoutProblem = String(missing[0]);
+      return;
+    }
+
+    const { index } = layout;
+    for (const name of INDEX_CALLS) {
+      const call: (...args: unknown[]) => unknown = index[name].bind(index);
+      index[name] = (...args: unknown[]) => {
+        const at = performance.now();
+        const result = call(...args);
+        this.indexCum += performance.now() - at;
+        this.indexCalls += 1;
+        return result;
+      };
+    }
+
+    const build: (...args: unknown[]) => void = layout.rebuild.bind(layout);
+    layout.rebuild = (...args: unknown[]) => {
+      const at = performance.now();
+      build(...args);
+      this.layoutBuilds.push(performance.now() - at);
+    };
+
+    this.layoutTapped = true;
   }
 
   /** A line leaves the stage for the buffer: how long since the frame that read it, its time, its source and its number. */
@@ -758,5 +867,198 @@ export class Harness {
     }
 
     return undefined;
+  }
+
+  // ---- the wrap cells (the tap build, a list that wraps) ----------------------------------------------------------------------------------
+
+  /** What the wrap cells need to know of the page before they start: whether the model has a layout, and whether its height index is timed; else the member that is missing. */
+  wrapState() {
+    const layout = this.model?.layout;
+    return {
+      tapped: this.model !== undefined,
+      wrapped: layout !== undefined,
+      instrumented: this.layoutTapped,
+      problem: this.layoutProblem,
+      columns: layout?.columns ?? 0,
+      cap: layout?.cap ?? 0,
+      builds: this.layoutBuilds.length,
+      total: layout?.total ?? 0,
+      expanded: layout?.expandedCount ?? 0,
+      // What the layout holds besides the lines, in bytes: the heights and the tree over them, and the per-line flags and measures. They are typed arrays, whose storage is not in the JS heap CDP reads (`heapUsed`).
+      indexBytes: layout === undefined ? 0 : layout.index.leaves.byteLength + layout.index.tree.byteLength,
+      measureBytes: layout === undefined ? 0 : layout.wide.byteLength + layout.measured.byteLength,
+    };
+  }
+
+  private layoutOf() {
+    const layout = this.model?.layout;
+    if (layout === undefined || !this.layoutTapped) {
+      throw new Error(`the page has no wrapped layout to read${this.layoutProblem === undefined ? ': it is not the tap build of a list that wraps (?wrap=1, OV_BENCH_TAP=1)' : `: ${this.layoutProblem} is not where the bench expects it`}`);
+    }
+
+    return layout;
+  }
+
+  /**
+   * The reader makes the list `px` wide (the stage's width: the message cell resizes, and the list measures it again) and the model builds its rows again for the columns it now has. Waits for that build (a width that changes no
+   * column is an error, and not a quiet step), then three frames. Gives the time in the layout's builds, the frames from the change to the end, where the list is and what it shows.
+   */
+  async setWidth(px: number) {
+    const layout = this.layoutOf();
+    const stage = document.getElementById('stage');
+    if (stage === null) {
+      throw new Error('no stage');
+    }
+
+    const builds = this.layoutBuilds.length;
+    const columnsBefore = layout.columns;
+    const from = this.begin();
+    stage.style.width = `${String(px)}px`;
+    for (let guard = 0; guard < 120 && this.layoutBuilds.length === builds; guard += 1) {
+      await nextFrame();
+    }
+
+    if (this.layoutBuilds.length === builds) {
+      throw new Error(`the list did not build its rows again in 120 frames after its width became ${String(px)} px (it had ${String(columnsBefore)} columns)`);
+    }
+
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const record = this.end(from);
+    const scroller = this.probe?.scroller();
+    const first = this.firstVisible();
+    return {
+      px,
+      columnsBefore,
+      columns: layout.columns,
+      builds: this.layoutBuilds.length - builds,
+      rebuildMs: this.layoutBuilds.slice(builds).reduce((total, ms) => total + ms, 0),
+      intervals: record.intervals,
+      work: record.work.filter((value) => !Number.isNaN(value)),
+      first: first === undefined ? undefined : { n: first.n },
+      following: this.probe?.following() ?? false,
+      atEnd: scroller === null || scroller === undefined ? false : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1,
+      scrollHeight: scroller?.scrollHeight ?? 0,
+    };
+  }
+
+  /**
+   * A line of `bytes` characters reaches the view, as one line of the feed does, and the view takes it: the frames from the push to three frames after it has been read (the line is parsed, its level found and its rows counted
+   * when it is appended). It is the `position`-th line of the buffer when the buffer held that many lines before it.
+   */
+  async pushGiant(bytes: number) {
+    const feed = this.feed;
+    if (feed === undefined) {
+      throw new Error('no feed');
+    }
+
+    const text = giantText(bytes);
+    const from = this.begin();
+    const at = performance.now();
+    feed.push([feed.line(text, 'info')]);
+    await this.drained();
+    const drainMs = performance.now() - at;
+    const record = this.end(from);
+    const work = record.work.filter((value) => !Number.isNaN(value));
+    return { bytes: text.length, drainMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration) };
+  }
+
+  private giantRow(): HTMLElement | null {
+    for (const row of this.probe?.scroller()?.querySelectorAll<HTMLElement>('[data-n]') ?? []) {
+      if ((row.textContent ?? '').includes(GIANT_MARK)) {
+        return row;
+      }
+    }
+
+    return null;
+  }
+
+  /** What the DOM holds of the row of the line of a mebibyte: the characters of the row and of its text, its elements, its height, and the control it shows. */
+  private giantFacts(row: HTMLElement) {
+    const layout = this.layoutOf();
+    return {
+      rowTextLength: (row.textContent ?? '').length,
+      bodyTextLength: (row.querySelector('[data-ov-body]')?.textContent ?? '').length,
+      elements: row.querySelectorAll('*').length,
+      rowHeightPx: row.getBoundingClientRect().height,
+      control: row.querySelector('[data-ov-more]')?.textContent ?? null,
+      columns: layout.columns,
+      cap: layout.cap,
+      expanded: layout.expandedCount,
+    };
+  }
+
+  /**
+   * The reader scrolls to the line of a mebibyte, which is the `position`-th line of the buffer: its row mounts (the first frame it is in the DOM ends the wait, bounded) and the frames until three after it. A row that is not there is an
+   * error. Gives how long the mount took, the frames, and what the DOM holds of the row.
+   */
+  async mountGiant(position: number) {
+    const layout = this.layoutOf();
+    const scroller = this.probe?.scroller();
+    if (scroller === null || scroller === undefined) {
+      throw new Error('no scroller');
+    }
+
+    const from = this.begin();
+    const at = performance.now();
+    scroller.scrollTop = layout.offsetOf(position);
+    let row: HTMLElement | null = null;
+    for (let guard = 0; guard < 120 && row === null; guard += 1) {
+      await nextFrame();
+      row = this.giantRow();
+    }
+
+    if (row === null) {
+      throw new Error(`the line of a mebibyte did not mount in 120 frames after the list was scrolled to row ${String(position)} (${String(layout.offsetOf(position))} px)`);
+    }
+
+    const toRowMs = performance.now() - at;
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const record = this.end(from);
+    const work = record.work.filter((value) => !Number.isNaN(value));
+    const mounted = this.giantRow();
+    if (mounted === null) {
+      throw new Error('the row of the line of a mebibyte was gone three frames after it mounted');
+    }
+
+    return { toRowMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration), ...this.giantFacts(mounted) };
+  }
+
+  /**
+   * The reader presses the control of the line of a mebibyte ("Show more" expands it, "Show less" cuts it again): the click's own time, the time until React has rendered and committed it (`renderedMs`, from the click) and the layout the browser then
+   * makes when it is asked (`layoutMs`), then the frames until three after it, and what the DOM holds of the row now.
+   */
+  async toggleGiant() {
+    const row = this.giantRow();
+    const button = row?.querySelector<HTMLElement>('[data-ov-more]') ?? null;
+    if (row === null || button === null) {
+      throw new Error('the line of a mebibyte has no row with a control to press');
+    }
+
+    const before = button.textContent;
+    const from = this.begin();
+    const at = performance.now();
+    button.click();
+    const clickMs = performance.now() - at;
+    // React renders what the click told the model in a microtask of its own (the model is an external store), and the browser lays it out when asked or in the next frame: asked here, so that what the frames show is what is left.
+    await Promise.resolve();
+    const renderedMs = performance.now() - at;
+    row.getBoundingClientRect();
+    const layoutMs = performance.now() - at - renderedMs;
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const toFrameMs = performance.now() - at;
+    const record = this.end(from);
+    const work = record.work.filter((value) => !Number.isNaN(value));
+    const after = this.giantRow();
+    if (after === null) {
+      throw new Error('the row of the line of a mebibyte was gone after its control was pressed');
+    }
+
+    return { pressed: before, clickMs, renderedMs, layoutMs, toFrameMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration), ...this.giantFacts(after) };
   }
 }
