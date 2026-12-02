@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { MenuHost, type MenuItem } from '../Menu';
 import { PagedPicker } from './PagedPicker';
 import { NO_SELECTION } from './selection';
 import type { PagedPickerDimension, PagedPickerFacetPage, PagedPickerFacetRequest, PagedPickerPage, PagedPickerProps, PagedPickerRequest, PagedPickerRow, PagedPickerSelection, PagedPickerState } from './types';
@@ -1731,6 +1732,103 @@ describe('PagedPicker: what axe finds in the states of the list of a dimension',
     await answer(facets[0], { values: Array.from({ length: 1000 }, (_, index) => ({ value: `v${pad(index)}` })), next: 'f2' });
     scrollTo(facetList(), 24 * 1000);
     expect(within(screen.getByRole('dialog', { name: 'Group' })).getByText('Showing 1,000, refine the search')).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+});
+
+describe('PagedPicker: the menu of a row', () => {
+  const retry = vi.fn();
+  /** The caller's entries: a row that failed has Retry, and no other row has an entry. */
+  const failedOnly = (candidate: PagedPickerRow): readonly MenuItem[] => (candidate.state === 'failed' ? [{ kind: 'action', id: 'retry', label: 'Retry', onSelect: retry }] : []);
+
+  beforeEach(() => {
+    retry.mockClear();
+  });
+
+  /** The picker, open, with its first page answered (item 002 is the one that failed), under the host of menus a caller that gives row entries mounts. */
+  async function withMenus(rowActions: PagedPickerProps['rowActions'] = failedOnly, props: Partial<Omit<HarnessProps, 'loadPage'>> = {}) {
+    const catalog = holding();
+    render(
+      <MenuHost>
+        <Harness loadPage={catalog.loadPage} states={STATES} rowActions={rowActions} {...props} />
+      </MenuHost>,
+    );
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    return catalog;
+  }
+
+  const press = (label: string) => {
+    fireEvent.contextMenu(row(label), { button: 2, clientX: 10, clientY: 10 });
+  };
+
+  it('opens the entries the caller gives for a row with a right press on it, and runs the one that is chosen', async () => {
+    await withMenus();
+    press('Item 002');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the caller for the row that was pressed, and opens nothing for a row it gives no entry for', async () => {
+    const rowActions = vi.fn(failedOnly);
+    await withMenus(rowActions);
+    press('Item 000');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(rowActions).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'item-000', state: 'active' }));
+    press('Item 002');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(rowActions).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'item-002', state: 'failed' }));
+  });
+
+  it('opens the menu of the active row from the keyboard, with Shift+F10 on the list, and from the menu key', async () => {
+    await withMenus();
+    act(() => {
+      list().focus();
+    });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    fireEvent.keyDown(list(), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    act(() => {
+      list().focus();
+    });
+    fireEvent.keyDown(list(), { key: 'ContextMenu' });
+    expect(screen.getByRole('menuitem', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('changes no choice by being opened or used, and leaves the dialog open: a right press does not tick the row, and Escape closes only the menu', async () => {
+    const onApply = vi.fn();
+    await withMenus(failedOnly, { onApply });
+    const ticks = () => options().map((candidate) => candidate.getAttribute('aria-selected'));
+    expect(ticks()).toEqual(['false', 'false', 'false']);
+    press('Item 002');
+    expect(ticks()).toEqual(['false', 'false', 'false']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(popup()).toBeTruthy();
+    press('Item 002');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    expect(popup()).toBeTruthy();
+    expect(ticks()).toEqual(['false', 'false', 'false']);
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('draws no menu trigger on a row, and the list has none, when the caller gives no entries', async () => {
+    const catalog = holding();
+    render(
+      <MenuHost>
+        <Harness loadPage={catalog.loadPage} states={STATES} />
+      </MenuHost>,
+    );
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    expect(popup().querySelector('[data-ov-menu]')).toBeNull();
+  });
+
+  it('has no axe violation with the triggers of a row menu', async () => {
+    await withMenus();
     expect(await violations()).toEqual([]);
   });
 });
