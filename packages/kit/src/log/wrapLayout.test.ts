@@ -347,44 +347,38 @@ describe('a line whose rows are said by the DOM', () => {
 });
 
 describe('the height the list can scroll', () => {
-  it('is kept under a bound: when the rows are taller than it, a line that is cut shows fewer rows, and the rows are built again', () => {
-    // A bound of 6,000 px, and ten lines of 100 rows each: 924 px a line is 9,240 px.
+  it('is kept under a bound: when the rows are taller than it, a line that is cut shows the most rows that fit, and the rows are built again', () => {
+    // A bound of 6,000 px, and ten lines of 100 rows each: 924 px a line is 9,240 px. At 32 rows a line is 24 + 32 x 18 = 600 px, and ten of them are the bound.
     const { layout, push, buffer, everyRow } = world(10, { maxHeight: 6000 });
     for (let n = 1; n <= 10; n += 1) {
       push(lineOf(8000, n));
     }
 
     expect(layout.total).toBe(9240);
-    expect(layout.shrinkCap()).toBe(true);
-    expect(layout.cap).toBeLessThan(50);
+    expect(layout.tooTall).toBe(true);
     layout.rebuild(buffer, everyRow, false);
-    while (layout.shrinkCap()) {
-      layout.rebuild(buffer, everyRow, false);
-    }
-
-    expect(layout.total).toBeLessThanOrEqual(6000);
-    expect(layout.cap).toBeGreaterThanOrEqual(1);
-    expect(layout.shape(lineOf(8000, 1)).rows).toBe(layout.cap);
+    expect(layout.cap).toBe(32);
+    expect(layout.total).toBe(6000);
+    expect(layout.tooTall).toBe(false);
+    expect(layout.shape(lineOf(8000, 1)).rows).toBe(32);
   });
 
   it('is left as it is when the rows fit', () => {
-    const { layout, push } = world(10, { maxHeight: 6000 });
+    const { layout, push, buffer, everyRow } = world(10, { maxHeight: 6000 });
     push(lineOf(8000, 1));
-    expect(layout.shrinkCap()).toBe(false);
+    expect(layout.tooTall).toBe(false);
+    layout.rebuild(buffer, everyRow, false);
     expect(layout.cap).toBe(50);
+    expect(layout.total).toBe(924);
   });
 
   it('never drops the cap under one row, whatever the bound', () => {
     const { layout, push, buffer, everyRow } = world(10, { maxHeight: 10 });
     push(lineOf(8000, 1));
-    for (let pass = 0; pass < 10; pass += 1) {
-      if (layout.shrinkCap()) {
-        layout.rebuild(buffer, everyRow, false);
-      }
-    }
-
+    expect(layout.tooTall).toBe(true);
+    layout.rebuild(buffer, everyRow, false);
     expect(layout.cap).toBe(1);
-    expect(layout.shrinkCap()).toBe(false);
+    expect(layout.tooTall).toBe(false);
     expect(layout.shape(lineOf(8000, 1))).toMatchObject({ rows: 1, control: 'more', height: 42 });
   });
 
@@ -396,5 +390,137 @@ describe('the height the list can scroll', () => {
     expect(layout.toggle(0, long)).toBe(false);
     expect(layout.shape(long).control).toBe('more');
     expect(layout.total).toBe(924);
+  });
+
+  it('starts again from 50 rows at every build: the cap that a narrow width lowered is not kept for a wide one', () => {
+    // Eight lines of 2,000 characters: 25 rows at 80 columns (456 px each, 3,648 together) and 200 at 10, where a line is cut and 8 x (24 + 18 x cap) must fit 3,700 px: 24 rows.
+    const { layout, push, buffer, everyRow } = world(10, { maxHeight: 3700 });
+    for (let n = 1; n <= 8; n += 1) {
+      push(lineOf(2000, n));
+    }
+
+    layout.rebuild(buffer, everyRow, false);
+    expect(layout.cap).toBe(50);
+    layout.setMetrics({ ...GEOMETRY, width: 80 });
+    layout.rebuild(buffer, everyRow, false);
+    expect(layout.cap).toBe(24);
+    expect(layout.total).toBe(8 * 456);
+    layout.setMetrics(GEOMETRY);
+    layout.rebuild(buffer, everyRow, false);
+    expect(layout.cap).toBe(50);
+    expect(layout.shape(lineOf(2000, 1))).toMatchObject({ rows: 25, control: undefined, height: 456 });
+    expect(layout.total).toBe(8 * 456);
+  });
+
+  it('counts a line that is expanded as it is, whatever the cap: only the lines that are cut give rows up', () => {
+    // A is expanded at 80 columns (1,824 px of 100 rows); at 40 it is 200 rows and 3,624 px, and the three lines that are cut give up what they must: 3,624 + 3 x (24 + 18 x cap) fit 5,000 px at 24 rows.
+    const { layout, push, buffer, everyRow } = world(4, { maxHeight: 5000 });
+    const first = lineOf(8000, 1);
+    push(first);
+    expect(layout.toggle(0, first)).toBe(true);
+    for (let n = 2; n <= 4; n += 1) {
+      push(lineOf(8000, n));
+    }
+
+    expect(layout.total).toBe(1824 + 3 * 924);
+    layout.setMetrics({ ...GEOMETRY, width: 320 });
+    layout.rebuild(buffer, everyRow, false);
+    expect(layout.cap).toBe(24);
+    expect(layout.shape(first)).toMatchObject({ rows: 200, control: 'less' });
+    expect(layout.shape(lineOf(8000, 2))).toMatchObject({ rows: 24, control: 'more' });
+    expect(layout.total).toBe(3624 + 3 * 456);
+  });
+
+  describe('the cap', () => {
+    type Spec = { readonly text: string; readonly said?: number };
+
+    /** How high the rows of `specs` are together at `cap`, from the rule alone: a line is cut when it has more rows than the cap or more characters than 50 rows hold, shows `cap` of its rows then, and a control line after them. */
+    function totalAt(specs: readonly Spec[], columns: number, cap: number): number {
+      let total = 0;
+      for (const spec of specs) {
+        const rows = spec.said ?? Math.max(1, Math.ceil(spec.text.length / columns));
+        const wide = /[^\x20-\x7e]/.test(spec.text);
+        const cut = rows > cap || spec.text.length > 50 * columns * (wide ? 2 : 1);
+        total += 24 + ((cut ? Math.min(rows, cap) : rows) - 1) * 18 + (cut ? 18 : 0);
+      }
+
+      return total;
+    }
+
+    /** The most rows a line that is cut shows, for the rows to fit `bound`: counted over every cap, from 50 down, and never less than one. */
+    function fittingCap(specs: readonly Spec[], columns: number, bound: number): number {
+      for (let cap = 50; cap > 1; cap -= 1) {
+        if (totalAt(specs, columns, cap) <= bound) {
+          return cap;
+        }
+      }
+
+      return 1;
+    }
+
+    /** Lines of 1 to 9,000 characters, from a generator that is the same every run: one in six is wide, and the DOM said its rows (some of them fewer than its characters make: marks that take no room). */
+    function specsOf(count: number): Spec[] {
+      let seed = 12345;
+      const next = () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed;
+      };
+
+      return Array.from({ length: count }, (_, index) => {
+        const characters = 1 + (next() % 9000);
+        if (index % 6 !== 0) {
+          return { text: 'x'.repeat(characters) };
+        }
+
+        return { text: `日${'y'.repeat(characters - 1)}`, said: 1 + (next() % (2 * Math.ceil(characters / 20))) };
+      });
+    }
+
+    it('is the largest under which the rows fit, whatever the lines and the bound: what a count over every cap says', () => {
+      const specs = specsOf(90);
+      const widest = totalAt(specs, 20, 50);
+      for (const fraction of [1.2, 1, 0.9, 0.6, 0.3, 0.1, 0.03, 0.001]) {
+        const bound = Math.max(1, Math.round(fraction * widest));
+        const { layout, push, buffer, everyRow } = world(specs.length, { maxHeight: bound });
+        specs.forEach((spec, index) => {
+          push(line(index + 1, spec.text));
+        });
+        // 20 columns, and what the DOM said of the lines it measured at them.
+        layout.setMetrics({ ...GEOMETRY, width: 160 });
+        specs.forEach((spec, index) => {
+          if (spec.said !== undefined) {
+            layout.measure(index, line(index + 1, spec.text), spec.said * 18);
+          }
+        });
+        layout.rebuild(buffer, everyRow, false);
+        const expected = fittingCap(specs, 20, bound);
+        expect(layout.cap, `at ${String(fraction)} of the rows at 50`).toBe(expected);
+        expect(layout.total, `at ${String(fraction)} of the rows at 50`).toBe(totalAt(specs, 20, expected));
+        expect(layout.tooTall).toBe(false);
+      }
+    });
+
+    it('is chosen in one pass over the buffer and the rows built in a second, however many caps it had to try: 300 lines of 40 rows, where each step of a loop that lowered the cap by one changed no height', () => {
+      const { layout, push, buffer, everyRow } = world(300, { maxHeight: 200_000 });
+      for (let n = 1; n <= 300; n += 1) {
+        push(lineOf(1600, n));
+      }
+
+      // 20 rows a line at 80 columns, 366 px: 109,800 px, which fits. At 40 columns it is 40 rows and 726 px: 217,800 px, and the most rows that fit are 35 (300 x (24 + 18 x 35) = 196,200).
+      let reads = 0;
+      const counted = { length: buffer.length, at: (index: number) => {
+        reads += 1;
+        return buffer.at(index);
+      } };
+      layout.rebuild(counted, everyRow, false);
+      expect(reads).toBe(300);
+      expect(layout.cap).toBe(50);
+      layout.setMetrics({ ...GEOMETRY, width: 320 });
+      reads = 0;
+      layout.rebuild(counted, everyRow, false);
+      expect(layout.cap).toBe(35);
+      expect(layout.total).toBe(196_200);
+      expect(reads).toBeLessThanOrEqual(600);
+    });
   });
 });

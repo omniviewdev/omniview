@@ -3,8 +3,9 @@
 // scrolled back stays on the first line they were looking at across a change of width, a change of filter, a head that is evicted and a line that is measured or expanded; Find shows its line; a page is the rows
 // in view. The answers are checked against a sum of the heights the slow way, written here from the rule (a line of N characters is ceil(N / columns) rows, the density's row and a line for each row after the first).
 // The feed and the clock are the test's, as in the ordering tests.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
+import { LineBuffer } from './lineBuffer';
 import { LogViewModel, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
 import type { LogFeedSource } from './types';
 
@@ -623,6 +624,43 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(following.model.getSnapshot().following).toBe(true);
     expect(following.model.getSnapshot().scroll?.top).toBe('end');
     expect(following.model.getSnapshot().wrap?.height).toBeLessThanOrEqual(12_000);
+  });
+});
+
+describe('a wrapped list whose rows are taller than an engine scrolls', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** What the rows of the window say of their lines: the rows they draw and their control. */
+  const shapesOf = (model: LogViewModel) => model.getSnapshot().rows.flatMap((row) => (row.wrap === undefined ? [] : [row.wrap]));
+
+  it('shows 50 rows of a line that is cut again when the width is back: the cap is chosen from 50 at every build, and not kept from the narrowest width', () => {
+    // Eight lines of 2,000 characters: 25 rows at 80 columns, 456 px each and 3,648 together under the bound of 3,700 px; at 10 columns they are 200 rows, cut at the 24 that fit.
+    const { model, push } = setup({ wrapMaxHeight: 3700 });
+    push(Array.from({ length: 8 }, () => 'z'.repeat(2000)));
+    expect(shapesOf(model).length).toBeGreaterThan(0);
+    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(true);
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 80 });
+    expect(shapesOf(model).every((wrap) => wrap.rows === 24 && wrap.control === 'more')).toBe(true);
+    expect(wrapOf(model).height).toBe(8 * 456);
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(true);
+    expect(wrapOf(model).height).toBe(8 * 456);
+  });
+
+  it('reads the buffer twice at most for a change of width that lowers the cap: one pass chooses it and one builds the rows, where each step of a lowering by one that changed no height was a build of its own', () => {
+    const { model, push } = setup({ wrapMaxHeight: 200_000 });
+    // 300 lines of 20 rows at 80 columns: 366 px, 109,800 px together. At 40 columns they are 40 rows and 726 px, 217,800 px, which is more than the bound; the cap that fits is 35.
+    push(Array.from({ length: 300 }, () => 'q'.repeat(1600)));
+    expect(wrapOf(model).height).toBe(300 * 366);
+    const reads = vi.spyOn(LineBuffer.prototype, 'at');
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 320 });
+    // The two passes over the 300 entries, and the few rows of the window the snapshot is made of.
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(2 * 300 + 100);
+    expect(wrapOf(model).height).toBe(300 * 654);
+    expect(shapesOf(model).length).toBeGreaterThan(0);
+    expect(shapesOf(model).every((wrap) => wrap.rows === 35 && wrap.control === 'more')).toBe(true);
   });
 });
 
