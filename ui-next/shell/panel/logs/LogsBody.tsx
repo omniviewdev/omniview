@@ -1,4 +1,4 @@
-import { Activity } from 'react';
+import { Activity, useSyncExternalStore } from 'react';
 import type { Session } from '../../core/panel';
 import { PanelEmpty } from '../PanelEmpty';
 import { LogSession } from './LogSession';
@@ -28,10 +28,14 @@ type LogsBodyProps = {
  * stream that ended, with the lines it had read. A session with no stream (restored from the last run) has nothing to read and nothing to search, so it is no view: it says that the earlier lines are gone and
  * how to get logs again (`LOGS_GONE`).
  *
- * The sources of a session that streams a set of them (LOGS-MS S4b) are read from the registry too, never from the feed: its status (`statusOf`), the selection it keeps (`recordOf`) and the call that changes it (`select`).
+ * The sources of a session that streams a set of them (LOGS-MS S4b) are read from the registry too, never from the feed: its status (`statusOf`), the selection it keeps (`recordOf`) and the call that changes it (`select`). So is how
+ * the session is read (LOGS-MS 4.5): the range and the previous reading it has (`recordOf`) and the call that reads it again (`reopen`), which gives the session another feed: the body is given it, and the session stays where it is.
  */
 export function LogsBody({ streams, session, visible }: LogsBodyProps) {
-  const feed = streams.feedOf(session.id);
+  const feed = useSyncExternalStore(streams.subscribeFeeds, () => streams.feedOf(session.id));
+  // How the session is read changes with its feed (the registry tells the two together): each is a value of its own, so that a body drawn before the change is drawn again with it.
+  const since = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.since?.id);
+  const previous = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.previous === true);
   const status = streams.statusOf(session.id);
   const record = streams.recordOf(session.id);
   if (feed === undefined || status === undefined || record === undefined) {
@@ -48,6 +52,9 @@ export function LogsBody({ streams, session, visible }: LogsBodyProps) {
           status={status}
           selection={record.selection}
           select={async (selection, limit) => streams.select(session.id, selection, limit)}
+          since={since}
+          previous={previous}
+          reopen={(change) => streams.reopen(session.id, change)}
         />
       </Activity>
     </div>

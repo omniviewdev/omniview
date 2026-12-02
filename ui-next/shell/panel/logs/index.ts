@@ -17,7 +17,8 @@ export type {
 } from './catalog';
 export type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogStalled, LogSummary, LogSupportedOptions, LogTarget } from './feed';
 export { createLogStreams } from './LogStreams';
-export type { LogFeedStatusStore, LogOpened, LogSessionRecord, LogStreams, LogStreamsOptions } from './LogStreams';
+export type { LogFeedStatusStore, LogOpened, LogReopened, LogSessionRecord, LogStreams, LogStreamsOptions } from './LogStreams';
+export type { LogReadChange, LogReads, LogSince, LogSinceId } from './reads';
 export { LogsBody } from './LogsBody';
 export { causeSentence, sessionStateOf, stateWords } from './state';
 export { LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID } from './tool';

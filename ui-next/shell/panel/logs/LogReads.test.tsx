@@ -280,7 +280,7 @@ describe('the log after it was read again', () => {
     fireEvent.click(previous());
     frames();
     expect(screen.getByRole('radio', { name: 'Error' }).getAttribute('aria-checked')).toBe('true');
-    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('timeout');
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('timeout');
   });
 
   it('keeps hidden the sources the reader hid, for a log whose sources only its own filter hides: their lines are not drawn in the new feed either', () => {

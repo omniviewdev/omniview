@@ -309,6 +309,35 @@ export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailu
 }
 
 /**
+ * What the list says when it has no line to show and every source the feed lists has ended while the session goes on (a follow leaves it open): nothing more is coming, and the words of a log that waits ("Waiting for lines…") would say
+ * the opposite. A source that is only in the catalog or is gone from it is not followed, as the strip counts them, and a source the feed says nothing of is taken to be followed. The feed's own words when the sources that have some all
+ * say the same ("No previous instance": a source that has nothing more to give is not a failure), and that every source ended when they differ or there are none. Nothing while a source is still to come, or has failed: that is another
+ * sentence (`emptyNoticeOf`).
+ */
+export function endedNoticeOf(listing: readonly LogSourceListing[]): string | undefined {
+  let ended = false;
+  const words = new Set<string>();
+  for (const listed of listing) {
+    if (listed.state === 'ended') {
+      ended = true;
+      const said = withoutStop(listed.message?.trim() ?? '');
+      if (said !== '') {
+        words.add(said);
+      }
+    } else if (listed.state !== 'available' && listed.state !== 'removed') {
+      return undefined;
+    }
+  }
+
+  if (!ended) {
+    return undefined;
+  }
+
+  const [only] = words;
+  return words.size === 1 && only !== undefined ? `Every source has ended: ${only}` : 'Every source has ended';
+}
+
+/**
  * What the status strip says when the feed refused a change of the sources: that they were not changed, and why in the feed's words. A change made in steps that was refused after its first step says what became of the sources: they
  * were put back as they were (`restored`), or they were changed in part and could not be (`partial`).
  */

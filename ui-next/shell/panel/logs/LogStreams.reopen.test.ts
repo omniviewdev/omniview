@@ -159,7 +159,7 @@ describe('reading a session again', () => {
 
   it('writes the state of the new feed to the session as it comes: a stream that ended in the time the plugin took is not one that runs', () => {
     const { store, streams, target } = harness();
-    const id = streams.open(target(running(), running({ state: 'failed', cause: { stage: 'create', message: 'It was refused' } })))?.id ?? '';
+    const id = streams.open(target(running(), running({ state: 'failed' })))?.id ?? '';
     streams.reopen(id, { previous: true });
     expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'failed' });
   });

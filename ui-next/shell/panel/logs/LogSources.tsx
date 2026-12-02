@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
 import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { emptyNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
+import { emptyNoticeOf, endedNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -28,6 +28,8 @@ export type LogSourcesInput = {
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
   /** The element that holds the view: where the strip is looked for when the list asks to choose sources. */
   readonly root: RefObject<HTMLElement | null>;
+  /** The news of what the reader asked of the log besides its sources (the log was read again, or could not be), which the strip says in the place of the refusal of a change of the sources when there is none. */
+  readonly news?: string | undefined;
 };
 
 /** What the body gives the log view. */
@@ -42,6 +44,10 @@ export type LogSourcesView = {
   readonly statusNote: string | undefined;
   /** The list asks to choose sources: the picker opens, or the chips take the focus. Absent while there is no strip. */
   readonly onSourcesChange: (() => void) | undefined;
+  /** A change of the sources is on its way to the feed: it has not taken it yet, and a log read again now would be read with the selection from before. */
+  readonly changing: boolean;
+  /** Drops what the strip said of a change the feed refused. */
+  readonly dismiss: () => void;
 };
 
 const STATE_IDS: ReadonlySet<string> = new Set(PICKER_STATES.map((state) => state.id));
@@ -78,9 +84,24 @@ function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * has the view's own filter: the person's selection over the sources the feed listed, where a press only hides lines and the feed is asked for nothing (`shown.ts`). A session that is over starts that filter from what the strip showed
  * while it ran.
  */
-export function useLogSources({ feed, status, initial, select, root }: LogSourcesInput): LogSourcesView {
+export function useLogSources({ feed, status, initial, select, root, news }: LogSourcesInput): LogSourcesView {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
-  const [choice] = useState(() => createLogChoice(initial, feed.sources === undefined ? undefined : select, () => !isOver(status.getSnapshot())));
+  const canSelect = (): boolean => !isOver(status.getSnapshot());
+  const [made, setMade] = useState(() => ({ feed, choice: createLogChoice(initial, feed.sources === undefined ? undefined : select, canSelect) }));
+  let { choice } = made;
+  if (made.feed !== feed) {
+    // The session has another feed (the log was read again): it starts from what the reader chose, the selection it was opened with, the sources hidden in the view alone and the view's own filter, and from nothing else: the
+    // calls that were on their way went to the feed that is gone, and the revision its answers named is not the new feed's (state adjusted while rendering).
+    const before = choice.getSnapshot();
+    choice = createLogChoice(before.selection, feed.sources === undefined ? undefined : select, canSelect);
+    choice.hide(before.hidden, true);
+    if (before.view !== undefined) {
+      choice.setView(before.view);
+    }
+
+    setMade({ feed, choice });
+  }
+
   const mine = useSyncExternalStore(choice.subscribe, choice.getSnapshot);
   /** What the dialog holds while it is open, for the footer to say that its changes are not applied. */
   const [draft, setDraft] = useState<PagedPickerResult | undefined>(undefined);
@@ -324,9 +345,12 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   return {
     sources,
     hiddenSources,
-    emptyNotice: emptyNoticeOf(snapshot.stalled, failure),
-    // The refusal of a change is the person's news; how the session ended is the feed's, and so is that it stopped following its catalog: they are said when nothing newer is.
-    statusNote: statusNoteOf(mine.note, snapshot),
+    // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
+    emptyNotice: emptyNoticeOf(snapshot.stalled, failure) ?? (isOver(snapshot) ? undefined : endedNoticeOf(listing)),
+    // The refusal of a change is the person's news, and so is what became of a reading they asked for; how the session ended is the feed's, and so is that it stopped following its catalog: they are said when nothing newer is.
+    statusNote: statusNoteOf(mine.note ?? news, snapshot),
     onSourcesChange: present ? choose : undefined,
+    changing: mine.pending > 0,
+    dismiss: choice.dismiss,
   };
 }

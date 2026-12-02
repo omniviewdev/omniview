@@ -3,9 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import { copyToClipboard } from './clipboard';
 import type { LogFeedHandle } from './feed';
+import { useLogReads } from './LogReads';
 import { LogToolbar } from './LogToolbar';
 import { useLogSources } from './LogSources';
-import type { LogFeedStatusStore } from './LogStreams';
+import type { LogFeedStatusStore, LogReopened } from './LogStreams';
+import type { LogReadChange, LogSinceId } from './reads';
 import { announcementOf, logToolsOf, slotsFor, type LogAnnouncement, type LogToolId } from './toolbar';
 import styles from './LogsBody.module.css';
 
@@ -21,6 +23,11 @@ type LogSessionProps = {
   readonly selection?: LogSourceSelection | undefined;
   /** Changes which sources the session streams; the registry keeps what the feed accepted. Absent: none can be changed (a feed that has calls to choose with has them through the registry). */
   readonly select?: ((selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>) | undefined;
+  /** The range the session is read from (undefined: the feed's own tail) and whether the previous instance is read: the registry's record of how the session is read. */
+  readonly since?: LogSinceId | undefined;
+  readonly previous?: boolean | undefined;
+  /** Reads the session again with other options; the registry makes the new feed and the body is given it. Absent: the controls of how the log is read are not offered (a body made over a bare feed). */
+  readonly reopen?: ((change: LogReadChange) => LogReopened) | undefined;
 };
 
 /** What a body made with no way to change the sources answers when it is asked to. */
@@ -36,10 +43,13 @@ const CONFIRM_MS = 2000;
  * another session being chosen; it is not saved, and a restored session starts as a new one (nothing of a stream is saved either). It lives inside the body's `Activity`: while the body is not on screen its
  * effects are released, so the toolbar holds no subscription and no timer.
  */
-export function LogSession({ label, feed, session, status, selection, select }: LogSessionProps) {
+export function LogSession({ label, feed, session, status, selection, select, since, previous, reopen }: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
   const view = useRef<HTMLDivElement>(null);
-  const sources = useLogSources({ feed, status: status ?? feed, initial: selection ?? DEFAULT_SELECTION, select: select ?? refuse, root: view });
+  // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. The sources' hook says it in the place of a refusal of a change of the sources when there is none.
+  const [news, setNews] = useState<string | undefined>(undefined);
+  const sources = useLogSources({ feed, status: status ?? feed, initial: selection ?? DEFAULT_SELECTION, select: select ?? refuse, root: view, news });
+  const readOptions = useLogReads({ status: status ?? feed, since, previous: previous ?? false, reopen, changing: sources.changing, dismiss: sources.dismiss, onNote: setNews });
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   // How many buttons the column holds, from its height (the body's): every button until it is measured, and while it cannot be (a body that is not laid out is 0 px high).
   const column = useRef<HTMLDivElement>(null);
@@ -171,6 +181,7 @@ export function LogSession({ label, feed, session, status, selection, select }: 
           feed={feed}
           controls={controls}
           timestamps={timestamps}
+          readOptions={readOptions}
           sources={sources.sources}
           hiddenSources={sources.hiddenSources}
           onSourcesChange={sources.onSourcesChange}

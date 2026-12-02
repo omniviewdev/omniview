@@ -48,6 +48,8 @@ export type LogChoiceStore = {
   readonly hide: (ids: Iterable<string>, hidden: boolean) => void;
   /** What the reader chose to show, in the view alone. */
   readonly setView: (selection: LogSourceSelection) => void;
+  /** Drops what the strip says of a change the feed refused: the news of another thing the reader asked for (a reading of the log again) comes after it. Nothing changes when there is none. */
+  readonly dismiss: () => void;
 };
 
 const NOTHING: ReadonlyMap<string, boolean> = new Map();
@@ -199,6 +201,12 @@ export function createLogChoice(initial: LogSourceSelection, select: Select | un
 
     setView: (selection) => {
       set({ ...state, view: selection });
+    },
+
+    dismiss: () => {
+      if (state.note !== undefined) {
+        set({ ...state, note: undefined });
+      }
     },
   };
 }

@@ -338,10 +338,9 @@ describe('opening a target a session of sources is reopened with', () => {
     ]);
   });
 
-  it('asks nothing when the options name neither (Since and Previous are the plugin\'s to honour), when there are none, and of a feed that has no calls to choose with', async () => {
+  it('asks nothing when there are no options, and of a feed that has no calls to choose with', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
-    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'since' }), { since: new Date(1_000), previous: true });
     streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'first' }));
     const plain = fakeFeed({ state: 'streaming' });
     expect(streams.open(target(plain, { id: 'plain' }), { selection: ONLY_A, limit: 40 })).toBeDefined();
