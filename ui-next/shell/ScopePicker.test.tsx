@@ -988,11 +988,15 @@ describe('several choices: what is read, and what keeps it open', () => {
   const manyOf = (over: Partial<ShellScopePicker> = {}, accept = false): ShellScopePicker => make({ ...ZONES, current: undefined, many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
   const lane = (): HTMLElement => screen.getByRole('group', { name: 'Acme scope' });
 
-  /** jsdom has no layout: the lane's scrollable extent is what the test says it is. */
-  const extent = (element: HTMLElement, scrollWidth: number): void => {
+  /** jsdom has no layout: the lane's extent (it can go 100 px less than `scrollWidth`) and the offset it is at are what the test says they are. */
+  const extent = (element: HTMLElement, scrollWidth: number, offset: number): void => {
     Object.defineProperty(element, 'scrollWidth', { configurable: true, value: scrollWidth });
     Object.defineProperty(element, 'clientWidth', { configurable: true, value: 100 });
+    Object.defineProperty(element, 'scrollLeft', { configurable: true, writable: true, value: offset });
   };
+
+  /** What the list says under the field of what it has no row for, or `null` when it says nothing. */
+  const note = (): string | null => document.querySelector('[data-shell-part="pickerNote"]')?.textContent ?? null;
 
   it('says the row that takes a typed value, never "No matches", when nothing matches and the value is offered', async () => {
     const { user } = await open(manyOf({}, true));
@@ -1011,6 +1015,25 @@ describe('several choices: what is read, and what keeps it open', () => {
     expect(said()).toBe('No matches for "zzz"');
   });
 
+  // The row that takes a typed value is a choice the list offers, so the notice that the list is empty (`No zones`) is no longer true of it, as `No matches` is not said where the value is offered (the test above).
+  it('says the row that takes a typed value, and not that the list is empty, when the list has no option and the value is offered', async () => {
+    const { user } = await open(manyOf({ options: [] }, true));
+    expect(note()).toBe('No zones');
+
+    await user.keyboard('west');
+
+    expect(options().map((option) => option.textContent)).toEqual(['Use "west"']);
+    expect(note()).toBeNull();
+  });
+
+  it('keeps saying that the list is empty when it has no option and no value is offered', async () => {
+    const { user } = await open(manyOf({ options: [] }));
+
+    await user.keyboard('west');
+
+    expect(note()).toBe('No zones');
+  });
+
   it('is described by its note: the field names the line, which a live region filled at mount is not read as', async () => {
     await open(manyOf({ note: 'Only some zones loaded.' }));
     const hint = screen.getByText('Only some zones loaded.');
@@ -1027,11 +1050,11 @@ describe('several choices: what is read, and what keeps it open', () => {
 
   it('stays open when the scope group scrolls only because its content got narrower (the browser clamped its offset)', async () => {
     render(laneOf(manyOf()));
-    extent(lane(), 400);
+    extent(lane(), 400, 300);
     await userEvent.setup().click(face());
 
     // A choice made the face's text shorter, so the group's extent shrank and the browser moved its offset back.
-    extent(lane(), 250);
+    extent(lane(), 250, 150);
     fireEvent.scroll(lane());
 
     expect(popup()).not.toBeNull();
@@ -1051,14 +1074,14 @@ describe('several choices: what is read, and what keeps it open', () => {
       rects.set('scopeFace', rect(300, 6, 150, 28));
       rects.set('picker', rect(0, 0, 320, 200));
       render(laneOf(manyOf()));
-      extent(lane(), 400);
+      extent(lane(), 400, 300);
       await userEvent.setup().click(face());
       expect(popup()?.style.getPropertyValue('--_left')).toBe('300px');
       expect(popup()?.style.getPropertyValue('--_edge')).toBe('38px');
 
       // The face's text got shorter, the group's extent shrank and the browser moved its offset back: the face is 90 px further left, and 2 px lower.
       rects.set('scopeFace', rect(210, 8, 90, 28));
-      extent(lane(), 250);
+      extent(lane(), 250, 150);
       fireEvent.scroll(lane());
 
       expect(popup()).not.toBeNull();
@@ -1073,12 +1096,38 @@ describe('several choices: what is read, and what keeps it open', () => {
 
   it('closes on a scroll the person made, the extent of the group being the same, after such a clamp too', async () => {
     render(laneOf(manyOf()));
-    extent(lane(), 400);
+    extent(lane(), 400, 300);
     await userEvent.setup().click(face());
-    extent(lane(), 250);
+    extent(lane(), 250, 150);
     fireEvent.scroll(lane());
     expect(popup()).not.toBeNull();
 
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
+  });
+
+  // The group's furthest offset moves when the face's text does, and nothing scrolls to say it: only an offset that the browser had to move (it was past the new end) is a clamp, and every other scroll is the person's.
+  it('closes on a scroll the person made after the face grew: the group can go further than it could, and that is no clamp', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 100);
+    await userEvent.setup().click(face());
+
+    // A choice made the face's text longer: no scroll, the offset is where it was. Then the person scrolls.
+    extent(lane(), 520, 100);
+    extent(lane(), 520, 160);
+    fireEvent.scroll(lane());
+
+    expect(popup()).toBeNull();
+  });
+
+  it('closes on a scroll the person made after the face got shorter and the offset stayed within the new end: nothing was clamped', async () => {
+    render(laneOf(manyOf()));
+    extent(lane(), 400, 100);
+    await userEvent.setup().click(face());
+
+    extent(lane(), 250, 100);
+    extent(lane(), 250, 120);
     fireEvent.scroll(lane());
 
     expect(popup()).toBeNull();
