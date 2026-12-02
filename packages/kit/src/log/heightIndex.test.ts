@@ -244,23 +244,34 @@ describe('an index of row heights, against the slow sum over random heights', ()
     const capacity = 100_000;
     const index = new HeightIndex(capacity);
     const random = seeded(99);
-    const heights: number[] = [];
+    const all: number[] = [];
     for (let row = 0; row < capacity + 3_333; row += 1) {
       const height = 6 + 18 * Math.floor(1 + random() * 3);
-      if (heights.length === capacity) {
+      if (index.length === capacity) {
         index.shift(1);
-        heights.shift();
       }
 
       index.push(height);
-      heights.push(height);
+      all.push(height);
+    }
+
+    // The slow answer is made once, from the 100,000 rows the ring holds: the sum up to each row.
+    const held = all.slice(all.length - capacity);
+    const before = [0];
+    for (const height of held) {
+      before.push((before.at(-1) ?? 0) + height);
     }
 
     expect(index.length).toBe(capacity);
-    expect(index.total).toBe(sum(heights, capacity));
-    expect(index.offsetOf(capacity - 1)).toBe(sum(heights, capacity - 1));
+    expect(index.total).toBe(before[capacity]);
+    expect(index.offsetOf(capacity - 1)).toBe(before[capacity - 1]);
     for (const offset of [0, 1, 12_345, 1_000_000, index.total - 1]) {
-      expect(index.rowAt(offset)).toBe(rowAtSlow(heights, offset));
+      let row = 0;
+      while ((before[row + 1] ?? 0) <= offset) {
+        row += 1;
+      }
+
+      expect(index.rowAt(offset)).toBe(row);
     }
   });
 });
