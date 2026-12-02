@@ -672,6 +672,64 @@ describe('a view with wrap that is resized', () => {
   });
 });
 
+describe('a view with wrap that has no width', () => {
+  /** What the list measures while it is hidden (`display: none`) or before it has been laid out: nothing has a size. */
+  const hide = () => {
+    CELL.width = 0;
+    CELL.char = 0;
+    CELL.line = 0;
+  };
+
+  const show = () => {
+    CELL.width = 640;
+    CELL.char = 8;
+    CELL.line = 18;
+  };
+
+  it('keeps its rows when it is hidden and shown again: a hidden list measures no width, and nothing is laid out again or drawn again', () => {
+    const commits = vi.fn();
+    const { view } = mount({ texts: ['short', 'x'.repeat(200), 'y'.repeat(500)], wrap: true, onCommit: commits });
+    const heights = () => rowsOf(view).map((candidate) => custom(candidate, '--_h'));
+    expect(heights()).toEqual(['24', '60', '132']);
+    commits.mockClear();
+    hide();
+    resized();
+    expect(commits).not.toHaveBeenCalled();
+    expect(heights()).toEqual(['24', '60', '132']);
+    expect(custom(blocksOf(view).window, '--_cols')).toBe('80');
+    show();
+    resized();
+    expect(commits).not.toHaveBeenCalled();
+    expect(heights()).toEqual(['24', '60', '132']);
+  });
+
+  it('draws no row until the list has a width, and draws it cut when it has one: a list that has no width has no columns to break a line at', () => {
+    hide();
+    const { view } = mount({ texts: ['k'.repeat(8000)], wrap: true });
+    expect(rowsOf(view)).toHaveLength(0);
+    expect(view.container.querySelector('[data-ov-columns]')).toBeNull();
+    show();
+    resized();
+    expect(rowsOf(view).map((candidate) => custom(candidate, '--_h'))).toEqual(['924']);
+    expect(row(view, 1).querySelector('[data-ov-body]')?.textContent).toHaveLength(4000);
+  });
+
+  it('draws a line cut in every commit when wrap is turned on over the lines the view holds: the commit that turns it on has no rows, and the one that measures the list has them', () => {
+    const widest: number[] = [];
+    const onCommit = () => {
+      widest.push(Math.max(0, ...[...document.querySelectorAll('[data-ov-body]')].map((body) => body.textContent?.length ?? 0)));
+    };
+
+    const { view, ui } = mount({ texts: ['short', 'k'.repeat(8000)], wrap: false, onCommit });
+    widest.length = 0;
+    view.rerender(ui(true));
+    frame(2);
+    expect(widest.length).toBeGreaterThan(0);
+    expect(Math.max(...widest)).toBeLessThanOrEqual(4000);
+    expect(row(view, 2).querySelector('[data-ov-body]')?.textContent).toHaveLength(4000);
+  });
+});
+
 describe('a view with wrap that is found in, followed and copied from', () => {
   it('shows the line of the next match: the list scrolls to put it in the middle of the view', () => {
     const texts = varied(400);

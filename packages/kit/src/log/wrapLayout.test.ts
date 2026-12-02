@@ -91,6 +91,26 @@ describe('the columns', () => {
     expect(layout.heightAt(0)).toBe(24);
   });
 
+  it('are kept as they were when the list measures no width or no cell, as a list that is hidden does: nothing is to be built again, and what the DOM said of the lines is still true', () => {
+    const { layout, push } = world(10);
+    const tabbed = line(1, `a\t${'x'.repeat(200)}`);
+    push(tabbed);
+    expect(layout.measure(0, tabbed, 18 * 5)).toBe(true);
+    expect(layout.heightAt(0)).toBe(24 + 4 * 18);
+    const epoch = layout.epoch;
+    for (const hidden of [{ lineHeight: 0, cellWidth: 0, width: 0 }, { ...GEOMETRY, width: 0 }, { ...GEOMETRY, cellWidth: 0 }]) {
+      expect(layout.setMetrics(hidden)).toBe(false);
+    }
+
+    expect(layout.columns).toBe(80);
+    expect(layout.epoch).toBe(epoch);
+    expect(layout.heightAt(0)).toBe(24 + 4 * 18);
+    expect(layout.shape(tabbed)).toMatchObject({ rows: 5, measure: false });
+    // Shown again at the width it had: nothing moved, so nothing is to be built.
+    expect(layout.setMetrics(GEOMETRY)).toBe(false);
+    expect(layout.epoch).toBe(epoch);
+  });
+
   it('are told again when the line height or the cell changes, because every row is another height', () => {
     const { layout } = world(10);
     expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20 })).toBe(true);

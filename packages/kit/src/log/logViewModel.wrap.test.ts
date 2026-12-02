@@ -286,6 +286,68 @@ describe('a wrapped list mounts its overscan in px: about ten rows of the densit
   });
 });
 
+describe('a wrapped list whose message cell has no width', () => {
+  /** What a list that is hidden measures: nothing has a size. */
+  const HIDDEN = { lineHeight: 0, cellWidth: 0, width: 0 };
+  const tabbed = (n: number) => `${String(n)}\t${'x'.repeat(100)}`;
+
+  it('keeps its layout when the list is hidden and shown again: no snapshot is published, the list is not asked to move, and a reader is as far into a tall line as they were', () => {
+    const { model, push, published } = setup();
+    const texts = [...varied(30), 'k'.repeat(500), ...varied(30, 31)];
+    push(texts);
+    const placed = place(texts, 80);
+    // The line of 7 rows (132 px) is first in view, 60 px down.
+    model.onScroll((placed.tops[30] ?? 0) + 60);
+    const kept = { published: published.length, scroll: model.getSnapshot().scroll?.id, wrap: wrapOf(model) };
+    model.setWrapMetrics(HIDDEN);
+    expect(published.length).toBe(kept.published);
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    expect(published.length).toBe(kept.published);
+    expect(model.getSnapshot().scroll?.id).toBe(kept.scroll);
+    expect(wrapOf(model)).toEqual(kept.wrap);
+  });
+
+  it('keeps what the DOM said of the lines that are not computed: a line with a tab is not asked to be measured again when the list is shown', () => {
+    const { model, push } = setup();
+    push([tabbed(1), tabbed(2)]);
+    const asked = () => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).length;
+    expect(asked()).toBe(2);
+    // Each is 103 characters, which are 2 rows at 80 columns: the DOM says 3.
+    model.measureRows([[1, 3 * LINE], [2, 3 * LINE]]);
+    expect(asked()).toBe(0);
+    model.setWrapMetrics(HIDDEN);
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    expect(asked()).toBe(0);
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.rows)).toEqual([3, 3]);
+  });
+
+  it('mounts no row for lines that come before the list has a width, and mounts them when it has one: a line is not drawn whole for want of columns to break it at', () => {
+    const { model, push } = setup({ width: 0 });
+    push(['x'.repeat(500), 'short']);
+    expect(model.getSnapshot().count).toBe(2);
+    expect(model.getSnapshot().rows).toEqual([]);
+    expect(model.getSnapshot().window).toEqual({ start: 0, end: 0 });
+    expect(wrapOf(model)).toMatchObject({ columns: 0, height: 48 });
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.height)).toEqual([132, 24]);
+  });
+});
+
+describe('a list that begins to wrap over the lines it holds', () => {
+  it('mounts no row until the list has told its width: the snapshot it publishes then has the rows, cut, and no snapshot had them whole', () => {
+    const { model, push, published } = setup({ wrap: false });
+    push(['short', 'k'.repeat(100_000), 'tail']);
+    model.setWrap(true);
+    expect(model.getSnapshot().rows).toEqual([]);
+    expect(wrapOf(model)).toMatchObject({ columns: 0 });
+    const before = published.length;
+    model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+    expect(published.length).toBe(before + 1);
+    const long = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text.length === 100_000);
+    expect(long?.wrap).toMatchObject({ rows: 50, control: 'more', cut: 4000 });
+  });
+});
+
 describe('a wrapped list that follows the end', () => {
   it('stays at the end as lines arrive: the window is the last rows and each snapshot asks for the end', () => {
     const { model, push } = setup();
