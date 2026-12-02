@@ -688,7 +688,7 @@ func TestAPluginThatStopsOrStartsAgainOrWhoseStreamBreaksWhileItsLogsAreReadEnds
 
 // ================================ The bounds ================================ //
 
-func TestALineOverTheTailEndsTheReadTruncatedAndAnExactFitIsNotTruncated(t *testing.T) {
+func TestALineOverTheTailLeavesTheOldestOutAndTheReadEndsWithItsSession(t *testing.T) {
 	t.Run("one line more than the tail", func(t *testing.T) {
 		h := newHost(t)
 		request := aHeadlessRequest()
@@ -696,14 +696,16 @@ func TestALineOverTheTailEndsTheReadTruncatedAndAnExactFitIsNotTruncated(t *test
 		h.startPlugin()
 		h.admitting()
 		h.answers(func(id string) []sdklogs.StreamOutput {
-			// No end follows: the line over the tail is what ends the read.
-			return []sdklogs.StreamOutput{batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "1"), line(1, "2"), line(1, "3"), line(1, "4"))}
+			// The lines of one source have one time here, so that the oldest is the one that came first. The read goes on to the end of the session: the lines that come last may be the newest.
+			return []sdklogs.StreamOutput{
+				batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "1"), line(1, "2"), line(1, "3"), line(1, "4")), completed(id),
+			}
 		})
 
 		result, err := h.reads(request)
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"1", "2"}, contentsOf(result))
+		assert.Equal(t, []string{"3", "4"}, contentsOf(result), "the tail is the newest lines, and the ones that were left out are the oldest")
 		assert.True(t, result.Truncated)
 		assert.True(t, result.SourceMayBeTruncated)
 		h.assertClosed(h.createdWith().SessionID)
@@ -721,28 +723,99 @@ func TestALineOverTheTailEndsTheReadTruncatedAndAnExactFitIsNotTruncated(t *test
 	})
 }
 
-func TestTheJSONOfTheLinesOfAReadNeverPassesItsBoundOfOneMebibyteLessItsEnvelope(t *testing.T) {
-	assert.Equal(t, (1<<20)-128, defaultLimits().headlessBytes, "the bound of contract v1's headless read, which its consumers were written against")
+// at is a line of a source with a time, in microseconds.
+func at(n uint32, text string, micros int64) sdklogs.LogLine {
+	l := line(n, text)
+	l.TimestampMicros = micros
+	return l
+}
 
-	// A line costs its JSON and a byte for the comma between lines. The lines here are of one size, which the first read tells.
+// untimed is a line of a source with no time.
+func untimed(n uint32, text string) sdklogs.LogLine { return at(n, text, 0) }
+
+// readsFrames reads the host's plugin with a tail, the plugin sending the frames it is given and then ending the session.
+func (h *host) readsFrames(tail int64, lines ...sdklogs.LogLine) (*hostlogs.HeadlessResult, error) {
+	h.t.Helper()
+	request := aHeadlessRequest()
+	request.TailLines = tail
+	h.startPlugin()
+	h.admitting()
+	h.answers(func(id string) []sdklogs.StreamOutput {
+		return []sdklogs.StreamOutput{batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false), entry(2, "b", false)}, lines...), completed(id)}
+	})
+	return h.reads(request)
+}
+
+func TestTheLinesAReadKeepsAreTheNewestByTimeWhateverTheOrderTheyArrivedIn(t *testing.T) {
+	h := newHost(t)
+
+	// Source a sends all its lines, and then source b sends its own, some of which are older than the lines of a and some newer.
+	result, err := h.readsFrames(3, at(1, "a1", 10), at(1, "a2", 20), at(1, "a3", 30), at(2, "b1", 15), at(2, "b2", 25), at(2, "b3", 35))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a3", "b2", "b3"}, contentsOf(result), "the newest three, in the order they arrived: a line is not kept for having come first")
+	assert.True(t, result.Truncated)
+}
+
+func TestALineWithNoTimeIsAsOldAsTheLineBeforeItInItsSource(t *testing.T) {
+	h := newHost(t)
+
+	result, err := h.readsFrames(2, at(1, "a1", 10), untimed(1, "a2"), at(1, "a3", 30))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a2", "a3"}, contentsOf(result), "a2 came after a1, as the one before it in its source: it is not the oldest for having no time")
+}
+
+func TestLinesWithNoTimeAtAllAreLeftOutByArrival(t *testing.T) {
+	h := newHost(t)
+
+	result, err := h.readsFrames(2, untimed(1, "a1"), untimed(2, "b1"), untimed(1, "a2"), untimed(2, "b2"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a2", "b2"}, contentsOf(result), "the lines that came last are the newest when no line says when it was written")
+	assert.True(t, result.Truncated)
+}
+
+func TestALineThatAloneIsOverTheBoundOnBytesIsLeftOutAndTheLinesAroundItAreKept(t *testing.T) {
+	cost := lineCost(t)
+	h := newHost(t)
+	h.ctrl.limits.headlessBytes = 2 * cost
+
+	result, err := h.readsLines(aHeadlessRequest(), "aa", strings.Repeat("x", 3*cost), "bb")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"aa", "bb"}, contentsOf(result), "a line that cannot fit however much is left out does not end the read, or take the lines that were kept with it")
+	assert.True(t, result.Truncated)
+}
+
+// lineCost is what a line of two characters costs against the bound of a read on bytes: its JSON and a byte for the comma between lines.
+func lineCost(t *testing.T) int {
+	t.Helper()
 	probe := newHost(t)
 	first, err := probe.readsLines(aHeadlessRequest(), "aa")
 	require.NoError(t, err)
 	require.Len(t, first.Lines, 1)
 	encoded, marshalErr := json.Marshal(first.Lines[0])
 	require.NoError(t, marshalErr)
-	cost := len(encoded) + 1
+	return len(encoded) + 1
+}
+
+func TestTheJSONOfTheLinesOfAReadNeverPassesItsBoundOfOneMebibyteLessItsEnvelope(t *testing.T) {
+	assert.Equal(t, (1<<20)-128, defaultLimits().headlessBytes, "the bound of contract v1's headless read, which its consumers were written against")
+
+	// The lines here are of one size, which the first read tells, and of one time: the oldest is the one that came first.
+	cost := lineCost(t)
 
 	for name, c := range map[string]struct {
 		bound     int
-		kept      int
+		want      []string
 		truncated bool
 		produced  []string
 	}{
-		"three lines fit exactly":              {bound: 3 * cost, kept: 3, truncated: false, produced: []string{"aa", "bb", "cc"}},
-		"a byte less and the third is not in":  {bound: 3*cost - 1, kept: 2, truncated: true, produced: []string{"aa", "bb", "cc"}},
-		"a byte less and the second is not in": {bound: 2*cost - 1, kept: 1, truncated: true, produced: []string{"aa", "bb", "cc"}},
-		"a line that alone is over the bound":  {bound: cost - 1, kept: 0, truncated: true, produced: []string{"aa"}},
+		"three lines fit exactly":                 {bound: 3 * cost, want: []string{"aa", "bb", "cc"}, truncated: false, produced: []string{"aa", "bb", "cc"}},
+		"a byte less and the oldest is left out":  {bound: 3*cost - 1, want: []string{"bb", "cc"}, truncated: true, produced: []string{"aa", "bb", "cc"}},
+		"a byte less than two and only one stays": {bound: 2*cost - 1, want: []string{"cc"}, truncated: true, produced: []string{"aa", "bb", "cc"}},
+		"a line that alone is over the bound":     {bound: cost - 1, want: nil, truncated: true, produced: []string{"aa"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHost(t)
@@ -751,7 +824,7 @@ func TestTheJSONOfTheLinesOfAReadNeverPassesItsBoundOfOneMebibyteLessItsEnvelope
 			read, readErr := h.readsLines(aHeadlessRequest(), c.produced...)
 
 			require.NoError(t, readErr)
-			assert.Equal(t, c.produced[:c.kept], contentsOf(read))
+			assert.Equal(t, c.want, append([]string(nil), contentsOf(read)...))
 			assert.Equal(t, c.truncated, read.Truncated)
 			total := 0
 			for _, l := range read.Lines {

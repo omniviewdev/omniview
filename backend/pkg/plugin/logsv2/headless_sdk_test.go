@@ -1,6 +1,7 @@
 package logsv2
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -205,4 +206,37 @@ func TestASourceThatFailsInTheSDKsManagerGivesItsClassOrLeavesTheOutputOfTheOthe
 		assert.Equal(t, map[string][]string{"api-1": {"failed: FORBIDDEN: No access."}, "api-2": {"output"}}, bySource(result),
 			"the output of the sources that did not fail is the read, with the line that says one failed")
 	})
+}
+
+func TestAReadOfSeveralSourcesKeepsTheNewestLinesAndLeavesTheOldestOut(t *testing.T) {
+	// Five sources of fifty lines and a tail of 200: each source sends all its lines (a source is read for at least 50), 250 in all, and the read keeps the 200 newest. Which come first is up to the scheduler, and
+	// the newest are the ones that were written last: the times of the lines are chosen so that the ten oldest lines of every source are the 50 oldest of all.
+	names := []string{"p1", "p2", "p3", "p4", "p5"}
+	sources := make([]sdklogs.LogSource, len(names))
+	for i, name := range names {
+		sources[i] = logtest.Container(name, int64(i+1))
+	}
+	h, plugin := newSDKHost(t, sources...)
+	start := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
+	want := map[string][]string{}
+	for i, name := range names {
+		lines := make([]string, 50)
+		for j := range lines {
+			text := fmt.Sprintf("%s-%02d", name, j)
+			lines[j] = start.Add(time.Duration(j*len(names)+i)*time.Second).Format(time.RFC3339) + " " + text
+			if j >= 10 {
+				want[name] = append(want[name], text)
+			}
+		}
+		plugin.says(name, lines...)
+	}
+	request := aHeadlessRequest()
+	request.TailLines = 200
+
+	result, err := h.reads(request)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, bySource(result), "the lines that were left out are the oldest, of every source, and not the lines of the sources that came last")
+	assert.Len(t, result.Lines, 200)
+	assert.True(t, result.Truncated)
 }
