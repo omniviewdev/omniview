@@ -110,8 +110,8 @@ export type LogReadsInput = {
 /**
  * The controls of how the session is read, for the log's filter row (the view's `readOptions`): Since for a feed that supports a time to start from and Previous for one that supports the previous reading, each in the words the
  * plugin gave. None for a feed that supports neither, for a session that is over (it is read again from its resource, as a new session) and for a body that cannot read the session again. Pressing one reads the log again in the same session
- * and says it in the strip, or says why it could not; the controls cannot be used while the feed that was opened for them has not started, or a change of the sources is on its way. The range or the reading that is already in force is
- * no press. What the new feed supports is the status's to say: a feed that was just opened has not heard from its plugin, and the status holds what the one before it said (`LogStreams.statusOf`), so the controls do not go.
+ * and says it in the strip, or says why it could not; the controls cannot be used while the feed that was opened for them has not started, or a change of the sources is on its way. A range that is already in force is read again when it is pressed,
+ * counted back from the press; the feed's own tail, and the previous reading as it is, are no press. What the new feed supports is the status's to say: a feed that was just opened has not heard from its plugin, and the status holds what the one before it said (`LogStreams.statusOf`), so the controls do not go.
  */
 export function useLogReads({ status, since, previous, reopen, changing, dismiss, onNote }: LogReadsInput): ReactElement | undefined {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
@@ -133,7 +133,8 @@ export function useLogReads({ status, since, previous, reopen, changing, dismiss
       previous={previous}
       reason={readsReason({ connecting: snapshot.state === 'starting', changing })}
       onSince={(choice) => {
-        if ((choice ?? undefined) !== since) {
+        // A range that is pressed again reads again (the time is counted from now); the feed's own tail has no time to count, so pressing it when it is in force is no press.
+        if (choice !== null || since !== undefined) {
           ask({ since: choice });
         }
       }}

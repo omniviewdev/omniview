@@ -26,7 +26,7 @@ export const SINCE_CHOICES: readonly LogSinceChoice[] = [
 /** The choice of no range: the lines the feed starts with. */
 export const SINCE_DEFAULT = { label: 'Latest lines', words: 'latest lines' } as const;
 
-/** The range a session is read from: what the reader chose, and the time it came to when they chose it. The time is worked out once: a later reading (the previous instance, asked for after) starts from the same time. */
+/** The range a session is read from: what the reader chose, and the time it came to when the log was last read. The time is worked out from the range and the clock at every reading: pressing the range again, or asking for the previous instance, counts it back from then. */
 export type LogSince = {
   readonly id: LogSinceId;
   readonly from: Date;

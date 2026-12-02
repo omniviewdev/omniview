@@ -104,8 +104,8 @@ export type LogStreams = {
    */
   readonly releasedOf: (session: SessionId) => AbortSignal | undefined;
   /**
-   * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out once, now, from the clock; a later change
-   * of the other option reads from the same time) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
+   * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out from the range and the clock at every reading, so
+   * that a range that is asked for again, or kept while the other option changes, is counted back from now) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
    * state follows the new feed. A feed that has calls to choose with is asked once for the selection and the limit, as when a target is opened with them. The reading is refused, and the session is as it was (nothing is closed, nothing is
    * told), when the session is not here, has ended or failed, or its feed has not started; when the feed does not say its resource supports the option; when the session is read that way already; and when the plugin cannot make the
    * feed (its `open` throws, or what it gave is not a feed). The reason is in the answer, as a sentence.
@@ -605,14 +605,17 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         return refused('This log cannot be read that way.');
       }
 
-      const sinceAsHeld = asked === undefined || (asked === null ? entry.since === undefined : entry.since?.id === asked);
-      if (sinceAsHeld && (wanted === undefined || wanted === entry.previous)) {
+      // A range the reader asks for is read again, the one the session has included: its time is counted back from now, so that pressing it again moves it. There is no time to count for the feed's own tail, so asking for it when the session has it,
+      // asking for nothing and asking for the previous instance as it is are no change.
+      const noRange = asked === undefined || (asked === null && entry.since === undefined);
+      if (noRange && (wanted === undefined || wanted === entry.previous)) {
         return refused('The log is read that way already.');
       }
 
-      // The time is worked out once, now, when the reader asks: a later change of the other option reads from the same time.
+      // The time is worked out from the range now, at each reading: a range that is kept while the other option changes is counted back from this reading, so that what the control says is what is read.
+      const range = choice ?? (asked === undefined ? SINCE_CHOICES.find((one) => one.id === entry.since?.id) : undefined);
       const reads: LogReads = {
-        since: choice === undefined ? (asked === undefined ? entry.since : undefined) : { id: choice.id, from: new Date(Date.now() - choice.ms) },
+        since: range === undefined ? undefined : { id: range.id, from: new Date(Date.now() - range.ms) },
         previous: wanted ?? entry.previous,
       };
       let feed: unknown;
