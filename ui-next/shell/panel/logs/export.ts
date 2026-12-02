@@ -176,14 +176,17 @@ function* chunksOf(pieces: Iterable<string>, limit: number, chars: number): Gene
 }
 
 /**
- * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers
- * the name the file was saved under, which the sink says (nothing when the person turned the file down at the end).
+ * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. Each chunk's rows are let go of (`LogViewRows.release`) once the sink has the chunk, so that
+ * a slow export holds only the rows it has still to write, and not the lines the view evicted since it began. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers the name the file was saved
+ * under, which the sink says (nothing when the person turned the file down at the end).
  */
 export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS, chars = EXPORT_CHUNK_CHARS, signal }: WriteRows): Promise<string | undefined> {
   try {
     for (const { part, to } of chunksOf(piecesOf(rows, format, timestamps), chunk, chars)) {
       signal?.throwIfAborted();
       await sink.write(part);
+      // The first `to` rows are in the sink now; the row at `to` has been read already (its part's text is made) and is let go of with the next part.
+      rows.release(to);
       onProgress?.(to, rows.length);
       if (to < rows.length) {
         await yieldTurn();
