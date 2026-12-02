@@ -70,7 +70,7 @@ describe('the browser\'s save route', () => {
   });
 
   it('says so when the browser cannot make an address for the file: the caller tells the person', async () => {
-    Reflect.deleteProperty(URL, 'createObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: undefined });
     const sink = browserSave('orders.log', 'text/plain');
     await sink.write('one\n');
     expect(() => sink.finish()).toThrow(/cannot save/);

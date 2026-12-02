@@ -1,0 +1,114 @@
+import type { LogTimestamps, LogViewRow, LogViewRows } from '@omniviewdev/kit';
+import type { FileSink } from './save';
+
+// Export (LOGS-MS 4.5, D12): the rows the Logs tool's Copy would write, as a file. Which rows: the kit's `LogViewControls.rows()`, which are the rows of the list as Copy writes them (the level filter and the sources the reader hides apply;
+// a search narrows nothing; a marker row and the row of dropped lines are rows), the whole buffer and not the window, with what the ordering stage still holds let go first. Text is a line a row, as Copy writes it, in the clock the rows show;
+// JSON is an object a line. Either file ends with a line feed. The write is a chunk of rows at a time with a turn of the event loop given up between two chunks: a log of 100,000 lines is a hundred strings of a thousand rows, never one
+// string of the lot in one task. Pure but for the sink and the turn the caller gives it.
+
+export type ExportFormat = 'text' | 'json';
+
+type ExportFormatInfo = {
+  /** What the menu says. */
+  readonly label: string;
+  /** The extension of the file, with no dot. */
+  readonly extension: string;
+  /** The type of the file. */
+  readonly type: string;
+};
+
+export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = {
+  text: { label: 'Text', extension: 'log', type: 'text/plain;charset=utf-8' },
+  json: { label: 'JSON', extension: 'jsonl', type: 'application/x-ndjson' },
+};
+
+/** The rows written between two turns of the event loop: a thousand rows is a string of about 150 KB and a millisecond or two of work. */
+export const EXPORT_CHUNK_ROWS = 1000;
+
+/** The most characters of the session's title in the name of the file. */
+const TITLE_MAX = 80;
+
+/**
+ * The name of the file: the session's title, a dash, the UTC time of the export (`2026-12-02T03-01-02Z`, with dashes where the colons of the time are, which no file system takes in a name) and the extension of the format. The title keeps
+ * its letters, marks and numbers of any script, dots, dashes and underscores; every other run of characters (a slash, a colon, a quote, a space, a control character, a mark that steers text) is one dash, and no dot or dash begins or ends it, so
+ * the name cannot reach another folder. A title with nothing to keep is `logs`.
+ */
+export function exportFileName(title: string, at: Date, format: ExportFormat): string {
+  const stamp = `${at.toISOString().slice(0, 19).replaceAll(':', '-')}Z`;
+  const kept = [...title.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '')]
+    .slice(0, TITLE_MAX)
+    .join('')
+    .replace(/[-.]+$/, '');
+  return `${kept === '' ? 'logs' : kept}-${stamp}.${EXPORT_FORMATS[format].extension}`;
+}
+
+/**
+ * A row of the JSON file: the time the feed gave the line, its level, its source and the full name of it, the values the listing gave it, and the text, in that order; what a row does not have (a line with no time or level, a row that names
+ * no source) is null. The log engine's own rows (a line the feed flagged as its own, a marker, the row of dropped lines) have `origin: "system"` after the rest. One line: the text's line feeds are escaped, and so are the two separators
+ * that some tools break a line at (U+2028, U+2029).
+ */
+export function jsonLine(row: LogViewRow): string {
+  return JSON.stringify({
+    time: row.time === '' ? null : row.time,
+    level: row.level ?? null,
+    source: row.source === '' ? null : row.source,
+    label: row.label === '' ? null : row.label,
+    labels: row.labels,
+    text: row.text,
+    ...(row.system ? { origin: 'system' } : {}),
+  })
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+}
+
+const plural = (count: number, word: string): string => `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
+
+/** What the strip says while an export runs: how many lines it has, in what, and how far it is. */
+export const exportingNote = (lines: number, format: ExportFormat, percent: number): string => `Exporting ${plural(lines, 'line')} as ${format === 'json' ? 'JSON' : 'text'}… ${String(percent)}%`;
+
+/** What the strip says when the file is whole: how many lines, and its name. */
+export const exportedNote = (lines: number, name: string): string => `Exported ${plural(lines, 'line')} as ${name}.`;
+
+/** What the strip says when the file could not be saved, with the reason as one sentence. */
+export function exportFailedNote(reason: string): string {
+  const why = reason.trim().replace(/\.+$/, '');
+  return why === '' ? 'Could not export the log.' : `Could not export the log: ${why}.`;
+}
+
+export type WriteRows = {
+  /** The rows of the list, fixed (`LogViewControls.rows()`). */
+  readonly rows: LogViewRows;
+  readonly format: ExportFormat;
+  /** The clock a text row carries: the one the rows show. */
+  readonly timestamps: LogTimestamps;
+  /** The file. */
+  readonly sink: FileSink;
+  /** Gives up the turn of the event loop. */
+  readonly yieldTurn: () => Promise<void>;
+  /** Told after each chunk how many rows are written of how many. */
+  readonly onProgress?: ((done: number, total: number) => void) | undefined;
+  /** The rows of a chunk. */
+  readonly chunk?: number | undefined;
+};
+
+/**
+ * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's.
+ */
+export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS }: WriteRows): Promise<void> {
+  try {
+    for (let from = 0; from < rows.length; from += chunk) {
+      const to = Math.min(rows.length, from + chunk);
+      const part = format === 'text' ? rows.text(from, to, timestamps) : rows.read(from, to).map(jsonLine).join('\n');
+      await sink.write(`${part}\n`);
+      onProgress?.(to, rows.length);
+      if (to < rows.length) {
+        await yieldTurn();
+      }
+    }
+
+    await sink.finish();
+  } catch (error) {
+    sink.abort();
+    throw error;
+  }
+}

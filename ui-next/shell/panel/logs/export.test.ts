@@ -161,7 +161,7 @@ describe('writing the rows', () => {
     const { sink, parts, events, yieldTurn } = recorder();
     await writeRows({ rows, format: 'text', timestamps: 'utc', sink, yieldTurn });
     expect(EXPORT_CHUNK_ROWS).toBe(1000);
-    expect(rows.asked).toEqual([[0, 1000], [1000, 2000], [2000, 3000]]);
+    expect(rows.asked).toEqual([[0, 1000], [1000, 2000], [2000, 2500]]);
     expect(parts).toHaveLength(3);
     expect(parts.every((part) => part.endsWith('\n'))).toBe(true);
     expect(parts.join('').split('\n')).toHaveLength(2501);
