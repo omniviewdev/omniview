@@ -88,6 +88,7 @@ describe('a control object that no view is bound to', () => {
       controls.clear();
     }).not.toThrow();
     expect(controls.copy()).toBeUndefined();
+    expect(controls.rows()).toBeUndefined();
     expect(told).not.toHaveBeenCalled();
   });
 
@@ -326,6 +327,19 @@ describe('Copy', () => {
   it('is nothing for a view that draws nothing', () => {
     const { controls } = mount({ lines: 0 });
     expect(controls.copy()).toBeUndefined();
+  });
+
+  it('says rows for a file, fixed when they are asked for, in the words of Copy: a view that draws lines gives them, a view that draws none gives nothing', () => {
+    const { controls, feed } = mount({ lines: 12 });
+    const rows = controls.rows();
+    expect(rows?.length).toBe(12);
+    expect(rows?.lines).toBe(12);
+    expect(rows?.text(0, 12)).toBe(controls.copy()?.text);
+    feed.emit(5);
+    frame(2);
+    expect(rows?.length).toBe(12);
+    expect(controls.rows()?.length).toBe(17);
+    expect(mount({ lines: 0 }).controls.rows()).toBeUndefined();
   });
 });
 

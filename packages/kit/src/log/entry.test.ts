@@ -82,6 +82,18 @@ describe('makeLineEntry', () => {
     });
   });
 
+  describe('system', () => {
+    it('is true for a line the feed gave the origin `system`: the log engine\'s own words, which an export says apart from a source\'s', () => {
+      expect(makeLineEntry(line({ origin: 'system' }), 1).system).toBe(true);
+    });
+
+    it('is not true for a line of any other origin, or of none', () => {
+      expect(makeLineEntry(line({ origin: 'current' }), 1).system).toBeUndefined();
+      expect(makeLineEntry(line({ origin: 'previous' }), 1).system).toBeUndefined();
+      expect(makeLineEntry(line(), 1).system).toBeUndefined();
+    });
+  });
+
   it('parses no JSON, however many JSON lines come: the old viewer parsed every one for a flag nothing read (HLT-15)', () => {
     const parse = vi.spyOn(JSON, 'parse');
     for (let n = 1; n <= 10_000; n += 1) {
