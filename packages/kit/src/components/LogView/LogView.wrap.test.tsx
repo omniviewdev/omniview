@@ -15,7 +15,7 @@ const LIST = { height: 625, header: 25, row: 24 };
 const CLOCK = () => Date.parse('2024-01-15T10:30:00.000Z');
 /** What the message cell measures: 640 px of width, a character cell of 8 px and a line of text of 18 px are 80 columns. The tests change it, and fire the observers. */
 const CELL = { width: 640, char: 8, line: 18 };
-/** The DOM's height of the text of a line, by the line's `data-n`, in px; and the `data-n` of every row whose text was measured. */
+/** The height of the text of a line as the DOM draws it, whatever the box that clips it (the block's scroll height), by the line's `data-n`, in px; and the `data-n` of every row whose text was read. */
 const bodies = new Map<number, number>();
 const bodyReads: number[] = [];
 
@@ -29,6 +29,17 @@ beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
     return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
   } });
+  // jsdom has no layout, and no max-height: a box is as tall as its text, which a browser's is not. The block of the text is capped by its stylesheet at the rows its row was given (`max-height: --_rows x a line`), so
+  // its box never says it is taller than the rows that were estimated; only its scroll height says how tall its text is. The stubs are what a browser answers: the box capped, the scroll height whole.
+  Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: function get(this: Element) {
+    if (!this.hasAttribute('data-ov-body')) {
+      return 0;
+    }
+
+    const n = Number(this.closest('[data-n]')?.getAttribute('data-n'));
+    bodyReads.push(n);
+    return bodies.get(n) ?? 0;
+  } });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     let width = 0;
     let height = isProbe(this) ? LIST.row : 0;
@@ -41,9 +52,9 @@ beforeAll(() => {
     } else if (probe === 'line') {
       height = CELL.line;
     } else if (this.hasAttribute('data-ov-body')) {
-      const n = Number(this.closest('[data-n]')?.getAttribute('data-n'));
-      bodyReads.push(n);
-      height = bodies.get(n) ?? 0;
+      const row = this.closest<HTMLElement>('[data-n]');
+      const cap = Number(row?.style.getPropertyValue('--_rows')) * CELL.line;
+      height = Math.min(bodies.get(Number(row?.getAttribute('data-n'))) ?? 0, Number.isFinite(cap) ? cap : Number.POSITIVE_INFINITY);
     }
 
     return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
@@ -506,6 +517,43 @@ describe('a line the DOM is asked to measure', () => {
     resized();
     expect(bodyReads.filter((n) => n === 1)).toEqual([1, 1]);
     expect(custom(row(view, 1), '--_h')).toBe('60');
+  });
+});
+
+describe('a wide line that is drawn in more rows than its characters make', () => {
+  // Every character of these is two cells: 3,000 of them are 75 rows at 80 columns as drawn, and 38 by their count.
+  const wide = '日'.repeat(3000);
+
+  it('is as tall as it is drawn, not as the rows that were estimated for it: a box with a max-height says no more than its estimate, the scroll height of its text says how tall the text is', () => {
+    bodies.set(1, 4 * 18);
+    const { view } = mount({ texts: ['日'.repeat(160)], wrap: true });
+    // 160 units are 2 rows by count, and the browser draws them in 4 (320 cells at 80 columns): the third and the fourth are not clipped.
+    expect(custom(row(view, 1), '--_rows')).toBe('4');
+    expect(custom(row(view, 1), '--_h')).toBe(String(24 + 3 * 18));
+  });
+
+  it('keeps its control when it measures taller than 50 rows: an estimate of 38 rows is not a line that fits', () => {
+    bodies.set(1, 75 * 18);
+    const { view } = mount({ texts: [wide], wrap: true });
+    const cut = row(view, 1);
+    expect(custom(cut, '--_rows')).toBe('50');
+    expect(custom(cut, '--_h')).toBe('924');
+    expect(within(cut).getByRole('button', { name: 'Show more' })).toBeTruthy();
+  });
+
+  it('is not clipped once it is expanded and measured again: the block of its text is as tall as the rows it draws, and the row says "Show less"', () => {
+    const long = '日'.repeat(6000);
+    // Cut, it draws a hundred rows of it and shows 50; drawn whole it is 150 rows at 80 columns, where its count says 75.
+    bodies.set(1, 100 * 18);
+    const { view } = mount({ texts: [long], wrap: true });
+    expect(custom(row(view, 1), '--_h')).toBe('924');
+    bodies.set(1, 150 * 18);
+    fireEvent.click(view.getByRole('button', { name: 'Show more' }));
+    const open = row(view, 1);
+    expect(custom(open, '--_rows')).toBe('150');
+    expect(custom(open, '--_h')).toBe(String(24 + 149 * 18 + 18));
+    expect(open.querySelector('[data-ov-body]')?.textContent).toBe(long);
+    expect(within(open).getByRole('button', { name: 'Show less' })).toBeTruthy();
   });
 });
 
