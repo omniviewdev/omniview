@@ -59,6 +59,49 @@ describe('the fixture\'s Logs sessions', () => {
     void feed?.close();
   });
 
+  it('has a hook that makes the next open of the set that is read again fail while it is starting: the feed is made, says Since and Previous, lists no source and writes no line, and then fails with the reason as its cause, once', () => {
+    const target = logTargetsOf(ITEM)[10];
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open({ previous: true });
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'starting', sources: [], options: { since: { label: expect.any(String) as string }, previous: { label: expect.any(String) as string } } });
+    expect(failing?.getSnapshot().cause).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    expect(failing?.read(100).lines).toEqual([]);
+    expect(hooks().opens).toEqual([{ previous: true }]);
+    // Once: the open after it is a feed that streams.
+    const next = target?.open({ previous: true });
+    vi.advanceTimersByTime(1_000);
+    expect(next?.getSnapshot().state).toBe('streaming');
+    expect(next?.getSnapshot().sources?.length).toBeGreaterThan(0);
+    expect({ ...counters() }).toEqual({ opened: 2, closed: 0, listeners: 0 });
+    void failing?.close();
+    void next?.close();
+    expect({ ...counters() }).toEqual({ opened: 2, closed: 2, listeners: 0 });
+  });
+
+  it('keeps the feed that fails while it is starting in its state until a held feed is let go, as a check holds the others (`hold`, `endHeld`): the host sees it starting for as long as the check wants', () => {
+    const target = logTargetsOf(ITEM)[10];
+    hooks().hold(true);
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open();
+    vi.advanceTimersByTime(10_000);
+    expect(failing?.getSnapshot().state).toBe('starting');
+    hooks().endHeld();
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    void failing?.close();
+  });
+
+  it('does not fail a feed that was closed while it was starting: the close takes the failure away, and the feed says it ended', () => {
+    const target = logTargetsOf(ITEM)[10];
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open();
+    void failing?.close();
+    vi.advanceTimersByTime(10_000);
+    expect(failing?.getSnapshot().state).toBe('ended');
+    expect(failing?.getSnapshot().cause).toBeUndefined();
+  });
+
   it('has a twin of the first: its title and another id and another yard as its scope, so the strip has two tabs of one title and each says which yard it is (TI1)', () => {
     const [app, , , , , , twin] = logTargetsOf(ITEM);
     expect(twin?.title).toBe(app?.title);
