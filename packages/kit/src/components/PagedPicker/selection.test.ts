@@ -1,6 +1,7 @@
 // The selection of a paged picker is a value: rules (what a search says), rows named one by one, and rows left out. The picker edits a draft of it, and reads a row's tick
 // from it with no help from the catalog, so the rules are read here with the matcher the catalog's own search uses (LOGS-MS 3.3).
 import { describe, expect, it } from 'vitest';
+import * as part from './index';
 import type { PagedPickerRow, PagedPickerSelection } from './types';
 import { NO_SELECTION, selectionMatchesRow, matchesRule, ruleOfQuery, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
 
@@ -62,6 +63,16 @@ describe('selectionMatchesRow', () => {
 
   it('is nothing for a selection with nothing in it', () => {
     expect(selectionMatchesRow(NO_SELECTION, WEB)).toBe(false);
+  });
+
+  it('is what the part exports, so that a caller can answer for a row it holds with the matcher of the picker', () => {
+    expect(part.selectionMatchesRow).toBe(selectionMatchesRow);
+  });
+
+  it('reads the text of a rule trimmed and case-folded by the language: a server that does neither answers differently for a rule the picker did not write', () => {
+    expect(selectionMatchesRow(with_({ rules: [{ text: '  WEB ' }] }), WEB)).toBe(true);
+    // JavaScript maps the case of a whole text (the dotted capital I becomes "i" and a combining dot), where the SDK's matcher lowers one character at a time.
+    expect(selectionMatchesRow(with_({ rules: [{ text: 'İ' }] }), row('x', {}, { label: 'i\u0307' }))).toBe(true);
   });
 });
 
