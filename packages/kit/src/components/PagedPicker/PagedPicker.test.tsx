@@ -243,7 +243,7 @@ describe('PagedPicker: opening', () => {
 });
 
 describe('PagedPicker: placement', () => {
-  /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 500 px high. jsdom has no layout. */
+  /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 800 px high. jsdom has no layout. */
   function stubWindow(height: number, top: number): () => void {
     Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: height });
     Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
@@ -254,7 +254,7 @@ describe('PagedPicker: placement', () => {
       }
 
       if (this.getAttribute('data-ov-part') === 'popup') {
-        return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 500, width: 400, height: 500, toJSON: () => ({}) };
+        return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 800, width: 400, height: 800, toJSON: () => ({}) };
       }
 
       return geometry.call(this);
@@ -267,19 +267,19 @@ describe('PagedPicker: placement', () => {
   }
 
   it('holds the dialog to the room its button leaves on the side with more room, so it never covers the button', async () => {
-    const restore = stubWindow(600, 300);
+    const restore = stubWindow(1000, 600);
     try {
       await opened({ rows: rows(0, 3), matching: 3 });
-      // Above the button there are 292 px (its top, less the 4 px gap and the 4 px margin) and below it 264; the dialog is 500 px high.
+      // Above the button there are 592 px (its top, less the 4 px gap and the 4 px margin) and below it 364; the dialog is 800 px high.
       expect(popup().getAttribute('data-ov-side')).toBe('top');
-      expect(popup().style.getPropertyValue('--_max')).toBe('292px');
+      expect(popup().style.getPropertyValue('--_max')).toBe('592px');
     } finally {
       restore();
     }
   });
 
   it('puts no limit on the height of a dialog that fits the room', async () => {
-    const restore = stubWindow(900, 100);
+    const restore = stubWindow(1000, 100);
     try {
       await opened({ rows: rows(0, 3), matching: 3 });
       expect(popup().getAttribute('data-ov-side')).toBe('bottom');

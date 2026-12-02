@@ -1,6 +1,6 @@
 /* The paged picker: a button that opens a dialog in the top layer with a search field, a button for each dimension and the state filter, a list of rows that is windowed (every row is one height, so the
    window is arithmetic), and a footer with the selection's actions, the limit and Apply and Cancel. The dialog is placed against its button with the menus' placement: its place is a data parameter
-   (`--_x`, `--_y`, `--_width`) that the part computes. A row is 24 px high, or 40 px when the picker has dimensions to say under the label (the density's own values, read from the probe): one height for
+   (`--_x`, `--_y`, `--_width`, and `--_max` when the room its button leaves is less than the dialog is high: the list is what shrinks) that the part computes. A row is 24 px high, or 40 px when the picker has dimensions to say under the label (the density's own values, read from the probe): one height for
    every row, so that the list can be windowed. The list is as high as its rows, to the most that the window leaves it. */
 @layer ov.components {
   .root {
@@ -61,6 +61,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     width: var(--_width, auto);
+    max-height: var(--_max, none);
     margin: 0;
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);

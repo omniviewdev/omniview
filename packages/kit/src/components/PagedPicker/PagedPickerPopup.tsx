@@ -380,6 +380,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
         '--_x': placement === undefined ? undefined : `${placement.left}px`,
         '--_y': placement === undefined ? undefined : `${placement.top}px`,
         '--_width': placement === undefined ? undefined : `${placement.width}px`,
+        '--_max': placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
       }}
       onKeyDown={(event) => {
         // The popup's own key: a dialog or the page around it must not take it as well. A key that something inside it took (the search field clears its text, a field puts its number back) is not the popup's.

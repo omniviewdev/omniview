@@ -242,6 +242,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
         '--_x': placement === undefined ? undefined : `${placement.left}px`,
         '--_y': placement === undefined ? undefined : `${placement.top}px`,
         '--_width': placement === undefined ? undefined : `${placement.width}px`,
+        '--_max': placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
       }}
       onKeyDown={(event) => {
         // The popup's own key: the picker that holds it, and the page, must not take it as well.
