@@ -242,6 +242,61 @@ describe('PagedPicker: opening', () => {
   });
 });
 
+/** What axe finds wrong in the page, as "rule: where". */
+async function violations(): Promise<string[]> {
+  // axe schedules its own work with timers: the clock is the real one for it.
+  vi.useRealTimers();
+  const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+}
+
+describe('PagedPicker: what axe finds in the states of the list', () => {
+  it('finds nothing while the first page is loading, and the list says it is busy', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    expect(list().getAttribute('aria-busy')).toBe('true');
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when no row matches, and the list is not busy', async () => {
+    await opened({ rows: [], matching: 0 });
+    expect(list().getAttribute('aria-busy')).toBeNull();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when the first page did not come, with its Try again', async () => {
+    const catalog = holding();
+    render(<Harness loadPage={catalog.loadPage} />);
+    fireEvent.click(trigger());
+    await act(async () => {
+      catalog.pending[0]?.reject(new Error('Forbidden'));
+    });
+    expect(list().getAttribute('aria-busy')).toBeNull();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing while a later page is loading, and the list says it is busy, and none when it did not come, with its Try again', async () => {
+    const { pending } = await opened({ rows: rows(0, 50), next: 'p2' });
+    scrollTo(list(), 24 * 40);
+    expect(list().getAttribute('aria-busy')).toBe('true');
+    expect(await violations()).toEqual([]);
+    await act(async () => {
+      pending[1]?.reject(new Error('Timed out'));
+    });
+    expect(list().getAttribute('aria-busy')).toBeNull();
+    expect(within(popup()).getByText('Could not load more: Timed out')).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when the list holds as many rows as it will and says there are more', async () => {
+    await opened({ rows: rows(0, 2000), next: 'p2', matching: 5000 });
+    scrollTo(list(), 24 * 2000);
+    expect(within(popup()).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+});
+
 describe('PagedPicker: placement', () => {
   /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 800 px high. jsdom has no layout. */
   function stubWindow(height: number, top: number): () => void {
@@ -1355,5 +1410,38 @@ describe('PagedPicker: the facets', () => {
     });
     fireEvent.click(button('Try again'));
     expect(document.activeElement).toBe(facetList('Group'));
+  });
+});
+
+describe('PagedPicker: what axe finds in the states of the list of a dimension', () => {
+  const FACETS = [{ key: 'group', values: [{ value: 'alpha', count: 12 }, { value: 'beta', count: 8 }], more: true }];
+  const open = async () => {
+    const view = await opened({ rows: rows(0, 6), matching: 25, facets: FACETS }, { dimensions: DIMENSIONS });
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    return view;
+  };
+  const facetList = () => screen.getByRole('listbox', { name: 'Group' });
+
+  it('finds nothing while the values are loading, and the list says it is busy', async () => {
+    await open();
+    expect(facetList().getAttribute('aria-busy')).toBe('true');
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when the dimension has no value, and the list is not busy', async () => {
+    const { facets } = await open();
+    await answer(facets[0], { values: [] });
+    expect(facetList().getAttribute('aria-busy')).toBeNull();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing when the values did not come, with their Try again', async () => {
+    const { facets } = await open();
+    await act(async () => {
+      facets[0]?.reject(new Error('Timed out'));
+    });
+    expect(facetList().getAttribute('aria-busy')).toBeNull();
+    expect(await violations()).toEqual([]);
   });
 });
