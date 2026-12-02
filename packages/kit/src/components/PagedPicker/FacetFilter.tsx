@@ -62,7 +62,7 @@ export function FacetFilter({ dimension, facet, chosen, onChange, loadFacetValue
         data-ov-variant="secondary"
         data-ov-tone="neutral"
         data-ov-size="standard"
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popupId : undefined}
         onClick={() => {
