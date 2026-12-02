@@ -1,0 +1,251 @@
+import type { LogViewRow, LogViewRows } from '@omniviewdev/kit';
+import { describe, expect, it, vi } from 'vitest';
+import { EXPORT_CHUNK_ROWS, EXPORT_FORMATS, exportFailedNote, exportFileName, exportedNote, exportingNote, jsonLine, writeRows } from './export';
+import type { FileSink } from './save';
+
+// Export (LOGS-MS 4.5, D12): the rows Copy would write, written as a file in chunks. What is asserted here is the file's name, the words of its two formats, and how it is written: a chunk at a time, a turn of the event loop given up between
+// two chunks, so that 100,000 lines never make one string in one task; and what is left of a write that fails. Pure: the rows are a stand-in for the kit's, and the sink is the test's.
+
+const AT = new Date('2026-12-02T03:01:02.456Z');
+
+/** What a line of the JSON file says, as plain data. */
+const parse = (line: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(line);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('a line of the JSON file is not an object');
+  }
+
+  return Object.fromEntries(Object.entries(parsed));
+};
+
+const row = (over: Partial<LogViewRow> = {}): LogViewRow => ({ time: '2024-01-15T10:30:00.123Z', level: 'info', source: 'a', label: 'Orders A', labels: { unit: 'u1' }, text: 'hello', system: false, ...over });
+
+type Counted = LogViewRows & { readonly asked: Array<readonly [number, number]> };
+
+/** The rows of a log of `count` lines, made as the kit's are: a slice at a time, each line named by its number. */
+function fakeRows(count: number): Counted {
+  const asked: Array<readonly [number, number]> = [];
+  return {
+    asked,
+    length: count,
+    lines: count,
+    text: (from, to, timestamps = 'local') => {
+      asked.push([from, to]);
+      return Array.from({ length: Math.min(to, count) - from }, (_, index) => `${timestamps} line ${String(from + index)}`).join('\n');
+    },
+    read: (from, to) => {
+      asked.push([from, to]);
+      return Array.from({ length: Math.min(to, count) - from }, (_, index) => row({ text: `line ${String(from + index)}` }));
+    },
+  };
+}
+
+/** A sink that keeps what it is given, in order, with the events that said how: a write, a turn given up, the end. */
+function recorder(): { readonly sink: FileSink; readonly parts: string[]; readonly events: string[]; readonly yieldTurn: () => Promise<void> } {
+  const parts: string[] = [];
+  const events: string[] = [];
+  return {
+    parts,
+    events,
+    sink: {
+      write: (part) => {
+        parts.push(part);
+        events.push('write');
+      },
+      finish: () => {
+        events.push('finish');
+      },
+      abort: () => {
+        events.push('abort');
+      },
+    },
+    yieldTurn: async () => {
+      events.push('yield');
+      return Promise.resolve();
+    },
+  };
+}
+
+describe('the name of the file', () => {
+  it('is the session\'s title, the UTC time of the export and the extension of the format: .log for text, .jsonl for JSON', () => {
+    expect(exportFileName('orders-api/app', AT, 'text')).toBe('orders-api-app-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('orders-api/app', AT, 'json')).toBe('orders-api-app-2026-12-02T03-01-02Z.jsonl');
+  });
+
+  it('is the time in UTC whatever the zone of the machine: the day does not move', () => {
+    expect(exportFileName('x', new Date('2026-12-02T23:59:59.999Z'), 'text')).toBe('x-2026-12-02T23-59-59Z.log');
+    expect(exportFileName('x', new Date('2026-12-03T00:00:00.000Z'), 'text')).toBe('x-2026-12-03T00-00-00Z.log');
+  });
+
+  it('is made of letters, numbers, dots, dashes and underscores only: a path, a quote, a colon or a space in the title is a dash', () => {
+    expect(exportFileName('  my "pod": <a|b>?*  ', AT, 'text')).toBe('my-pod-a-b-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('a/b\\c:d', AT, 'text')).toBe('a-b-c-d-2026-12-02T03-01-02Z.log');
+  });
+
+  it('cannot reach another folder: no slash is left, and no dot or dash begins or ends the title', () => {
+    expect(exportFileName('../../etc/passwd', AT, 'text')).toBe('etc-passwd-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('...hidden...', AT, 'text')).toBe('hidden-2026-12-02T03-01-02Z.log');
+  });
+
+  it('keeps the letters of any script, and drops the marks that steer text and what a control character is', () => {
+    expect(exportFileName('Überprüfung Ω', AT, 'text')).toBe('Überprüfung-Ω-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('a\u202Eb\u0000c\nd', AT, 'text')).toBe('a-b-c-d-2026-12-02T03-01-02Z.log');
+  });
+
+  it('is `logs` when the title has nothing to keep', () => {
+    expect(exportFileName('', AT, 'text')).toBe('logs-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('///', AT, 'json')).toBe('logs-2026-12-02T03-01-02Z.jsonl');
+  });
+
+  it('keeps a long title to 80 characters, and the time and the extension after it', () => {
+    const name = exportFileName('p'.repeat(300), AT, 'text');
+    expect(name).toBe(`${'p'.repeat(80)}-2026-12-02T03-01-02Z.log`);
+  });
+});
+
+describe('the formats', () => {
+  it('say their words and what their file is: Text is a .log of text, JSON a .jsonl of JSON lines', () => {
+    expect(Object.entries(EXPORT_FORMATS).map(([id, format]) => [id, format.label, format.extension])).toEqual([['text', 'Text', 'log'], ['json', 'JSON', 'jsonl']]);
+    expect(EXPORT_FORMATS.text.type).toMatch(/^text\/plain/);
+    expect(EXPORT_FORMATS.json.type).toBe('application/x-ndjson');
+  });
+});
+
+describe('a line of the JSON file', () => {
+  it('is one object with the time, the level, the source, its full name, the values of its dimensions and the text, in that order', () => {
+    const line = jsonLine(row());
+    expect(parse(line)).toEqual({ time: '2024-01-15T10:30:00.123Z', level: 'info', source: 'a', label: 'Orders A', labels: { unit: 'u1' }, text: 'hello' });
+    expect(Object.keys(parse(line))).toEqual(['time', 'level', 'source', 'label', 'labels', 'text']);
+  });
+
+  it('says the log engine\'s own rows with the origin `system`, after the rest', () => {
+    const parsed = parse(jsonLine(row({ system: true, text: 'resumed' })));
+    expect(parsed.origin).toBe('system');
+    expect(Object.keys(parsed).at(-1)).toBe('origin');
+    expect(parse(jsonLine(row()))).not.toHaveProperty('origin');
+  });
+
+  it('says what a row does not have as null: no time, no level, no source, no name', () => {
+    const parsed = parse(jsonLine(row({ time: '', level: undefined, source: '', label: '', labels: {}, text: '3 lines dropped', system: true })));
+    expect(parsed).toEqual({ time: null, level: null, source: null, label: null, labels: {}, text: '3 lines dropped', origin: 'system' });
+  });
+
+  it('is a single line whatever the text holds: a line feed, a tab and a quote are escaped', () => {
+    const line = jsonLine(row({ text: 'a\nb\t"c"\u2028d' }));
+    expect(line).not.toMatch(/[\n\r]/);
+    expect(parse(line).text).toBe('a\nb\t"c"\u2028d');
+  });
+});
+
+describe('the words of the strip', () => {
+  it('says how far an export is, with how many lines it has and in what', () => {
+    expect(exportingNote(100_000, 'json', 40)).toBe('Exporting 100,000 lines as JSON… 40%');
+    expect(exportingNote(1, 'text', 0)).toBe('Exporting 1 line as text… 0%');
+  });
+
+  it('says what was exported and what the file is called', () => {
+    expect(exportedNote(100_000, 'a-2026-12-02T03-01-02Z.log')).toBe('Exported 100,000 lines as a-2026-12-02T03-01-02Z.log.');
+    expect(exportedNote(1, 'a.log')).toBe('Exported 1 line as a.log.');
+  });
+
+  it('says why an export did not happen, as one sentence', () => {
+    expect(exportFailedNote('the browser refused the file')).toBe('Could not export the log: the browser refused the file.');
+    expect(exportFailedNote('it ended.')).toBe('Could not export the log: it ended.');
+    expect(exportFailedNote('')).toBe('Could not export the log.');
+  });
+});
+
+describe('writing the rows', () => {
+  it('writes a chunk of the text of the rows at a time, in the clock it is told, each part ending in a line feed, and ends the file once', async () => {
+    const rows = fakeRows(2500);
+    const { sink, parts, events, yieldTurn } = recorder();
+    await writeRows({ rows, format: 'text', timestamps: 'utc', sink, yieldTurn });
+    expect(EXPORT_CHUNK_ROWS).toBe(1000);
+    expect(rows.asked).toEqual([[0, 1000], [1000, 2000], [2000, 3000]]);
+    expect(parts).toHaveLength(3);
+    expect(parts.every((part) => part.endsWith('\n'))).toBe(true);
+    expect(parts.join('').split('\n')).toHaveLength(2501);
+    expect(parts[0]?.startsWith('utc line 0\nutc line 1\n')).toBe(true);
+    expect(events.filter((event) => event === 'finish')).toHaveLength(1);
+    expect(events.at(-1)).toBe('finish');
+  });
+
+  it('writes the JSON of the rows a line each, the same way', async () => {
+    const rows = fakeRows(1500);
+    const { sink, parts, yieldTurn } = recorder();
+    await writeRows({ rows, format: 'json', timestamps: 'local', sink, yieldTurn });
+    const lines = parts.join('').split('\n');
+    expect(lines.pop()).toBe('');
+    expect(lines).toHaveLength(1500);
+    expect(parse(lines[1499] ?? '').text).toBe('line 1499');
+  });
+
+  it('gives up a turn of the event loop between two chunks, and not after the last: the work is never longer than a chunk', async () => {
+    const { sink, events, yieldTurn } = recorder();
+    await writeRows({ rows: fakeRows(2500), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(events).toEqual(['write', 'yield', 'write', 'yield', 'write', 'finish']);
+  });
+
+  it('is one write and no wait for a log that is one chunk or less', async () => {
+    const { sink, events, yieldTurn } = recorder();
+    await writeRows({ rows: fakeRows(3), format: 'json', timestamps: 'local', sink, yieldTurn });
+    expect(events).toEqual(['write', 'finish']);
+  });
+
+  it('never makes a string of 100,000 lines in one task: a hundred parts, none of more than a chunk of rows, a turn given up after each', async () => {
+    const rows = fakeRows(100_000);
+    const { sink, parts, events, yieldTurn } = recorder();
+    await writeRows({ rows, format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(parts).toHaveLength(100);
+    expect(Math.max(...rows.asked.map(([from, to]) => to - from))).toBe(EXPORT_CHUNK_ROWS);
+    expect(Math.max(...parts.map((part) => part.length))).toBeLessThan(EXPORT_CHUNK_ROWS * 40);
+    expect(events.filter((event) => event === 'yield')).toHaveLength(99);
+    expect(events.every((event, index) => (index % 2 === 0 ? event === 'write' : event === 'yield') || index === events.length - 1)).toBe(true);
+  });
+
+  it('tells how far it is after each chunk: the rows written of all of them', async () => {
+    const told: Array<readonly [number, number]> = [];
+    const { sink, yieldTurn } = recorder();
+    await writeRows({ rows: fakeRows(2500), format: 'text', timestamps: 'local', sink, yieldTurn, onProgress: (done, total) => told.push([done, total]) });
+    expect(told).toEqual([[1000, 2500], [2000, 2500], [2500, 2500]]);
+  });
+
+  it('stops at a write that fails: the error is the caller\'s, nothing more is read or written, and the sink is told to let go', async () => {
+    const rows = fakeRows(5000);
+    const events: string[] = [];
+    const sink: FileSink = {
+      write: vi.fn(() => {
+        events.push('write');
+        if (events.length > 1) {
+          throw new Error('the disk is full');
+        }
+      }),
+      finish: () => {
+        events.push('finish');
+      },
+      abort: () => {
+        events.push('abort');
+      },
+    };
+    await expect(writeRows({ rows, format: 'text', timestamps: 'local', sink, yieldTurn: async () => Promise.resolve() })).rejects.toThrow('the disk is full');
+    expect(events).toEqual(['write', 'write', 'abort']);
+    expect(rows.asked).toEqual([[0, 1000], [1000, 2000]]);
+  });
+
+  it('lets go of what it took when the file cannot be finished: the error is the caller\'s', async () => {
+    const events: string[] = [];
+    const sink: FileSink = {
+      write: () => {
+        events.push('write');
+      },
+      finish: () => {
+        throw new Error('the browser refused the file');
+      },
+      abort: () => {
+        events.push('abort');
+      },
+    };
+    await expect(writeRows({ rows: fakeRows(10), format: 'text', timestamps: 'local', sink, yieldTurn: async () => Promise.resolve() })).rejects.toThrow('the browser refused the file');
+    expect(events).toEqual(['write', 'abort']);
+  });
+});

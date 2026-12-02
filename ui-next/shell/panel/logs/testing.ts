@@ -21,6 +21,8 @@ export type FakeFeed = LogFeedHandle & {
   readonly set: (change: { readonly state?: LogFeedState; readonly paused?: boolean; readonly cause?: LogFeedCause | undefined; readonly sources?: ReadonlyArray<LogFeedSource | LogSourceListing> } & Partial<FakeSourcesStatus>) => void;
   /** Holds `count` lines for the reader, written by `source` (default `source/main`) at `timestamp` (an RFC 3339 text; default: none), and wakes the listeners once, until the next read. */
   readonly push: (count: number, source?: string, timestamp?: string) => void;
+  /** Holds the lines given, as they are written (the text, source, time, level and origin each says, the rest as `push` makes them), and wakes the listeners once, until the next read. */
+  readonly lines: (given: ReadonlyArray<Partial<Omit<LogFeedLine, 'seq'>>>) => void;
   /** Tells the listeners without changing anything: what a feed does when held lines became readable. */
   readonly wake: () => void;
 };
@@ -145,6 +147,18 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
         seq += 1;
         received += 1;
         held.push({ seq, source, timestamp, text: `line ${String(seq)}`, level: undefined });
+      }
+
+      if (!woken && held.length > 0) {
+        woken = true;
+        tell();
+      }
+    },
+    lines: (given) => {
+      for (const line of given) {
+        seq += 1;
+        received += 1;
+        held.push({ seq, source: 'source/main', timestamp: '', text: `line ${String(seq)}`, level: undefined, ...line });
       }
 
       if (!woken && held.length > 0) {

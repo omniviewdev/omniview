@@ -1,0 +1,306 @@
+import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPanelStore } from '../../core/panel';
+import { installPopover, teardown } from '../../notices/testing';
+import { createLogStreams } from './LogStreams';
+import { LogsBody } from './LogsBody';
+import type { FileSink, SaveRoute } from './save';
+import { fakeFeed, type FakeFeed } from './testing';
+import { LOGS_TOOL } from './tool';
+
+// Export (LOGS-MS 4.5, D12), through the host's body with a save route of the test's: a tool after Copy with a menu of two formats; the rows Copy would write, the whole log and not the window; a file named for the session and the
+// time; a progress note in the strip and a second export refused while one runs; a failure said in the strip. jsdom has no layout (the geometry the list reads is stubbed) and time is the test's.
+
+const LIST = { height: 625, header: 25, row: 24 };
+const isList = (element: Element) => element.getAttribute('role') === 'grid';
+const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const column = { height: 0 };
+
+beforeAll(() => {
+  installPopover();
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+    return isList(this) ? LIST.height : this.getAttribute('data-shell-part') === 'logsTools' ? column.height : 0;
+  } });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
+    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+  } });
+  Element.prototype.getBoundingClientRect = function rect(this: Element) {
+    const height = isProbe(this) ? LIST.row : 0;
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+  };
+});
+
+afterAll(teardown);
+
+const NOW = new Date('2026-12-02T10:00:00.000Z');
+const STAMP = '2024-01-15T10:30:00.123Z';
+const FILE = 'orders-api-app-2026-12-02T10-00-00Z';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.setSystemTime(NOW);
+  column.height = 0;
+  vi.stubGlobal('ResizeObserver', class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+  copied.length = 0;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, 'clipboard');
+});
+
+const copied: string[] = [];
+
+type Saved = { readonly name: string; readonly type: string; readonly parts: string[]; ended: boolean; aborted: boolean };
+
+/** A save route that keeps each file it is asked for, a part at a time; `fail` makes the end of a file throw. */
+function route(fail?: string): { readonly save: SaveRoute; readonly files: Saved[] } {
+  const files: Saved[] = [];
+  return {
+    files,
+    save: (name, type): FileSink => {
+      const file: Saved = { name, type, parts: [], ended: false, aborted: false };
+      files.push(file);
+      return {
+        write: (part) => {
+          file.parts.push(part);
+        },
+        finish: () => {
+          if (fail !== undefined) {
+            throw new Error(fail);
+          }
+
+          file.ended = true;
+        },
+        abort: () => {
+          file.aborted = true;
+        },
+      };
+    },
+  };
+}
+
+function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): FakeFeed {
+  const store = createPanelStore();
+  store.registerTool(LOGS_TOOL);
+  store.syncPlugins([{ id: 'acme', tools: [] }]);
+  const streams = createLogStreams(store);
+  streams.attach();
+  const feed = fakeFeed({ state: 'streaming', ...(sources === undefined ? {} : { sources }) });
+  const opened = streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed });
+  const session = store.getSnapshot().sessions[opened?.id ?? ''];
+  if (session === undefined) {
+    throw new Error('the session did not open');
+  }
+
+  render(
+    <ThemeProvider>
+      <MenuHost>
+        <LogsBody streams={streams} session={session} visible save={save} />
+      </MenuHost>
+    </ThemeProvider>,
+  );
+  return feed;
+}
+
+const frames = (count = 1) => {
+  act(() => {
+    vi.advanceTimersByTime(16 * count);
+  });
+};
+
+const lines = (feed: FakeFeed, count: number, source = 'source/main') => {
+  act(() => {
+    feed.push(count, source, STAMP);
+    vi.advanceTimersByTime(16);
+  });
+};
+
+const toolbar = () => screen.getByRole('toolbar', { name: 'Logs tools' });
+const button = (name: string) => within(toolbar()).getByRole('button', { name });
+const note = () => within(screen.getByRole('group', { name: 'Session status' })).getByRole('status').textContent;
+const settle = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+const choose = async (format: 'Text' | 'JSON') => {
+  fireEvent.click(button('Export'));
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', { name: format }));
+  await settle();
+};
+
+describe('the Export button', () => {
+  it('stands after Copy, with a menu of two formats named Text and JSON', () => {
+    const { save } = route();
+    const feed = mount(save);
+    lines(feed, 3);
+    expect(within(toolbar()).getAllByRole('button').map((one) => one.getAttribute('aria-label')).slice(-2)).toEqual(['Copy', 'Export']);
+    expect(button('Export').getAttribute('aria-haspopup')).toBe('menu');
+    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('hard-drive-download');
+    fireEvent.click(button('Export'));
+    expect(within(screen.getByRole('menu', { name: 'Export logs' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Text', 'JSON']);
+  });
+
+  it('cannot apply with nothing to write, and says why: no line yet, or a level filter that hides every one', () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    expect(button('Export').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nThere are no lines yet');
+    fireEvent.click(button('Export'));
+    expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
+    lines(feed, 4);
+    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    frames(2);
+    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nNo lines match the filters');
+    expect(files).toEqual([]);
+  });
+});
+
+describe('an export as text', () => {
+  it('writes the file Copy would write, every line, with a line feed after each, named for the session and the time in UTC, and says so in the strip', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 5);
+    fireEvent.click(button('Copy'));
+    await settle();
+    await choose('Text');
+    expect(files).toHaveLength(1);
+    const file = files[0];
+    expect(file?.name).toBe(`${FILE}.log`);
+    expect(file?.type).toMatch(/^text\/plain/);
+    expect(file?.ended).toBe(true);
+    expect(file?.parts.join('')).toBe(`${copied[0] ?? ''}\n`);
+    expect(note()).toBe(`Exported 5 lines as ${FILE}.log.`);
+  });
+
+  it('writes the clock the rows show: UTC with its Z once the timestamps toggle says so', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 2);
+    fireEvent.click(button('Show timestamps in UTC'));
+    frames(1);
+    await choose('Text');
+    expect((files[0]?.parts.join('') ?? '').split('\n').filter(Boolean).every((line) => line.startsWith('10:30:00.123Z '))).toBe(true);
+  });
+
+  it('writes only the lines the level filter lets through, as Copy does', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    act(() => {
+      feed.lines([{ text: 'fine', level: 'info' }, { text: 'broke', level: 'error' }, { text: 'odd', level: 'warn' }]);
+      vi.advanceTimersByTime(16);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    frames(2);
+    await choose('Text');
+    expect(files[0]?.parts.join('')).toMatch(/^\S+ ERROR {1}source\/main {2}broke\n$/);
+  });
+
+  it('writes the whole log and not the window: 2,500 lines are three parts, and the strip says how far it is until the file is whole', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 2500);
+    await choose('Text');
+    expect(files[0]?.parts).toHaveLength(1);
+    expect(note()).toMatch(/^Exporting 2,500 lines as text… \d+%$/);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(files[0]?.parts).toHaveLength(3);
+    expect(files[0]?.parts.join('').split('\n')).toHaveLength(2501);
+    expect(note()).toBe(`Exported 2,500 lines as ${FILE}.log.`);
+  });
+});
+
+describe('an export as JSON', () => {
+  it('writes an object a line with the time, level, source, its name and values and the text, the engine\'s own rows with the origin system', async () => {
+    const { save, files } = route();
+    const feed = mount(save, [{ id: 'a', label: 'Orders A' }, { id: 'b' }]);
+    act(() => {
+      feed.lines([
+        { source: 'a', timestamp: STAMP, text: 'started', level: 'info' },
+        { source: 'b', timestamp: STAMP, text: 'resumed', level: 'info', origin: 'system' },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    await choose('JSON');
+    const file = files[0];
+    expect(file?.name).toBe(`${FILE}.jsonl`);
+    expect(file?.type).toBe('application/x-ndjson');
+    const rows = (file?.parts.join('') ?? '').split('\n').filter(Boolean).map((line): unknown => JSON.parse(line));
+    expect(rows).toEqual([
+      { time: STAMP, level: 'info', source: 'a', label: 'Orders A', labels: {}, text: 'started' },
+      { time: STAMP, level: 'info', source: 'b', label: 'b', labels: {}, text: 'resumed', origin: 'system' },
+    ]);
+  });
+});
+
+describe('while an export runs and when it fails', () => {
+  it('refuses a second one with a reason: the button is busy and unavailable, a press writes no second file, and it is available again when the file is whole', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 2500);
+    await choose('Text');
+    expect(button('Export').getAttribute('aria-busy')).toBe('true');
+    expect(button('Export').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nAn export is already running');
+    fireEvent.click(button('Export'));
+    expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(files).toHaveLength(1);
+    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+    expect(button('Export').getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('says in the strip that the file could not be saved, and why, and can be tried again', async () => {
+    const { save } = route('the browser refused the file');
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('JSON');
+    expect(note()).toBe('Could not export the log: the browser refused the file.');
+    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('lets the strip go back to what it said before, a while after the file is whole', async () => {
+    const { save } = route();
+    const feed = mount(save);
+    lines(feed, 3);
+    await choose('Text');
+    expect(note()).toMatch(/^Exported 3 lines/);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(note()).toBe('');
+  });
+});
+
+describe('behind the More button', () => {
+  it('is an item with a submenu of the two formats, unavailable with its reason in its words, and writes the file when a format is chosen', async () => {
+    column.height = 79;
+    const { save, files } = route();
+    const feed = mount(save);
+    fireEvent.click(button('More actions'));
+    expect(within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name: 'Export (There are no lines yet)' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    lines(feed, 3);
+    fireEvent.click(button('More actions'));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name: 'Export' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: 'JSON' }));
+    await settle();
+    expect(files[0]?.name).toBe(`${FILE}.jsonl`);
+    cleanup();
+  });
+});

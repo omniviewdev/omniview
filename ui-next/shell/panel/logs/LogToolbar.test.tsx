@@ -149,10 +149,10 @@ const settle = async () => {
 };
 
 describe('the toolbar of a Logs session', () => {
-  it('stands at the left of the log view, in the document before it: a group named for the tool, with the six buttons the view supports, in the mock\'s order', () => {
+  it('stands at the left of the log view, in the document before it: a group named for the tool, with the seven buttons the view supports, in the mock\'s order', () => {
     mount();
     const bar = toolbar();
-    expect(within(bar).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(within(bar).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export']);
     const view = screen.getByRole('group', { name: /^Log,/ });
     const regions = [...document.querySelectorAll('[role=toolbar], [role=group]')];
     expect(regions.indexOf(bar)).toBeGreaterThanOrEqual(0);
@@ -163,12 +163,12 @@ describe('the toolbar of a Logs session', () => {
 
   it('draws the mock\'s glyphs, and the return arrow for Wrap lines: the registry has no soft-wrap glyph', () => {
     mount();
-    expect(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy'].map((name) => glyph(name))).toEqual(['arrow-down-to-line', 'pause', 'undo', 'globe', 'eraser', 'copy']);
+    expect(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export'].map((name) => glyph(name))).toEqual(['arrow-down-to-line', 'pause', 'undo', 'globe', 'eraser', 'copy', 'hard-drive-download']);
   });
 
   it('is one Tab stop and a column of arrows: the first button takes the Tab, the arrows move down and up and stop at the ends, Home and End go to them', () => {
     mount();
-    const names = ['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy'];
+    const names = ['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export'];
     expect(names.filter((name) => button(name).tabIndex === 0)).toEqual(['Follow']);
     button('Follow').focus();
     fireEvent.keyDown(button('Follow'), { key: 'ArrowDown' });
@@ -178,10 +178,10 @@ describe('the toolbar of a Logs session', () => {
     fireEvent.keyDown(button('Follow'), { key: 'ArrowUp' });
     expect(document.activeElement).toBe(button('Follow'));
     fireEvent.keyDown(button('Follow'), { key: 'End' });
-    expect(document.activeElement).toBe(button('Copy'));
-    fireEvent.keyDown(button('Copy'), { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(button('Copy'));
-    fireEvent.keyDown(button('Copy'), { key: 'Home' });
+    expect(document.activeElement).toBe(button('Export'));
+    fireEvent.keyDown(button('Export'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(button('Export'));
+    fireEvent.keyDown(button('Export'), { key: 'Home' });
     expect(document.activeElement).toBe(button('Follow'));
     // Left and Right are not the column's: they move nothing.
     fireEvent.keyDown(button('Follow'), { key: 'ArrowRight' });
@@ -702,14 +702,14 @@ describe('a column that does not fit', () => {
     });
   };
 
-  it('keeps every button when the body holds them: 229 px (1440 x 900) and 199 px (1280 x 800) hold the six, and no More button is drawn', () => {
+  it('keeps every button when the body holds them: 229 px (1440 x 900) and 199 px (1280 x 800) hold the seven at 229 px and five and the More button at 199 px', () => {
     column.height = 229;
     mount();
-    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export']);
     cleanup();
     column.height = 199;
     mount();
-    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'More actions']);
   });
 
   it('keeps the first buttons and puts the last behind More actions: the panel\'s least body, 79 px, holds two slots, one for Follow and one for the More button', () => {
@@ -730,7 +730,7 @@ describe('a column that does not fit', () => {
     feedLines(feed, 12);
     fireEvent.click(button('More actions'));
     const menu = screen.getByRole('menu', { name: 'Logs actions' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Pause log updates' }));
     expect(feed.getSnapshot().paused).toBe(true);
     expect(screen.queryByRole('menu')).toBeNull();
@@ -807,11 +807,11 @@ describe('a column that does not fit', () => {
   it('draws the buttons again when the body grows, and puts them away when it shrinks: the observer\'s callback measures the column', () => {
     column.height = 229;
     mount();
-    expect(names()).toHaveLength(6);
+    expect(names()).toHaveLength(7);
     resize(79);
     expect(names()).toEqual(['Follow', 'More actions']);
     resize(199);
-    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'More actions']);
   });
 
   it('is still one Tab stop and a column of arrows, with the More button last: ArrowDown reaches it and stops, ArrowUp from it goes back and does not open the menu', () => {
@@ -845,7 +845,7 @@ describe('a column that does not fit', () => {
     fireEvent.keyDown(button('Follow'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(button('More actions'));
     resize(229);
-    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy']);
+    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'Show timestamps in UTC', 'Clear', 'Copy', 'Export']);
     expect(document.activeElement).toBe(button('Pause log updates'));
     // The arrows go on from there.
     fireEvent.keyDown(button('Pause log updates'), { key: 'ArrowDown' });
