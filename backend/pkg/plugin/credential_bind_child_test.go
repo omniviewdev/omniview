@@ -62,6 +62,9 @@ const (
 	credentialModeNegotiateError = "negotiate-error"
 	// credentialModeForeignDeclarations declares a type of another plugin's namespace.
 	credentialModeForeignDeclarations = "foreign-declarations"
+	// credentialModeReservedIssuer serves the credential capability through the SDK and declares an issuer under the name that
+	// the host reserves to the credentials that users enter by hand.
+	credentialModeReservedIssuer = "reserved-issuer"
 	// credentialModeStall never answers the bind.
 	credentialModeStall = "stall"
 	// credentialModeUndeclared serves the credential service and advertises it in its lifecycle: the plugin of a manifest
@@ -93,7 +96,9 @@ func TestCredentialBindChildProcess(t *testing.T) {
 	}
 	switch mode {
 	case credentialModeSDK, credentialModeClosed:
-		serveCredentialThroughTheSDK(t, id, mode == credentialModeClosed)
+		serveCredentialThroughTheSDK(t, id, "robot", mode == credentialModeClosed)
+	case credentialModeReservedIssuer:
+		serveCredentialThroughTheSDK(t, id, storedLeaseIssuer, false)
 	case credentialModeSources:
 		serveCredentialSources(t, id)
 	default:
@@ -102,9 +107,9 @@ func TestCredentialBindChildProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-// serveCredentialThroughTheSDK serves a plugin that declares a type, a slot and an issuer, whose issuer asks the host
-// to present a challenge: the one call that a plugin can make to the host of a bind with nothing attached.
-func serveCredentialThroughTheSDK(t *testing.T, id string, closed bool) {
+// serveCredentialThroughTheSDK serves a plugin that declares a type, a slot and an issuer of the name issuer, whose issuer asks
+// the host to present a challenge: the one call that a plugin can make to the host of a bind with nothing attached.
+func serveCredentialThroughTheSDK(t *testing.T, id, issuer string, closed bool) {
 	t.Helper()
 	token := id + ".token/v1"
 	p := sdk.NewPlugin(sdk.PluginOpts{ID: id})
@@ -114,7 +119,7 @@ func serveCredentialThroughTheSDK(t *testing.T, id string, closed bool) {
 			Validate: func(context.Context, credential.Material) error { return nil },
 		}},
 		Issuers: []credential.Issuer{{
-			ID: "robot", Produces: token, Revocation: credential.TTLBound,
+			ID: issuer, Produces: token, Revocation: credential.TTLBound,
 			Interaction: []credential.PromptKind{credential.KindApprovalPending},
 			Discover:    credential.OneCandidate("candidate", credential.Metadata{Type: token, IdentityLabel: "robot"}),
 			Issue: func(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {

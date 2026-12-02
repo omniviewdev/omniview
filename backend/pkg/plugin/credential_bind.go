@@ -26,10 +26,11 @@ import (
 // starts: the host negotiates the capability, pins the plugin's declarations to the installed plugin and serves the
 // SDK's authenticated callback service from its credential registry (package credentialhost), one generation of the
 // registry for each bind. Before a connection of a bound plugin is started the host attaches the set of its credential
-// sources to the plugin (credential_attach.go). Nothing creates a binding yet and no lease source is wired, so that set
-// is empty, every call of a bound plugin is refused with the permission-denied class, and a plugin that cannot be bound
-// is not run. Nothing the plugin says in this exchange (its declarations, the text of an error) is logged or stored: a
-// failure carries a fixed reason code and nothing else.
+// sources to the plugin (credential_attach.go). The registry gets its leases from the credentials that users enter by hand
+// (credential_stored.go), which the host wires when it has its credential records (SetCredentialRecords). Nothing creates a
+// binding yet, so that set is empty, every call of a bound plugin is refused with the permission-denied class, and a plugin
+// that cannot be bound is not run. Nothing the plugin says in this exchange (its declarations, the text of an error) is
+// logged or stored: a failure carries a fixed reason code and nothing else.
 //
 // The manifest is the source of truth, and the only one. It is the host's own installed data, so what a process
 // advertises when it runs cannot widen what the installed plugin was declared to do, and the host does nothing of this
@@ -105,6 +106,9 @@ const (
 	bindNegotiationRefused credentialReason = "credential_negotiation_refused"
 	// bindDeclarationsRefused: the host did not accept the plugin's declarations as those of the installed plugin.
 	bindDeclarationsRefused credentialReason = "credential_declarations_refused"
+	// bindIssuerReserved: the plugin declares an issuer under the name that the host gives to the credentials that users enter
+	// by hand (storedLeaseIssuer), so that a lease which names it could have been made by the plugin.
+	bindIssuerReserved credentialReason = "credential_issuer_reserved"
 	// bindRefused: the plugin or the host refused the callback service, or its handshake failed.
 	bindRefused credentialReason = "credential_bind_refused"
 	// bindTimedOut: an answer did not come in time, so that the plugin may have bound even though the host does
@@ -149,16 +153,18 @@ func credentialRefusal(id string, step credentialReason, err error) error {
 // credentialProcess is the bind of one plugin process: the generation of the bind, the process's backend (which a bind
 // that is lost is recovered for), the client the bind was made with (the process's only one: the SDK keeps the
 // negotiation, the pin and the bind in it), the credential registry that serves the bind's callbacks, the stop of its
-// callback service, the names of the slots the plugin declared (the declarations the bind pinned) and what the host has
-// attached to its connections. attached is guarded by credentialBinds.mu.
+// callback service, the names of the slots the plugin declared and the declarations themselves (what the bind pinned, which
+// the check of a stored credential reads) and what the host has attached to its connections. attached is guarded by
+// credentialBinds.mu.
 type credentialProcess struct {
-	generation  string
-	backend     plugintypes.PluginBackend
-	client      credentialClient
-	credentials *credentialhost.Generation
-	stop        func()
-	slots       map[string]struct{}
-	attached    map[string]credentialAttachment
+	generation   string
+	backend      plugintypes.PluginBackend
+	client       credentialClient
+	credentials  *credentialhost.Generation
+	stop         func()
+	slots        map[string]struct{}
+	declarations credential.Inventory
+	attached     map[string]credentialAttachment
 }
 
 // credentialBinds holds the bind of every plugin process that has one. Its mutex guards the map and is never held
@@ -173,9 +179,11 @@ type credentialBinds struct {
 	stopping sync.WaitGroup
 	// timeout is how long a bind may take. Zero is credentialBindTimeout: only a test holds another.
 	timeout time.Duration
-	// source is where the registry of each bind gets its leases. It is nil: nothing creates a binding yet, so the
-	// registry refuses every call, as the callback service of a bind did before it had one. Only a test sets it.
+	// source is where the registry of each bind gets its leases: the stored credentials, once SetCredentialRecords has given
+	// the manager the host's credential records, and nil before, when the registry refuses every call. A test may set another.
 	source credentialhost.LeaseSource
+	// stored is the stored credentials that source is, for the host to reach through Manager.StoredCredentials.
+	stored *StoredCredentials
 	// desired is what each connection of each plugin is to be bound to: plugin, connection, slot, credential. It is what the
 	// attach of a start reads (credential_attach.go). Nothing writes it yet, so that in production every connection of a
 	// plugin that declares slots is attached the empty set; only a test writes it. It is guarded by mu.
@@ -189,12 +197,43 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 	return credentialBindTimeout
 }
 
+// SetCredentialRecords gives the manager the host's credential records, from which it makes the stored credentials that the
+// registry of every bind gets its leases from. It must be called before plugin operations begin, as SetPluginStateReleaser must.
+// Nothing is stored until a user enters a credential, and nothing creates a binding yet, so that no plugin is served any.
+func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
+	pm.credentialBinds.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
+	pm.credentialBinds.source = pm.credentialBinds.stored
+}
+
+// StoredCredentials returns the credentials that users entered by hand, or nil before SetCredentialRecords.
+func (pm *pluginManager) StoredCredentials() *StoredCredentials { return pm.credentialBinds.stored }
+
+// pinnedCredentialDeclarations returns what the plugin's current bind pinned of its declarations, and says no for a plugin that
+// has no bind: it is not loaded, or does not declare the capability, or its bind was lost.
+func (pm *pluginManager) pinnedCredentialDeclarations(pluginID string) (credential.Inventory, bool) {
+	pm.credentialBinds.mu.Lock()
+	defer pm.credentialBinds.mu.Unlock()
+	process, bound := pm.credentialBinds.processes[pluginID]
+	return process.declarations, bound
+}
+
+// declaresReservedIssuer says whether the plugin declares an issuer under the name that is reserved to the host: the one that a
+// lease of a credential that a user entered names (storedLeaseIssuer). A lease names its issuer under the plugin's own ID, and the
+// leases that a plugin's own issuers make name theirs the same way, so that a plugin which could declare this name could hand the
+// SDK a lease that cannot be told from the host's.
+func declaresReservedIssuer(inventory credential.Inventory) bool {
+	return slices.ContainsFunc(inventory.Issuers, func(issuer credential.IssuerDeclaration) bool {
+		return issuer.ID == storedLeaseIssuer
+	})
+}
+
 // bindCredential binds the plugin of a started process to the host, and does nothing for a plugin whose manifest does
 // not declare the credential capability: nothing is detected, dispensed or asked for it, and no goroutine is started. For
 // one that does, the bind is required: a process that does not serve the capability, and any step that is refused or whose
 // outcome is not known, fails the load (the SDK ends the plugin's side of such a bind and the process must go with it, so
 // the caller shuts the process down). A backend that holds no client of the capability, as a built-in plugin's does not,
-// fails it too. A bind that is made is kept, and watched for its end (watchCredential).
+// fails it too, and so does a plugin that declares an issuer under the name that the host reserves (declaresReservedIssuer). A
+// bind that is made is kept, and watched for its end (watchCredential).
 func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, backend plugintypes.PluginBackend) error {
 	if !declaresCredential(metadata) {
 		return nil
@@ -220,6 +259,9 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	if err != nil {
 		return credentialRefusal(id, bindDeclarationsRefused, err)
 	}
+	if declaresReservedIssuer(inventory) {
+		return credentialFailure(id, bindIssuerReserved)
+	}
 	credentials := credentialhost.NewGeneration(id, pm.credentialBinds.source)
 	stop, err := client.ServeCredentials(ctx, credentials)
 	if err != nil {
@@ -229,7 +271,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 
 	process := credentialProcess{
 		generation: uuid.NewString(), backend: backend, client: client, credentials: credentials, stop: stop,
-		slots: declaredCredentialSlots(inventory), attached: make(map[string]credentialAttachment),
+		slots: declaredCredentialSlots(inventory), declarations: inventory, attached: make(map[string]credentialAttachment),
 	}
 	pm.credentialBinds.mu.Lock()
 	if pm.credentialBinds.processes == nil {
