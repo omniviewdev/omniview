@@ -111,7 +111,12 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
   const [known, setKnown] = useState<KnownSources>(NO_KNOWN);
   /** What the strip showed when the session ended, as a selection of the view's own filter. */
   const [frozen, setFrozen] = useState<LogSourceSelection | undefined>(undefined);
-  const listing = snapshot.sources ?? NO_LISTING;
+  /** What the feed itself lists: what follows from a listing (that every source ended, why nothing streams) is read from it. */
+  const own = snapshot.sources ?? NO_LISTING;
+  // The strip goes on showing the sources of the stream that went, with their dimensions, until the feed lists its own (`LogSessionStatus.carried`); nothing else is read from them.
+  const kept = own.length === 0 ? snapshot.carried : undefined;
+  const listing = kept?.sources ?? own;
+  const dimensions = kept === undefined ? snapshot.dimensions : kept.dimensions;
   const summary = snapshot.summary;
   const limit = summary?.limit;
   /** The feed's calls to choose its sources with, while its session is open to choose them. */
@@ -272,7 +277,7 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
 
   const differs = draft !== undefined && (!sameSelection(draft.selection, mine.selection) || (limit !== undefined && draft.limit !== undefined && draft.limit !== limit));
   // What the feed says of the failures behind sources that do not stream: when failures hold sources back (and not the limit), the strip and the footer say how many failed, why and how many are held back, and the picker offers no higher limit.
-  const failure = useMemo(() => (live ? failureOf(summary, listing, snapshot.stalled) : undefined), [live, summary, listing, snapshot.stalled]);
+  const failure = useMemo(() => (live ? failureOf(summary, own, snapshot.stalled) : undefined), [live, summary, own, snapshot.stalled]);
   const trigger = triggerText(live ? summary : undefined, { shown: shown.size, listed: listing.length }, failure);
 
   const picker =
@@ -282,9 +287,9 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
         label="Sources"
         trigger={trigger}
         selection={view}
-        dimensions={snapshot.dimensions}
+        dimensions={dimensions}
         states={PICKER_STATES}
-        loadPage={async (asked) => Promise.resolve(localPageOf(listing, asked, snapshot.dimensions))}
+        loadPage={async (asked) => Promise.resolve(localPageOf(listing, asked, dimensions))}
         loadFacetValues={async (asked) => Promise.resolve(localFacetValues(listing, asked))}
         onApply={(result) => {
           if (!sameSelection(result.selection, view)) {
@@ -299,7 +304,7 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
         label="Sources"
         trigger={trigger}
         selection={mine.selection}
-        dimensions={snapshot.dimensions}
+        dimensions={dimensions}
         states={PICKER_STATES}
         revision={summary?.revision}
         footer={summary === undefined ? undefined : footerText(summary, differs, failure)}
@@ -326,7 +331,7 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
       data-log-sources=""
       label="Sources"
       sources={chipSources}
-      dimensions={snapshot.dimensions}
+      dimensions={dimensions}
       shown={shown}
       total={live ? summary?.total : undefined}
       partial={partial}
@@ -351,7 +356,7 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
     sources,
     hiddenSources,
     // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
-    emptyNotice: emptyNoticeOf(snapshot.stalled, failure) ?? (isOver(snapshot) ? undefined : endedNoticeOf(listing)),
+    emptyNotice: emptyNoticeOf(snapshot.stalled, failure) ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
     // The refusal of a change is the person's news and stands until they ask again; how the session ended is the feed's, and so is that it stopped following its catalog or that every source ended; what became of a reading they asked for comes after those.
     statusNote: statusNoteOf(mine.note, snapshot, news),
     onSourcesChange: present ? choose : undefined,

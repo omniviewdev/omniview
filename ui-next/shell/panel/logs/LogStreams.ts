@@ -1,6 +1,6 @@
 import type { PanelStore, SessionId } from '../../core/panel';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
-import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSupportedOptions, LogTarget } from './feed';
+import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
 import { SINCE_CHOICES, SOURCES_BUSY, type LogReadChange, type LogReads, type LogSince } from './reads';
 import { sessionStateOf } from './state';
 import { LOGS_TOOL_ID } from './tool';
@@ -51,10 +51,25 @@ export type LogSessionRecord = {
   readonly options: LogSupportedOptions | undefined;
 };
 
+/**
+ * The listing of the stream a session had before the one it has now, which a view goes on showing until the new one lists its own: a reading made a new feed, and a feed that has just been opened has not said what its sources are, so a strip
+ * that read only the feed's own listing would lose its chips for the time it takes to say them. Only the strip reads it: a fact that follows from a listing (that every source ended) is the feed's own, and is read from its own.
+ */
+export type LogCarried = {
+  readonly sources: readonly LogSourceListing[];
+  readonly dimensions: LogFeedStatus['dimensions'];
+};
+
+/** What a view reads of a session's stream: the status of the feed (`LogFeedStatus`), and what only the registry knows. */
+export type LogSessionStatus = LogFeedStatus & {
+  /** The listing of the stream that went, while the one the session has lists none of its own and is not over. Absent otherwise. */
+  readonly carried?: LogCarried | undefined;
+};
+
 /** The status of a stream, as a view reads it from the registry: `subscribe` and `getSnapshot` are the two functions `useSyncExternalStore` takes. The listener is the registry's, not the feed's. */
 export type LogFeedStatusStore = {
   readonly subscribe: (listener: () => void) => () => void;
-  readonly getSnapshot: () => LogFeedStatus;
+  readonly getSnapshot: () => LogSessionStatus;
 };
 
 /** What a reading of a session again came to: it was made, or it was refused and the session is as it was, with the reason in a sentence. */
@@ -136,8 +151,10 @@ type Entry = {
    * Nothing the closed stream says afterwards is the session's business, and it is closed only once.
    */
   ended: boolean;
-  /** What a view reads when it is not the feed's own status: the status of the stream the registry closed, which says `ended` in the feed's place, and what the feeds of the session said they support when the feed in it has not said (see `viewOf`). */
-  closed: { readonly from: LogFeedStatus; readonly options: LogSupportedOptions | undefined; readonly view: LogFeedStatus } | undefined;
+  /** What a view reads when it is not the feed's own status: the status of the stream the registry closed, which says `ended` in the feed's place, what the feeds of the session said they support when the feed in it has not said, and the listing of the stream that went when the feed in it lists none (see `viewOf`). */
+  closed: { readonly from: LogFeedStatus; readonly options: LogSupportedOptions | undefined; readonly over: boolean; readonly carried: LogCarried | undefined; readonly view: LogSessionStatus } | undefined;
+  /** The listing of the stream the session had before this one, which `viewOf` gives the views until this one lists its own. */
+  carried: LogCarried | undefined;
   /** The record's selection and limit, the number of the last call that set them (0: none yet), the number of the calls made, and how many of them the feed has not answered yet: a session is not read again while there are some. */
   selection: LogSourceSelection;
   limit: number | undefined;
@@ -173,28 +190,37 @@ function hasOptions(options: LogSupportedOptions | undefined): options is LogSup
   return options !== undefined && (options.since !== undefined || options.previous !== undefined || options.tail !== undefined);
 }
 
+/** Whether a feed has said what its sources are: it lists some, or it has told its counts. */
+const hasListed = (status: LogFeedStatus): boolean => (status.sources?.length ?? 0) > 0 || status.summary !== undefined;
+
 /**
  * What a view reads of a session's stream: the feed's own status, and, for a stream the registry closed (the session was stopped, or its plugin unloaded), that it ended: a feed that publishes nothing as it closes is over all the same,
  * and a view that reads the status from the registry must not offer to choose the sources of a session that has none to choose. A stream that ended or failed on its own says so itself, in its own words, and is not touched. A feed that has
- * not said what its resource supports (a feed that was just opened: the plugin's answer comes after it) is given what the feeds of the session said, so that the controls that follow from it do not go for a moment. The same object for
- * the same status of the feed, so that a view that reads it is drawn again for a change and not for a read.
+ * not said what its resource supports (a feed that was just opened: the plugin's answer comes after it) is given what the feeds of the session said, so that the controls that follow from it do not go for a moment; and a feed that has said
+ * nothing of its sources is given the listing of the stream that went (`carried`), so that the strip does not lose its chips for the time it takes the feed to say them, unless the session is over. The same object for the same status of the
+ * feed, so that a view that reads it is drawn again for a change and not for a read.
  */
-function viewOf(entry: Entry | undefined, own: LogFeedStatus): LogFeedStatus {
+function viewOf(entry: Entry | undefined, own: LogFeedStatus): LogSessionStatus {
   if (entry === undefined) {
     return own;
   }
 
   const over = entry.ended && own.state !== 'ended' && own.state !== 'failed';
   const options = hasOptions(own.options) ? own.options : entry.options;
-  if (!over && options === own.options) {
+  const finished = entry.ended || own.state === 'ended' || own.state === 'failed';
+  const carried = finished || hasListed(own) ? undefined : entry.carried;
+  if (!over && options === own.options && carried === undefined) {
     return own;
   }
 
-  if (entry.closed?.from !== own || entry.closed.options !== options) {
-    entry.closed = { from: own, options, view: { ...own, ...(over ? { state: 'ended' as const } : {}), ...(options === undefined ? {} : { options }) } };
+  const cached = entry.closed;
+  if (cached?.from === own && cached.options === options && cached.over === over && cached.carried === carried) {
+    return cached.view;
   }
 
-  return entry.closed.view;
+  const view: LogSessionStatus = { ...own, ...(over ? { state: 'ended' as const } : {}), ...(options === undefined ? {} : { options }), ...(carried === undefined ? {} : { carried }) };
+  entry.closed = { from: own, options, over, carried, view };
+  return view;
 }
 
 /** Something that can at least be closed: what a feed that is not one may still hold in the backend. */
@@ -346,6 +372,11 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       entry.options = snapshot.options;
     }
 
+    // What was carried is let go of once the feed says its sources, or is over: no view reads it from then on (`viewOf`).
+    if (entry.carried !== undefined && (hasListed(snapshot) || snapshot.state === 'ended' || snapshot.state === 'failed')) {
+      entry.carried = undefined;
+    }
+
     store.setSessionState(id, sessionStateOf(snapshot));
     tell(entry);
   };
@@ -489,6 +520,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         last: first,
         ended: false,
         closed: undefined,
+        carried: undefined,
         selection: options?.selection ?? DEFAULT_SELECTION,
         limit: options?.limit,
         applied: 0,
@@ -666,8 +698,10 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       }
 
       // The session has the new feed from here, listened to before the old one goes: the old one is let go of (stopped listening to first, so that what it publishes as it closes is not the session's), the session's state is the new
-      // feed's, and the views that read the status or follow the feeds are told.
+      // feed's, and the views that read the status or follow the feeds are told. The strip goes on showing the sources the old feed listed (what its own status listed, or what that one was carrying) until the new feed lists its own.
       const old = { feed: entry.feed, stop: entry.stop };
+      const before = old.feed.getSnapshot();
+      entry.carried = (before.sources?.length ?? 0) > 0 ? { sources: before.sources ?? [], dimensions: before.dimensions } : viewOf(entry, before).carried;
       entry.feed = feed;
       entry.stop = stop;
       entry.last = first;

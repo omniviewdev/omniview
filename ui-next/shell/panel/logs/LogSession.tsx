@@ -93,6 +93,24 @@ export function LogSession({ label, feed, session, title, status, selection, sel
     },
   });
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
+  // What the reader had of the view when the log was read again: a pause, and a Follow that was turned off, are the reader's and carry over to the view of the new feed, which starts as any view does (following, not paused). What the controls said in the
+  // render that has the new feed is still the old view's, which binds its replacement only in the commit (state adjusted while rendering); it is told to the new view once that is bound, in a layout effect, which runs after the view's own.
+  const [seen, setSeen] = useState(feed);
+  const [carry, setCarry] = useState<{ readonly following: boolean; readonly paused: boolean } | undefined>(undefined);
+  if (seen !== feed) {
+    setSeen(feed);
+    setCarry({ following: state.following, paused: state.paused });
+  }
+
+  useLayoutEffect(() => {
+    if (carry?.paused === true) {
+      controls.pause(true);
+    }
+
+    if (carry?.following === false) {
+      controls.follow(false);
+    }
+  }, [carry, controls]);
   // How many buttons the column holds, from its height (the body's): every button until it is measured, and while it cannot be (a body that is not laid out is 0 px high).
   const column = useRef<HTMLDivElement>(null);
   const [slots, setSlots] = useState(Number.POSITIVE_INFINITY);

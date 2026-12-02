@@ -354,7 +354,7 @@ export function failureNote(error: unknown, outcome: 'unchanged' | 'restored' | 
  * does for a feed that was not read again. Once the session is over: how it ended, in the feed's words, and nothing else: the person's news is over with the session, and a refusal that came before the end does not stand in front of it (the
  * words of an end that a running session holds are not said).
  */
-export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary' | 'sources'>, news?: string | undefined): string | undefined {
+export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary' | 'sources'>, news?: string): string | undefined {
   if (isOver(status)) {
     return status.state === 'ended' ? status.endMessage : undefined;
   }
