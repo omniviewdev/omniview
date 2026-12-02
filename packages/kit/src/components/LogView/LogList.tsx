@@ -128,8 +128,9 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   }, [snapshot, model, listRef]);
 
   // The rows the model asks the DOM to measure (a line with a tab, or a character that is not one cell wide) are measured here, all of them together, in the layout phase of the commit that mounted them: the model takes their rows, and publishes
-  // once if one changed. The block of the text is the one that is measured, not the row, which has the height the model gave it, and what is read is its SCROLL height: the block is clipped by its stylesheet to the rows it was estimated, and a box with a
-  // max-height never says it is taller than that, where the text it holds may be.
+  // once if one changed, which is the one commit more than its own that a frame may spend (LOGS-MS 4.5). The block of the text is the one that is measured, not the row, which has the height the model gave it, and what is read is its SCROLL height: the block
+  // is clipped by its stylesheet to the rows it was estimated, and a box with a max-height never says it is taller than that, where the text it holds may be. The version says which snapshot the rows were drawn in: rows that come into the window after a
+  // measurement are measured too, and their snapshot waits for the next frame.
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list === null || snapshot.wrap?.measure !== true) {
@@ -144,7 +145,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       }
     }
 
-    model.measureRows(measures);
+    model.measureRows(measures, snapshot.version);
   }, [snapshot, model, listRef]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

@@ -764,6 +764,30 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
     expect(commits).toHaveBeenCalledTimes(1);
   });
 
+  it('commits twice for a frame that mounts wide lines, however many, and takes the rows that come into the window after their measure into the frames after it: never a third commit in a frame (the exception to one commit a frame)', () => {
+    const commits = vi.fn();
+    const { view, feed } = mount({ texts: [], wrap: true, onCommit: commits });
+    // The DOM draws each of these in one row where the count says three: the list is shorter once they are measured, and more rows come into the window.
+    for (let n = 1; n <= 60; n += 1) {
+      bodies.set(n, 18);
+    }
+
+    commits.mockClear();
+    run(() => {
+      feed.push(Array.from({ length: 60 }, (_, index) => feed.line(`${String(index)}\t${'x'.repeat(200)}`, 'info')));
+    });
+    // The commit of the frame, and the one more that the measure of its rows takes.
+    expect(commits).toHaveBeenCalledTimes(2);
+    for (let next = 0; next < 6; next += 1) {
+      commits.mockClear();
+      frame();
+      expect(commits.mock.calls.length).toBeLessThanOrEqual(2);
+    }
+
+    expect(rowsOf(view).length).toBeGreaterThan(20);
+    expect(view.container.querySelectorAll('[data-ov-measure]')).toHaveLength(0);
+  });
+
   it('mounts the rows in view and a few more, whatever the log holds, at 100,000 lines', () => {
     const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
     feed.emit(100_000);

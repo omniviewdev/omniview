@@ -362,6 +362,10 @@ export class LogViewModel {
   private added = 0;
   /** The reader changed which sources show: the next frame builds the view again. */
   private filterDirty = false;
+  /** The version of the snapshot that the last `measureRows` published: a measurement made in the commit of that snapshot is the second of its frame. */
+  private measuredVersion = -1;
+  /** A measurement is in the layout and not published, for its frame had its one commit more than its own already: the next frame publishes it. */
+  private measureDue = false;
   /** A batch the feed gave with a drop in it, while the stage gives up what it held before the gap: the work counts against the budget of a frame, so what is left of it goes in the next frames, and the gap and the lines of the batch wait for it. */
   private parked: LogFeedBatch | undefined;
   /** What the counts of each source said when they were last read, by slot, and the tell they were read at: a reader is given the same object until the strip's next tell. */
@@ -645,9 +649,10 @@ export class LogViewModel {
   /**
    * The rows that were drawn say how tall the text of their lines is, in px, all of them at once (the scroll height of the block of each: it is clipped to the rows that were estimated, and what its text takes is what is said): their lines hold a character that is not one cell wide, and the DOM is the one that knows their rows (`ViewRow.wrap.measure` says which are asked, once, when
    * they mount). Each is the line's rows until the columns change. Nothing is published when every one is the rows that were computed; else one snapshot, and a reader who is scrolled back stays on the line they were looking at: the rows that are
-   * wholly above their view move it by what they grew.
+   * wholly above their view move it by what they grew. `from` is the version of the snapshot the rows were drawn in. A frame spends one commit more than its own on measuring (the exception to one render a frame, LOGS-MS 4.5): when the rows that say
+   * their text come from the commit of the snapshot that the last measurement published (new rows came into the window, as the lines were shorter than counted), they are taken into the layout, and the frame after this one publishes them.
    */
-  measureRows(measures: ReadonlyArray<readonly [n: number, textHeight: number]>): void {
+  measureRows(measures: ReadonlyArray<readonly [n: number, textHeight: number]>, from?: number): void {
     const layout = this.layout;
     if (layout === undefined) {
       return;
@@ -681,6 +686,14 @@ export class LogViewModel {
       this.issue(this.scrollTop);
     }
 
+    if (from !== undefined && from === this.measuredVersion) {
+      this.measureDue = true;
+      this.requestFrame();
+      return;
+    }
+
+    // The version `publish` is about to give: a listener may commit, and measure, before it returns.
+    this.measuredVersion = this.revision + 1;
     this.publish(this.following ? 'end' : undefined);
   }
 
@@ -1175,6 +1188,11 @@ export class LogViewModel {
     // The reader's change of which sources show is made here, once, however many changes came since the last frame.
     if (this.filterDirty) {
       this.applyFilter();
+      changed = true;
+    }
+
+    // A measurement that was taken into the layout and held (the second of its frame) is published by this frame.
+    if (this.measureDue) {
       changed = true;
     }
 
@@ -1946,6 +1964,7 @@ export class LogViewModel {
     }
 
     this.revision += 1;
+    this.measureDue = false;
     this.snapshot = this.makeSnapshot();
     for (const listener of [...this.listeners]) {
       listener();
