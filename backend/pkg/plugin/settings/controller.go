@@ -144,6 +144,7 @@ func (c *controller) OnPluginStart(
 	c.hydrating[pluginID] = true
 	c.hydratingMu.Unlock()
 
+	c.slot(pluginID).unsynced.Store(true) // the new instance holds no table until its hydration ends, and no schema of it is published before this
 	c.mu.Lock()
 	c.clients[pluginID] = provider
 	// A replacement connection's values must never be classified by old schema.

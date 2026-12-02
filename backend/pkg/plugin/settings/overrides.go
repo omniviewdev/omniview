@@ -37,8 +37,9 @@ type OverrideChange struct {
 	Clear      bool
 }
 
-// ConnectionView is a connection's settings as its plugin holds them. InSync is false after a send that may not have reached the plugin, until the next change
-// or start. Withheld counts the stored entries, of any connection, that the plugin does not hold (not overridable now, or refused): kept until cleared or edited.
+// ConnectionView is a connection's settings as stored, not as read from the plugin: a Value is in effect only while Running and InSync. InSync is true only once the plugin has
+// acknowledged the stored table: not from a start until it is sent, nor from the store of a change until it is acknowledged, nor after a send that may not have arrived, until the
+// next change or start. Withheld counts the stored entries, of any connection, that the plugin does not hold (not overridable now, or refused): kept until cleared or edited.
 type ConnectionView struct {
 	Settings        []ConnectionSetting
 	Running, InSync bool
@@ -95,7 +96,7 @@ func (c *controller) ConnectionSettings(pluginID, connection string) (Connection
 	if err != nil {
 		return ConnectionView{}, err
 	}
-	saved, err := c.store.LoadPluginSettings(pluginID)
+	saved, err := c.store.LoadPluginSettingsExact(pluginID)
 	if err != nil {
 		return ConnectionView{}, err
 	}
@@ -118,26 +119,26 @@ func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error 
 		return err
 	}
 	defer slot.lock.Release(1)
-	if _, err := c.store.ReplaceOverrides(pluginID, nil); err != nil {
-		return err
-	}
 	client, schema, err := c.running(pluginID)
 	committer, ok := client.(sdksettings.OverridesCommitter)
 	live := err == nil && ok && declares(schema)
-	slot.unsynced.Store(live) // until a running plugin holds the empty table
+	slot.unsynced.Store(live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
+	if _, err = c.store.ReplaceOverrides(pluginID, nil); err != nil {
+		return err
+	}
 	if !live {
 		return nil
 	}
 	return c.deliver(ctx, pluginID, committer, schema, nil, OverrideChange{Connection: "", Patch: nil, Clear: false})
 }
 
-// resendOverrides gives a plugin that has just hydrated its stored table, which a restart emptied; one that declares nothing overridable gets no call. A send that
-// fails (an error comes with an empty view, which is not in sync) loses nothing: the entries stay stored and go with the next change or start.
+// resendOverrides gives a plugin that has just hydrated its stored table, which a restart emptied; one that declares nothing overridable gets no call and is not out of sync.
+// A send that fails (an error comes with an empty view, which is not in sync) loses nothing: the entries stay stored and go with the next change or start.
 func (c *controller) resendOverrides(ctx context.Context, pluginID string, schema map[string]pkgsettings.Setting, logger logging.Logger) {
 	if c.store == nil || !declares(schema) {
+		c.slot(pluginID).unsynced.Store(false) // OnPluginStart marked the start as not in sync: with nothing to send, nothing is out of it
 		return
 	}
-	c.slot(pluginID).unsynced.Store(true) // a started plugin holds no table
 	if view, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false}); !view.InSync {
 		logger.Warnw(ctx, "connection settings are not in the plugin; they stay stored and go with the next change or start", "plugin", pluginID, "error", err)
 	}
@@ -158,6 +159,7 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 			for connection, values := range echo {
 				maps.Copy(stored[connection], values)
 			}
+			c.slot(pluginID).unsynced.Store(true) // the plugin holds the old table until it acknowledges this one
 			_, err := c.store.ReplaceOverrides(pluginID, stored)
 			return err
 		}

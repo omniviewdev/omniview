@@ -175,6 +175,43 @@ func warnings(sink *logtest.RecordingSink) int {
 	return n
 }
 
+// await fails the test, naming what, if nothing arrives on ch in time: a regression then reports the step that blocked, not the package's timeout.
+func await[T any](t *testing.T, what string, ch <-chan T) T {
+	t.Helper()
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		var none T
+		return none
+	}
+}
+
+// within fails the test, naming what, if op has not returned in time.
+func within(t *testing.T, what string, op func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); op() }()
+	await(t, what+" to return", done)
+}
+
+// drainGate is a plugin that holds the change queued for it while it starts, so that the start can be read in the middle.
+type drainGate struct {
+	*tablePlugin
+	commits atomic.Int32
+	reached chan struct{}
+	gate    chan struct{}
+}
+
+func (g *drainGate) CommitSettings(ctx context.Context, values map[string]any, persist pkgsettings.PersistFunc) (pkgsettings.CommitResult, error) {
+	if g.commits.Add(1) == 2 { // the first is the hydration's own, the second the queued change
+		close(g.reached)
+		<-g.gate
+	}
+	return g.tablePlugin.CommitSettings(ctx, values, persist)
+}
+
 func TestChangesSetAndClearAndStoreWhatThePluginEchoes(t *testing.T) {
 	provider, client := startFlux(t, fluxSettings(false))
 	ctrl, _ := newController(t)
@@ -182,7 +219,7 @@ func TestChangesSetAndClearAndStoreWhatThePluginEchoes(t *testing.T) {
 
 	view := mustChange(t, ctrl, "flux", "a", map[string]any{"image": "x", "count": json.Number(bigCount)})
 	assert.Equal(t, ConnectionView{Running: true, InSync: true, Withheld: 0, Settings: []ConnectionSetting{
-		{ID: "count", Type: pkgsettings.Integer, Inherited: float64(1), Value: json.Number(bigCount)},
+		{ID: "count", Type: pkgsettings.Integer, Inherited: json.Number("1"), Value: json.Number(bigCount)},
 		{ID: "image", Label: "Image", Type: pkgsettings.Text, Inherited: "base", Value: "x"},
 	}}, view, "the view is the plugin's echo, with the plugin-level value beside it")
 	image, count := holds(t, provider, "a")
@@ -396,6 +433,29 @@ func TestATableThePluginStoredButDidNotApplyIsNotInSync(t *testing.T) {
 	assert.False(t, mustChange(t, ctrl, "p", "a", map[string]any{"image": "x"}).InSync)
 }
 
+func TestAStoredChangeIsNotInSyncUntilThePluginAcknowledgesIt(t *testing.T) {
+	ctrl, _ := newController(t)
+	stored, gate := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(letGo)
+	install(ctrl, "p", newTablePlugin(func(_ context.Context, sent tbl, persist pkgsettings.OverridesPersistFunc) (pkgsettings.CommitResult, error) {
+		err := persist(sent) // the table is stored; the plugin has not been told so
+		close(stored)
+		<-gate
+		return pkgsettings.CommitResult{Committed: true, Applied: true, Uncertain: false}, err
+	}))
+	done := make(chan ConnectionView, 1)
+	go func() { view, _ := try(ctrl, "p", "a", map[string]any{"image": "y"}); done <- view }()
+	await(t, "the table to be stored", stored)
+
+	view, err := ctrl.ConnectionSettings("p", "a")
+	require.NoError(t, err)
+	assert.Equal(t, "y", view.Settings[0].Value)
+	assert.False(t, view.InSync, "stored, and not yet acknowledged by the plugin")
+	letGo()
+	assert.True(t, await(t, "the change", done).InSync)
+}
+
 func TestASendThatMayNotHaveReachedThePluginAtStartIsSaidAndTheViewKeepsSayingItUntilTheNextChange(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err   error
@@ -426,14 +486,70 @@ func TestASendThatMayNotHaveReachedThePluginAtStartIsSaidAndTheViewKeepsSayingIt
 	}
 }
 
+func TestAReadWhileAStartingPluginDrainsItsQueueIsNotInSync(t *testing.T) {
+	ctrl, _ := newController(t)
+	seed(t, ctrl, "p", tbl{"a": {"image": "x"}})
+	plugin := &drainGate{tablePlugin: newTablePlugin(accepts), commits: atomic.Int32{}, reached: make(chan struct{}), gate: make(chan struct{})}
+	letGo := sync.OnceFunc(func() { close(plugin.gate) })
+	t.Cleanup(letGo)
+	ctrl.pendingChanges["p"] = []pendingChange{{ctx: t.Context(), settings: map[string]any{}, persist: func(map[string]any) error { return nil }, done: make(chan commitOutcome, 1)}}
+	started := make(chan error, 1)
+	go func() { started <- ctrl.OnPluginStart("p", config.PluginMeta{ID: "p"}, pluginBackend{client: plugin}) }()
+	await(t, "the queued change to reach the plugin", plugin.reached)
+
+	view, err := ctrl.ConnectionSettings("p", "a")
+	require.NoError(t, err)
+	assert.Equal(t, "x", view.Settings[0].Value)
+	assert.False(t, view.InSync, "the plugin has not been given its table")
+	letGo()
+	require.NoError(t, await(t, "the start", started))
+	view, err = ctrl.ConnectionSettings("p", "a")
+	require.NoError(t, err)
+	assert.True(t, view.InSync)
+}
+
+func TestAPluginVersionThatDeclaresNothingOverridableLeavesNothingOutOfSync(t *testing.T) {
+	ctrl, sink := newController(t)
+	seed(t, ctrl, "p", tbl{"a": {"image": "x"}})
+	startPlugin(t, ctrl, "p", newTablePlugin(func(context.Context, tbl, pkgsettings.OverridesPersistFunc) (pkgsettings.CommitResult, error) {
+		return pkgsettings.CommitResult{}, status.Error(codes.Unavailable, "gone")
+	}))
+	require.Equal(t, 1, warnings(sink), "the first version could not be sent its table")
+
+	plain := newTablePlugin(accepts)
+	plain.settings = map[string]pkgsettings.Setting{"plain": {ID: "plain", Type: pkgsettings.Text}}
+	startPlugin(t, ctrl, "p", plain)
+
+	view, err := ctrl.ConnectionSettings("p", "a")
+	require.NoError(t, err)
+	assert.True(t, view.InSync, "every entry is withheld: there is nothing to be out of sync")
+	assert.Equal(t, 1, view.Withheld)
+}
+
+func TestTheInheritedValueIsReadAsItWasStoredNotThroughAFloat(t *testing.T) {
+	ctrl, _ := newController(t)
+	plugin := newTablePlugin(accepts)
+	plugin.settings["count"] = pkgsettings.Setting{ID: "count", Type: pkgsettings.Integer, Default: 1, ConnectionOverridable: true}
+	plugin.settings["limit"] = pkgsettings.Setting{ID: "limit", Type: pkgsettings.Integer, Default: 5, ConnectionOverridable: true}
+	install(ctrl, "p", plugin)
+	require.NoError(t, ctrl.store.SavePluginSettings("p", map[string]any{"count": json.Number(bigCount)}))
+
+	view, err := ctrl.ConnectionSettings("p", "a")
+	require.NoError(t, err)
+	assert.Equal(t, json.Number(bigCount), view.Settings[0].Inherited, "a saved integer beyond 2^53")
+	assert.Equal(t, 5, view.Settings[2].Inherited, "a default is what the plugin declared")
+}
+
 func TestChangesOfOnePluginSerialiseAndWaitOnlyAsLongAsTheirContextWhileOthersAndReadsDoNotWait(t *testing.T) {
-	entered, release := make(chan struct{}, 8), make(chan struct{})
+	entered, gate := make(chan struct{}, 8), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(letGo) // a failed assertion must not leave the first change held in the plugin
 	var sent []tbl
 	slow := newTablePlugin(nil)
 	slow.commit = func(ctx context.Context, overrides tbl, persist pkgsettings.OverridesPersistFunc) (pkgsettings.CommitResult, error) {
 		sent = append(sent, maps.Clone(overrides))
 		entered <- struct{}{}
-		<-release
+		<-gate
 		return accepts(ctx, overrides, persist)
 	}
 	ctrl, _ := newController(t)
@@ -441,24 +557,43 @@ func TestChangesOfOnePluginSerialiseAndWaitOnlyAsLongAsTheirContextWhileOthersAn
 	install(ctrl, "other", newTablePlugin(accepts))
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = try(ctrl, "slow", "a", map[string]any{"image": "a"}) })
-	<-entered // the first change is in the plugin, and holds the table
+	await(t, "the first change to reach the plugin", entered) // it holds the table
 
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	_, err := ctrl.ChangeOverrides(ctx, "slow", OverrideChange{Connection: "x", Patch: map[string]any{"image": "x"}})
-	require.ErrorIs(t, err, context.DeadlineExceeded, "a change waits only as long as its context")
-	ctx, cancel = context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	require.ErrorIs(t, ctrl.ResetOverrides(ctx, "slow"), context.DeadlineExceeded, "so does a reset")
-	mustChange(t, ctrl, "other", "c", map[string]any{"image": "c"}) // another plugin's change does not wait
-	_, err = ctrl.ConnectionSettings("slow", "a")                   // nor does a read
-	require.NoError(t, err)
+	giveUp := func() context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	var changed, reset, other, read error
+	within(t, "a change that gives up with its context", func() {
+		_, changed = ctrl.ChangeOverrides(giveUp(), "slow", OverrideChange{Connection: "x", Patch: map[string]any{"image": "x"}})
+	})
+	within(t, "a reset that gives up with its context", func() { reset = ctrl.ResetOverrides(giveUp(), "slow") })
+	within(t, "another plugin's change", func() { _, other = try(ctrl, "other", "c", map[string]any{"image": "c"}) })
+	within(t, "a read", func() { _, read = ctrl.ConnectionSettings("slow", "a") })
+	require.ErrorIs(t, changed, context.DeadlineExceeded, "a change waits only as long as its context")
+	require.ErrorIs(t, reset, context.DeadlineExceeded, "so does a reset")
+	require.NoError(t, other)
+	require.NoError(t, read)
 
 	wg.Go(func() { _, _ = try(ctrl, "slow", "b", map[string]any{"image": "b"}) })
-	close(release)
+	letGo()
 	wg.Wait()
 	require.Len(t, sent, 2, "the change that gave up never reached the plugin")
 	assert.Equal(t, tbl{"a": {"image": "a"}, "b": {"image": "b"}}, sent[1], "the second was built on the first one's table")
+}
+
+// askedDone is a context that says when it is first asked whether it is done, as a change does when it waits for the plugin's lock: by then the
+// change has done everything it does before the lock.
+type askedDone struct {
+	context.Context
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (c *askedDone) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.asked) })
+	return c.Context.Done()
 }
 
 func TestAChangeThatWaitedThroughAReloadIsAppliedToThePluginAsItIsThen(t *testing.T) {
@@ -467,13 +602,17 @@ func TestAChangeThatWaitedThroughAReloadIsAppliedToThePluginAsItIsThen(t *testin
 	install(ctrl, "p", oldPlugin)
 	slot := ctrl.slot("p")
 	require.NoError(t, slot.lock.Acquire(t.Context(), 1)) // another change holds the table
+	waiter := &askedDone{Context: t.Context(), asked: make(chan struct{}), once: sync.Once{}}
 	done := make(chan error, 1)
-	go func() { _, err := try(ctrl, "p", "a", map[string]any{"image": "x"}); done <- err }()
-	time.Sleep(50 * time.Millisecond)
-	install(ctrl, "p", newPlugin) // the plugin is reloaded meanwhile
+	go func() {
+		_, err := ctrl.ChangeOverrides(waiter, "p", OverrideChange{Connection: "a", Patch: map[string]any{"image": "x"}})
+		done <- err
+	}()
+	await(t, "the change to ask for the plugin's lock", waiter.asked)
+	install(ctrl, "p", newPlugin) // the plugin is reloaded while it waits
 	slot.lock.Release(1)
 
-	require.NoError(t, <-done)
+	require.NoError(t, await(t, "the change", done))
 	assert.Zero(t, oldPlugin.calls.Load(), "not the plugin it was in front of when it began to wait")
 	assert.EqualValues(t, 1, newPlugin.calls.Load())
 }

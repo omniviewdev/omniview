@@ -51,6 +51,24 @@ func (s *Store) LoadOverrides(pluginID string) (settings.Overrides, error) {
 	return table, err
 }
 
+// LoadPluginSettingsExact is LoadPluginSettings with numbers as json.Number, so an integer beyond 2^53 reads as it was stored (a writer that gave the store a float64 stored it rounded).
+func (s *Store) LoadPluginSettingsExact(pluginID string) (map[string]any, error) {
+	if s == nil || s.db == nil {
+		return nil, ErrUnavailable
+	}
+	values := map[string]any{}
+	err := s.db.View(func(tx *bolt.Tx) error {
+		data := tx.Bucket(pluginsBucket).Get([]byte(pluginID))
+		if data == nil {
+			return nil
+		}
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		return decoder.Decode(&values)
+	})
+	return values, err
+}
+
 // ApplyOverridePatch returns table with patch applied to one connection: a nil value clears a setting, any other sets it, even when equal to the plugin-level value (a pin).
 func ApplyOverridePatch(table settings.Overrides, schema map[string]settings.Setting, connection string, patch map[string]any) (settings.Overrides, error) {
 	next, values := make(settings.Overrides, len(table)+1), make(map[string]any, len(table[connection])+len(patch))
