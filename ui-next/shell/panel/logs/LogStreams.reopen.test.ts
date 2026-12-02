@@ -50,8 +50,7 @@ function harness(): Harness {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
-  vi.setSystemTime(NOW);
+  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
 });
 
 afterEach(() => {
@@ -175,18 +174,36 @@ describe('reading a session again', () => {
     expect(record?.previous).toBe(false);
   });
 
-  it('works the time out once, when the reader asks: the previous instance that is asked for later is read from the same time, whatever the clock says by then', () => {
+  it('works the time out from the range at every reading, and not once: the previous instance that is asked for later is read from the range counted back from then, and the record says that time', () => {
     const { streams, target } = harness();
     const given = target(running(), running(), running());
     const id = streams.open(given)?.id ?? '';
     streams.reopen(id, { since: '15m' });
-    const from = streams.recordOf(id)?.since?.from;
-    vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000));
+    expect(given.open.mock.calls[1]?.[0]?.since).toEqual(new Date('2026-12-02T09:45:00.000Z'));
+    vi.advanceTimersByTime(10 * 60_000);
     streams.reopen(id, { previous: true });
-    expect(streams.recordOf(id)?.since?.from).toEqual(from);
+    const from = new Date('2026-12-02T09:55:00.000Z');
+    expect(streams.recordOf(id)?.since).toEqual({ id: '15m', from });
     expect(given.open.mock.calls[2]?.[0]?.since).toEqual(from);
     expect(given.open.mock.calls[2]?.[0]?.previous).toBe(true);
     expect(streams.recordOf(id)).toMatchObject({ previous: true });
+  });
+
+  it('reads a range again that the session has already: the time is counted back from now, so that the same press moves it, and the session has the new feed', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const next = running();
+    const again = running();
+    const given = target(first, next, again);
+    const id = streams.open(given)?.id ?? '';
+    expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'reopened' });
+    vi.advanceTimersByTime(40 * 60_000);
+    expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'reopened' });
+    expect(given.open).toHaveBeenCalledTimes(3);
+    expect(given.open.mock.calls[2]?.[0]?.since).toEqual(new Date('2026-12-02T10:25:00.000Z'));
+    expect(streams.recordOf(id)?.since).toEqual({ id: '15m', from: new Date('2026-12-02T10:25:00.000Z') });
+    expect(streams.feedOf(id)).toBe(again);
+    expect(next.closed()).toBe(1);
   });
 
   it('goes back to the feed\'s own tail with no range: the target is opened with no time, and the record has none', () => {
@@ -271,7 +288,7 @@ describe('a reading that is refused', () => {
     expect(given.open).toHaveBeenCalledTimes(1);
   });
 
-  it('is the answer for a reading the session has: the same range, or the same previous instance, is no change and no new stream', () => {
+  it('is the answer for a reading the session has when there is no time to count again: the feed\'s own tail asked for when it is the tail, nothing asked for, and the previous instance as it is: no change and no new stream', () => {
     const h = harness();
     const first = running();
     const given = h.target(first, running(), running());
@@ -279,10 +296,11 @@ describe('a reading that is refused', () => {
     refusedWith('The log is read that way already.', () => h.streams.reopen(id, { previous: false }), h, id, first);
     refusedWith('The log is read that way already.', () => h.streams.reopen(id, { since: null }), h, id, first);
     refusedWith('The log is read that way already.', () => h.streams.reopen(id, {}), h, id, first);
+    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { since: null, previous: false }), h, id, first);
     expect(given.open).toHaveBeenCalledTimes(1);
-    h.streams.reopen(id, { since: '1h' });
+    h.streams.reopen(id, { previous: true });
     const current = h.streams.feedOf(id);
-    expect(h.streams.reopen(id, { since: '1h' })).toEqual({ status: 'refused', message: 'The log is read that way already.' });
+    expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The log is read that way already.' });
     expect(h.streams.feedOf(id)).toBe(current);
   });
 

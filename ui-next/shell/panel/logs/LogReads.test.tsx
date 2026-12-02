@@ -207,15 +207,27 @@ describe('Since', () => {
     expect(said()).toBe('Read again: latest lines');
   });
 
-  it('reads nothing again for the choice that is in force', () => {
+  it('reads nothing again for the feed\'s own tail when it is the choice in force: there is no time to count again', () => {
     const { open } = mount([running(), running()]);
     choose('Latest lines');
     expect(open).toHaveBeenCalledTimes(1);
     expect(said()).toBe('');
+  });
+
+  it('reads a range again when it is pressed while it is the choice in force: the time is counted back from the press, the log is the new feed\'s and the note says it again', () => {
+    const { open } = mount([running(), running(), running()]);
     choose('Last 5 minutes');
+    expect(open.mock.calls[1]?.[0]?.since).toEqual(new Date('2026-12-02T09:55:00.000Z'));
     expect(said()).toBe('Read again: last 5 minutes');
+    act(() => {
+      vi.advanceTimersByTime(60 * 60_000);
+    });
+    expect(said()).toBe('');
+    const pressedAt = Date.now();
     choose('Last 5 minutes');
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(open.mock.calls[2]?.[0]?.since).toEqual(new Date(pressedAt - 5 * 60_000));
+    expect(since().textContent).toBe('Since: last 5 minutes');
     expect(said()).toBe('Read again: last 5 minutes');
   });
 });
@@ -235,13 +247,17 @@ describe('Previous', () => {
     expect(said()).toBe('Read again: latest lines');
   });
 
-  it('reads from the time the range was chosen at, and says both in the note', () => {
+  it('counts the range back from the press of Previous, and not from the press of the range: the time is worked out at each reading, and the note says both', () => {
     const { open } = mount([running(), running(), running()]);
     choose('Last 5 minutes');
-    vi.setSystemTime(new Date(NOW.getTime() + 30 * 60_000));
+    expect(open.mock.calls[1]?.[0]?.since).toEqual(new Date('2026-12-02T09:55:00.000Z'));
+    act(() => {
+      vi.advanceTimersByTime(30 * 60_000);
+    });
+    const pressedAt = Date.now();
     fireEvent.click(previous());
     frames();
-    expect(open.mock.calls[2]?.[0]?.since).toEqual(new Date('2026-12-02T09:55:00.000Z'));
+    expect(open.mock.calls[2]?.[0]?.since).toEqual(new Date(pressedAt - 5 * 60_000));
     expect(open.mock.calls[2]?.[0]?.previous).toBe(true);
     expect(said()).toBe('Read again: last 5 minutes, Previous instance');
   });
