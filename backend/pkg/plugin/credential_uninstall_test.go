@@ -103,10 +103,10 @@ func (e *failingEraser) EraseOwner(ctx context.Context, owner string) error {
 	return e.Store.EraseOwner(ctx, owner)
 }
 
-// observerOver is the observer of an eraser that is not a store.
-func observerOver(eraser credentialEraser, custody keycustody.Kind, logger logging.Logger) *credentialUninstallObserver {
-	return &credentialUninstallObserver{
-		storeFor: func(context.Context) (credentialEraser, error) { return eraser, nil },
+// observerOver is the records of a store that is not a *credentialstore.Store.
+func observerOver(eraser recordStore, custody keycustody.Kind, logger logging.Logger) *CredentialRecords {
+	return &CredentialRecords{
+		storeFor: func(context.Context) (recordStore, error) { return eraser, nil },
 		custody:  custody,
 		logger:   logger,
 	}
@@ -173,7 +173,7 @@ func (f *credentialStoreFixture) open(t *testing.T, custody keycustody.Custody) 
 
 // observe registers the credential observer, over the source of the store, with the development custody.
 func (f *credentialStoreFixture) observe(storeFor func(context.Context) (*credentialstore.Store, error)) {
-	f.pm.AddUninstallObserver(NewCredentialUninstallObserver(storeFor, keycustody.KindDevelopmentFile, f.pm.logger))
+	f.pm.AddUninstallObserver(NewCredentialRecords(f.svc.RootDir(), storeFor, keycustody.KindDevelopmentFile, f.pm.logger))
 }
 
 // put stores a credential of the owner. The id is in the clear in the store file; the secret and the meta are sealed.
@@ -194,7 +194,7 @@ func (f *credentialStoreFixture) restart(t *testing.T, custody keycustody.Custod
 	restarted.pidTracker = NewPIDTracker(f.pm.stateRoot)
 	restarted.logger = f.pm.logger
 	store := f.open(t, custody)
-	restarted.AddUninstallObserver(NewCredentialUninstallObserver(storeOf(store), custody.Kind(), restarted.logger))
+	restarted.AddUninstallObserver(NewCredentialRecords(restarted.stateRoot, storeOf(store), custody.Kind(), restarted.logger))
 	require.NoError(t, restarted.Initialize(context.Background()))
 	return restarted, store
 }
@@ -549,7 +549,7 @@ func TestUninstallCompletesWhereTheStoreNeedsAPersonsAction(t *testing.T) {
 			custody := row.custody(f)
 			locked := f.open(t, custody)
 			require.Equal(t, row.want, locked.State(), "precondition: the store is in the state of the row")
-			f.pm.AddUninstallObserver(NewCredentialUninstallObserver(storeOf(locked), custody.Kind(), f.pm.logger))
+			f.pm.AddUninstallObserver(NewCredentialRecords(f.svc.RootDir(), storeOf(locked), custody.Kind(), f.pm.logger))
 			before := f.storeBytes(t)
 
 			_, err := f.pm.UninstallPlugin(uninstalledPlugin)
@@ -635,7 +635,7 @@ func TestCredentialObserverEraseEndsWithTheContextOfTheAttempt(t *testing.T) {
 	f := newCredentialStoreFixture(t)
 	f.put(t, uninstalledPlugin, "flux-record", "flux-secret")
 	var sourced context.Context
-	observer := NewCredentialUninstallObserver(func(ctx context.Context) (*credentialstore.Store, error) {
+	observer := NewCredentialRecords(f.svc.RootDir(), func(ctx context.Context) (*credentialstore.Store, error) {
 		sourced = ctx
 		return f.store, nil
 	}, keycustody.KindDevelopmentFile, f.pm.logger)
@@ -740,7 +740,7 @@ func TestCredentialObserverRunsAfterTheControllersAfterDisposalAndBeforeTheMarke
 			connless.onCall, connfull.onCall = func() { disposed("connless") }, func() { disposed("connfull") }
 			f.pm.connlessControllers[sdktypes.CapabilityExec] = connless
 			f.pm.connfullControllers[sdktypes.CapabilityResource] = connfull
-			erasing := NewCredentialUninstallObserver(storeOf(f.store), keycustody.KindDevelopmentFile, f.pm.logger)
+			erasing := NewCredentialRecords(f.svc.RootDir(), storeOf(f.store), keycustody.KindDevelopmentFile, f.pm.logger)
 			f.pm.AddUninstallObserver(observerFunc(func(ctx context.Context, id string) error {
 				disposed("credentials")
 				return erasing.OnPluginUninstalled(ctx, id)

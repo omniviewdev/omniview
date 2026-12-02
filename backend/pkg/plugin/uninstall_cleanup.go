@@ -37,9 +37,9 @@ func (e *uninstallCleanupError) Unwrap() error { return e.cause }
 // succeeded the ID cannot be installed again, so a new installation does not
 // inherit what an observer failed to erase. The exception is what an observer says
 // it cannot erase and completes without: the credential store's records, when the
-// store is in a state that only a person can end (see credentialUninstallObserver).
-// The ID can be installed again after such an uninstall, and the new installation
-// owns those records once the store can be read, because ownership is by plugin ID.
+// store is in a state that only a person can end (see CredentialRecords). The
+// observer first records the erasure as owed, durably, and a plugin installed
+// again under the ID cannot read or own those records until it is settled.
 func (pm *pluginManager) finishUninstall(ctx context.Context, id string) error {
 	// A holder that kept a root on the disposed directories gets os.ErrClosed, and
 	// a plugin installed again under the ID gets roots on its own new ones. This
@@ -62,7 +62,9 @@ func (pm *pluginManager) releasePluginState(id string) {
 // before the recovery marker is removed; an error keeps the uninstall incomplete and is retried at the next start and
 // by uninstalling again; the hook is idempotent; only the class of an error is shown. ctx is the context of the
 // attempt, and ends what the observer waits for: the uninstall's own context, or, for a pending uninstall at the
-// start of the host, one with the deadline of the time budget for finishing pending uninstalls.
+// start of the host, one with the deadline of the time budget for finishing pending uninstalls. An observer that
+// completes an uninstall with an erasure still owed (CredentialRecords) also settles it: the manager asks it to when
+// the host starts, before any plugin loads, and before a plugin is installed.
 type UninstallObserver interface {
 	OnPluginUninstalled(ctx context.Context, pluginID string) error
 }
