@@ -28,11 +28,16 @@ export type RowShape = {
   /** The rows of text it draws. */
   readonly rows: number;
   readonly control: RowControl | undefined;
+  /** The reader asked to expand the line and the content would pass what an engine scrolls: the line stays cut, and the row says why. It stays until the rows change in any way. */
+  readonly refused: boolean;
   /** The characters of the line to draw while it is cut; 0 draws all of it. */
   readonly cut: number;
   /** The row says its rows to the model when it mounts: its text holds a character that is not one cell wide, and nobody has measured it at this width. */
   readonly measure: boolean;
 };
+
+/** What the control of a line did: it expanded the line or cut it again, it was refused (the expansion would pass what an engine scrolls), or the line is not cut and has no control. */
+export type ToggleResult = 'toggled' | 'refused' | 'none';
 
 export type WrapLayoutOptions = {
   /** The most px of rows (default `WRAP_MAX_HEIGHT`). */
@@ -62,6 +67,8 @@ export class WrapLayout {
   private readonly capConstant = new Float64Array(WRAP_MAX_ROWS + 2);
   private readonly capSlope = new Float64Array(WRAP_MAX_ROWS + 2);
   private shownRows = 0;
+  /** The ordinal of the line whose expansion was refused last, 0 for none: its row says why, until the rows change in any way. */
+  private refusedN = 0;
   private era = 1;
   private builds = 0;
 
@@ -208,6 +215,7 @@ export class WrapLayout {
    */
   rebuild(list: EntryList, shows: (entry: LogEntry) => boolean, scan: boolean): void {
     this.builds += 1;
+    this.refusedN = 0;
     this.rowCap = WRAP_MAX_ROWS;
     this.capConstant.fill(0);
     this.capSlope.fill(0);
@@ -258,6 +266,7 @@ export class WrapLayout {
     this.expanded.clear();
     this.measured.fill(0);
     this.rowCap = WRAP_MAX_ROWS;
+    this.refusedN = 0;
   }
 
   // ---- what a row says ----
@@ -274,6 +283,7 @@ export class WrapLayout {
       height: wrappedHeight(shown, cut, this.metrics),
       rows: shown,
       control: cut ? (open ? 'less' : 'more') : undefined,
+      refused: cut && !open && this.refusedN === entry.n,
       cut: cut && !open ? this.cutAt(wide) : 0,
       measure: wide && this.columnCount > 0 && (this.measured[slot] ?? 0) === 0,
     };
@@ -293,13 +303,13 @@ export class WrapLayout {
   }
 
   /**
-   * Expands the line at `position` when it is cut, and cuts it again when it is expanded: its height is then the one the same arithmetic gives, and what the DOM said of the text it drew before is not true of the text it draws
-   * now. True when the height changed. An expansion that would take the content past the bound is refused, and the line stays cut.
+   * Expands the line at `position` when it is cut, and cuts it again when it is expanded: its height is then the one the same arithmetic gives, and what the DOM said of the text it drew before is not true of the text it draws now. An expansion that
+   * would take the content past the bound is refused, and the line stays cut (`refused` in its shape, until the rows change in any way); a line that is not cut has no control (`none`).
    */
-  toggle(position: number, entry: LineEntry): boolean {
+  toggle(position: number, entry: LineEntry): ToggleResult {
     const before = this.index.heightAt(position);
     if (before === 0 || !this.isCut(entry, this.textRows(entry))) {
-      return false;
+      return 'none';
     }
 
     const slot = entry.n & this.mask;
@@ -313,14 +323,16 @@ export class WrapLayout {
 
     this.measured[slot] = 0;
     const after = this.heightOfLine(entry);
-    if (!wasOpen && this.index.total - before + after > this.maxHeight) {
+    if (!wasOpen && this.index.total - before + after > this.maxHeight + HEIGHT_EPSILON) {
       this.expanded.delete(entry.n);
       this.measured[slot] = said;
-      return false;
+      this.refusedN = entry.n;
+      return 'refused';
     }
 
+    this.refusedN = 0;
     this.index.set(position, after);
-    return after !== before;
+    return 'toggled';
   }
 
   /**

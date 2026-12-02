@@ -266,6 +266,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           height={wrap.height}
           rows={wrap.rows}
           control={wrap.control}
+          refused={wrap.refused}
           cut={wrap.cut}
           measure={wrap.measure}
         />

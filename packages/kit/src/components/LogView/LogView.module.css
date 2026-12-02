@@ -653,7 +653,26 @@
     width: calc(var(--_cols, 1) * 1ch + 0.5px);
   }
 
-  /* The control of a line that is cut ("Show more", "Show less"): a link in the interface's type, one line of the message high, so that the line it adds to a row is the one the model counted. */
+  /* The control of a line that is cut and, beside it, why the line cannot be expanded when it cannot: one line of the message high, so that the line it adds to a row is the one the model counted. */
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    height: var(--ov-lh-18);
+  }
+
+  .refusal {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-18);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The control of a line that is cut ("Show more", "Show less"): a link in the interface's type, one line of the message high. */
   .more {
     display: block;
     box-sizing: border-box;

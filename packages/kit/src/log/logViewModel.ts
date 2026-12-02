@@ -113,6 +113,8 @@ export type WrapSnapshot = {
   readonly top: number;
   /** The columns of the message cell: whole character cells, which the text is drawn at; 0 while the list has not measured them. */
   readonly columns: number;
+  /** The most rows a line that is cut shows: 50, or fewer when the rows would be taller than an engine scrolls. Says so to a reader (the strip's note), as `wrapCap()` does. */
+  readonly cap: number;
   /** A number that moves when what the DOM said of the lines is no longer true (the columns, the character cell or the line height changed): a row that was measured measures again. */
   readonly epoch: number;
   /** A mounted row holds a line that nobody has measured at these columns: the list measures it (`measureRows`) in the layout phase of the commit that mounted it. */
@@ -683,7 +685,7 @@ export class LogViewModel {
   /**
    * The reader expands the line `n` (its "Show more"), or cuts it again ("Show less"). The line's height is then the one its rows make, uncapped, and the reader keeps the line they were looking at and how far into it. A reader who follows the end is
    * at the line that is first in view there, and stops following when the line changes: the rows an expansion adds are below them, and not the new end of the log they would be pinned to. An expansion that would take the rows past what an engine scrolls
-   * is refused. Nothing for a line that is not cut, and for a list that does not wrap. True when the line changed: the key that answers it is then taken.
+   * is refused: the line stays cut and its row says why (published, with nothing else moved). Nothing for a line that is not cut, and for a list that does not wrap. True when the line has a control: the key that answers it is then taken.
    */
   toggleLine(n: number): boolean {
     const layout = this.layout;
@@ -694,17 +696,25 @@ export class LogViewModel {
 
     const following = this.following;
     const anchor = this.anchorAt(following ? this.maxTop() : this.scrollTop);
-    if (!layout.toggle(n - this.buffer.first, entry)) {
-      return false;
+    const result = layout.toggle(n - this.buffer.first, entry);
+    if (result === 'toggled') {
+      if (following) {
+        this.leaveEnd();
+      }
+
+      this.restore(anchor);
     }
 
-    if (following) {
-      this.leaveEnd();
+    if (result !== 'none') {
+      this.publish(undefined);
     }
 
-    this.restore(anchor);
-    this.publish(undefined);
-    return true;
+    return result !== 'none';
+  }
+
+  /** The most rows a line that is cut shows: 50, or fewer when the rows would be taller than an engine scrolls (the strip may say so). Undefined for a list that does not wrap. */
+  wrapCap(): number | undefined {
+    return this.layout?.cap;
   }
 
   /**
@@ -1899,7 +1909,7 @@ export class LogViewModel {
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),
-      wrap: layout === undefined ? undefined : { height: this.contentHeight(), top: this.topOf(window.start), columns: layout.columns, epoch: layout.epoch, measure },
+      wrap: layout === undefined ? undefined : { height: this.contentHeight(), top: this.topOf(window.start), columns: layout.columns, cap: layout.cap, epoch: layout.epoch, measure },
     };
   }
 
