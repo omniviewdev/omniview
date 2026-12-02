@@ -8,7 +8,7 @@ import { converge } from './agreement.mjs';
 import { compareCounts, countLines } from './counts.mjs';
 import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment, linkTo } from './detail.mjs';
 import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
-import { busyPod, busyRate, busyReplayed, compareLogs, compareRate, compareRepress, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
+import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
 import { compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
 import { compareSorted, deploymentsByAge, directionOf, opposite, podsByRestarts, sortCanBeTold } from './sort.mjs';
@@ -811,26 +811,44 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
   }
 }
 
-// The SDK's log sessions, asked of the host as the page asks (`ServiceWrapper.ListSessions` of the log service): every session its log manager holds, ended ones included, until something closes them. The old UI
-// never closed one; the host closes the session of a Logs tab when the tab closes, so this is what shows that the open and the close reached the backend.
-const LOGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logs.ServiceWrapper';
+// The host's log sessions (log contract v2, the host's `logsv2.ServiceWrapper.ListSessions`: LOGS-MS, docs/ui-next/status/LOGS-MS.md section 3), asked as the page asks. The host lists the sessions of the WINDOW that asks (a session belongs
+// to the window that made it and is closed with it), so the question is put from the page itself, with the client id the page's runtime holds, and names the plugin and the connection. A caller that is no window (the check's own client,
+// which listed the sessions of the old log manager, `logs.ServiceWrapper`, until the plugin moved to v2) is told there are none. A new window holds none; the host closes the session of a Logs tab when the tab closes, so this
+// is what shows that the open and the close reached the backend.
+const LOGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper';
 
-export async function listLogSessions(baseURL) {
-  const response = await fetch(new URL('/wails/runtime', baseURL), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-wails-client-id': 'pods-check' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName: `${LOGS_SERVICE}.ListSessions`, args: [] } }),
-  });
-  if (!response.ok) {
-    throw new Error(`the SDK's log sessions could not be listed: ${String(response.status)} ${await response.text()}`);
+export async function listLogSessions(page, connectionID) {
+  const answer = await page.evaluate(
+    async ({ service, plugin, connection }) => {
+      const response = await fetch('/wails/runtime', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId },
+        body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName: `${service}.ListSessions`, args: [plugin, connection] } }),
+      });
+      return { ok: response.ok, status: response.status, text: await response.text() };
+    },
+    { service: LOGS_SERVICE, plugin: KUBERNETES_PLUGIN_ID, connection: connectionID },
+  );
+  if (!answer.ok) {
+    throw new Error(`the host's log sessions could not be listed: ${String(answer.status)} ${answer.text}`);
   }
 
-  const sessions = await response.json();
+  const sessions = JSON.parse(answer.text);
   if (sessions !== null && !Array.isArray(sessions)) {
-    throw new Error(`the SDK's log sessions were not a list: ${JSON.stringify(sessions).slice(0, 200)}`);
+    throw new Error(`the host's log sessions were not a list: ${answer.text.slice(0, 200)}`);
   }
 
   return sessions ?? [];
+}
+
+// The ID of the connection the check opens, the one the host's list of connections gives the current context (the log sessions are asked for by it).
+async function connectionIdOf(baseURL, kubeconfig) {
+  const { id } = await expectedLane({ baseURL, kubeconfig });
+  if (id === undefined) {
+    throw new Error('the host lists no connection for the current context, so its log sessions cannot be asked for');
+  }
+
+  return id;
 }
 
 // The Logs tool on screen: the accessible names of its session tabs, and the rows of the session shown, as printed (the clock cell and the line cell; a marker where lines were dropped has no line cell).
@@ -839,6 +857,7 @@ async function readLogs(page) {
     const view = document.querySelector('[data-log-session]');
     return {
       tabs: [...document.querySelectorAll('[role=tablist][aria-label="Logs sessions"] [role=tab]')].map((tab) => tab.getAttribute('aria-label') ?? ''),
+      status: document.querySelector('[role=group][aria-label="Session status"]')?.textContent ?? '',
       rows: [...(view?.querySelectorAll('[role=grid] [role=row][data-n]') ?? [])].map((row) => {
         const cells = row.querySelectorAll('[role=gridcell]');
         return { time: cells[0]?.textContent ?? '', text: cells[2]?.textContent ?? '' };
@@ -861,9 +880,9 @@ async function closeLogsTab(page) {
 }
 
 // The Logs of a Pod, opened the way a person opens them: the Pod's page (the click on its name in the Pods list), then the header's Logs command. A Pod of the Job `nightly-report` is Completed and wrote its lines
-// already, so the session in the host's Logs tool reads the whole log and ends: its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
-// and the SDK holds one more session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
-// Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the SDK does not follow the tab.
+// already, so the session in the host's Logs tool reads the whole log and every source of it ends (LOGS-MS: the session itself stays open, named for the Pod, and the strip says so): its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
+// and the host holds one more log session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
+// Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the host's sessions do not follow the tab.
 export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_000 }) {
   const names = (await kubectl(kubeconfig, ['get', 'pods', '-n', LOGS_JOB.namespace, '-l', `job-name=${LOGS_JOB.name}`, '-o', 'name']))
     .split('\n')
@@ -876,23 +895,26 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
 
   const pod = { namespace: LOGS_JOB.namespace, name: names[0] };
   const expected = expectedLogs(await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']));
-  const before = (await listLogSessions(baseURL)).length;
+  const connectionID = await connectionIdOf(baseURL, kubeconfig);
   const page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
+  const count = async () => (await listLogSessions(page, connectionID)).length;
   try {
+    const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
     // Playwright waits for the command to be enabled: the page enables it once the record of the Pod shows a container that ran.
     await page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
     const deadline = Date.now() + timeoutMs;
-    // What a reading says is wrong with the session: it is the only one, its rows are kubectl's lines, and it has ENDED (the log of a Completed Pod is read to its end).
+    // What a reading says is wrong with the session: it is the only one, named for the Pod (LOGS-MS: the session of a Completed Pod stays open, so the name carries no state, logs.mjs `compareEnded`), its rows are kubectl's
+    // lines, and every source of it has ENDED (the log of a Completed Pod is read to its end).
     const problemsOf = (reading) => {
       if (reading.tabs.length !== 1) {
         return [`the Logs tool holds ${String(reading.tabs.length)} sessions, not the one just opened`];
       }
 
-      const found = compareLogs(reading.rows, expected);
-      return found.length === 0 && !reading.tabs[0].endsWith(', ended') ? ['the session has not ended'] : found;
+      const found = [...compareTabName(reading.tabs[0], pod.name, 'running'), ...compareLogs(reading.rows, expected)];
+      return found.length === 0 ? compareEnded(reading.status) : found;
     };
     let read;
     let problems;
@@ -902,7 +924,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       problems = problemsOf(read);
     } while (problems.length > 0 && Date.now() < deadline);
     if (problems.length === 0) {
-      // The reading agrees and the session has ended; a line still on its way (the host sends the end ahead of the last batch) would show after a quiet moment, so the reading is taken once more.
+      // The reading agrees and every source has ended; a line still on its way (the host sends the end ahead of the last batch) would show after a quiet moment, so the reading is taken once more.
       await page.waitForTimeout(500);
       read = await readLogs(page);
       problems = problemsOf(read);
@@ -912,25 +934,25 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       throw new ParityError('LOGS_MISMATCH', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, { problems, read, expected });
     }
 
-    const open = (await listLogSessions(baseURL)).length;
+    const open = await count();
     await closeLogsTab(page);
-    let closed = (await listLogSessions(baseURL)).length;
+    let closed = await count();
     for (let attempt = 0; closed !== before && attempt < 100; attempt += 1) {
       await page.waitForTimeout(100);
-      closed = (await listLogSessions(baseURL)).length;
+      closed = await count();
     }
 
     if (open !== before + 1 || closed !== before) {
       throw new ParityError(
         'LOGS_MISMATCH',
-        `${pod.namespace}/${pod.name}: the SDK held ${String(before)} log sessions, ${String(open)} with the tab open (one more is expected) and ${String(closed)} after it was closed (the same as before is expected)`,
+        `${pod.namespace}/${pod.name}: the host held ${String(before)} log sessions, ${String(open)} with the tab open (one more is expected) and ${String(closed)} after it was closed (the same as before is expected)`,
         { before, open, closed },
       );
     }
 
     return { read, expected, pod, sessions: { before, open, closed } };
   } finally {
-    // A check that failed leaves no session running in the host: the tab is closed whatever happened (a page that closes by itself leaves the SDK's session open).
+    // A check that failed leaves no session running in the host: the tab is closed whatever happened (a page that closes by itself leaves the host's session open until the window retires).
     await closeLogsTab(page).catch(() => undefined);
     await page.close();
   }
@@ -938,7 +960,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
 
 // The Logs command of a RUNNING Pod pressed twice (P1b-3d, A22: a session is its plugin and its target). The Pod is made for the check (`LOGS_RUNNING`: a busybox that writes a line a second and never ends); its page is
 // opened from the list as a person opens it and the header's Logs command is pressed twice. The first press opens the session and the second shows it: the Logs tool holds ONE tab, named for the Pod, and the SDK one
-// session more, not two; closing the tab closes the SDK's session. The first proof of a re-activation against a real cluster. The Pod is the check's own: a Pod of its name that is already there is neither used nor deleted,
+// session more, not two; closing the tab closes the host's session. The first proof of a re-activation against a real cluster. The Pod is the check's own: a Pod of its name that is already there is neither used nor deleted,
 // and one the check makes is deleted whatever happens, its creation included (logs.mjs, `withOwnedPod`).
 // Throws ParityError('LOGS_MISMATCH') when the readings differ from what `compareRepress` (logs.mjs) says they must be.
 export async function checkLogsTwice(options) {
@@ -955,14 +977,16 @@ export async function checkLogsTwice(options) {
   );
 }
 
-// The part of the press-twice case that needs the Pod to be there: wait for it, then press the Logs command of its page twice and read the tool and the SDK.
+// The part of the press-twice case that needs the Pod to be there: wait for it, then press the Logs command of its page twice and read the tool and the host's sessions.
 async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) {
   const pod = LOGS_RUNNING;
   await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, '-n', pod.namespace, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
   let page;
   try {
-    const before = (await listLogSessions(baseURL)).length;
+    const connectionID = await connectionIdOf(baseURL, kubeconfig);
     page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
+    const count = async () => (await listLogSessions(page, connectionID)).length;
+    const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
@@ -976,17 +1000,17 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
       reading = await readLogs(page);
     }
 
-    const first = { tabs: reading.tabs, sessions: (await listLogSessions(baseURL)).length };
+    const first = { tabs: reading.tabs, sessions: await count() };
     await press();
-    // A session the second press wrongly opened shows within a moment: the page is read after one, and the SDK is asked after the page.
+    // A session the second press wrongly opened shows within a moment: the page is read after one, and the host is asked after the page.
     await page.waitForTimeout(1_500);
     reading = await readLogs(page);
-    const second = { tabs: reading.tabs, sessions: (await listLogSessions(baseURL)).length };
+    const second = { tabs: reading.tabs, sessions: await count() };
     await closeLogsTab(page);
-    let closed = (await listLogSessions(baseURL)).length;
+    let closed = await count();
     for (let attempt = 0; closed !== before && attempt < 100; attempt += 1) {
       await page.waitForTimeout(100);
-      closed = (await listLogSessions(baseURL)).length;
+      closed = await count();
     }
 
     const found = { before, first, second, closed: { sessions: closed } };
