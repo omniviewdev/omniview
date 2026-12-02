@@ -190,9 +190,10 @@
 //	{"type": "ready"}                                  every source given a slot at the start has opened, ended, failed or turned pending
 //	{"type": "ended", "cause": "completed", "message": ""}  the session ended: nothing follows
 //
-// The cause of an end is "closed" (CloseSession was called), "completed" (a session that does not follow ran out of
-// work), "plugin-stopped", "connection-lost", "failed", or "unknown" for a cause this host does not know. message is
-// public text, absent when empty.
+// The cause of an end is "completed" (a session that does not follow ran out of work), "plugin-stopped",
+// "connection-lost", "failed", "closed" (the plugin closed the session; a window never gets it for its own
+// CloseSession, see The end of a session), or "unknown" for a cause this host does not know. message is public
+// text, absent when empty.
 //
 // # Order and bounds
 //
@@ -214,14 +215,19 @@
 //
 // # The end of a session
 //
-// A session always ends with an ended event that carries a cause. The plugin sends it when it can: closed,
-// completed or failed. When the plugin stops or crashes, or the stream that carries its output breaks, it cannot,
-// so the host sends it: the cause is "plugin-stopped" ("The plugin stopped.") or "connection-lost" ("The connection
-// to the plugin was lost."), and it comes after the lines that were held for the window. A session that ended on
-// the plugin's side stays until the window closes it, so its sources can still be listed; a session whose plugin
-// stopped, or whose stream broke, is gone from the host, and calls on it answer session-not-found. A plugin whose
-// stream broke takes no new session until it starts again. After CloseSession, nothing more is sent for the
-// session, and what the host held for it is dropped.
+// A session ends with an ended event that carries a cause, unless the window closed it itself. The plugin sends the
+// event when it can: completed or failed. When the plugin stops or crashes, or the stream that carries its output
+// breaks, it cannot, so the host sends it: the cause is "plugin-stopped" ("The plugin stopped.") or
+// "connection-lost" ("The connection to the plugin was lost."), and it comes after the lines that were held for the
+// window. A session that ended on the plugin's side stays until the window closes it, so its sources can still be
+// listed; a session whose plugin stopped, or whose stream broke, is gone from the host, and calls on it answer
+// session-not-found. A plugin whose stream broke takes no new session until it starts again.
+//
+// CloseSession is the window's own end of a session: the host sends the window no ended event for it. The host
+// forgets the session before it asks the plugin to close it, so nothing that the plugin sends for the session
+// after that, the event it ends the session with included, reaches the window, whatever the order in which the
+// plugin's frames and its answer arrive. After CloseSession returns, nothing more is sent for the session, and
+// what the host held for it is dropped.
 //
 // A creation that is overtaken is refused. When the session is closed, its plugin stops or its stream breaks while
 // the plugin is still making the session, CreateSession answers session-not-found and never a session that the
@@ -253,6 +259,6 @@
 // about the life of a source are not output); otherwise what the others gave is the read. A session that did not
 // complete fails the read: CONNECTION_ERROR when the plugin stopped or its stream broke, and INTERNAL for any other
 // end. No error of a read carries a word of the plugin's. The host closes the session at the plugin whatever the
-// read made of it, within 5 seconds and with a context that the end of the read's caller does not reach; a close
+// read made of it, within 15 seconds and with a context that the end of the read's caller does not reach; a close
 // that fails fails the read with INTERNAL, and no lines.
 package logsv2

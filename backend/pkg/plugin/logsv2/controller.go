@@ -29,8 +29,9 @@ import (
 const (
 	// uiSessionCreateTimeout bounds the creation of a session a window asks for, as it does for contract v1.
 	uiSessionCreateTimeout = 90 * time.Second
-	// cleanupTimeout bounds the calls that undo a creation or close a session. They are not cancelled with the caller they serve: a window that went away still wants its session gone.
-	cleanupTimeout = 5 * time.Second
+	// cleanupTimeout bounds the calls that undo a creation or close a session. They are not cancelled with the caller they serve: a window that went away still wants its session gone. It is longer than the 10 s the
+	// SDK's manager waits for the goroutines of a session before its CloseSession returns, so that a close that was slow is not an error although it happened.
+	cleanupTimeout = 15 * time.Second
 	// contextSource names the capability in the plugin contexts the controller makes.
 	contextSource = "log"
 )
@@ -626,8 +627,9 @@ func (c *controller) ListSessions(ctx context.Context, pluginID, connectionID st
 	return sessions, nil
 }
 
-// CloseSession ends a session and forgets it. The index is cleared whatever the plugin answers: a plugin that errors, or no longer knows the session, leaves nothing for the host to hold. The plugin is asked
-// to close the session even when the window that asked has gone.
+// CloseSession ends a session and forgets it. The host lets go of the session first, and then asks the plugin to close it: whatever the plugin sends for the session from then on, the ended event of its close included,
+// is not the window's, which asked for the close and is told nothing of it. The index is cleared whatever the plugin answers: a plugin that errors, or no longer knows the session, leaves nothing for the host to
+// hold. The plugin is asked to close the session even when the window that asked has gone.
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) CloseSession(ctx context.Context, pluginID, connectionID, sessionID string) (err error) {
@@ -637,10 +639,10 @@ func (c *controller) CloseSession(ctx context.Context, pluginID, connectionID, s
 	if err != nil {
 		return err
 	}
+	c.release(s)
 	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer stop()
 	err = stream.provider.CloseSession(sessionContext(closeCtx, connectionID), sessionID)
-	c.release(s)
 	if err != nil {
 		if resourcev2.ErrorCode(err) == "NOT_FOUND" {
 			return nil
