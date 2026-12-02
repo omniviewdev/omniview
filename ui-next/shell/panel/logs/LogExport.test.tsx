@@ -37,6 +37,26 @@ const NOW = new Date('2026-12-02T10:00:00.000Z');
 const STAMP = '2024-01-15T10:30:00.123Z';
 const FILE = 'orders-api-app-2026-12-02T10-00-00Z';
 
+/**
+ * What the export sent over the message channels it made, one entry for each message. The stand-in for the engine's channel delivers a message 1 ms after it was sent, by the clock's own timer (taken before a test spies on the global one, so
+ * that a test can say that the export itself set none), and the test's clock drives it as it drives everything else.
+ */
+const posted: number[] = [];
+let clockTimer: typeof setTimeout = setTimeout;
+
+class TimerChannel {
+  readonly port1: { onmessage: ((event: unknown) => void) | null; close: () => void } = { onmessage: null, close: () => undefined };
+  readonly port2 = {
+    postMessage: () => {
+      posted.push(Date.now());
+      clockTimer(() => {
+        this.port1.onmessage?.({});
+      }, 1);
+    },
+    close: () => undefined,
+  };
+}
+
 beforeEach(() => {
   // The clock starts at NOW: a fake animation frame comes at 16 - ((now - start) % 16) ms, where `start` is the real time of the install, and `setSystemTime(NOW)` left it there, so once the real clock passed NOW the remainder was negative and
   // the first frame came 17 to 31 ms later and not within the 16 ms a test lets pass.
@@ -48,6 +68,9 @@ beforeEach(() => {
     disconnect = vi.fn();
   });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  posted.length = 0;
+  clockTimer = globalThis.setTimeout;
+  vi.stubGlobal('MessageChannel', TimerChannel);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => {
     copied.push(text); 
   } } });
@@ -413,5 +436,34 @@ describe('the route that asks the person first', () => {
     expect(sizes[0]).toBeLessThanOrEqual((text ?? 0) * 2);
     expect(sizes[1]).toBeGreaterThanOrEqual(json ?? Number.POSITIVE_INFINITY);
     expect(sizes[1]).toBeLessThanOrEqual((json ?? 0) * 2);
+  });
+});
+
+describe('the turn between two chunks', () => {
+  it('is a task of the message queue and not a timer of a millisecond: 2,500 lines are three chunks and two messages', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 2500);
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    await choose('Text');
+    expect(files[0]?.parts).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(files[0]?.parts).toHaveLength(3);
+    expect(posted).toHaveLength(2);
+    expect(timer.mock.calls.map(([, delay]) => delay)).not.toContain(1);
+    expect(note()).toBe(`Exported 2,500 lines as ${FILE}.log.`);
+  });
+
+  it('gives up no turn while the page is hidden: the chunks follow each other, no message is sent, and the file is whole at once', async () => {
+    const { save, files } = route();
+    const feed = mount(save);
+    lines(feed, 2500);
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await choose('Text');
+    expect(files[0]?.parts).toHaveLength(3);
+    expect(files[0]?.ended).toBe(true);
+    expect(posted).toHaveLength(0);
   });
 });
