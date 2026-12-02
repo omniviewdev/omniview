@@ -8,7 +8,7 @@ type PopupOptions = {
   readonly anchor: RefObject<HTMLElement | null>;
   /** The width the popup wants, in px. It is as wide as its anchor when that is wider, and never wider than the window. */
   readonly width: number;
-  /** Something else was used: a press or the focus outside the popup and its anchor, a scroll that moves the anchor, the window changing size. The focus is where the reader put it. */
+  /** Something else was used: a press or the focus outside the popup and its anchor. The focus is where the reader put it. */
   readonly onAway: () => void;
   /** The popup is placed again when this changes: what it holds changed its height. */
   readonly layoutKey: unknown;
@@ -31,7 +31,8 @@ export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
     }
   }, []);
 
-  useLayoutEffect(() => {
+  // Measured and placed: from what the anchor and the window are now, and from the popup's own height.
+  const place = useEffectEvent(() => {
     const element = popup.current;
     const trigger = anchor.current;
     if (element === null || trigger === null) {
@@ -52,9 +53,13 @@ export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
     );
     const next: PopupPlacement = { ...placed, width: wide };
     setPlacement((previous) => (previous?.side === next.side && previous.left === next.left && previous.top === next.top && previous.width === next.width ? previous : next));
+  });
+  useLayoutEffect(() => {
+    place();
   }, [anchor, width, layoutKey]);
 
-  // The popup goes when something else is used: the focus is not taken back then, it is where the reader put it.
+  // The popup goes when something else is used: the focus is not taken back then, it is where the reader put it. When the page moves under it (a scroll that moves the anchor, the window changing size) it is placed
+  // again and stays open: what the user was doing is not finished by that, and it is not applied.
   useEffect(() => {
     const element = popup.current;
     const trigger = anchor.current;
@@ -76,14 +81,14 @@ export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
     };
 
     const scroll = (event: Event) => {
-      // The scroll of a list inside the popup moves nothing; a scroll of the page, or of what holds the anchor, leaves the popup where it was.
+      // The scroll of a list inside the popup moves nothing; a scroll of the page, or of what holds the anchor, moves the anchor.
       if (event.target === doc || (event.target instanceof Node && event.target.contains(trigger))) {
-        away();
+        place();
       }
     };
 
     const resize = () => {
-      away();
+      place();
     };
 
     win.addEventListener('pointerdown', outside, true);
