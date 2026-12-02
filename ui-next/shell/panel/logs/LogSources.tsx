@@ -1,4 +1,4 @@
-import { PagedPicker, SourceChips, type LogFeedSource, type MenuItem, type PagedPickerFacetPage, type PagedPickerFacetRequest, type PagedPickerPage, type PagedPickerRequest, type PagedPickerResult, type SourceChipsChange, type SourceChipsProps } from '@omniviewdev/kit';
+import { PagedPicker, SourceChips, type LogFeedSource, type MenuItem, type PagedPickerFacetPage, type PagedPickerFacetRequest, type PagedPickerPage, type PagedPickerRequest, type PagedPickerResult, type PagedPickerRow, type SourceChipsChange, type SourceChipsProps } from '@omniviewdev/kit';
 import { useMemo, useState, useSyncExternalStore, type ReactElement, type RefObject } from 'react';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
 import { createLogChoice } from './choice';
@@ -215,7 +215,8 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   };
 
   const retry = (id: string): void => {
-    request(retrySteps(choice.getSnapshot().selection, id), NO_OVERLAY);
+    // The source is on while the calls run, so that it does not go off between the call that takes its pin away and the one that puts it back.
+    request(retrySteps(choice.getSnapshot().selection, id), new Map([[id, true]]));
   };
 
   const retryItem = (id: string): MenuItem => ({
@@ -228,6 +229,7 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   });
 
   const menuItems = live ? (listed: LogFeedSource): readonly MenuItem[] => (listed.state === 'failed' ? [retryItem(listed.id)] : NO_ITEMS) : undefined;
+  const rowActions = (row: PagedPickerRow): readonly MenuItem[] => (row.state === 'failed' ? [retryItem(row.id)] : NO_ITEMS);
 
   const differs = draft !== undefined && (!sameSelection(draft.selection, mine.selection) || (limit !== undefined && draft.limit !== undefined && draft.limit !== limit));
   const trigger = triggerText(live ? summary : undefined, { shown: shown.size, listed: listing.length });
@@ -263,6 +265,7 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
         raiseLimit={summary === undefined ? undefined : raiseLimitOf(summary)}
         loadPage={async (asked, signal) => loadPage(calls, asked, signal, limit)}
         loadFacetValues={async (asked, signal) => loadFacetValues(calls, asked, signal)}
+        rowActions={rowActions}
         onDraftChange={setDraft}
         onOpenChange={(open) => {
           if (!open) {
