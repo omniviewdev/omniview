@@ -120,6 +120,9 @@ func (pm *pluginManager) InstallDevPluginFromPath(path string) (info plugintypes
 	if err := pm.guardUninstallRecovery(metadata.ID); err != nil {
 		return info, err
 	}
+	if err = pm.settleOwedBeforeInstall(pm.installBaseContext(), metadata.ID); err != nil {
+		return info, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
+	}
 	pm.emitter.Emit(EventDevInstallStart, metadata)
 
 	// Stop the watcher before unloading so it cannot reload the old source
@@ -468,6 +471,9 @@ func (pm *pluginManager) installPluginArchive(
 	}
 	if err := pm.guardArchiveRecovery(metadata.ID); err != nil {
 		return nil, err
+	}
+	if err = pm.settleOwedBeforeInstall(ctx, metadata.ID); err != nil {
+		return nil, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
 
 	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verifiedDigest)

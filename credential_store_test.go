@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -261,8 +263,8 @@ func recordIDsOf(t *testing.T, store *credentialstore.Store, pluginID string) []
 }
 
 // Opening the store makes the store's lock file, an empty private file, and nothing else: no directory, no store file
-// and no key. The first write makes those. The wiring registers one observer, and logs nothing for a store that is
-// empty.
+// and no key. The first write makes those. The wiring registers one observer, which is the records that it returns, and
+// logs nothing for a store that is empty.
 func TestWiringTheCredentialStoreOpensItInTheInstancesStateRootAndRegistersTheObserver(t *testing.T) {
 	home := t.TempDir()
 	for name, profile := range map[string]instance.Profile{
@@ -275,9 +277,11 @@ func TestWiringTheCredentialStoreOpensItInTheInstancesStateRootAndRegistersTheOb
 			spy := &observerSpy{observers: nil}
 			logger, sink := recordingLogger()
 
-			wireCredentialStore(context.Background(), spy, profile.Descriptor, root, logger)
+			records := wireCredentialStore(context.Background(), spy, profile.Descriptor, root, logger)
 
-			assert.Len(t, spy.observers, 1, "the observer that erases a plugin's records is registered")
+			require.Len(t, spy.observers, 1, "the observer that erases a plugin's records is registered")
+			require.NotNil(t, records)
+			assert.Same(t, records, spy.observers[0], "and it is the records that are returned: the one door to a plugin's records")
 			assert.Empty(t, unavailableReasons(sink), "an empty store is not a reason to log")
 			after := stateListing(t, root.ResolvePath(""))
 			added := map[string]string{}
@@ -428,4 +432,185 @@ func TestADevelopmentCustodyThatIsRefusedItsRootIsReportedAndStopsNothing(t *tes
 
 	assert.Len(t, spy.observers, 1, "the host runs with a store that has no custody")
 	assert.Equal(t, []string{credentialStoreCustodyRefused}, unavailableReasons(sink))
+}
+
+// unansweringCustody is a custody of the kind it wraps whose key never answers: what the store makes of a custody that
+// exists and did not answer when it was asked.
+type unansweringCustody struct {
+	keycustody.Custody
+}
+
+func (unansweringCustody) Open(context.Context, keycustody.KeyID) (keycustody.Key, error) {
+	return keycustody.Key{}, keycustody.ErrUnavailable
+}
+
+// The records are told the kind of the custody that was wired. A store file that a custody of kind unavailable cannot
+// open is one that only a person can open, and its uninstall completes with the erasure owed; one that a custody which
+// exists did not answer for is not, and its uninstall stays incomplete to be tried again. A wiring that told every
+// instance the kind "unavailable" would complete the second as it does the first.
+func TestTheRecordsAreToldTheKindOfTheCustodyThatWasWired(t *testing.T) {
+	cases := map[string]struct {
+		wire     func(selected keycustody.Custody) keycustody.Custody
+		complete bool
+	}{
+		"a development custody that did not answer": {func(selected keycustody.Custody) keycustody.Custody { return unansweringCustody{selected} }, false},
+		"no custody": {func(keycustody.Custody) keycustody.Custody { return keycustody.Unavailable{} }, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			profile := resolveDevelopment(t, t.TempDir())
+			root := credentialStateRoot(t, profile)
+			plantRecords(t, profile.Descriptor, root, "flux")
+			selected, refused := credentialCustody(profile.Descriptor, root)
+			require.Empty(t, refused)
+			spy := &observerSpy{observers: nil}
+			logger, sink := recordingLogger()
+			wireCredentialStoreWith(context.Background(), spy, c.wire(selected), "", root, logger)
+			require.Len(t, spy.observers, 1)
+			require.Equal(t, []string{"locked-no-custody"}, unavailableReasons(sink), "precondition: the store cannot be opened")
+
+			err := spy.observers[0].OnPluginUninstalled(context.Background(), "flux")
+
+			listed := stateListing(t, root.ResolvePath(""))["credentials.owed"]
+			if c.complete {
+				require.NoError(t, err)
+				assert.Equal(t, map[string]string{"flux": "locked-no-custody"}, leftBehind(sink))
+				assert.NotEmpty(t, listed, "and the erasure is on the list")
+				return
+			}
+			require.ErrorIs(t, err, credentialstore.ErrNoCustody)
+			assert.Empty(t, leftBehind(sink))
+			assert.Empty(t, listed, "nothing is owed: the uninstall is tried again")
+		})
+	}
+}
+
+// pluginArchive packages a plugin that has only a UI, for the real manager's install.
+func pluginArchive(t *testing.T, id string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), id+".tar.gz")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	zipped := gzip.NewWriter(file)
+	archive := tar.NewWriter(zipped)
+	for _, entry := range [][2]string{
+		{"plugin.yaml", "id: " + id + "\nversion: 1.0.0\ncapabilities: [ui]\n"}, {"assets/entry.js", "bundle"},
+	} {
+		require.NoError(t, archive.WriteHeader(&tar.Header{Name: entry[0], Mode: 0o644, Size: int64(len(entry[1])), Typeflag: tar.TypeReg}))
+		_, err = archive.Write([]byte(entry[1]))
+		require.NoError(t, err)
+	}
+	require.NoError(t, archive.Close())
+	require.NoError(t, zipped.Close())
+	require.NoError(t, file.Close())
+	return path
+}
+
+// hostOver builds what main builds over a state root: the state service of the profile, a plugin manager over its roots, and the
+// credential store wired into the manager with the descriptor of the profile, before Initialize. It returns the records that
+// the wiring returns, which are what a reader of a plugin's records is given.
+func hostOver(t *testing.T, profile instance.Profile) (plugin.Manager, *appstate.Service, *plugin.CredentialRecords) {
+	t.Helper()
+	logger, _ := recordingLogger()
+	service, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot), appstate.WithFlock(false))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = service.Close() })
+	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
+	return manager, service, wireCredentialStore(context.Background(), manager, profile.Descriptor, service.RootDir(), logger)
+}
+
+// removeKey takes the development key out of the state root, as a person who lost it does, and returns what puts it back.
+func removeKey(t *testing.T, root *appstate.ScopedRoot) func() {
+	t.Helper()
+	keys, err := filepath.Glob(filepath.Join(root.ResolvePath(""), "devkey-*"))
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	key, err := os.ReadFile(keys[0])
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(keys[0]))
+	return func() { require.NoError(t, os.WriteFile(keys[0], key, 0o600)) }
+}
+
+// The wiring through the function main calls, over a real manager, real descriptors and a real state service: an uninstall
+// erases the plugin's records, and one that the store cannot open owes the erasure, which the next start settles.
+func TestTheWiringMainPerformsErasesAndOwesThroughARealManager(t *testing.T) {
+	profile := resolveDevelopment(t, t.TempDir())
+	manager, service, _ := hostOver(t, profile)
+	root := service.RootDir()
+	store := plantRecords(t, profile.Descriptor, root, "flux", "other")
+	_, err := manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	require.NoError(t, err)
+
+	_, err = manager.UninstallPlugin("flux")
+
+	require.NoError(t, err)
+	assert.Empty(t, recordIDsOf(t, store, "flux"), "the uninstall erased the plugin's records through the wiring")
+	assert.Equal(t, []string{"other-record"}, recordIDsOf(t, store, "other"))
+	assert.NoFileExists(t, filepath.Join(root.ResolvePath(""), "credentials.owed"))
+
+	// The key goes: the uninstall of a plugin that has records completes, and the erasure is on the list.
+	require.NoError(t, store.Put(context.Background(), credentialstore.Record{ID: "again", Owner: "flux", Kind: credentialstore.KindCredential}.WithSecret([]byte("again-secret"))))
+	putKeyBack := removeKey(t, root)
+	_, err = manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	require.NoError(t, err)
+
+	_, err = manager.UninstallPlugin("flux")
+
+	require.NoError(t, err)
+	listed, err := os.ReadFile(filepath.Join(root.ResolvePath(""), "credentials.owed"))
+	require.NoError(t, err)
+	assert.Equal(t, "omniview-credentials-owed 1\nflux\nsha256 6fc31159eb12f1896543127ea9681d251169ce2f013b9783bce28fadc4eccec7\n", string(listed),
+		"the list is in its form: a header, the owner, and the digest of both")
+
+	// The key is back, and the host starts again over the same root: the start erases before it loads anything.
+	putKeyBack()
+	restarted, _, _ := hostOver(t, profile)
+	require.NoError(t, restarted.Initialize(context.Background()))
+
+	assert.Empty(t, recordIDsOf(t, store, "flux"), "the start settled the erasure")
+	assert.Equal(t, []string{"other-record"}, recordIDsOf(t, store, "other"))
+	assert.NoFileExists(t, filepath.Join(root.ResolvePath(""), "credentials.owed"))
+}
+
+// The records that the wiring returns are the way to a plugin's records. A plugin installed again under the ID of one that was
+// uninstalled over a store that could not be read is refused them while the store cannot be read, and, as soon as it can,
+// with no restart, reads none of what the old one left and writes as its own: the first access erases first. The other plugin
+// reads its own throughout.
+func TestTheRecordsTheWiringReturnsSettleWhatAnUninstallOwedBeforeTheFirstAccess(t *testing.T) {
+	ctx := context.Background()
+	profile := resolveDevelopment(t, t.TempDir())
+	manager, service, door := hostOver(t, profile) // The store is empty when the host starts, as the first write has not been made.
+	root := service.RootDir()
+	store := plantRecords(t, profile.Descriptor, root, "flux", "other")
+	putKeyBack := removeKey(t, root)
+	_, err := manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	require.NoError(t, err)
+	_, err = manager.UninstallPlugin("flux")
+	require.NoError(t, err, "the uninstall completes over a store that only a person can open")
+	_, err = manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	require.NoError(t, err, "and the ID can be installed again: a plugin can read nothing from a store that cannot be read")
+
+	view, err := door.OwnerView(ctx, "flux")
+
+	require.ErrorIs(t, err, plugin.ErrErasureOwed, "it is given no view of records that are owed an erasure")
+	assert.Nil(t, view)
+
+	putKeyBack()
+	view, err = door.OwnerView(ctx, "flux")
+
+	require.NoError(t, err, "the store can be read, and the first access erases first")
+	summaries, err := view.List(ctx, "")
+	require.NoError(t, err)
+	assert.Empty(t, summaries, "none of what the old plugin left is the new one's")
+	_, err = view.Get(ctx, "flux-record")
+	require.ErrorIs(t, err, credentialstore.ErrNotFound)
+	assert.Empty(t, recordIDsOf(t, store, "flux"), "it is gone from the store as well")
+	assert.NoFileExists(t, filepath.Join(root.ResolvePath(""), "credentials.owed"))
+	other, err := door.OwnerView(ctx, "other")
+	require.NoError(t, err)
+	record, err := other.Get(ctx, "other-record")
+	require.NoError(t, err)
+	assert.Equal(t, "other-secret", string(record.Secret()), "and the other plugin reads its own")
+	record.Wipe()
 }
