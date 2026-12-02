@@ -79,6 +79,8 @@ export class PagedReader<T, Q, M> {
   private refreshing = false;
   /** A page was asked for while the list was being read again: it is asked for when the re-read has landed. */
   private moreWanted = false;
+  /** The catalog changed while the first page of the query was on its way: the page that comes may not have seen the change, so it is read again when it lands. */
+  private refreshWanted = false;
   private settled = 0;
   private refreshed = 0;
   private version = 0;
@@ -124,6 +126,7 @@ export class PagedReader<T, Q, M> {
         return;
       }
 
+      const again = this.refreshWanted;
       if ('failure' in result) {
         this.phase = 'failed';
         this.failure = result.failure;
@@ -138,6 +141,9 @@ export class PagedReader<T, Q, M> {
       }
 
       this.commit();
+      if (again) {
+        this.refresh(0);
+      }
     });
   }
 
@@ -185,9 +191,15 @@ export class PagedReader<T, Q, M> {
   /**
    * Reads again the pages that the rows in view are in, from the page that holds the row at `first` to the page that holds the row at `last`: the pages before are kept as they are (they are not in view), and the pages
    * after are dropped, to be asked for again when the list scrolls to them. The pages are read one after the other, each with the cursor the one before gave, and the answer is shown when it is whole: the rows in view
-   * never go while it is on its way. A row that did not change stays the very object it was. A read that fails leaves the rows as they were.
+   * never go while it is on its way. A row that did not change stays the very object it was. A read that fails leaves the rows as they were. While the first page of the query is on its way there is nothing to read
+   * again, but its answer may not have seen the change: the first page is read again when it lands.
    */
   refresh(first: number, last: number = first): void {
+    if (this.phase === 'loading') {
+      this.refreshWanted = true;
+      return;
+    }
+
     if (this.phase !== 'ready') {
       return;
     }
@@ -261,6 +273,7 @@ export class PagedReader<T, Q, M> {
     this.paging = false;
     this.refreshing = false;
     this.moreWanted = false;
+    this.refreshWanted = false;
   }
 
   /** Begins a new version: the request of the one before is aborted, and whatever it answers is not heard. */
@@ -271,6 +284,7 @@ export class PagedReader<T, Q, M> {
     this.paging = false;
     this.refreshing = false;
     this.moreWanted = false;
+    this.refreshWanted = false;
     return this.version;
   }
 
