@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { logTargetsOf, type FixtureLogCounters, type FixtureLogHooks } from './logs';
+import { logCommandsOf, logTargetsOf, type FixtureLogCounters, type FixtureLogHooks } from './logs';
 
-// The fixture plugin's Logs sessions (logs.ts): ten targets of one item, the first eight over the kit's synthetic feed and the last two over a fake feed of a set of sources (sourcesFeed.test.ts), so that a check can see every state the host's
+// The fixture plugin's Logs sessions (logs.ts): eleven targets of one item, the first eight over the kit's synthetic feed and the last three over a fake feed of a set of sources (sourcesFeed.test.ts), so that a check can see every state the host's
 // Logs tool draws and count what a session opens, closes and listens to. The fixture is a plugin as far as the host can tell: what it hands over is a `LogTargetV1`.
 
 const ITEM = { name: 'orders-api', group: 'north-yard' } as const;
@@ -34,14 +34,29 @@ afterEach(() => {
 });
 
 describe('the fixture\'s Logs sessions', () => {
-  it('are ten targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
+  it('are eleven targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
     const targets = logTargetsOf(ITEM);
-    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet', 'orders-api/many', 'orders-api/few']);
-    expect(new Set(targets.map((target) => target.id)).size).toBe(10);
-    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', ...Array<string>(3).fill('north-yard')]);
+    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet', 'orders-api/many', 'orders-api/few', 'orders-api/reads']);
+    expect(new Set(targets.map((target) => target.id)).size).toBe(11);
+    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', ...Array<string>(4).fill('north-yard')]);
     for (const target of targets) {
       expect(target.resource).toMatchObject({ label: 'Item orders-api', kind: 'Item', route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } } });
     }
+  });
+
+  it('has a third set of sources that is read again: a command whose label is not the first session\'s (the seam presses that one by name), and hooks that do not show in the counters', () => {
+    const commands = logCommandsOf(ITEM, undefined);
+    expect(commands).toHaveLength(11);
+    expect(commands.at(-1)).toMatchObject({ id: 'logs-reads' });
+    expect(commands.filter((command) => command.label.includes('Logs: app'))).toHaveLength(1);
+    expect(logTargetsOf(ITEM)[10]?.id).toBe('item/orders-api/reads');
+    const feed = logTargetsOf(ITEM)[10]?.open({ previous: true });
+    expect({ ...counters() }).toEqual({ opened: 1, closed: 0, listeners: 0 });
+    const found = hooks();
+    expect(found.opens).toEqual([{ previous: true }]);
+    expect(typeof found.failNextOpen).toBe('function');
+    expect(typeof found.noPrevious).toBe('function');
+    void feed?.close();
   });
 
   it('has a twin of the first: its title and another id and another yard as its scope, so the strip has two tabs of one title and each says which yard it is (TI1)', () => {
