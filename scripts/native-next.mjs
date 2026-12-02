@@ -4,15 +4,30 @@
 //   node scripts/native-next.mjs guard|install|launch      NATIVE_NEXT_{DATA_DIR,NAME,PLUGIN_DIRS,KUBECONFIG,CLEAN} and NATIVE_NEXT_APP (the built .app)
 //
 // Layout of DATA_DIR: Omniview.app (a copy, with its own bundle id so WebKit's store is not the installed app's), home/ (the HOME the app runs under, holding the
-// kubeconfig link and the channel's state root `.omniview-feature-ui-next/plugins/<id>`), app.log. DATA_DIR is marked, and CLEAN removes only a marked one.
+// kubeconfig link and the channel's state root `.omniview-<channel>/plugins/<id>`), app.log. DATA_DIR is marked, and CLEAN removes only a marked one.
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MARK = '.native-next';
-const CHANNEL = 'feature-ui-next';
+// The app's own channel grammar (internal/releasechannel/channel.go): a feature channel is `feature-[a-z][a-z0-9-]{0,30}[a-z0-9]`.
+const FEATURE = /^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
+
+// The channel of one NAME, which is the app's single-instance identity (`com.omniview.<channel>`) and the name of its state root (`~/.omniview-<channel>`): the
+// installed app and every other NAME hold other channels, so they run side by side. A name that is not a valid slug, or is long, gets a hash so two names never meet.
+export function channelFor(name, override = '') {
+  if (override) {
+    if (!FEATURE.test(override)) throw new Error(`CHANNEL ${override} is not a feature channel (feature-<slug>, 2 to 32 of [a-z0-9-] after "feature-")`);
+    return override;
+  }
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const plain = `feature-nn-${slug}`;
+  if (slug === name && FEATURE.test(plain)) return plain;
+  return `feature-nnh-${slug.slice(0, 18).replace(/-$/, '')}-${createHash('sha1').update(name).digest('hex').slice(0, 8)}`;
+}
 
 // The real application data of this machine: its home, what holds its home, and every state root of a release channel (`~/.omniview*` but the
 // development profiles' `~/.omniview-dev`), `~/Library`. Returns why a directory is refused, or undefined.
@@ -39,7 +54,8 @@ export function refusal(dataDir, home) {
 const env = (name) => process.env[`NATIVE_NEXT_${name}`] ?? '';
 const run = (...argv) => execFileSync(argv[0], argv.slice(1), { stdio: 'inherit' });
 const dataDir = path.resolve(env('DATA_DIR'));
-const stateRoot = path.join(dataDir, 'home', `.omniview-${CHANNEL}`);
+const channel = () => channelFor(env('NAME'), env('CHANNEL'));
+const stateRoot = () => path.join(dataDir, 'home', `.omniview-${channel()}`);
 
 // Before any build: refuses real application data, and, for a directory that exists, one this task did not make (CLEAN does not widen that). Removes nothing.
 export function guard(dir, home, clean) {
@@ -70,7 +86,7 @@ const install = () => {
   });
   prepare();
   for (const { id, version, archive } of plugins) {
-    const target = path.join(stateRoot, 'plugins', id);
+    const target = path.join(stateRoot(), 'plugins', id);
     rmSync(target, { recursive: true, force: true });
     mkdirSync(target, { recursive: true });
     run('tar', '-xzf', archive, '-C', target);
@@ -88,11 +104,11 @@ const install = () => {
 
 const launch = () => {
   const home = path.join(dataDir, 'home');
-  console.log(`launching ${dataDir}/Omniview.app (HOME=${home}, log ${dataDir}/app.log); quit the app to end`);
+  console.log(`launching ${dataDir}/Omniview.app (HOME=${home}, channel ${channel()}, log ${dataDir}/app.log); quit the app to end`);
   const log = openSync(path.join(dataDir, 'app.log'), 'a');
   const child = spawn(path.join(dataDir, 'Omniview.app/Contents/MacOS/Omniview'), [], {
     stdio: ['ignore', log, log],
-    env: { ...process.env, HOME: home, OMNIVIEW_CHANNEL: CHANNEL, KUBECONFIG: path.resolve(env('KUBECONFIG')) },
+    env: { ...process.env, HOME: home, OMNIVIEW_CHANNEL: channel(), KUBECONFIG: path.resolve(env('KUBECONFIG')) },
   });
   child.on('error', (error) => {
     console.error(`native-next: ${error.message}`);
@@ -103,7 +119,7 @@ const launch = () => {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    ({ guard: () => guard(dataDir, os.userInfo().homedir, env('CLEAN') === 'true'), install, launch })[process.argv[2]]();
+    ({ guard: () => { channel(); guard(dataDir, os.userInfo().homedir, env('CLEAN') === 'true'); }, install, launch })[process.argv[2]]();
   } catch (error) {
     console.error(`native-next: ${error.message}`);
     process.exit(1);

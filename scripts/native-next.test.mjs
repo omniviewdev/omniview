@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { guard, refusal } from './native-next.mjs';
+import { channelFor, guard, refusal } from './native-next.mjs';
 
 const home = realpathSync(mkdtempSync(path.join(tmpdir(), 'native-next-home-')));
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -35,4 +35,20 @@ test('guard: a missing or empty directory and a marked one pass; CLEAN does not 
   assert.throws(() => guard(foreign, home, true), /not a native-next directory \(no \.native-next\): not removing it/);
   assert.throws(() => guard(empty, home, true), /not removing it/);
   assert.throws(() => guard(path.join(home, '.omniview'), home, true), /real application data/);
+});
+
+test('channelFor: each NAME has its own valid feature channel, and an override is kept only when valid', () => {
+  const names = ['default', 'coexist', 'coexist2', 'My App', 'my-app', 'x'.repeat(60), `${'x'.repeat(60)}y`, '', '--'];
+  const channels = names.map((name) => channelFor(name));
+  assert.equal(new Set(channels).size, names.length);
+  for (const channel of channels) assert.match(channel, /^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$/);
+  assert.equal(channelFor('coexist'), 'feature-nn-coexist');
+  // A long NAME's hashed channel is in its own namespace: a short NAME spelling that channel's tail does not meet it.
+  const long = 'x'.repeat(60);
+  const hashed = channelFor(long);
+  assert.match(hashed, /^feature-nnh-/);
+  assert.notEqual(channelFor(hashed.slice('feature-nnh-'.length)), hashed);
+  assert.notEqual(channelFor(hashed.slice('feature-nn-'.length)), hashed);
+  assert.equal(channelFor('coexist', 'feature-k5'), 'feature-k5');
+  for (const bad of ['stable', 'nightly', 'local', 'feature-', 'Feature-x', 'feature-x_y']) assert.throws(() => channelFor('coexist', bad), /not a feature channel/, bad);
 });
