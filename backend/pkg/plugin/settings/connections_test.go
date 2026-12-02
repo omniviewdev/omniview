@@ -138,22 +138,22 @@ func TestAWriteSetsAndClearsAndAPageIsToldOfEachChange(t *testing.T) {
 	binding, told := bound(t, ctrl)
 
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", map[string]any{"image": "x"}, nil)
-	assert.Equal(t, settingsservice.Scope{Kind: "connection", PluginID: "flux"}, <-told, "every window hears of a write, for the plugin and not for a connection")
+	assert.Equal(t, settingsservice.Scope{Kind: "connection", PluginID: "flux"}, await(t, "the event of the change", told), "every window hears of a write, for the plugin and not for a connection")
 	image, _ := holds(t, provider, "a")
 	assert.Equal(t, "x", image)
 
 	cleared := binding.CommitConnectionSettings(t.Context(), "flux", "a", nil, []string{"image"})
-	<-told
+	await(t, "the event of the change", told)
 	_, value := valueOf(cleared, "image")
 	assert.Nil(t, value)
 	image, _ = holds(t, provider, "a")
 	assert.Equal(t, "base", image, "a cleared setting is the plugin-level value again")
 
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", map[string]any{"image": "bad"}, nil)
-	assert.Equal(t, settingsservice.Scope{Kind: "connection", PluginID: "flux"}, <-told, "a refusal is told too: the sync state may have moved")
+	assert.Equal(t, settingsservice.Scope{Kind: "connection", PluginID: "flux"}, await(t, "the event of the change", told), "a refusal is told too: the sync state may have moved")
 	binding.GetConnectionSettings("flux", "a")
 	binding.ResetConnectionSettings(t.Context(), "flux", "a")
-	assert.Equal(t, "connection", (<-told).Kind)
+	assert.Equal(t, "connection", (await(t, "the event of the change", told)).Kind)
 	assert.Empty(t, told, "a read tells no one")
 }
 
