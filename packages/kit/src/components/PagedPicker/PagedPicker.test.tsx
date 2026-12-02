@@ -991,6 +991,20 @@ describe('PagedPicker: Apply and Cancel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('tells its caller that it closed when it goes while it is open, and says nothing when it goes closed', async () => {
+    const onOpenChange = vi.fn();
+    const view = await opened({ rows: rows(0, 2), matching: 2 }, { onOpenChange });
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+    view.unmount();
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+
+    const catalog = holding();
+    const closed = render(<Harness loadPage={catalog.loadPage} onOpenChange={onOpenChange} />);
+    onOpenChange.mockClear();
+    closed.unmount();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it('reports nothing when nothing changed, however it is closed', async () => {
     const onApply = vi.fn();
     await opened({ rows: rows(0, 4), matching: 4 }, { onApply });

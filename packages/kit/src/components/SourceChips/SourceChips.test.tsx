@@ -356,6 +356,22 @@ describe('SourceChips: chips or one summary button', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
     expect(chips()).toHaveLength(3);
   });
+
+  it('goes back to the chips when the picker is taken away while it is open: the summary does not stay for a picker that is gone', () => {
+    const need = total(NAMES);
+    boxWidth = need - 1;
+    const onOpenChange = vi.fn();
+    const view = render(<Harness onOpenChange={onOpenChange} />);
+    fireEvent.click(summary());
+    expect(screen.getByRole('dialog', { name: 'Sources' })).toBeTruthy();
+    // No source is left: the strip is not drawn, and the picker goes with it.
+    view.rerender(<Harness sources={[]} onOpenChange={onOpenChange} />);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    view.rerender(<Harness onOpenChange={onOpenChange} />);
+    boxWidth = need + HYSTERESIS;
+    resize(boxWidth);
+    expect(chips()).toHaveLength(3);
+  });
 });
 
 describe('SourceChips: a listing that is part of the catalog', () => {
