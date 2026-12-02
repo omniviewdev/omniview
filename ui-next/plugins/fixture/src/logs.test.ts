@@ -61,6 +61,8 @@ describe('the fixture\'s Logs sessions', () => {
 
   it('has a hook that makes the next open of the set that is read again fail while it is starting: the feed is made, says Since and Previous, lists no source and writes no line, and then fails with the reason as its cause, once', () => {
     const target = logTargetsOf(ITEM)[10];
+    // The hooks are the page's, made by its first open of a session: the set is opened once before a check says how the next open goes.
+    void target?.open()?.close();
     hooks().failNextStart('The pod is not ready');
     const failing = target?.open({ previous: true });
     expect(failing?.getSnapshot()).toMatchObject({ state: 'starting', sources: [], options: { since: { label: expect.any(String) as string }, previous: { label: expect.any(String) as string } } });
@@ -68,20 +70,21 @@ describe('the fixture\'s Logs sessions', () => {
     vi.advanceTimersByTime(1_000);
     expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
     expect(failing?.read(100).lines).toEqual([]);
-    expect(hooks().opens).toEqual([{ previous: true }]);
+    expect(hooks().opens).toEqual([{}, { previous: true }]);
     // Once: the open after it is a feed that streams.
     const next = target?.open({ previous: true });
     vi.advanceTimersByTime(1_000);
     expect(next?.getSnapshot().state).toBe('streaming');
     expect(next?.getSnapshot().sources?.length).toBeGreaterThan(0);
-    expect({ ...counters() }).toEqual({ opened: 2, closed: 0, listeners: 0 });
+    expect({ ...counters() }).toEqual({ opened: 3, closed: 1, listeners: 0 });
     void failing?.close();
     void next?.close();
-    expect({ ...counters() }).toEqual({ opened: 2, closed: 2, listeners: 0 });
+    expect({ ...counters() }).toEqual({ opened: 3, closed: 3, listeners: 0 });
   });
 
   it('keeps the feed that fails while it is starting in its state until a held feed is let go, as a check holds the others (`hold`, `endHeld`): the host sees it starting for as long as the check wants', () => {
     const target = logTargetsOf(ITEM)[10];
+    void target?.open()?.close();
     hooks().hold(true);
     hooks().failNextStart('The pod is not ready');
     const failing = target?.open();
@@ -94,6 +97,7 @@ describe('the fixture\'s Logs sessions', () => {
 
   it('does not fail a feed that was closed while it was starting: the close takes the failure away, and the feed says it ended', () => {
     const target = logTargetsOf(ITEM)[10];
+    void target?.open()?.close();
     hooks().failNextStart('The pod is not ready');
     const failing = target?.open();
     void failing?.close();

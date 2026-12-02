@@ -41,7 +41,8 @@ export type FixtureLogStats = { readonly emitted: number; readonly held: number;
  * short, unless the feed is told it is `deaf` to it: it answers whatever the host did meanwhile, as a feed that does not look at its signal does), `write(lines)`, which writes lines at once, each from a source and at a time of its own (milliseconds from now), and `summary()`, the counts of the set that was opened last and is still open.
  *
  * What a check does to the set that is read again (`reads`, the only one whose feed declares Since and Previous): `opens`, the options each open of it received, in order (a live list, the open that was refused included), `failNextOpen(reason)`, which makes the next open of it throw
- * that reason, once, and `noPrevious(on?)`, which makes every source of the sets opened with the previous reading on end at once with the words that it has no previous instance (a hook of the page, as `stall`).
+ * that reason, once, and `noPrevious(on?)`, which makes every source of the sets opened with the previous reading on end at once with the words that it has no previous instance (a hook of the page, as `stall`),
+ * and `failNextStart(reason)`, which makes the next open of it return a feed that is `starting` (it lists no source and writes no line) and fails, once, with that reason as its cause: 50 ms after it was opened, or when `endHeld()` says so while `hold(true)` is on.
  */
 export type FixtureLogHooks = {
   readonly stats: () => FixtureLogStats;
@@ -61,6 +62,7 @@ export type FixtureLogHooks = {
   readonly opens: LogOpenOptionsV1[];
   readonly failNextOpen: (reason: string) => void;
   readonly noPrevious: (on?: boolean) => void;
+  readonly failNextStart: (reason: string) => void;
 };
 
 const KEY = '__fixtureLogs';
@@ -76,7 +78,7 @@ type Shared = FixtureLogCounters &
     readonly holds: { on: boolean; readonly pending: Set<() => void> };
     /** The sets of sources that are open, in the order they were opened, and what a check set for them and for the ones opened later. */
     readonly sets: Set<SourcesFeed>;
-    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean }; noPrevious: boolean; failure: string | undefined; reads: number };
+    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean }; noPrevious: boolean; failure: string | undefined; startFailure: string | undefined; reads: number };
   };
 
 /** The counters, made on first use: the plugin and its copy share one window, and so one set. */
@@ -94,7 +96,7 @@ function counters(): Shared {
   const catalogCalls: FixtureCatalogCall[] = [];
   const sets = new Set<SourcesFeed>();
   const opens: LogOpenOptionsV1[] = [];
-  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false }, noPrevious: false, failure: undefined as string | undefined, reads: 0 };
+  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false }, noPrevious: false, failure: undefined as string | undefined, startFailure: undefined as string | undefined, reads: 0 };
   const made: FixtureLogCounters = { opened: 0, closed: 0, listeners: 0 };
   Object.defineProperties(made, {
     sources: { value: sources },
@@ -199,6 +201,11 @@ function counters(): Shared {
         setting.noPrevious = on;
       },
     },
+    failNextStart: {
+      value: (reason: string): void => {
+        setting.startFailure = reason;
+      },
+    },
   });
   Reflect.set(window, KEY, made);
   return made as Shared;
@@ -224,6 +231,8 @@ type Spec = {
   readonly idSuffix?: string | undefined;
 };
 
+/** How long a feed that a check made fail while it starts (`failNextStart`) is `starting`, in ms, when nothing holds it. */
+const START_FAILURE_MS = 50;
 const CAUSE: LogFeedCause = { stage: 'source', message: 'The source did not answer' };
 
 const SPECS: readonly Spec[] = [
@@ -414,6 +423,7 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
   const live = counters();
   // A set that can be read again is opened for each read: the options are listed whatever becomes of the open, and a check can make the open refuse (the plugin that cannot make the feed).
   let read: number | undefined;
+  let startFailure: string | undefined;
   if (spec.options !== undefined) {
     live.opens.push({ ...options });
     live.setting.reads += 1;
@@ -423,6 +433,9 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
       live.setting.failure = undefined;
       throw new Error(failure);
     }
+
+    startFailure = live.setting.startFailure;
+    live.setting.startFailure = undefined;
   }
 
   live.opened += 1;
@@ -441,11 +454,34 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
         return slow;
       },
     },
-    { selection: options?.selection, limit: options?.limit, previous: options?.previous, read },
+    { selection: options?.selection, limit: options?.limit, previous: options?.previous, read, starting: startFailure !== undefined },
   );
   live.sources.add(set);
   live.sets.add(set);
-  set.start();
+  // What stops the moment the feed fails while it starts, when a check made it (`failNextStart`): the feed is `starting` until then and does not begin, so it lists no source and writes no line.
+  let cancel: (() => void) | undefined;
+  if (startFailure === undefined) {
+    set.start();
+  } else {
+    const reason = startFailure;
+    const fail = (): void => {
+      cancel = undefined;
+      set.fail(reason);
+    };
+
+    if (live.holds.on) {
+      live.holds.pending.add(fail);
+      cancel = () => {
+        live.holds.pending.delete(fail);
+      };
+    } else {
+      const timer = setTimeout(fail, START_FAILURE_MS);
+      cancel = () => {
+        clearTimeout(timer);
+      };
+    }
+  }
+
   let closed = false;
   return {
     subscribe: listening(live, set.subscribe),
@@ -462,6 +498,7 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
       }
 
       closed = true;
+      cancel?.();
       // A closed session is over and says so; the buffer is emptied as the runtime's stream empties its own (see `feedOf`).
       set.end();
       set.resume();

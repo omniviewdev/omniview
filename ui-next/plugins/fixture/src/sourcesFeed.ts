@@ -215,7 +215,7 @@ export class SourcesFeed {
   constructor(
     private readonly spec: SourcesSpec,
     private readonly control: SourcesControl,
-    opened: { readonly selection?: LogSourceSelectionV1 | undefined; readonly limit?: number | undefined; readonly previous?: boolean | undefined; readonly read?: number | undefined } = {},
+    opened: { readonly selection?: LogSourceSelectionV1 | undefined; readonly limit?: number | undefined; readonly previous?: boolean | undefined; readonly read?: number | undefined; readonly starting?: boolean | undefined } = {},
   ) {
     this.random = seeded(spec.seed);
     this.tag = opened.read === undefined ? undefined : `[read ${String(opened.read)}]`;
@@ -252,7 +252,7 @@ export class SourcesFeed {
     this.sorted = [...this.entries].sort((a, b) => compare(a.id, b.id));
     this.selection = clean(opened.selection ?? { rules: [{ defaultsOnly: true }], include: [], exclude: [] });
     this.limit = this.clamp(opened.limit ?? spec.limit);
-    this.base = new SyntheticFeed({ rate: 0, seed: spec.seed, dimensions: DIMENSIONS, marked: false });
+    this.base = new SyntheticFeed({ rate: 0, seed: spec.seed, dimensions: DIMENSIONS, marked: false, ...(opened.starting === true ? { state: 'starting' as const } : {}) });
     this.summary = this.count();
     this.sources = {
       list: async (query, cursor, signal) => this.list(query, cursor, signal),
@@ -327,6 +327,17 @@ export class SourcesFeed {
     this.endMessage = message;
     this.version += 1;
     this.base.setState('ended');
+  }
+
+  /** The feed could not be made after all, and says so while it was still starting (a check's): it fails with these words as its cause, and nothing is written. */
+  fail(message: string): void {
+    if (this.closed) {
+      return;
+    }
+
+    this.stop();
+    this.version += 1;
+    this.base.setState('failed', { stage: 'source', message });
   }
 
   /** Makes a source fail with a class and words of its own (a check's). Nothing for a source the catalog does not have or has lost. */
