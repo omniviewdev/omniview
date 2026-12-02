@@ -1198,6 +1198,8 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
   if (pauseCost.held !== 1 || pauseCost.lifted !== 1 || pauseCost.paused !== 'false') fail(where, `toggling Pause at ${String(RATE)} lines a second cost ${String(pauseCost.held)} commits to hold and ${String(pauseCost.lifted)} to let go (pressed ${String(pauseCost.paused)} at the end), wanted one each`);
   // A copy arms the Copy button's two seconds of confirmation: the timer must not outlive the view's being on screen (the zero windows below see a toolbar that keeps it: the glyph would change inside them).
   await page.evaluate(COPY_SPY);
+  // Copy is the sixth of seven buttons: the panel's own height at 1280 x 800 (six slots) keeps it behind More actions with Export, so the panel is raised for the press.
+  if (viewportName === '1280x800') await page.evaluate(() => window.__panel.resize({ size: 320 }));
   await page.locator('[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="copy"]').click();
   await sleep(250);
   // The copy must have happened and armed the confirmation (the check glyph): else the closed window below would see no timer to cancel, and `toolbar-timer` would be detected by its own mutation alone.

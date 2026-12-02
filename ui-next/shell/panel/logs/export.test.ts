@@ -78,7 +78,7 @@ describe('the name of the file', () => {
   });
 
   it('is made of letters, numbers, dots, dashes and underscores only: a path, a quote, a colon or a space in the title is a dash', () => {
-    expect(exportFileName('  my "pod": <a|b>?*  ', AT, 'text')).toBe('my-pod-a-b-2026-12-02T03-01-02Z.log');
+    expect(exportFileName('  my "unit": <a|b>?*  ', AT, 'text')).toBe('my-unit-a-b-2026-12-02T03-01-02Z.log');
     expect(exportFileName('a/b\\c:d', AT, 'text')).toBe('a-b-c-d-2026-12-02T03-01-02Z.log');
   });
 
