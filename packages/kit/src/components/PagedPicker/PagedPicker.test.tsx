@@ -578,6 +578,22 @@ describe('PagedPicker: a catalog that changes under the list (its revision)', ()
     scrollTo(list(), 24 * 35);
     expect(ids().filter((label) => label === 'Item 039')).toHaveLength(1);
   });
+
+  it('reads again every page the rows in view are in, so that the rows in view that are in the second page stay while the answer is on its way', async () => {
+    const { pending, again } = await scrolled();
+    // Rows 35 to 44 are in view: the first five are in the first page and the last five in the second.
+    scrollTo(list(), 24 * 35);
+    again(2);
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request.cursor).toBeUndefined();
+    await answer(pending[2], { rows: rows(0, 40), next: 'p2', matching: 80 });
+    expect(pending).toHaveLength(4);
+    expect(pending[3]?.request.cursor).toBe('p2');
+    expect(ids()).toContain('Item 042');
+    await answer(pending[3], { rows: rows(40, 40), next: 'p3', matching: 80 });
+    expect(ids()).toContain('Item 042');
+    expect(pending).toHaveLength(4);
+  });
 });
 
 describe('PagedPicker: what it reports', () => {

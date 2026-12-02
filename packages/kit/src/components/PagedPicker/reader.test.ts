@@ -446,6 +446,65 @@ describe('PagedReader: refresh', () => {
     await calls[6]?.answer(page([item('x1'), item('x2'), item('x3')], 'x1'));
     expect(calls).toHaveLength(7);
   });
+
+  it('reads again the pages that the rows in view are in, one after the other with the cursor the page before gave, and shows the answer when it is whole: no row in view goes while it is on its way', async () => {
+    const { calls, reader, ids } = await loaded();
+    const before = ids();
+    // The first row in view is a3, in the first page, and the last is b2, in the second.
+    reader.refresh(2, 4);
+    expect(calls).toHaveLength(4);
+    expect(calls[3]?.cursor).toBeUndefined();
+    await calls[3]?.answer(page([item('a0'), item('a1'), item('a2')], 'c1x', { matching: 10 }));
+    expect(calls).toHaveLength(5);
+    expect(calls[4]?.cursor).toBe('c1x');
+    expect(ids()).toEqual(before);
+    // A row came in above, so b3 is pushed off the second page; the pages after it are dropped, to be asked for when the list scrolls to them.
+    await calls[4]?.answer(page([item('a3'), item('b1'), item('b2')], 'c2x'));
+    expect(ids()).toEqual(['a0', 'a1', 'a2', 'a3', 'b1', 'b2']);
+    expect(reader.getSnapshot().meta).toEqual({ matching: 10 });
+    expect(reader.getSnapshot().refreshed).toBe(1);
+    expect(reader.getSnapshot().hasMore).toBe(true);
+    reader.more();
+    expect(calls[5]?.cursor).toBe('c2x');
+  });
+
+  it('reads one page when the rows in view are in one, and stops at the page that ends the catalog, whatever the rows in view say', async () => {
+    const { calls, reader, ids } = await loaded();
+    reader.refresh(3, 5);
+    expect(calls[3]?.cursor).toBe('c1');
+    await calls[3]?.answer(page([item('b1'), item('b2'), item('b3')], 'c2'));
+    expect(calls).toHaveLength(4);
+
+    reader.refresh(2, 4);
+    await calls[4]?.answer(page([item('a1'), item('a2'), item('a3')]));
+    // The first page says there is no page after it: there is nothing for the second read to ask.
+    expect(calls).toHaveLength(5);
+    expect(ids()).toEqual(['a1', 'a2', 'a3']);
+    expect(reader.getSnapshot().hasMore).toBe(false);
+  });
+
+  it('keeps the rows as they were when the second page of the re-read fails, and drops the answer of a re-read that was superseded between its pages', async () => {
+    const { calls, reader, ids } = await loaded();
+    const before = ids();
+    reader.refresh(2, 4);
+    await calls[3]?.answer(page([item('a0'), item('a1'), item('a2')], 'c1x'));
+    await calls[4]?.fail(new Error('Timed out'));
+    expect(ids()).toEqual(before);
+    expect(reader.getSnapshot().failure).toBeUndefined();
+    expect(reader.getSnapshot().refreshed).toBe(0);
+
+    reader.refresh(2, 4);
+    await calls[5]?.answer(page([item('a0'), item('a1'), item('a2')], 'c1x'));
+    expect(calls).toHaveLength(7);
+    // Another read took its place while the second page was on its way.
+    reader.refresh(0);
+    expect(calls[6]?.signal.aborted).toBe(true);
+    await calls[6]?.answer(page([item('z1')]));
+    expect(ids()).toEqual(before);
+    expect(calls).toHaveLength(8);
+    await calls[7]?.answer(page([item('a1')]));
+    expect(ids()).toEqual(['a1']);
+  });
 });
 
 describe('PagedReader: its end', () => {
