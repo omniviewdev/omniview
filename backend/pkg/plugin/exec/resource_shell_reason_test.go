@@ -128,6 +128,17 @@ func (m *managerShell) refuse() {
 	}
 }
 
+// endProcess makes the command of the shell fail, and returns once the manager has dropped the process from its sessions: the next GetSession is told it is gone. The manager sends the frames
+// after that, and a test that holds them back keeps them from the controller.
+func (m *managerShell) endProcess(process string) {
+	m.t.Helper()
+	m.trigger()
+	assert.Eventually(m.t, func() bool {
+		_, err := m.manager.GetSession(nil, process)
+		return err != nil
+	}, 5*time.Second, time.Millisecond)
+}
+
 type managerProvider struct {
 	Provider // the calls a test does not make are nil
 	shell    *managerShell
@@ -250,16 +261,7 @@ func TestALaunchWaitsForTheProvidersFramesWhenTheProviderSaysTheProcessIsGone(t 
 		logger: logging.New(logging.Config{Name: "test", Level: logging.NewLevelController(logging.LevelDebug), Backend: logging.NewSinkBackend(sink)}),
 	})
 	var first sync.Once
-	m.beforeGet = func(process string) {
-		first.Do(func() { // the launch asks first; the host's cleanup asks again
-			m.trigger()
-			// The manager takes the session out of its sessions, and only then sends the frames that the test holds back.
-			assert.Eventually(t, func() bool {
-				_, err := m.manager.GetSession(nil, process)
-				return err != nil
-			}, 5*time.Second, time.Millisecond)
-		})
-	}
+	m.beforeGet = func(process string) { first.Do(func() { m.endProcess(process) }) } // the launch asks first; the host's cleanup asks again
 	type result struct {
 		attachment *ResourceShellAttachment
 		err        error
@@ -281,6 +283,18 @@ func TestALaunchWaitsForTheProvidersFramesWhenTheProviderSaysTheProcessIsGone(t 
 	got := <-answered
 	require.Nil(t, got.attachment)
 	requireRefusedWith(t, got.err, refusedTitle, refusedSuggestion)
+}
+
+// A provider that never sends the frames ends the wait: the launch says the session is gone, as it did before it asked why.
+func TestALaunchGivesUpWaitingForFramesThatDoNotComeAndSaysTheSessionIsGone(t *testing.T) {
+	m := newManagerShell(t, managerOptions{failure: refusal(refusedTitle, refusedSuggestion), hold: true})
+	m.ctrl.shellEndWait = 20 * time.Millisecond
+	t.Cleanup(func() { close(m.hold) })
+	var first sync.Once
+	m.beforeGet = func(process string) { first.Do(func() { m.endProcess(process) }) }
+	attachment, err := m.create()
+	require.Nil(t, attachment)
+	requireSessionNotFound(t, err, "")
 }
 
 // A refusal that comes after the launch was answered is the final frame of the private read: it says why, and carries none of the provider's diagnostic bytes.
@@ -351,12 +365,11 @@ func TestAReasonOfAShellIsCleanedAndBoundedByTheHostsTextGate(t *testing.T) {
 				return
 			}
 			require.JSONEq(t, `{"data":"","state":"failed","reason":`+tc.reason+`}`, wire)
-			var decoded struct {
-				Reason struct{ Title, Detail string } `json:"reason"`
-			}
+			var decoded ResourceShellRead
 			require.NoError(t, json.Unmarshal([]byte(wire), &decoded))
-			require.LessOrEqual(t, len([]rune(decoded.Reason.Title)), 256)
-			require.LessOrEqual(t, len([]rune(decoded.Reason.Detail)), 512)
+			require.NotNil(t, decoded.Reason)
+			require.LessOrEqual(t, len([]rune(decoded.Reason.Title)), shellReasonTitleLimit)
+			require.LessOrEqual(t, len([]rune(decoded.Reason.Detail)), shellReasonDetailLimit)
 		})
 	}
 }

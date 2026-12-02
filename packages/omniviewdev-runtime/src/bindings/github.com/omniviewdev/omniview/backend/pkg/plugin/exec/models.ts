@@ -45,10 +45,12 @@ export class ResourceShellAttachment {
 /**
  * ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
  * including an empty final frame. A final state may accompany the last bytes: consume the bytes first.
+ * A failed final frame carries a Reason when the provider ended a shell that never wrote anything and said why.
  */
 export class ResourceShellRead {
     "data": string;
     "state": string;
+    "reason"?: ResourceShellReason | null;
 
     /** Creates a new ResourceShellRead instance. */
     constructor($$source: Partial<ResourceShellRead> = {}) {
@@ -67,10 +69,41 @@ export class ResourceShellRead {
      */
     static createFrom($$source: any = {}): ResourceShellRead {
         const $$createField0_0 = $Create.ByteSlice;
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField0_0($$parsedSource["data"]);
         }
+        if ("reason" in $$parsedSource) {
+            $$parsedSource["reason"] = $$createField2_0($$parsedSource["reason"]);
+        }
         return new ResourceShellRead($$parsedSource as Partial<ResourceShellRead>);
     }
 }
+
+/**
+ * ResourceShellReason is the provider's own account of why it ended a shell before it wrote anything: the title and the suggestion of its classified error,
+ * cleaned and bounded by the host's text gate. It is the provider's text, shown as the cause of a shell that did not start, and never an identifier or a diagnostic of the host.
+ */
+export class ResourceShellReason {
+    "title"?: string;
+    "detail"?: string;
+
+    /** Creates a new ResourceShellReason instance. */
+    constructor($$source: Partial<ResourceShellReason> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResourceShellReason instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResourceShellReason {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResourceShellReason($$parsedSource as Partial<ResourceShellReason>);
+    }
+}
+
+// Private type creation functions
+const $$createType0 = ResourceShellReason.createFrom;
+const $$createType1 = $Create.Nullable($$createType0);
