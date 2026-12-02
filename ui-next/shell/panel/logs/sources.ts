@@ -19,6 +19,11 @@ export function selectedOf(source: LogSourceListing): boolean {
   return source.selected ?? source.state !== 'available';
 }
 
+/** What a listed source is called: the name the feed gave it, else its id (the kit's strip and its picker say the same). */
+export function nameOf(source: Pick<LogSourceListing, 'id' | 'label'>): string {
+  return source.label === undefined || source.label === '' ? source.id : source.label;
+}
+
 // ---- which sources the view shows ----
 
 /**
