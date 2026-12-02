@@ -1,7 +1,8 @@
 import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, type PanelStore, type Session } from '../../core/panel';
+import { installPopover, teardown } from '../../notices/testing';
 import { DEFAULT_SELECTION, type LogSourceCatalog, type LogSourcePage, type LogSourceRow, type LogSourceSelection } from './catalog';
 import type { LogSourceListing, LogSummary } from './feed';
 import { createLogStreams, type LogStreams } from './LogStreams';
@@ -19,6 +20,8 @@ const isList = (element: Element) => element.getAttribute('role') === 'grid';
 const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
 
 beforeAll(() => {
+  // A popover is drawn by the engine's own rule, which jsdom has not: the shared stand-in displays every popover, so the dialog and the menu are there for a query.
+  installPopover();
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
     configurable: true,
     get: function get(this: HTMLElement) {
@@ -36,6 +39,8 @@ beforeAll(() => {
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
   };
 });
+
+afterAll(teardown);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
@@ -69,7 +74,9 @@ const APP_1 = 'worker-1/app';
 const PROXY_1 = 'worker-1/proxy';
 const APP_2 = 'worker-2/app';
 const SOURCES: readonly LogSourceListing[] = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')];
-const NAMES = ['worker-1 · app', 'worker-1 · proxy', 'worker-2 · app'];
+// A chip says its source's label until the source has written a line: then it says what the log's Source column says (the values of the dimensions that vary), as the kit's strip does.
+const NAMES = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'];
+const WORDS: Readonly<Record<string, string>> = { 'worker-1 · app': 'worker-1/app', 'worker-1 · proxy': 'worker-1/proxy', 'worker-2 · app': 'worker-2/app' };
 
 const summaryOf = (patch: Partial<LogSummary> = {}): LogSummary => ({ total: 3, selected: 3, streaming: 3, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false, ...patch });
 
@@ -153,7 +160,17 @@ const later = async (ms = 0) => {
 
 const strip = () => screen.queryByRole('group', { name: 'Sources' });
 const chips = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button');
-const chip = (name: string) => within(screen.getByRole('group', { name: 'Sources' })).getByRole('button', { name });
+const chip = (name: string): HTMLElement => {
+  const found = within(screen.getByRole('group', { name: 'Sources' }))
+    .getAllByRole('button')
+    .find((button) => button.textContent === name || button.textContent === WORDS[name]);
+  if (found === undefined) {
+    throw new Error(`No chip says ${name}`);
+  }
+
+  return found;
+};
+
 const pressed = () => chips().map((button) => button.getAttribute('aria-pressed'));
 const status = () => screen.getByRole('group', { name: 'Session status' });
 const cells = () => [...document.querySelectorAll('[role="row"][data-n] [role="gridcell"]:nth-child(3)')].map((cell) => cell.textContent);
@@ -164,12 +181,13 @@ const press = (name: string) => {
     vi.advanceTimersByTime(300);
   });
 };
+
 const summaryButton = () => screen.getByRole('button', { name: /sources/ });
 const dialog = () => screen.getByRole('dialog', { name: 'Sources' });
 
 describe('the strip of sources', () => {
   it('is not drawn for a feed with one source: there is nothing to choose among', () => {
-    const { feed } = setFeed([SOURCES[0] as LogSourceListing], undefined, summaryOf({ total: 1, streaming: 1, selected: 1 }));
+    const { feed } = setFeed([SOURCES[0]], undefined, summaryOf({ total: 1, streaming: 1, selected: 1 }));
     mount(feed);
     expect(strip()).toBeNull();
     expect(document.querySelector('[data-ov-part="source-chips"]')).toBeNull();
@@ -183,7 +201,7 @@ describe('the strip of sources', () => {
   });
 
   it('is drawn for a feed that lists one source and says its catalog holds more, as the one control that opens the picker', () => {
-    const { feed } = setFeed([SOURCES[0] as LogSourceListing], undefined, summaryOf({ total: 340, streaming: 1, selected: 1 }));
+    const { feed } = setFeed([SOURCES[0]], undefined, summaryOf({ total: 340, streaming: 1, selected: 1 }));
     mount(feed);
     expect(strip()).toBeNull();
     expect(summaryButton().textContent).toBe('1 of 340 sources');
@@ -191,7 +209,7 @@ describe('the strip of sources', () => {
   });
 
   it('appears while the session is open when the feed lists a second source', () => {
-    const feed = fakeFeed({ state: 'streaming', sources: [SOURCES[0] as LogSourceListing], dimensions: DIMENSIONS, catalog: catalogOf().catalog });
+    const feed = fakeFeed({ state: 'streaming', sources: [SOURCES[0]], dimensions: DIMENSIONS, catalog: catalogOf().catalog });
     mount(feed);
     expect(document.querySelector('[data-ov-part="source-chips"]')).toBeNull();
     act(() => {
@@ -327,8 +345,9 @@ describe('a chip pressed', () => {
 
 describe('the menu of a chip', () => {
   const open = (name: string) => {
-    fireEvent.contextMenu(chip(name));
+    fireEvent.contextMenu(chip(name), { button: 2, clientX: 10, clientY: 10 });
   };
+
   const entry = (name: string) => screen.getByRole('menuitem', { name });
 
   it('has "Show only this", which selects that one source, pinned, and nothing else', () => {
@@ -425,7 +444,7 @@ describe('the lines of the sources that are turned off', () => {
     expect(cells()).toHaveLength(0);
     const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No lines from the shown sources'));
     expect(empty).toBeTruthy();
-    expect(within(empty as HTMLElement).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
+    expect(within(empty!).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
   });
 
   it('stay hidden when the source the person turned off is no longer listed: a catalog of more than fifty sources lists only the ones that are selected', async () => {
@@ -453,7 +472,8 @@ describe('the lines of the sources that are turned off', () => {
       feed.set({ sources: [source('worker-2', 'app')], summary: summaryOf({ total: 340, streaming: 1, selected: 1, revision: 3 }) });
     });
     frames();
-    expect(new Set(cells())).toEqual(new Set(['worker-2 · app']));
+    // Only the instance varies among the sources the view has heard of, so that is what the Source column says.
+    expect(new Set(cells())).toEqual(new Set(['worker-2']));
   });
 
   it('are drawn for a source that was removed, until the person turns it off: it is gone from the catalog, and what it wrote is still worth reading', async () => {
@@ -503,10 +523,10 @@ describe('a feed with several sources and no calls to change them', () => {
   it('has "Show only this" and "Show all", and no "Retry": there is no one to retry with', () => {
     const feed = noCatalog();
     mount(feed);
-    fireEvent.contextMenu(chip('worker-1 · proxy'));
+    fireEvent.contextMenu(chip('worker-1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this' }));
     expect(pressed()).toEqual(['false', 'true', 'false']);
-    fireEvent.contextMenu(chip('worker-1 · proxy'));
+    fireEvent.contextMenu(chip('worker-1 · proxy'), { button: 2, clientX: 10, clientY: 10 });
     expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show all' }));
     expect(pressed()).toEqual(['true', 'true', 'true']);
@@ -580,7 +600,13 @@ describe('the summary button and its picker', () => {
     await later(10);
     fireEvent.click(within(dialog()).getByRole('button', { name: /Instance/ }));
     await later(10);
-    fireEvent.click(screen.getByRole('option', { name: /worker-2/ }));
+    // The value of the dimension, not a row of the list that is named for the same instance.
+    const value = screen.getAllByRole('option', { name: /worker-2/ }).find((option) => !(option.textContent ?? '').includes('/'));
+    if (value === undefined) {
+      throw new Error('The dimension lists no value worker-2');
+    }
+
+    fireEvent.click(value);
     await later(10);
     expect(calls.list).toHaveBeenLastCalledWith({ text: '', where: [{ key: 'instance', values: ['worker-2'] }], states: undefined }, undefined, expect.any(AbortSignal));
   });
@@ -613,7 +639,7 @@ describe('the summary button and its picker', () => {
     fireEvent.click(summaryButton());
     await later(10);
     expect(within(dialog()).getByText('20 selected, 20 stream (limit 20)')).toBeTruthy();
-    fireEvent.click(within(dialog()).getAllByRole('option')[0] as HTMLElement);
+    fireEvent.click(within(dialog()).getAllByRole('option')[0]);
     await later();
     expect(within(dialog()).getByText('20 selected, 20 stream (limit 20), changes not applied')).toBeTruthy();
   });
@@ -637,8 +663,8 @@ describe('the summary button and its picker', () => {
     fireEvent.click(summaryButton());
     await later(10);
     const field = within(dialog()).getByRole('spinbutton', { name: 'Streams at once' });
-    expect(field.getAttribute('min')).toBe('1');
-    expect(field.getAttribute('max')).toBe('60');
+    expect(field.getAttribute('aria-valuemin')).toBe('1');
+    expect(field.getAttribute('aria-valuemax')).toBe('60');
     expect((field as HTMLInputElement).value).toBe('20');
   });
 
@@ -713,7 +739,7 @@ describe('when nothing streams', () => {
     const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'));
     expect(empty?.textContent).toContain('No source is streaming · 20 failed: Forbidden');
     expect(empty?.textContent).not.toContain('Waiting for lines');
-    expect(within(empty as HTMLElement).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
+    expect(within(empty!).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
   });
 
   it('opens the picker when "Choose sources" is pressed and the strip is the summary', async () => {
@@ -723,7 +749,7 @@ describe('when nothing streams', () => {
       feed.set({ stalled });
     });
     frames();
-    const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming')) as HTMLElement;
+    const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'))!;
     fireEvent.click(within(empty).getByRole('button', { name: 'Choose sources' }));
     await later(10);
     expect(dialog()).toBeTruthy();
@@ -736,7 +762,7 @@ describe('when nothing streams', () => {
       feed.set({ stalled });
     });
     frames();
-    const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming')) as HTMLElement;
+    const empty = screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'))!;
     fireEvent.click(within(empty).getByRole('button', { name: 'Choose sources' }));
     expect(chips()).toContain(document.activeElement);
   });

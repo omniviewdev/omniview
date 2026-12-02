@@ -27,17 +27,28 @@ type LogsBodyProps = {
  * effects.) A session of the host's tool that its plugin's unload left (A21, whatever its state) keeps its body: the registry closed its stream and kept the very feed object, so this is the same view over a
  * stream that ended, with the lines it had read. A session with no stream (restored from the last run) has nothing to read and nothing to search, so it is no view: it says that the earlier lines are gone and
  * how to get logs again (`LOGS_GONE`).
+ *
+ * The sources of a session that streams a set of them (LOGS-MS S4b) are read from the registry too, never from the feed: its status (`statusOf`), the selection it keeps (`recordOf`) and the call that changes it (`select`).
  */
 export function LogsBody({ streams, session, visible }: LogsBodyProps) {
   const feed = streams.feedOf(session.id);
-  if (feed === undefined) {
+  const status = streams.statusOf(session.id);
+  const record = streams.recordOf(session.id);
+  if (feed === undefined || status === undefined || record === undefined) {
     return <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />;
   }
 
   return (
     <div className={styles.log} data-shell-part="logsBody">
       <Activity mode={visible ? 'visible' : 'hidden'}>
-        <LogSession label={session.scope === '' ? session.title : `${session.title} · ${session.scope}`} feed={feed} session={session.id} />
+        <LogSession
+          label={session.scope === '' ? session.title : `${session.title} · ${session.scope}`}
+          feed={feed}
+          session={session.id}
+          status={status}
+          selection={record.selection}
+          select={async (selection, limit) => streams.select(session.id, selection, limit)}
+        />
       </Activity>
     </div>
   );

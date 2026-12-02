@@ -18,7 +18,7 @@ export type FakeFeed = LogFeedHandle & {
   /** How many times `pause` and `resume` were called. */
   readonly controls: () => number;
   /** A new status: only what is given changes, and every listener is told. */
-  readonly set: (change: { readonly state?: LogFeedState; readonly paused?: boolean; readonly cause?: LogFeedCause | undefined; readonly sources?: readonly (LogFeedSource | LogSourceListing)[] } & Partial<FakeSourcesStatus>) => void;
+  readonly set: (change: { readonly state?: LogFeedState; readonly paused?: boolean; readonly cause?: LogFeedCause | undefined; readonly sources?: ReadonlyArray<LogFeedSource | LogSourceListing> } & Partial<FakeSourcesStatus>) => void;
   /** Holds `count` lines for the reader, written by `source` (default `source/main`) at `timestamp` (an RFC 3339 text; default: none), and wakes the listeners once, until the next read. */
   readonly push: (count: number, source?: string, timestamp?: string) => void;
   /** Tells the listeners without changing anything: what a feed does when held lines became readable. */
@@ -27,7 +27,7 @@ export type FakeFeed = LogFeedHandle & {
 
 export type FakeFeedOptions = {
   readonly state?: LogFeedState | undefined;
-  readonly sources?: readonly (LogFeedSource | LogSourceListing)[] | undefined;
+  readonly sources?: ReadonlyArray<LogFeedSource | LogSourceListing> | undefined;
   /**
    * Whether the feed's producer says which of its lines are live. True, the default: every line pushed is live and `stats().live` counts it, as a stream that marks its replays does. False: the producer says nothing, `live` is
    * undefined, and the strip of a view of the feed shows no rate.

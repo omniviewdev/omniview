@@ -1,17 +1,30 @@
-import { createLogViewControls, LogView, type LogFeed, type LogTimestamps } from '@omniviewdev/kit';
+import { createLogViewControls, LogView, type LogTimestamps } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import { copyToClipboard } from './clipboard';
+import type { LogFeedHandle } from './feed';
 import { LogToolbar } from './LogToolbar';
+import { useLogSources } from './LogSources';
+import type { LogFeedStatusStore } from './LogStreams';
 import { announcementOf, logToolsOf, slotsFor, type LogAnnouncement, type LogToolId } from './toolbar';
 import styles from './LogsBody.module.css';
 
 type LogSessionProps = {
   /** The session's name ("orders-api/app · north"): the accessible name of the log. */
   readonly label: string;
-  readonly feed: LogFeed;
+  readonly feed: Omit<LogFeedHandle, 'close'>;
   /** The session's id: the view says it in `data-log-session`, for what finds a view by it. */
   readonly session: string;
+  /** The status of the feed as the registry hears it: what the sources, their counts and the sentences about the session are read from, without a listener of the feed's own. Absent: the feed's own (a body made over a bare feed). */
+  readonly status?: LogFeedStatusStore | undefined;
+  /** The selection the session has when the body is made (the registry's record of it). Absent: the default selection. */
+  readonly selection?: LogSourceSelection | undefined;
+  /** Changes which sources the session streams; the registry keeps what the feed accepted. Absent: none can be changed (a feed that has calls to choose with has them through the registry). */
+  readonly select?: ((selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>) | undefined;
 };
+
+/** What a body made with no way to change the sources answers when it is asked to. */
+const refuse = async (): Promise<LogSelectionResult> => Promise.reject(new Error('This log session cannot change its sources.'));
 
 /** How long the Copy button confirms itself: the mock's two seconds (shell-panel.js 1449). */
 const CONFIRM_MS = 2000;
@@ -23,8 +36,10 @@ const CONFIRM_MS = 2000;
  * another session being chosen; it is not saved, and a restored session starts as a new one (nothing of a stream is saved either). It lives inside the body's `Activity`: while the body is not on screen its
  * effects are released, so the toolbar holds no subscription and no timer.
  */
-export function LogSession({ label, feed, session }: LogSessionProps) {
+export function LogSession({ label, feed, session, status, selection, select }: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
+  const view = useRef<HTMLDivElement>(null);
+  const sources = useLogSources({ feed, status: status ?? feed, initial: selection ?? DEFAULT_SELECTION, select: select ?? refuse, root: view });
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   // How many buttons the column holds, from its height (the body's): every button until it is measured, and while it cannot be (a body that is not laid out is 0 px high).
   const column = useRef<HTMLDivElement>(null);
@@ -150,8 +165,19 @@ export function LogSession({ label, feed, session }: LogSessionProps) {
       >
         <LogToolbar tools={logToolsOf({ state, timestamps, copied })} slots={slots} onPress={press} />
       </div>
-      <div className={styles.view}>
-        <LogView label={label} feed={feed} controls={controls} timestamps={timestamps} data-log-session={session} />
+      <div ref={view} className={styles.view}>
+        <LogView
+          label={label}
+          feed={feed}
+          controls={controls}
+          timestamps={timestamps}
+          sources={sources.sources}
+          hiddenSources={sources.hiddenSources}
+          onSourcesChange={sources.onSourcesChange}
+          emptyNotice={sources.emptyNotice}
+          statusNote={sources.statusNote}
+          data-log-session={session}
+        />
       </div>
       {/* Always in the body, empty at rest: a live region that appears together with its text is not announced. */}
       <span className={styles.live} role="status">
