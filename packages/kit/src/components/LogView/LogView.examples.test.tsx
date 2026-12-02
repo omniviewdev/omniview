@@ -150,6 +150,34 @@ describe('what an example shows does not depend on how long it waited offscreen'
   });
 });
 
+describe('the examples of a list that wraps (LOGS-MS D11)', () => {
+  const messages = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:last-child')].map((cell) => cell.textContent ?? '');
+
+  it('mount nothing until they come near the screen, and then a list that wraps, with the lines it is shown for', () => {
+    const views = [render(<examples.WrappedLines />), render(<examples.WrappedCappedLine />), render(<examples.WrappedWideCharacters />)];
+    wait(2000);
+    for (const view of views) {
+      expect(view.container.querySelector('[role="grid"]')).toBeNull();
+    }
+
+    scrollToIt();
+    wait(1000);
+    expect(views.map((view) => view.container.querySelector('[role="grid"]')?.getAttribute('data-ov-wrap'))).toEqual(['true', 'true', 'true']);
+  });
+
+  it('hold what each is for: lines wider than the stage, a line of more than 50 rows at the width of any stage (240 columns), and a tab, a wide and a combining character', () => {
+    const [lines, capped, wide] = [render(<examples.WrappedLines />), render(<examples.WrappedCappedLine />), render(<examples.WrappedWideCharacters />)];
+    scrollToIt();
+    wait(1000);
+    expect(messages(lines).filter((text) => text.length > 400).length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...messages(capped).map((text) => text.length))).toBeGreaterThan(50 * 240);
+    const texts = messages(wide);
+    expect(texts.some((text) => text.includes('\t'))).toBe(true);
+    expect(texts.some((text) => /[\u3040-\u30ff]/.test(text))).toBe(true);
+    expect(texts.some((text) => text.includes('e\u0301'))).toBe(true);
+  });
+});
+
 describe('the Sources example', () => {
   it('mounts nothing until it comes near the screen, and then shows a Source column for the three sources it follows: their names as text, a hue each in the series\' order', () => {
     const view = render(<examples.Sources />);
