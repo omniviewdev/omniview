@@ -1,6 +1,6 @@
 import type { LogViewRow, LogViewRows } from '@omniviewdev/kit';
 import { describe, expect, it, vi } from 'vitest';
-import { EXPORT_CHUNK_ROWS, EXPORT_FORMATS, exportFailedNote, exportFileName, exportedNote, exportingNote, jsonLine, writeRows } from './export';
+import { EXPORT_CHUNK_CHARS, EXPORT_CHUNK_ROWS, EXPORT_FORMATS, exportFailedNote, exportFileName, exportedNote, exportingNote, jsonLine, writeRows } from './export';
 import type { FileSink } from './save';
 
 // Export (LOGS-MS 4.5, D12): the rows Copy would write, written as a file in chunks. What is asserted here is the file's name, the words of its two formats, and how it is written: a chunk at a time, a turn of the event loop given up between
@@ -37,6 +37,16 @@ function fakeRows(count: number): Counted {
       asked.push([from, to]);
       return Array.from({ length: Math.min(to, count) - from }, (_, index) => row({ text: `line ${String(from + index)}` }));
     },
+  };
+}
+
+/** The rows of a log whose lines say the texts given: each is one row, the text of a row is the text it says, and a range is the rows of it joined by line feeds, as the kit's are. */
+function sizedRows(texts: readonly string[]): LogViewRows {
+  return {
+    length: texts.length,
+    lines: texts.length,
+    text: (from, to) => texts.slice(from, to).join('\n'),
+    read: (from, to) => texts.slice(from, to).map((text) => row({ text })),
   };
 }
 
@@ -256,5 +266,51 @@ describe('writing the rows', () => {
     await expect(writeRows({ rows: fakeRows(10), format: 'text', timestamps: 'local', sink, yieldTurn })).resolves.toBe('saved.log');
     const turnedDown: FileSink = { ...sink, finish: async () => Promise.resolve(undefined) };
     await expect(writeRows({ rows: fakeRows(10), format: 'json', timestamps: 'local', sink: turnedDown, yieldTurn })).resolves.toBeUndefined();
+  });
+});
+
+describe('the size of a chunk', () => {
+  /** How many rows each part holds, as the lines of its text. */
+  const rowsOf = (parts: readonly string[]): number[] => parts.map((part) => part.split('\n').length - 1);
+
+  it('ends a chunk at about a million characters when that comes before a thousand rows: a hundred lines of twenty thousand characters are three parts, none over the bound', async () => {
+    const { sink, parts, yieldTurn } = recorder();
+    await writeRows({ rows: sizedRows(Array.from({ length: 100 }, () => 'x'.repeat(20_000))), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(rowsOf(parts)).toEqual([49, 49, 2]);
+    expect(Math.max(...parts.map((part) => part.length))).toBeLessThanOrEqual(EXPORT_CHUNK_CHARS);
+  });
+
+  it('ends a chunk of the JSON file at the same bound, and every part is whole lines of JSON', async () => {
+    const { sink, parts, yieldTurn } = recorder();
+    await writeRows({ rows: sizedRows(Array.from({ length: 100 }, () => 'x'.repeat(20_000))), format: 'json', timestamps: 'local', sink, yieldTurn });
+    expect(parts.length).toBeGreaterThan(2);
+    expect(Math.max(...parts.map((part) => part.length))).toBeLessThanOrEqual(EXPORT_CHUNK_CHARS);
+    expect(rowsOf(parts).reduce((sum, count) => sum + count, 0)).toBe(100);
+    for (const part of parts) {
+      expect(part.endsWith('\n')).toBe(true);
+      expect(part.split('\n').filter(Boolean).every((line) => parse(line).text !== undefined)).toBe(true);
+    }
+  });
+
+  it('ends a chunk at a thousand rows when the lines are short, as before: whichever comes first', async () => {
+    const { sink, parts, yieldTurn } = recorder();
+    await writeRows({ rows: sizedRows(Array.from({ length: 2500 }, () => 'short')), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(rowsOf(parts)).toEqual([EXPORT_CHUNK_ROWS, EXPORT_CHUNK_ROWS, 500]);
+  });
+
+  it('puts a line that is longer than the bound in a part of its own, between the parts of the short lines around it', async () => {
+    const { sink, parts, yieldTurn } = recorder();
+    const long = 'y'.repeat(EXPORT_CHUNK_CHARS + 500_000);
+    await writeRows({ rows: sizedRows(['a', 'b', 'c', long, 'd', 'e', 'f']), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(parts).toEqual(['a\nb\nc\n', `${long}\n`, 'd\ne\nf\n']);
+  });
+
+  it('writes a thousand lines of a mebibyte each without a string-length error: a part is one line, never the thousand of them', async () => {
+    const { sink, parts, events, yieldTurn } = recorder();
+    const line = 'z'.repeat(1_048_576);
+    await writeRows({ rows: sizedRows(Array.from({ length: 1000 }, () => line)), format: 'text', timestamps: 'local', sink, yieldTurn });
+    expect(parts).toHaveLength(1000);
+    expect(Math.max(...parts.map((part) => part.length))).toBe(1_048_577);
+    expect(events.filter((event) => event === 'yield')).toHaveLength(999);
   });
 });
