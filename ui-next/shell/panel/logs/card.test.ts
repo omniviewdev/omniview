@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UNLOADED_CAUSE, type Session } from '../../core/panel';
 import { cardOf } from '../card';
-import { completeLogCard, logCardOf } from './card';
+import { completeLogCard, logCardOf, summaryFact } from './card';
 import { DEFAULT_SELECTION } from './catalog';
 import type { LogSessionRecord } from './LogStreams';
 
@@ -70,9 +70,26 @@ describe('the card of a Logs session', () => {
   it('says how many of the sources stream when the feed counts a set of them, in place of naming a few: the card of a log of hundreds of sources is not a list of three', () => {
     const summary = { total: 340, selected: 340, streaming: 20, waiting: 318, pending: 0, failed: 2, failureClass: 'forbidden', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
     const snapshot = { state: 'streaming' as const, paused: false, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }], summary };
-    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 340 streaming, 2 failed']]);
+    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 340 streaming · 2 failed']]);
     expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, failed: 0 } } })).facts).toEqual([['Sources', '20 of 340 streaming']]);
-    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, total: 1, streaming: 1, failed: 0 }, sources: [{ id: 'a' }] } })).facts).toEqual([['Source', 'a']]);
+    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, total: 1, selected: 1, streaming: 1, failed: 0 }, sources: [{ id: 'a' }] } })).facts).toEqual([['Source', 'a']]);
+  });
+
+  it('counts the sources that stream out of the ones the selection takes, as the summary button does, and not out of the whole catalog', () => {
+    const summary = { total: 60, selected: 30, streaming: 20, waiting: 10, pending: 0, failed: 2, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    const snapshot = { state: 'streaming' as const, paused: false, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }], summary };
+    expect(summaryFact(summary)).toEqual(['Sources', '20 of 30 streaming · 2 failed']);
+    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 30 streaming · 2 failed']]);
+    // One source selected of sixty: the card names it instead.
+    expect(summaryFact({ ...summary, selected: 1, streaming: 1, failed: 0 })).toBeUndefined();
+  });
+
+  it('counts out of the catalog when the feed does not say how many are selected, and says only how many stream when it knows neither', () => {
+    const summary = { total: 340, streaming: 20, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    expect(summaryFact(summary)).toEqual(['Sources', '20 of 340 streaming']);
+    expect(summaryFact({ ...summary, total: undefined })).toEqual(['Sources', '20 streaming']);
+    expect(summaryFact({ ...summary, total: undefined, failed: 2 })).toEqual(['Sources', '20 streaming · 2 failed']);
+    expect(summaryFact({ ...summary, total: undefined, streaming: 1 })).toBeUndefined();
   });
 
   it('says that the reader paused it, as a fact: the session is still running', () => {

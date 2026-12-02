@@ -173,6 +173,8 @@ const chip = (name: string): HTMLElement => {
 
 const pressed = () => chips().map((button) => button.getAttribute('aria-pressed'));
 const status = () => screen.getByRole('group', { name: 'Session status' });
+/** What the note of the status strip says: the region is always in the strip, empty at rest. */
+const said = () => within(status()).getByRole('status').textContent;
 const cells = () => [...document.querySelectorAll('[role="row"][data-n] [role="gridcell"]:nth-child(3)')].map((cell) => cell.textContent);
 /** A chip is pressed and the strip reports it 300 ms after the last press. */
 const press = (name: string) => {
@@ -204,7 +206,7 @@ describe('the strip of sources', () => {
     const { feed } = setFeed([SOURCES[0]], undefined, summaryOf({ total: 340, streaming: 1, selected: 1 }));
     mount(feed);
     expect(strip()).toBeNull();
-    expect(summaryButton().textContent).toBe('1 of 340 sources');
+    expect(summaryButton().textContent).toBe('1 of 1 sources');
     expect(summaryButton().getAttribute('aria-haspopup')).toBe('dialog');
   });
 
@@ -325,9 +327,9 @@ describe('a chip pressed', () => {
     mount(feed);
     press('worker-2 · app');
     await later();
-    expect(within(status()).queryByRole('status')).not.toBeNull();
+    expect(said()).toBe('The sources were not changed: no.');
     press('worker-1 · proxy');
-    expect(within(status()).queryByRole('status')).toBeNull();
+    expect(said()).toBe('');
     expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [], exclude: [PROXY_1] }, undefined);
   });
 
@@ -561,7 +563,7 @@ describe('the summary button and its picker', () => {
   it('says only how many stream when nothing waits and nothing failed, and is a Tab stop like every control', () => {
     const { feed } = setFeed(SOURCES, undefined, summaryOf({ total: 340, selected: 20, streaming: 20 }));
     mount(feed);
-    expect(summaryButton().textContent).toBe('20 of 340 sources');
+    expect(summaryButton().textContent).toBe('20 of 20 sources');
     expect(summaryButton().getAttribute('tabindex')).not.toBe('-1');
   });
 
@@ -638,10 +640,10 @@ describe('the summary button and its picker', () => {
     mount(feed);
     fireEvent.click(summaryButton());
     await later(10);
-    expect(within(dialog()).getByText('20 selected, 20 stream (limit 20)')).toBeTruthy();
+    expect(within(dialog()).getByText('20 of 340 selected, 20 stream (limit 20)')).toBeTruthy();
     fireEvent.click(within(dialog()).getAllByRole('option')[0]);
     await later();
-    expect(within(dialog()).getByText('20 selected, 20 stream (limit 20), changes not applied')).toBeTruthy();
+    expect(within(dialog()).getByText('20 of 340 selected, 20 stream (limit 20), changes not applied')).toBeTruthy();
   });
 
   it('says in the button and in the footer how many more match, with the limit, when sources wait, and offers to raise the limit to the number selected, up to what the feed allows', async () => {
@@ -650,7 +652,7 @@ describe('the summary button and its picker', () => {
     expect(summaryButton().textContent).toBe('20 of 340 sources · 320 more match (limit 20)');
     fireEvent.click(summaryButton());
     await later(10);
-    expect(within(dialog()).getByText('340 selected, 20 stream, 320 more match (limit 20)')).toBeTruthy();
+    expect(within(dialog()).getByText('340 of 340 selected, 20 stream, 320 more match (limit 20)')).toBeTruthy();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Raise limit to 100' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply' }));
     await later();
@@ -673,7 +675,7 @@ describe('the summary button and its picker', () => {
     mount(feed);
     fireEvent.click(summaryButton());
     await later(10);
-    expect(within(dialog()).getByText('20 selected, 20 stream (limit 20). The list of sources is no longer updated')).toBeTruthy();
+    expect(within(dialog()).getByText('20 of 340 selected, 20 stream (limit 20). The list of sources is no longer updated')).toBeTruthy();
   });
 
   it('tells the feed the selection and the limit on Apply, and nothing on Cancel; the selection it keeps is the one it applied', async () => {
@@ -792,17 +794,28 @@ describe('when the session ended', () => {
     });
     frames();
     expect(status().textContent).toContain('Stream ended');
-    expect(within(status()).getByRole('status').textContent).toBe('The read ended: 3 sources were not read.');
+    expect(said()).toBe('The read ended: 3 sources were not read.');
   });
 
-  it('says nothing of an end that carried no words, and nothing while the session runs', () => {
+  it('says nothing of an end that carried no words: the region is there, and empty', () => {
     const { feed } = setFeed();
     mount(feed);
+    expect(said()).toBe('');
     act(() => {
       feed.set({ state: 'ended' });
     });
     frames();
-    expect(within(status()).queryByRole('status')).toBeNull();
+    expect(said()).toBe('');
+  });
+
+  it('says nothing of an end while the session runs, though the feed holds the words of one', () => {
+    const { feed } = setFeed();
+    mount(feed);
+    act(() => {
+      feed.set({ endMessage: 'The read ended: 3 sources were not read.' });
+    });
+    frames();
+    expect(said()).toBe('');
   });
 
   it('says a refusal of a change before it says how the session ended', async () => {
@@ -816,5 +829,40 @@ describe('when the session ended', () => {
     press('worker-2 · app');
     await later();
     expect(within(status()).getByRole('status').textContent).toBe('The sources were not changed: The log session is closed.');
+  });
+});
+
+describe('when the feed stopped following its catalog', () => {
+  it('says so in the status strip, as chips do not have the footer of the picker: the sources it lists are not updated any more', () => {
+    const { feed } = setFeed();
+    mount(feed);
+    expect(said()).toBe('');
+    act(() => {
+      feed.set({ summary: summaryOf({ catalogStopped: true }) });
+    });
+    frames();
+    expect(said()).toBe('The list of sources is no longer updated.');
+  });
+
+  it('leaves the sentence of a refusal in front of it, and says it again once the refusal is gone', async () => {
+    const { feed, calls } = setFeed(SOURCES, undefined, summaryOf({ catalogStopped: true }));
+    calls.select.mockRejectedValueOnce(new Error('no'));
+    mount(feed);
+    expect(said()).toBe('The list of sources is no longer updated.');
+    press('worker-2 · app');
+    await later();
+    expect(said()).toBe('The sources were not changed: no.');
+    press('worker-2 · app');
+    expect(said()).toBe('The list of sources is no longer updated.');
+  });
+
+  it('says nothing of it once the session ended: there is nothing left to follow', () => {
+    const { feed } = setFeed(SOURCES, undefined, summaryOf({ catalogStopped: true }));
+    mount(feed);
+    act(() => {
+      feed.set({ state: 'ended' });
+    });
+    frames();
+    expect(said()).toBe('');
   });
 });

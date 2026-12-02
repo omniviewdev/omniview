@@ -13,7 +13,9 @@ import {
   sameSelection,
   selectedOf,
   stalledText,
+  statusNoteOf,
   triggerText,
+  turnedAllOn,
   turnedOff,
   turnedOn,
 } from './sources';
@@ -114,39 +116,86 @@ describe('the words of the summary button', () => {
     expect(triggerText(summary({ waiting: 318, failed: 2 }), { shown: 1, listed: 3 })).toBe('20 of 340 sources · 318 more match (limit 20) · 2 failed');
   });
 
+  it('counts the sources that stream out of the ones the selection takes, and not out of the whole catalog: a workload of thirty pods with two containers each, thirty of the sixty selected, twenty streaming', () => {
+    const workload = summary({ total: 60, selected: 30, streaming: 20, waiting: 10 });
+    expect(triggerText(workload, { shown: 1, listed: 3 })).toBe('20 of 30 sources · 10 more match (limit 20)');
+    expect(triggerText(summary({ total: 340, selected: 20, streaming: 20 }), { shown: 1, listed: 3 })).toBe('20 of 20 sources');
+  });
+
   it('never says "waiting", which is the strip\'s word for lines held back', () => {
     expect(triggerText(summary({ waiting: 318, failed: 2 }), { shown: 1, listed: 3 })).not.toMatch(/waiting/i);
   });
 
   it('groups the thousands as the strip does', () => {
-    expect(triggerText(summary({ total: 3_400, streaming: 1_200, waiting: 2_000, limit: 1_200 }), { shown: 1, listed: 3 })).toBe('1,200 of 3,400 sources · 2,000 more match (limit 1,200)');
+    expect(triggerText(summary({ total: 3_400, selected: 3_400, streaming: 1_200, waiting: 2_000, limit: 1_200 }), { shown: 1, listed: 3 })).toBe('1,200 of 3,400 sources · 2,000 more match (limit 1,200)');
   });
 
-  it('counts what it lists when the feed says no counts, or does not know the size of the catalog', () => {
+  it('counts what it lists when the feed says no counts at all', () => {
     expect(triggerText(undefined, { shown: 3, listed: 5 })).toBe('3 of 5 sources');
-    expect(triggerText(summary({ total: undefined, streaming: 3 }), { shown: 1, listed: 7 })).toBe('3 of 7 sources');
+  });
+
+  it('says only how many stream when the feed knows neither how many are selected nor how many there are: what it lists is not the size of the catalog', () => {
+    expect(triggerText(summary({ total: undefined, selected: undefined, streaming: 3 }), { shown: 1, listed: 7 })).toBe('3 streaming');
+    expect(triggerText(summary({ total: undefined, selected: undefined, streaming: 3, waiting: 4, failed: 1 }), { shown: 1, listed: 7 })).toBe('3 streaming · 4 more match (limit 20) · 1 failed');
+  });
+
+  it('counts out of the sources that are selected when the feed knows them and not the size of the catalog, and out of the catalog when it does not know how many are selected', () => {
+    expect(triggerText(summary({ total: undefined, selected: 5, streaming: 3 }), { shown: 1, listed: 7 })).toBe('3 of 5 sources');
+    expect(triggerText(summary({ total: 340, selected: undefined, streaming: 3 }), { shown: 1, listed: 7 })).toBe('3 of 340 sources');
   });
 });
 
 describe('the footer of the picker', () => {
-  it('says how many are selected and how many stream, with the limit, for the selection that is applied', () => {
-    expect(footerText(summary({ selected: 20 }), false)).toBe('20 selected, 20 stream (limit 20)');
+  it('says how many of the catalog are selected and how many stream, with the limit, for the selection that is applied', () => {
+    expect(footerText(summary({ selected: 20 }), false)).toBe('20 of 340 selected, 20 stream (limit 20)');
+    expect(footerText(summary({ total: 60, selected: 30, streaming: 20, waiting: 10 }), false)).toBe('30 of 60 selected, 20 stream, 10 more match (limit 20)');
+  });
+
+  it('says how many are selected without the size of the catalog when it does not know it, and leaves the selected out when it does not know how many they are', () => {
+    expect(footerText(summary({ total: undefined, selected: 20 }), false)).toBe('20 selected, 20 stream (limit 20)');
     expect(footerText(summary({ selected: undefined, streaming: 3, limit: 5 }), false)).toBe('3 stream (limit 5)');
   });
 
   it('says how many more match when sources wait, in the words of the summary button', () => {
-    expect(footerText(summary({ waiting: 320 }), false)).toBe('340 selected, 20 stream, 320 more match (limit 20)');
+    expect(footerText(summary({ waiting: 320 }), false)).toBe('340 of 340 selected, 20 stream, 320 more match (limit 20)');
   });
 
   it('says the changes are not applied while the draft differs', () => {
-    expect(footerText(summary({ selected: 20 }), true)).toBe('20 selected, 20 stream (limit 20), changes not applied');
-    expect(footerText(summary({ waiting: 320 }), true)).toBe('340 selected, 20 stream, 320 more match (limit 20), changes not applied');
+    expect(footerText(summary({ selected: 20 }), true)).toBe('20 of 340 selected, 20 stream (limit 20), changes not applied');
+    expect(footerText(summary({ waiting: 320 }), true)).toBe('340 of 340 selected, 20 stream, 320 more match (limit 20), changes not applied');
   });
 
   it('says the list of sources is no longer updated when the feed stopped following its catalog', () => {
-    expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
-    expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`20 selected, 20 stream (limit 20), changes not applied. ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`20 of 340 selected, 20 stream (limit 20), changes not applied. ${CATALOG_STOPPED}`);
     expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
+  });
+});
+
+describe('the sentence the status strip says after the state', () => {
+  const running = { state: 'streaming' } as const;
+
+  it('is the refusal of a change before anything else: it is the person\'s news', () => {
+    expect(statusNoteOf('The sources were not changed.', { state: 'ended', endMessage: 'The read ended.', summary: summary({ catalogStopped: true }) })).toBe('The sources were not changed.');
+  });
+
+  it('is how the session ended, as the feed worded it, once it ended, and nothing of an end while it runs', () => {
+    expect(statusNoteOf(undefined, { state: 'ended', endMessage: 'The read ended: 3 sources were not read.' })).toBe('The read ended: 3 sources were not read.');
+    expect(statusNoteOf(undefined, { ...running, endMessage: 'The read ended: 3 sources were not read.' })).toBeUndefined();
+    expect(statusNoteOf(undefined, { state: 'paused', endMessage: 'The read ended.' })).toBeUndefined();
+    expect(statusNoteOf(undefined, { state: 'ended' })).toBeUndefined();
+  });
+
+  it('says the list of sources is no longer updated while the session runs and the feed stopped following its catalog, as a sentence', () => {
+    expect(statusNoteOf(undefined, { ...running, summary: summary({ catalogStopped: true }) })).toBe(`${CATALOG_STOPPED}.`);
+    expect(statusNoteOf(undefined, { state: 'paused', summary: summary({ catalogStopped: true }) })).toBe(`${CATALOG_STOPPED}.`);
+    expect(statusNoteOf(undefined, { ...running, summary: summary({ catalogStopped: false }) })).toBeUndefined();
+    expect(statusNoteOf(undefined, { ...running, summary: summary({ catalogStopped: undefined }) })).toBeUndefined();
+  });
+
+  it('says nothing of the catalog once the session is over: nothing follows it then', () => {
+    expect(statusNoteOf(undefined, { state: 'ended', summary: summary({ catalogStopped: true }) })).toBeUndefined();
+    expect(statusNoteOf(undefined, { state: 'failed', summary: summary({ catalogStopped: true }) })).toBeUndefined();
   });
 });
 
@@ -192,6 +241,39 @@ describe('what a refused change says', () => {
     expect(failureNote(new Error('  '))).toBe('The sources were not changed.');
     expect(failureNote(undefined)).toBe('The sources were not changed.');
     expect(failureNote('boom')).toBe('The sources were not changed: boom.');
+  });
+
+  it('says what became of the sources when a change made in steps was refused after its first step: they were put back, or they were changed in part and could not be', () => {
+    expect(failureNote(new Error('The plugin refused the pin.'), 'restored')).toBe('The sources were put back as they were: The plugin refused the pin.');
+    expect(failureNote(new Error('The plugin refused the pin.'), 'partial')).toBe('The sources were changed in part and could not be put back: The plugin refused the pin.');
+    expect(failureNote(new Error(' '), 'restored')).toBe('The sources were put back as they were.');
+    expect(failureNote(undefined, 'partial')).toBe('The sources were changed in part and could not be put back.');
+  });
+});
+
+describe('the selection of "Show all"', () => {
+  const DEFAULT_RULE = { defaultsOnly: true };
+
+  it('keeps the rules and the pins the selection has, adds the default rule, and forgets every exclusion: the sources that were left out come back by the rules that took them', () => {
+    const selection: LogSourceSelection = { rules: [{ text: 'api' }], include: ['p'], exclude: ['a', 'b'] };
+    expect(turnedAllOn(selection, ['a'])).toEqual({ rules: [{ text: 'api' }, DEFAULT_RULE], include: ['p'], exclude: [] });
+  });
+
+  it('pins a listed source that the selection did not leave out and does not take, which a person who shows every source means to see: the default rule may not cover it', () => {
+    const selection: LogSourceSelection = { rules: [DEFAULT_RULE], include: [], exclude: ['a'] };
+    expect(turnedAllOn(selection, ['a', 'init'])).toEqual({ rules: [DEFAULT_RULE], include: ['init'], exclude: [] });
+  });
+
+  it('adds the default rule once, and does not name a source it names already', () => {
+    expect(turnedAllOn({ rules: [DEFAULT_RULE], include: [], exclude: [] }, ['x'])).toEqual({ rules: [DEFAULT_RULE], include: ['x'], exclude: [] });
+    expect(turnedAllOn({ rules: [], include: ['a'], exclude: [] }, ['a', 'b'])).toEqual({ rules: [DEFAULT_RULE], include: ['a', 'b'], exclude: [] });
+    expect(turnedAllOn({ rules: [{ defaultsOnly: true, text: '' }], include: [], exclude: [] }, [])).toEqual({ rules: [{ defaultsOnly: true, text: '' }], include: [], exclude: [] });
+  });
+
+  it('is not the default selection when the selection has more: the pins of a hand-picked choice are kept, as the rules of a search are', () => {
+    const picked: LogSourceSelection = { rules: [], include: ['a', 'b'], exclude: ['c'] };
+    expect(sameSelection(turnedAllOn(picked, []), DEFAULT_SELECTION)).toBe(false);
+    expect(turnedAllOn(picked, [])).toEqual({ rules: [DEFAULT_RULE], include: ['a', 'b'], exclude: [] });
   });
 });
 
