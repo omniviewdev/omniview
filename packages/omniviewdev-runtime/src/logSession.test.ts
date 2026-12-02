@@ -17,9 +17,11 @@ const transport = vi.hoisted(() => ({
   listSources: vi.fn<(plugin: string, connection: string, session: string, encoded: string) => unknown>(),
   listFacets: vi.fn<(plugin: string, connection: string, session: string, encoded: string) => unknown>(),
   update: vi.fn<(plugin: string, connection: string, session: string, encoded: string) => unknown>(),
+  ack: vi.fn<(plugin: string, connection: string, session: string, seq: number) => unknown>(() => Promise.resolve()),
 }));
 vi.mock('./bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper', () => ({
   CreateSession: transport.create,
+  AckLines: transport.ack,
   CloseSession: transport.close,
   GetSupportedResources: transport.supported,
   ListSources: transport.listSources,
@@ -59,7 +61,7 @@ const settle = async (): Promise<void> => {
 };
 const listenerCount = (): number => [...transport.listeners.values()].reduce((count, listeners) => count + listeners.size, 0);
 
-/** Each session is of a plugin of its own: what a plugin declares is kept for the life of the page. */
+/** Each session is of a plugin of its own, and a test finds its calls by that plugin. */
 let plugins = 0;
 const request = (over: Partial<LogSessionOpenRequest> = {}): LogSessionOpenRequest => ({
   plugin: `plugin-${String(++plugins)}`,
@@ -111,18 +113,25 @@ const sourceState = (session: LogSession, source: Reply): void => {
 const entry = (n: number, id: string, over: Reply = {}): Reply => ({ n, origin: 0, id, label: id, labels: { pod: id }, replay: false, ...over });
 /** A line, as the host writes it: epoch microseconds, a level and an origin by number. */
 const line = (n: number, text: string, over: Reply = {}): Reply => ({ n, ts: 1_764_000_000_123_456, text, level: 0, origin: 1, ...over });
-/** One payload of the lines topic, as the host emits it: a string of JSON. */
-const frame = (sources: Reply[], lines: Reply[], dropped?: Record<string, number>): string =>
-  JSON.stringify({ sources, lines, ...(dropped === undefined ? {} : { dropped }) });
+/**
+ * One payload of the lines topic, as the host emits it: a string of JSON. `seq` is the number the host gives the payload (from 1), which the window acknowledges; the tests that do not acknowledge leave it out.
+ */
+const frame = (sources: Reply[], lines: Reply[], dropped?: Record<string, number>, seq?: number): string =>
+  JSON.stringify({ ...(seq === undefined ? {} : { seq }), sources, lines, ...(dropped === undefined ? {} : { dropped }) });
 const texts = (session: LogSession, max = 1000): string[] => session.read(max).lines.map((each) => each.text);
 const states = (session: LogSession): string[] => session.getSnapshot().sources.map((source) => `${source.id}:${source.state}`);
+/** The listing as a reader of the lines sees it: each source with its state and where it stands in its replay. */
+const listing = (session: LogSession): string[] => session.getSnapshot().sources.map((source) => `${source.id}:${source.state}:${source.replay}`);
+/** The error of a call whose session the host does not know, as the host's AppError arrives: what a creation that was overtaken is answered with. */
+const notFound = (id: string): Error => new Error(JSON.stringify({ type: 'omniview:session/not-found', title: 'Session not found', status: 404, detail: `Session '${id}' was not found.` }));
+const forbidden = (): Error => new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'pods/log is forbidden', code: 'FORBIDDEN' }));
 
 describe('the entry', () => {
   it('hands back the store, the reader, the controls and the catalog calls, and starts as starting', () => {
     const { session } = open();
     expect(Object.keys(session).sort()).toEqual(['close', 'getSnapshot', 'id', 'pause', 'read', 'resume', 'sources', 'stats', 'subscribe']);
     expect(session.id).toMatch(UUID);
-    expect(session.getSnapshot()).toEqual({ id: session.id, state: 'starting', paused: false, cause: undefined, sources: [], dimensions: undefined, summary: undefined, options: {} });
+    expect(session.getSnapshot()).toEqual({ id: session.id, state: 'starting', paused: false, cause: undefined, endMessage: undefined, stalled: undefined, sources: [], dimensions: undefined, summary: undefined, options: {} });
     expect(session.stats()).toEqual({ received: 0, dropped: 0, held: 0, live: undefined });
     expect(Object.keys(session.sources).sort()).toEqual(['facetValues', 'list', 'select']);
     void session.close();
@@ -370,13 +379,18 @@ describe('lines', () => {
     void session.close();
   });
 
-  it('numbers the lines in the order they arrive, from 1, and the host\'s own drops make a jump in seq where they happened', async () => {
+  it('numbers the lines in the order they arrive, from 1, and the host\'s own drops make a jump in seq where they happened, which a read does not pass', async () => {
     const { session, created } = open();
     await created();
     emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, '1'), line(1, '2')]));
     emit(session.id, 'lines', frame([], [line(1, '3'), line(1, '4')], { 1: 3 }));
-    const batch = session.read(10);
-    expect(batch.lines.map((each) => each.seq)).toEqual([1, 2, 6, 7]);
+    // The lines that were lost stood between the second and the third: a batch ends there, and the one after it says what was lost.
+    const before = session.read(10);
+    expect(before.lines.map((each) => each.seq)).toEqual([1, 2]);
+    expect(before.dropped).toBe(0);
+    const after = session.read(10);
+    expect(after.lines.map((each) => each.seq)).toEqual([6, 7]);
+    expect(after).toMatchObject({ dropped: 3, droppedBySource: { a: 3 } });
     expect(session.stats()).toEqual({ received: 7, dropped: 3, held: 0, live: undefined });
     void session.close();
   });
@@ -426,6 +440,54 @@ describe('lines', () => {
     emit(session.id, 'lines', frame([], [line(1, 'after')]));
     expect(texts(session)).toEqual(['before', 'after']);
     expect(session.getSnapshot().state).toBe('ended');
+    void session.close();
+  });
+
+  it('does not begin on a payload that carries no line: a table entry alone, or a count of lines the host dropped, is no output', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], []));
+    expect(session.getSnapshot().state).toBe('starting');
+    emit(session.id, 'lines', frame([], [], { 1: 4 }));
+    expect(session.getSnapshot().state).toBe('starting');
+    emit(session.id, 'lines', frame([], [line(1, 'x')]));
+    expect(session.getSnapshot().state).toBe('streaming');
+    void session.close();
+  });
+
+  it('names a line by an entry that came after the line, from the next line on: what was said of a number that no entry named is not kept', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([], [line(9, 'orphan')]));
+    emit(session.id, 'lines', frame([entry(9, 'late')], []));
+    emit(session.id, 'lines', frame([], [line(9, 'named')]));
+    expect(session.read(10).lines.map((each) => [each.source, each.text])).toEqual([['', 'orphan'], ['late', 'named']]);
+    void session.close();
+  });
+
+  it('lists the labels that an entry gives of a source that was listed with none', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', sources: [info('a', 'streaming', { labels: {} })] });
+    expect(session.getSnapshot().sources[0]?.labels).toEqual({});
+    emit(session.id, 'lines', frame([entry(1, 'a', { labels: { pod: 'web-0', container: 'app' } })], [line(1, 'x')]));
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().sources[0]?.labels).toEqual({ pod: 'web-0', container: 'app' });
+    // What the listing gave is not replaced by an entry that has other labels.
+    emit(session.id, 'lines', frame([entry(2, 'a', { labels: { pod: 'other' } })], [line(2, 'y')]));
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().sources[0]?.labels).toEqual({ pod: 'web-0', container: 'app' });
+    void session.close();
+  });
+
+  it('lists a source that only a table entry named after the session ended as ended: it has no stream', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active' });
+    event(session, { type: 'ended', cause: 'completed' });
+    emit(session.id, 'lines', frame([entry(1, 'late')], [line(1, 'x')]));
+    vi.advanceTimersByTime(50);
+    expect(states(session)).toEqual(['late:ended']);
     void session.close();
   });
 });
@@ -485,6 +547,79 @@ describe('what the bound drops', () => {
     await created();
     emit(session.id, 'lines', frame([], [], { 7: 2 }));
     expect(session.read(10)).toMatchObject({ lines: [], dropped: 2, droppedBySource: { '': 2 } });
+    void session.close();
+  });
+
+  it('ends a read where the host dropped lines, so that the gap stands where they were lost and not before the lines held before them: the drop is reported with the lines after it', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'a1'), line(1, 'a2')], undefined, 1));
+    emit(session.id, 'lines', frame([], [line(1, 'a6')], { 1: 3 }, 2));
+    const first = session.read(10);
+    expect(first.lines.map((each) => [each.seq, each.text])).toEqual([[1, 'a1'], [2, 'a2']]);
+    expect(first).toMatchObject({ dropped: 0, held: 1 });
+    expect(first).not.toHaveProperty('droppedBySource');
+    const second = session.read(10);
+    expect(second.lines.map((each) => [each.seq, each.text])).toEqual([[6, 'a6']]);
+    expect(second).toMatchObject({ dropped: 3, droppedBySource: { a: 3 }, held: 0 });
+    void session.close();
+  });
+
+  it('ends a read at every place the host dropped lines, whatever it is asked for', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a'), entry(2, 'b')], [line(1, 'a1')]));
+    emit(session.id, 'lines', frame([], [line(2, 'b4')], { 1: 2 }));
+    emit(session.id, 'lines', frame([], [line(1, 'a6'), line(2, 'b7')], { 2: 1 }));
+    const batches = [session.read(100), session.read(100), session.read(100)];
+    expect(batches.map((batch) => batch.lines.map((each) => each.text))).toEqual([['a1'], ['b4'], ['a6', 'b7']]);
+    expect(batches.map((batch) => batch.dropped)).toEqual([0, 2, 1]);
+    expect(batches[1]?.droppedBySource).toEqual({ a: 2 });
+    expect(batches[2]?.droppedBySource).toEqual({ b: 1 });
+    expect(batches.map((batch) => batch.held)).toEqual([3, 2, 0]);
+    void session.close();
+  });
+
+  it('puts what the bound drops and what the host dropped before the first line it gives, when the lines before the drop of the host were let go of: both were lost before every line that is left', async () => {
+    const { session, created } = open({}, { maxBufferedLines: 2 });
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'a1'), line(1, 'a2')]));
+    emit(session.id, 'lines', frame([], [line(1, 'a6'), line(1, 'a7')], { 1: 3 }));
+    const batch = session.read(10);
+    expect(batch.lines.map((each) => each.text)).toEqual(['a6', 'a7']);
+    expect(batch).toMatchObject({ dropped: 5, droppedBySource: { a: 5 }, held: 0 });
+    void session.close();
+  });
+
+  it('tells the reader of a drop that stands after the last line it holds: the reader reads the lines and is told there is more to read, though no line is left', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'a1'), line(1, 'a2')]));
+    const woken = vi.fn();
+    session.subscribe(woken);
+    emit(session.id, 'lines', frame([], [], { 1: 3 }));
+    const first = session.read(10);
+    expect(first.lines.map((each) => each.text)).toEqual(['a1', 'a2']);
+    expect(first).toMatchObject({ dropped: 0, held: 0 });
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(session.read(10)).toMatchObject({ lines: [], dropped: 3, droppedBySource: { a: 3 }, held: 0 });
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(session.read(10)).toEqual({ lines: [], dropped: 0, held: 0 });
+    void session.close();
+  });
+
+  it('tells a reader that has read every line of a drop of the host\'s: a payload that is a drop alone is something to read', async () => {
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'a1')]));
+    session.read(10);
+    const woken = vi.fn();
+    session.subscribe(woken);
+    emit(session.id, 'lines', frame([], [], { 1: 2 }));
+    expect(woken).toHaveBeenCalledTimes(1);
+    emit(session.id, 'lines', frame([], [], { 1: 1 }));
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(session.read(10)).toMatchObject({ lines: [], dropped: 3, droppedBySource: { a: 3 } });
     void session.close();
   });
 
@@ -758,7 +893,7 @@ describe('state', () => {
     void session.close();
   });
 
-  it('reports the failure class in its cause when every selected source failed and none streams, while it stays open, and takes it back when a source streams', async () => {
+  it('says that nothing streams, and why, when every selected source failed: not as a cause, which is the failure of the session, and it is taken back as soon as a source streams', async () => {
     vi.useFakeTimers();
     const { session, created } = open();
     await created({
@@ -770,50 +905,121 @@ describe('state', () => {
         info('c', 'available', { selected: false }),
       ],
     });
-    expect(session.getSnapshot()).toMatchObject({
-      state: 'streaming',
-      cause: { stage: 'source', failureClass: 'FORBIDDEN', message: 'pods/log is forbidden' },
-    });
-    expect(session.getSnapshot().cause?.source).toBeUndefined();
-
+    expect(session.getSnapshot()).toMatchObject({ state: 'streaming', cause: undefined, stalled: { failureClass: 'FORBIDDEN', failed: 2, message: 'pods/log is forbidden' } });
+    // A source that streams again takes it back at once, by the listing, before the counts of the plugin have caught up with it.
     sourceState(session, info('b', 'streaming'));
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot()).toMatchObject({ state: 'streaming', cause: undefined, stalled: undefined });
     event(session, { type: 'summary', summary: summary({ selected: 2, failed: 1, streaming: 1, failure_class: 'FORBIDDEN', revision: 2 }) });
     vi.advanceTimersByTime(50);
-    expect(session.getSnapshot()).toMatchObject({ state: 'streaming', cause: undefined });
+    expect(session.getSnapshot().stalled).toBeUndefined();
     void session.close();
   });
 
-  it('names the source in the cause when the one source it has failed, and falls back to a class from the source when the summary names none', async () => {
+  it.each([
+    ['one source failed and the others ended: nothing streams, and one failed', [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' }), info('b', 'ended')], undefined,
+      { failureClass: 'FORBIDDEN', failed: 1, message: 'forbidden' }],
+    ['a source that was removed is none of the sources that failed or that stream', [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' }), info('b', 'removed', { selected: false })], undefined,
+      { failureClass: 'FORBIDDEN', failed: 1, message: 'forbidden' }],
+    ['the words and the class are the first failed source\'s, in the order the session heard of the sources', [info('a', 'failed', { failure_code: 'X', failure_message: 'first' }), info('b', 'failed', { failure_code: 'Y', failure_message: 'second' })], undefined,
+      { failureClass: 'X', failed: 2, message: 'first' }],
+    ['the class the plugin gives is the one that holds promotions back, and wins over the source\'s own', [info('a', 'failed', { failure_code: 'NOT_FOUND', failure_message: 'gone' })], summary({ selected: 1, failed: 1, streaming: 0, failure_class: 'FORBIDDEN' }),
+      { failureClass: 'FORBIDDEN', failed: 1, message: 'gone' }],
+    ['a source with no words of its own says that it failed, in the runtime\'s', [info('a', 'failed', { failure_code: 'NOT_FOUND' })], summary({ selected: 1, failed: 1, streaming: 0 }),
+      { failureClass: 'NOT_FOUND', failed: 1, message: 'The log source failed.' }],
+    ['several that say nothing are said as several', [info('a', 'failed'), info('b', 'failed')], undefined,
+      { failureClass: undefined, failed: 2, message: 'The log sources failed.' }],
+    ['the counts of the plugin speak for a catalog that is larger than what it lists', [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' })], summary({ selected: 20, failed: 20, streaming: 0, failure_class: 'FORBIDDEN' }),
+      { failureClass: 'FORBIDDEN', failed: 20, message: 'forbidden' }],
+  ])('says it stalled when %s', async (_why, sources, counts, expected) => {
     const { session, created } = open();
-    await created({ status: 'active', summary: summary({ selected: 1, failed: 1, streaming: 0 }), sources: [info('a', 'failed', { failure_code: 'NOT_FOUND' })] });
-    expect(session.getSnapshot().cause).toEqual({ stage: 'source', source: 'a', message: 'The log source failed.', failureClass: 'NOT_FOUND' });
-    void session.close();
-  });
-
-  it('says no cause for a session whose sources are not all failed: some are waiting, or nothing is selected', async () => {
-    const { session, created } = open();
-    await created({ status: 'active', sources: [info('a', 'failed'), info('b', 'waiting', { waiting_reason: 'limit' }), info('c', 'available', { selected: false })] });
+    await created({ status: 'active', sources, ...(counts === undefined ? {} : { summary: counts }) });
+    expect(session.getSnapshot().stalled).toEqual(expected);
     expect(session.getSnapshot().cause).toBeUndefined();
-    const none = open();
-    await none.created({ status: 'active', sources: [info('a', 'available', { selected: false })] });
-    expect(none.session.getSnapshot().cause).toBeUndefined();
     void session.close();
-    void none.session.close();
   });
 
-  it('takes its cause back on a summary alone when the catalog is larger than the sources it lists', async () => {
+  it.each([
+    ['a source waits for a slot', [info('a', 'failed'), info('b', 'waiting', { waiting_reason: 'limit' })], undefined],
+    ['a source is not openable yet', [info('a', 'failed'), info('b', 'pending')], undefined],
+    ['a source is opening', [info('a', 'failed'), info('b', 'connecting')], undefined],
+    ['a source streams', [info('a', 'failed'), info('b', 'streaming')], undefined],
+    ['a source is reconnecting', [info('a', 'failed'), info('b', 'reconnecting')], undefined],
+    ['the plugin counts a source that waits, which it does not list', [info('a', 'failed')], summary({ selected: 21, failed: 1, waiting: 20, streaming: 0 })],
+    ['the plugin counts a source that is not openable yet, which it does not list', [info('a', 'failed')], summary({ selected: 2, failed: 1, pending: 1, streaming: 0 })],
+    ['the plugin counts a source that streams, which it does not list', [info('a', 'failed')], summary({ selected: 21, failed: 1, streaming: 20 })],
+    ['no source failed', [info('a', 'ended'), info('b', 'available', { selected: false })], undefined],
+    ['nothing is selected', [info('a', 'available', { selected: false })], undefined],
+    ['the source that failed is not selected', [info('a', 'failed', { selected: false })], undefined],
+  ])('says nothing of a stall when %s', async (_why, sources, counts) => {
+    const { session, created } = open();
+    await created({ status: 'active', sources, ...(counts === undefined ? {} : { summary: counts }) });
+    expect(session.getSnapshot()).toMatchObject({ state: 'streaming', cause: undefined, stalled: undefined });
+    void session.close();
+  });
+
+  it('keeps the same object for a stall while it is the same, so that what shows it is not told of a change that is none', async () => {
     vi.useFakeTimers();
     const { session, created } = open();
-    await created({
-      status: 'active',
-      summary: summary({ selected: 20, failed: 20, streaming: 0, failure_class: 'FORBIDDEN' }),
-      sources: [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' })],
-    });
-    expect(session.getSnapshot().cause).toMatchObject({ stage: 'source', failureClass: 'FORBIDDEN', message: 'forbidden' });
-    event(session, { type: 'summary', summary: summary({ selected: 20, failed: 19, streaming: 1, failure_class: 'FORBIDDEN', revision: 2 }) });
+    await created({ status: 'active', sources: [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' })] });
+    const { stalled } = session.getSnapshot();
+    expect(stalled).toBeDefined();
+    session.pause();
+    expect(session.getSnapshot().stalled).toBe(stalled);
+    sourceState(session, info('b', 'available', { selected: false }));
     vi.advanceTimersByTime(50);
-    expect(session.getSnapshot().cause).toBeUndefined();
+    expect(session.getSnapshot().sources).toHaveLength(2);
+    expect(session.getSnapshot().stalled).toBe(stalled);
+    sourceState(session, info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden again' }));
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().stalled).toEqual({ failureClass: 'FORBIDDEN', failed: 1, message: 'forbidden again' });
     void session.close();
+  });
+
+  it('keeps the words that the end of a session carried, whatever its cause: a read that completed names the sources it did not read', async () => {
+    const message = '3 sources were not read: 3 in a row failed with FORBIDDEN.';
+    const completed = open();
+    await completed.created({ status: 'active', sources: [info('a', 'streaming')] });
+    event(completed.session, { type: 'ended', cause: 'completed', message });
+    expect(completed.session.getSnapshot()).toMatchObject({ state: 'ended', cause: undefined, endMessage: message });
+    event(completed.session, { type: 'ended', cause: 'failed', message: 'later' });
+    expect(completed.session.getSnapshot()).toMatchObject({ state: 'ended', endMessage: message });
+    const answered = open();
+    await answered.created({ status: 'ended', end_cause: 'completed', end_message: message });
+    expect(answered.session.getSnapshot()).toMatchObject({ state: 'ended', cause: undefined, endMessage: message });
+    void completed.session.close();
+    void answered.session.close();
+  });
+
+  it.each([
+    ['closed', 'the plugin closed it', 'ended', undefined],
+    ['unknown', 'a cause of a later host', 'ended', undefined],
+    ['failed', 'the plugin\'s own words', 'failed', { stage: 'session', message: 'the plugin\'s own words' }],
+    ['plugin-stopped', 'The plugin stopped.', 'failed', { stage: 'session', message: 'The plugin stopped.' }],
+  ])('keeps the words of the end %s, which are %j, as the end message, with the state %s', async (cause, message, state, expected) => {
+    const { session, created } = open();
+    await created({ status: 'active' });
+    event(session, { type: 'ended', cause, message });
+    expect(session.getSnapshot()).toMatchObject({ state, cause: expected, endMessage: message });
+    void session.close();
+  });
+
+  it('has no end message when the end carried no words, and the failure of the session then says its own', async () => {
+    const completed = open();
+    await completed.created({ status: 'active' });
+    event(completed.session, { type: 'ended', cause: 'completed' });
+    expect(completed.session.getSnapshot().endMessage).toBeUndefined();
+    const failed = open();
+    await failed.created({ status: 'active' });
+    event(failed.session, { type: 'ended', cause: 'failed' });
+    expect(failed.session.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The log session failed.' }, endMessage: undefined });
+    const closed = open();
+    await closed.created({ status: 'active' });
+    await closed.session.close();
+    expect(closed.session.getSnapshot()).toMatchObject({ state: 'ended', endMessage: undefined });
+    for (const { session } of [completed, failed]) {
+      void session.close();
+    }
   });
 
   it('keeps its own failure over the failure of sources', async () => {
@@ -861,6 +1067,31 @@ describe('events', () => {
     sourceState(session, info('a', 'available', { selected: false, pinned: false }));
     vi.advanceTimersByTime(50);
     expect(session.getSnapshot().sources[0]).toMatchObject({ state: 'available', waitingReason: undefined, selected: false, pinned: false });
+    void session.close();
+  });
+
+  it.each([
+    ['its label', info('a', 'streaming'), { label: 'renamed' }, { label: 'renamed' }],
+    ['its labels', info('a', 'streaming'), { labels: { pod: 'a', node: 'n1' } }, { labels: { pod: 'a', node: 'n1' } }],
+    ['the words of a source that reconnects', info('a', 'reconnecting', { failure_message: 'connection reset' }), { failure_message: 'timeout' }, { message: 'timeout' }],
+    ['the class of the failure of a source', info('a', 'failed', { failure_code: 'NOT_FOUND', failure_message: 'gone' }), { failure_code: 'FORBIDDEN' }, { code: 'FORBIDDEN' }],
+    ['why a source waits: the breaker changes the reason and not the state', info('a', 'waiting', { waiting_reason: 'limit' }), { waiting_reason: 'breaker' }, { waitingReason: 'breaker' }],
+    ['whether a source is selected', info('a', 'waiting', { waiting_reason: 'limit' }), { selected: false }, { selected: false }],
+    ['whether a source is pinned', info('a', 'waiting', { waiting_reason: 'limit' }), { pinned: true }, { pinned: true }],
+    ['its state', info('a', 'connecting'), { state: 'streaming' }, { state: 'streaming' }],
+  ])('shows a change of only %s, once, whichever of the things that make up a source it is', async (_what, before, change, expected) => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', sources: [before] });
+    vi.advanceTimersByTime(50);
+    const first = session.getSnapshot();
+    const woken = vi.fn();
+    session.subscribe(woken);
+    sourceState(session, { ...before, ...change });
+    vi.advanceTimersByTime(50);
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot()).not.toBe(first);
+    expect(session.getSnapshot().sources[0]).toMatchObject(expected);
     void session.close();
   });
 
@@ -1066,6 +1297,36 @@ describe('the answer to the create call', () => {
     void session.close();
   });
 
+  it('keeps what an event said of a source that a table entry named first, as the answer is no newer: the latest event wins over the snapshot, whichever came first', async () => {
+    vi.useFakeTimers();
+    const { session, creation } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    sourceState(session, info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'pods/log is forbidden' }));
+    creation.resolve(reply(session.id, { status: 'active', sources: [info('a', 'streaming')] }));
+    await settle();
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().sources[0]).toMatchObject({ id: 'a', state: 'failed', code: 'FORBIDDEN', message: 'pods/log is forbidden' });
+    // An event that comes after the answer is newer than it.
+    sourceState(session, info('a', 'streaming'));
+    vi.advanceTimersByTime(50);
+    expect(states(session)).toEqual(['a:streaming']);
+    void session.close();
+  });
+
+  it('does not bring the sources of a session back to life when it ended before it was answered: an answer that lists them as opening finds them ended', async () => {
+    vi.useFakeTimers();
+    const { session, creation } = open();
+    sourceState(session, info('a', 'streaming'));
+    event(session, { type: 'ended', cause: 'completed' });
+    creation.resolve(reply(session.id, { status: 'active', sources: [info('a', 'connecting'), info('b', 'connecting'), info('c', 'waiting', { waiting_reason: 'limit' })] }));
+    await settle();
+    vi.advanceTimersByTime(50);
+    expect(session.getSnapshot().state).toBe('ended');
+    // The sources that held a slot are over with the session, and the one that waited is as the host said it.
+    expect(states(session)).toEqual(['a:ended', 'b:ended', 'c:waiting']);
+    void session.close();
+  });
+
   it('ends the session when the answer says it already ended, with the cause the host gives', async () => {
     const completed = open();
     await completed.created({ status: 'ended', end_cause: 'completed' });
@@ -1094,6 +1355,87 @@ describe('the answer to the create call', () => {
     await settle();
     expect(session.getSnapshot().sources).toEqual([]);
     expect(listenerCount()).toBe(0);
+  });
+});
+
+describe('a creation that fails or is overtaken', () => {
+  it('drops what the host sent for a session that was never made: its lines, and what its events said of its sources and its counts', async () => {
+    const { session, creation } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x'), line(1, 'y')]));
+    sourceState(session, info('b', 'connecting'));
+    event(session, { type: 'summary', summary: summary({ revision: 2, streaming: 1 }) });
+    expect(session.stats().held).toBe(2);
+    creation.reject(forbidden());
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'create', failureClass: 'FORBIDDEN' }, sources: [], summary: undefined });
+    expect(session.read(10)).toEqual({ lines: [], dropped: 0, held: 0 });
+    expect(session.stats().held).toBe(0);
+    expect(listenerCount()).toBe(0);
+  });
+
+  it('drops it the same when the host answers no session', async () => {
+    const { session, creation } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    creation.resolve(null);
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'create', message: 'Log provider returned an invalid session.' }, sources: [] });
+    expect(session.read(10)).toEqual({ lines: [], dropped: 0, held: 0 });
+  });
+
+  it('keeps what it took of a session that was made: an answer that comes does not drop the lines', async () => {
+    const { session, created } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    await created({ status: 'active' });
+    expect(texts(session)).toEqual(['x']);
+    void session.close();
+  });
+
+  it.each([
+    ['plugin-stopped', 'The plugin stopped.', 'failed', { stage: 'session', message: 'The plugin stopped.' }],
+    ['connection-lost', 'The connection to the plugin was lost.', 'failed', { stage: 'session', message: 'The connection to the plugin was lost.' }],
+    ['failed', 'the plugin\'s own words', 'failed', { stage: 'session', message: 'the plugin\'s own words' }],
+    ['completed', '', 'ended', undefined],
+  ])('ends with the state that the end of the session (%s) gave, when the host answers the creation that its session does not exist: the creation was overtaken', async (cause, message, state, expected) => {
+    const { session, creation } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    event(session, { type: 'ended', cause, ...(message === '' ? {} : { message }) });
+    creation.reject(notFound(session.id));
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state, cause: expected });
+    expect(session.getSnapshot().state).toBe(state);
+    // What it took is dropped all the same, and the host holds nothing: there is nothing to close.
+    expect(session.read(10)).toEqual({ lines: [], dropped: 0, held: 0 });
+    expect(listenerCount()).toBe(0);
+    await session.close();
+    expect(transport.close).not.toHaveBeenCalled();
+  });
+
+  it('fails with the error of the creation when no end was told: the creation was refused', async () => {
+    const { session, creation } = open();
+    creation.reject(notFound(session.id));
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'create', message: `Session '${session.id}' was not found.` } });
+    expect(session.getSnapshot().cause?.error?.status).toBe(404);
+    expect(listenerCount()).toBe(0);
+    await session.close();
+    expect(transport.close).not.toHaveBeenCalled();
+  });
+
+  it('does not take another error of the creation for an overtaken creation: the end that was told does not hide it', async () => {
+    const { session, creation } = open();
+    event(session, { type: 'ended', cause: 'completed' });
+    expect(session.getSnapshot().state).toBe('ended');
+    creation.reject(forbidden());
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'create', failureClass: 'FORBIDDEN' } });
+  });
+
+  it('does not take an error of another kind that is also a 404 (a plugin that is not found) for an overtaken creation', async () => {
+    const { session, creation } = open();
+    event(session, { type: 'ended', cause: 'completed' });
+    creation.reject(new Error(JSON.stringify({ type: 'omniview:plugin/not-found', title: 'Plugin not found', status: 404, detail: 'Plugin was not found.' })));
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'create', message: 'Plugin was not found.' } });
   });
 });
 
@@ -1204,13 +1546,99 @@ describe('replay: what the host says of the replay of a source, and the lines a 
     event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
     // a is live and nothing is counted yet: a count of none, and not the absence of one.
     expect(session.stats().live).toBe(0);
-    emit(session.id, 'lines', frame([], [line(1, 'live 1'), line(1, 'live 2'), line(2, 'b is not live'), line(1, 'flagged', { replay: true }), line(9, 'no source')]));
+    emit(session.id, 'lines', frame([], [line(1, 'live 1'), line(1, 'live 2'), line(2, 'b is not live'), line(9, 'no source')]));
     expect(session.stats().live).toBe(2);
     // Counted when accepted: the bound drops lines, and a reader that is away reads none, and neither changes the count.
     session.read(100);
     expect(session.stats().live).toBe(2);
     sourceState(session, info('a', 'ended'));
     expect(session.stats().live).toBeUndefined();
+    void session.close();
+  });
+
+  it('keeps a source live that was caught up before its first line: its entry says replay, as it always does when replays are marked, and only a flagged line starts a replay', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', replay_markers: true, sources: [info('a', 'streaming')] });
+    // The source opened with nothing to replay: the host says it is caught up at once, and the entry comes with the first line, long after.
+    event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['a:streaming:live']);
+    expect(session.stats().live).toBe(0);
+    emit(session.id, 'lines', frame([entry(1, 'a', { replay: true })], [line(1, 'first'), line(1, 'second')]));
+    expect(session.stats().live).toBe(2);
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['a:streaming:live']);
+    expect(session.stats().live).toBe(2);
+    void session.close();
+  });
+
+  it('waits again at the first flagged line of a source that was live, not at its entry: a restart replays, and its own caught_up ends the wait', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', replay_markers: true, sources: [info('a', 'streaming')] });
+    event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
+    emit(session.id, 'lines', frame([entry(2, 'a', { replay: true })], []));
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['a:streaming:live']);
+    emit(session.id, 'lines', frame([], [line(2, 'again', { replay: true })]));
+    expect(listing(session)).toEqual(['a:streaming:replaying']);
+    expect(session.stats().live).toBeUndefined();
+    event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['a:streaming:live']);
+    expect(session.stats().live).toBe(0);
+    void session.close();
+  });
+
+  it('does not wait for a source that opens again after an opening that did not replay: a resume has the same n, so no entry and no caught_up follow', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', replay_markers: true, sources: [info('a', 'streaming')] });
+    // The plugin could not count the replay of this opening: the entry says none.
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    sourceState(session, info('a', 'available', { selected: false }));
+    vi.advanceTimersByTime(50);
+    sourceState(session, info('a', 'connecting'));
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['a:connecting:unknown']);
+    void session.close();
+  });
+
+  it('learns that replays are marked from the word that a replay is over, when it comes before the answer: the sources it heard of before wait too', async () => {
+    vi.useFakeTimers();
+    const { session, creation } = open();
+    sourceState(session, info('b', 'connecting'));
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['b:connecting:unknown']);
+    event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
+    vi.advanceTimersByTime(50);
+    expect(listing(session)).toEqual(['b:connecting:replaying']);
+    creation.resolve(reply(session.id, { replay_markers: true }));
+    await settle();
+    void session.close();
+  });
+
+  it('tells a reader of the lines what the lines say of their source: the listing is published before the lines of a source whose state changed are announced', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', replay_markers: true, sources: [info('a', 'streaming'), info('b', 'waiting', { waiting_reason: 'limit' })] });
+    event(session, { type: 'caught_up', ref: { origin: 0, id: 'a' } });
+    vi.advanceTimersByTime(50);
+    const told: string[][] = [];
+    session.subscribe(() => {
+      told.push(listing(session));
+    });
+    // b is given a slot, and its first lines come 10 ms after it opened, with the table that names it.
+    sourceState(session, info('b', 'connecting'));
+    vi.advanceTimersByTime(10);
+    sourceState(session, info('b', 'streaming'));
+    emit(session.id, 'lines', frame([entry(2, 'b', { replay: true })], [line(2, 'old', { replay: true })]));
+    expect(told.length).toBeGreaterThan(0);
+    for (const seen of told) {
+      expect(seen).toEqual(['a:streaming:live', 'b:streaming:replaying']);
+    }
+
     void session.close();
   });
 });
@@ -1251,23 +1679,31 @@ describe('what the resource declares', () => {
     void failed.session.close();
   });
 
-  it('asks a plugin once, however many sessions it opens, and asks the next plugin for its own', async () => {
+  it('asks the host once for each session, and not once for each plugin: a plugin that was updated or started again is read again, and each plugin is asked for its own', async () => {
     vi.useFakeTimers();
-    transport.supported.mockResolvedValue([POD]);
-    const sessions = ['declares-4', 'declares-4', 'declares-5'].map((plugin) => open({ plugin }));
-    for (const { created } of sessions) {
-      await created();
-    }
+    // The plugin as it was before it was updated: its resource has one dimension, and says none of the options.
+    transport.supported.mockResolvedValueOnce([{ ...POD, dimensions: [{ key: 'pod', label: 'Pod' }], options: [] }]);
+    const before = open({ plugin: 'declares-4' });
+    await before.created();
     vi.advanceTimersByTime(50);
-    expect(transport.supported.mock.calls.map(([plugin]) => plugin)).toEqual(['declares-4', 'declares-5']);
-    expect(sessions.map(({ session }) => session.getSnapshot().dimensions?.length)).toEqual([2, 2, 2]);
-    expect(new Set(sessions.map(({ session }) => session.getSnapshot().dimensions?.map(({ key }) => key).join()))).toEqual(new Set(['pod,container']));
-    for (const { session } of sessions) {
+    transport.supported.mockResolvedValueOnce([POD]);
+    const after = open({ plugin: 'declares-4' });
+    transport.supported.mockResolvedValueOnce([POD]);
+    const next = open({ plugin: 'declares-5' });
+    await after.created();
+    await next.created();
+    vi.advanceTimersByTime(50);
+    expect(transport.supported.mock.calls.map(([plugin]) => plugin)).toEqual(['declares-4', 'declares-4', 'declares-5']);
+    expect(before.session.getSnapshot()).toMatchObject({ dimensions: [{ key: 'pod', label: 'Pod' }], options: {} });
+    expect(after.session.getSnapshot().dimensions).toEqual([{ key: 'pod', label: 'Pod' }, { key: 'container', label: 'Container' }]);
+    expect(after.session.getSnapshot().options).toEqual({ since: { label: 'Since' }, previous: { label: 'Previous container' }, tail: { label: 'Tail' } });
+    expect(next.session.getSnapshot().dimensions).toHaveLength(2);
+    for (const { session } of [before, after, next]) {
       void session.close();
     }
   });
 
-  it('asks again after a call that failed and after an answer that listed nothing, as a plugin that was not started yet may be by the next session', async () => {
+  it('asks for every session, whatever it was answered before: a call that failed, an answer that listed nothing, and an answer that listed the resource', async () => {
     vi.useFakeTimers();
     transport.supported.mockRejectedValueOnce(new Error('plugin not found'));
     const first = open({ plugin: 'declares-6' });
@@ -1281,9 +1717,12 @@ describe('what the resource declares', () => {
     vi.advanceTimersByTime(50);
     expect(transport.supported).toHaveBeenCalledTimes(3);
     expect(third.session.getSnapshot().dimensions).toHaveLength(2);
+    transport.supported.mockResolvedValueOnce([POD]);
     const fourth = open({ plugin: 'declares-6' });
     await fourth.created();
-    expect(transport.supported).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(50);
+    expect(transport.supported).toHaveBeenCalledTimes(4);
+    expect(fourth.session.getSnapshot().dimensions).toHaveLength(2);
     for (const { session } of [first, second, third, fourth]) {
       void session.close();
     }
@@ -1309,12 +1748,15 @@ describe('close', () => {
     vi.useFakeTimers();
     const { session, created } = open();
     await created({ status: 'active' });
-    sourceState(session, info('a', 'connecting'));
-    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    // Each timer is armed by its own cause: the window of the acknowledgement of lines (250 ms) by a payload, and the publication of a change (50 ms) by an event. The lines of a source whose change is not published yet publish it at once, so the event is of
+    // another source than the lines.
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    sourceState(session, info('b', 'connecting'));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
     const subscribed = vi.fn();
     const unsubscribe = session.subscribe(subscribed);
     expect(listenerCount()).toBe(2);
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(2);
     const closing = session.close();
     expect(listenerCount()).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -1325,13 +1767,16 @@ describe('close', () => {
     // The last status reached the subscriber, and it hears nothing after.
     expect(subscribed).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot().state).toBe('ended');
-    expect(states(session)).toEqual(['a:ended']);
-    emit(session.id, 'lines', frame([], [line(1, 'late')]));
+    expect(states(session)).toEqual(['a:ended', 'b:ended']);
+    emit(session.id, 'lines', frame([], [line(1, 'late')], undefined, 3));
     event(session, { type: 'ended', cause: 'failed', message: 'late' });
-    sourceState(session, info('b', 'streaming'));
+    sourceState(session, info('c', 'streaming'));
     expect(vi.getTimerCount()).toBe(0);
     expect(subscribed).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot().state).toBe('ended');
+    // The second payload waited for the end of the window, and the end of the window never came: nothing is acknowledged after the close, the one the first payload had made apart.
+    vi.advanceTimersByTime(1000);
+    expect(transport.ack).toHaveBeenCalledExactlyOnceWith(transport.create.mock.calls[0]![0], 'conn-1', session.id, 1);
     unsubscribe();
   });
 
@@ -1446,5 +1891,233 @@ describe('close', () => {
     expect(nested).toBe(outer);
     await outer;
     expect(transport.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('acknowledging the lines it has taken in', () => {
+  /** The numbers of the payloads that were acknowledged, in the order the host was told. */
+  const acknowledged = (): unknown[] => transport.ack.mock.calls.map(([, , , seq]) => seq);
+
+  it('tells the host the highest payload it has taken in, for the session, the plugin and the connection that made it, and the first at once', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    expect(transport.ack).toHaveBeenCalledExactlyOnceWith(transport.create.mock.calls[0]![0], 'conn-1', session.id, 1);
+    void session.close();
+  });
+
+  it('makes at most one call in 250 ms, and one more at the end of the window for what came in it: the host hears of the last payload whatever its pace', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    vi.advanceTimersByTime(100);
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+    vi.advanceTimersByTime(100);
+    emit(session.id, 'lines', frame([], [line(1, 'z')], undefined, 3));
+    expect(acknowledged()).toEqual([1]);
+    vi.advanceTimersByTime(49);
+    expect(acknowledged()).toEqual([1]);
+    vi.advanceTimersByTime(1);
+    expect(acknowledged()).toEqual([1, 3]);
+    // The call at the end of the window begins another.
+    vi.advanceTimersByTime(100);
+    emit(session.id, 'lines', frame([], [line(1, 'w')], undefined, 4));
+    vi.advanceTimersByTime(149);
+    expect(acknowledged()).toEqual([1, 3]);
+    vi.advanceTimersByTime(1);
+    expect(acknowledged()).toEqual([1, 3, 4]);
+    // A window in which nothing came in leaves nothing behind, and the payload after it goes at once.
+    vi.advanceTimersByTime(250);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(acknowledged()).toEqual([1, 3, 4]);
+    emit(session.id, 'lines', frame([], [line(1, 'v')], undefined, 5));
+    expect(acknowledged()).toEqual([1, 3, 4, 5]);
+    void session.close();
+  });
+
+  it('takes in a payload that has no lines, as the host sends one in the place of the lines it dropped, and acknowledges it as the others', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [], { 1: 3 }, 5));
+    expect(acknowledged()).toEqual([5]);
+    emit(session.id, 'lines', JSON.stringify({ seq: 6 }));
+    vi.advanceTimersByTime(250);
+    expect(acknowledged()).toEqual([5, 6]);
+    void session.close();
+  });
+
+  it('acknowledges what it holds while the reader is paused, and what the bound lets go of: it has taken the payload in, which is not what is on the screen', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open({}, { maxBufferedLines: 1 });
+    await created();
+    session.pause();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x'), line(1, 'y'), line(1, 'z')], undefined, 1));
+    expect(session.stats()).toMatchObject({ held: 1, dropped: 2 });
+    expect(acknowledged()).toEqual([1]);
+    void session.close();
+  });
+
+  it('acknowledges nothing for a payload that has no number, or none above what was acknowledged: a host that does not number the payloads is not asked a question it cannot answer', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created();
+    for (const seq of [undefined, 0, -1, 1.5, '7', null, true]) {
+      emit(session.id, 'lines', JSON.stringify({ ...(seq === undefined ? {} : { seq }), sources: [entry(1, 'a')], lines: [line(1, 'x')] }));
+    }
+
+    vi.advanceTimersByTime(1000);
+    expect(acknowledged()).toEqual([]);
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 3));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 3));
+    vi.advanceTimersByTime(1000);
+    expect(acknowledged()).toEqual([3]);
+    void session.close();
+  });
+
+  it('never acknowledges after the close, and drops the window it was waiting for', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+    void session.close();
+    expect(vi.getTimerCount()).toBe(0);
+    emit(session.id, 'lines', frame([], [line(1, 'z')], undefined, 3));
+    vi.advanceTimersByTime(1000);
+    expect(acknowledged()).toEqual([1]);
+  });
+
+  it('does not acknowledge the payload that a listener closed the session for: the lines were taken in, and the session is closed', async () => {
+    const { session, created } = open();
+    await created();
+    session.subscribe(() => {
+      void session.close();
+    });
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    expect(session.getSnapshot().state).toBe('ended');
+    expect(transport.ack).not.toHaveBeenCalled();
+  });
+
+  it('does not acknowledge for a session whose creation failed: the host has none', async () => {
+    vi.useFakeTimers();
+    const { session, creation } = open();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+    creation.reject(forbidden());
+    await settle();
+    expect(session.getSnapshot().state).toBe('failed');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect(acknowledged()).toEqual([1]);
+  });
+
+  it('ignores an acknowledgement that fails, and makes the next: the host may not know the session any more', async () => {
+    vi.useFakeTimers();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    transport.ack.mockRejectedValueOnce(new Error('the window is not the session\'s'));
+    const { session, created } = open();
+    await created();
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+    await settle();
+    expect(errors).not.toHaveBeenCalled();
+    expect(session.getSnapshot().state).toBe('streaming');
+    emit(session.id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+    vi.advanceTimersByTime(250);
+    expect(acknowledged()).toEqual([1, 2]);
+    expect(texts(session)).toEqual(['x', 'y']);
+    void session.close();
+  });
+
+  it('acknowledges the payloads that it took over from what was heard while the call was being made, as one payload: its highest', () => {
+    const creation = CancellablePromise.withResolvers<Reply>();
+    transport.create.mockImplementation((_plugin, _connection, encoded) => {
+      const { session_id: id } = JSON.parse(encoded) as { session_id: string };
+      emit(id, 'lines', frame([entry(1, 'a')], [line(1, 'x')], undefined, 1));
+      emit(id, 'lines', frame([], [line(1, 'y')], undefined, 2));
+      return creation.promise;
+    });
+    const session = openLogSession(request());
+    expect(transport.ack).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'conn-1', session.id, 2);
+    void session.close();
+  });
+});
+
+describe('the sources that were removed', () => {
+  const removed = (index: number, over: Reply = {}): Reply => info(`pod-${String(index)}/app`, 'removed', { selected: false, ...over });
+  const ids = (session: LogSession): string[] => session.getSnapshot().sources.map((source) => source.id);
+
+  it('lists at most 1,000 of them, the latest to be removed, as the catalog of the plugin keeps them', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active', sources: [info('live', 'streaming')] });
+    for (let index = 0; index < 1005; index++) {
+      sourceState(session, removed(index));
+    }
+
+    vi.advanceTimersByTime(50);
+    const listed = ids(session);
+    expect(listed).toHaveLength(1001);
+    expect(listed.slice(0, 3)).toEqual(['live', 'pod-5/app', 'pod-6/app']);
+    expect(listed.at(-1)).toBe('pod-1004/app');
+    expect(states(session).filter((each) => each.endsWith(':streaming'))).toEqual(['live:streaming']);
+    void session.close();
+  });
+
+  it('keeps the removed sources that the selection pins, and counts them for none of the 1,000', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active' });
+    sourceState(session, removed(0, { pinned: true }));
+    for (let index = 1; index <= 1002; index++) {
+      sourceState(session, removed(index));
+    }
+
+    vi.advanceTimersByTime(50);
+    const listed = ids(session);
+    expect(listed).toHaveLength(1001);
+    expect(listed.slice(0, 2)).toEqual(['pod-0/app', 'pod-3/app']);
+    void session.close();
+  });
+
+  it('keeps a removed source whose lines are still held, and lets it go once they are read', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active' });
+    emit(session.id, 'lines', frame([entry(1, 'pod-0/app')], [line(1, 'its last words')]));
+    for (let index = 0; index <= 1000; index++) {
+      sourceState(session, removed(index));
+    }
+
+    vi.advanceTimersByTime(50);
+    // The oldest to be removed has a line that nobody read yet: the next to be removed, which has none, is the one that goes.
+    expect(ids(session)).toHaveLength(1000);
+    expect(ids(session).slice(0, 2)).toEqual(['pod-0/app', 'pod-2/app']);
+    expect(texts(session)).toEqual(['its last words']);
+    sourceState(session, removed(1001));
+    vi.advanceTimersByTime(50);
+    expect(ids(session)).toHaveLength(1000);
+    expect(ids(session).slice(0, 2)).toEqual(['pod-3/app', 'pod-4/app']);
+    void session.close();
+  });
+
+  it('does not forget a source that came back after it was removed: it is no longer one of them', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'active' });
+    sourceState(session, removed(0));
+    sourceState(session, info('pod-0/app', 'available', { selected: false }));
+    for (let index = 1; index <= 1001; index++) {
+      sourceState(session, removed(index));
+    }
+
+    vi.advanceTimersByTime(50);
+    expect(ids(session)).toHaveLength(1001);
+    expect(ids(session).slice(0, 2)).toEqual(['pod-0/app', 'pod-2/app']);
+    expect(session.getSnapshot().sources[0]?.state).toBe('available');
+    void session.close();
   });
 });

@@ -72,7 +72,7 @@ describe('the topics', () => {
     expect(listenerCount()).toBe(0);
   });
 
-  it('keeps the numbers of its bounds: 10,000 lines, 8 MiB and 100 events, as the earlier contract does', () => {
+  it('keeps the numbers of its bounds: 10,000 lines, 8 Mi characters of their text (as the stores count them, not the bytes of 8 MiB) and 100 events', () => {
     expect(EARLY_BOUNDS).toEqual({ lines: 10_000, chars: 8 * 1024 * 1024, events: 100 });
   });
 
@@ -151,6 +151,35 @@ describe('what it heard before a store took over', () => {
     expect(payload).toMatchObject({ lines: [line(1, '1'), line(1, '2'), line(1, '3')], dropped: { 1: 5, 9: 2 } });
   });
 
+  it('hands over the highest number the host gave the payloads it heard, with the payload it hands over, so that the store acknowledges them', () => {
+    const topics = subscribeSessionTopics(ID, bounds);
+    emit('lines', { seq: 1, sources: [entry(1, 'a')], lines: [line(1, 'one')] });
+    emit('lines', { seq: 3, sources: [], lines: [line(1, 'two')] });
+    emit('lines', JSON.stringify({ seq: 2, sources: [], lines: [] }));
+    const [[, payload]] = attach(topics);
+    expect(payload).toEqual({ seq: 3, sources: [entry(1, 'a')], lines: [line(1, 'one'), line(1, 'two')] });
+  });
+
+  it('hands over the number of a payload whose lines it let go of: it was heard all the same', () => {
+    const topics = subscribeSessionTopics(ID, bounds);
+    emit('lines', { seq: 7, sources: [entry(1, 'a')], lines: [line(1, '1'), line(1, '2'), line(1, '3'), line(1, '4'), line(1, '5')] });
+    const [[, payload]] = attach(topics);
+    expect(payload).toMatchObject({ seq: 7, dropped: { 1: 2 } });
+  });
+
+  it('hands over a number that nothing else came with, and none when the host numbered nothing', () => {
+    const alone = subscribeSessionTopics(ID, bounds);
+    emit('lines', { seq: 4 });
+    expect(attach(alone)).toEqual([['lines', { seq: 4, sources: [], lines: [] }]]);
+    const unnumbered = subscribeSessionTopics(ID, bounds);
+    for (const seq of ['9', 0, -2, 2.5, null, true]) {
+      emit('lines', { seq, sources: [entry(1, 'a')], lines: [line(1, 'one')] });
+    }
+
+    const [[, payload]] = attach(unnumbered);
+    expect(payload).not.toHaveProperty('seq');
+  });
+
   it('bounds the characters it holds as well as the lines, and lets go of a line that alone is over the bound, and of everything older with it', () => {
     const topics = subscribeSessionTopics(ID, bounds);
     const eight = 'x'.repeat(8);
@@ -167,6 +196,18 @@ describe('what it heard before a store took over', () => {
     emit('lines', { sources: [], lines: [line(1, 'z'), line(1, 'z')] });
     const [[, payload]] = attach(topics);
     expect(payload).toMatchObject({ lines: [line(1, ten), line(1, 'z'), line(1, 'z')], dropped: { 1: 2 } });
+  });
+
+  it('counts characters, as the stores count them, and not bytes: a line of letters that take two bytes is as long as it has letters, and an astral character is two', () => {
+    const topics = subscribeSessionTopics(ID, bounds);
+    const letters = 'é'.repeat(10);
+    emit('lines', { sources: [entry(1, 'a')], lines: [line(1, letters), line(1, letters)] });
+    const [[, payload]] = attach(topics);
+    expect(payload).toEqual({ sources: [entry(1, 'a')], lines: [line(1, letters), line(1, letters)] });
+    const astral = subscribeSessionTopics(ID, bounds);
+    // Eleven of them are 22 UTF-16 units, over the bound of 20 on their own, and are 11 code points.
+    emit('lines', { sources: [entry(1, 'a')], lines: [line(1, '\u{1F600}'.repeat(11))] });
+    expect(attach(astral)).toEqual([['lines', { sources: [entry(1, 'a')], lines: [], dropped: { 1: 1 } }]]);
   });
 
   it('keeps the latest summary, the ready and the end through a burst of events of sources, and the latest of those', () => {

@@ -159,20 +159,32 @@ describe('endOf', () => {
     ['unknown', undefined],
     ['a cause of a later host', undefined],
     [undefined, undefined],
-  ])('is an end, with no cause to show, for %s', (cause, message) => {
-    expect(endOf(cause, message)).toEqual({ state: 'ended', cause: undefined });
+  ])('is an end, with no cause to show and no words, for %s', (cause, message) => {
+    expect(endOf(cause, message)).toEqual({ state: 'ended', cause: undefined, message: undefined });
+  });
+
+  it('keeps the words an end carried, whatever its cause, and none for words that are empty or are no text', () => {
+    expect(endOf('completed', '3 sources were not read: 3 in a row failed with FORBIDDEN.')).toEqual({ state: 'ended', cause: undefined, message: '3 sources were not read: 3 in a row failed with FORBIDDEN.' });
+    expect(endOf('closed', 'the plugin closed it')).toMatchObject({ state: 'ended', message: 'the plugin closed it' });
+    expect(endOf('a cause of a later host', 'its words')).toMatchObject({ state: 'ended', message: 'its words' });
+    expect(endOf('completed', '').message).toBeUndefined();
+    expect(endOf('completed', 7).message).toBeUndefined();
+    expect(endOf('failed', null).message).toBeUndefined();
   });
 
   it('is a failure of the session, in the host\'s words, for the cause the plugin gave', () => {
-    expect(endOf('failed', 'the plugin crashed')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'the plugin crashed' } });
-    expect(endOf('failed', '')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The log session failed.' } });
+    expect(endOf('failed', 'the plugin crashed')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'the plugin crashed' }, message: 'the plugin crashed' });
+    expect(endOf('failed', '')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The log session failed.' }, message: undefined });
   });
 
   it('is a failure when the plugin stopped or the connection to it was lost, which the plugin could not say itself', () => {
-    expect(endOf('plugin-stopped', 'The plugin stopped.')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The plugin stopped.' } });
-    expect(endOf('connection-lost', 'The connection to the plugin was lost.')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The connection to the plugin was lost.' } });
+    expect(endOf('plugin-stopped', 'The plugin stopped.')).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The plugin stopped.' }, message: 'The plugin stopped.' });
+    expect(endOf('connection-lost', 'The connection to the plugin was lost.')).toEqual({
+      state: 'failed', cause: { stage: 'session', message: 'The connection to the plugin was lost.' }, message: 'The connection to the plugin was lost.',
+    });
     expect(endOf('plugin-stopped', undefined).cause?.message).toBe('The plugin stopped.');
     expect(endOf('connection-lost', undefined).cause?.message).toBe('The connection to the plugin was lost.');
+    expect(endOf('plugin-stopped', undefined).message).toBeUndefined();
   });
 });
 

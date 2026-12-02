@@ -1,5 +1,5 @@
 import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedSnapshot, LogFeedSource, LogFeedStats } from '@omniviewdev/kit';
-import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, LogSessionSnapshot, LogSessionSource, LogStreamStats } from '@omniviewdev/runtime/ui/v1';
+import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, LogSessionSnapshot, LogSessionSource, LogSessionStalled, LogStreamStats } from '@omniviewdev/runtime/ui/v1';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedSnapshotV1, LogFeedV1 } from './v1';
 
@@ -29,6 +29,17 @@ describe('the object `openLogSession` returns', () => {
     expectTypeOf<LogSessionSnapshot['sources']>().toExtend<LogFeedSnapshot['sources']>();
     expectTypeOf<LogSessionSnapshot['dimensions']>().toExtend<LogFeedSnapshot['dimensions']>();
     const snapshot = (given: LogSessionSnapshot): LogFeedSnapshot => given;
+    expect(typeof snapshot).toBe('function');
+  });
+
+  it('says a failure of the session as a cause, which the kit shows for a feed that failed, and says why nothing streams, and how a session ended, in members of its own', () => {
+    // A cause is the failure of the session: a call that failed or a session that its plugin failed or lost. That every selected source failed is not one, as the kit reads `cause` only for a feed whose state is `failed`.
+    expectTypeOf<LogSessionCause['stage']>().toEqualTypeOf<'create' | 'session'>();
+    expectTypeOf<keyof LogSessionCause>().toEqualTypeOf<'stage' | 'message' | 'failureClass' | 'error'>();
+    expectTypeOf<LogSessionSnapshot['stalled']>().toEqualTypeOf<LogSessionStalled | undefined>();
+    expectTypeOf<LogSessionStalled>().toEqualTypeOf<{ readonly failureClass?: string | undefined; readonly failed: number; readonly message: string }>();
+    expectTypeOf<LogSessionSnapshot['endMessage']>().toEqualTypeOf<string | undefined>();
+    const snapshot = (given: LogSessionSnapshot): LogFeedSnapshotV1 => given;
     expect(typeof snapshot).toBe('function');
   });
 
@@ -88,5 +99,13 @@ describe('the checks above can fail', () => {
     // @ts-expect-error `idle` is not one of `starting`, `streaming`, `paused`, `ended`, `failed`
     const odd = (session: Odd): LogFeed => session;
     expect(typeof odd).toBe('function');
+  });
+
+  it('a stall that does not say how many sources failed, and a cause that names a stage of the sources, are not the runtime\'s', () => {
+    // @ts-expect-error the view says how many sources failed: a count is not optional
+    const noCount = (stall: Omit<LogSessionStalled, 'failed'>): LogSessionStalled => stall;
+    // @ts-expect-error a failure of the sources is a stall, and a cause is the failure of the session
+    const sourceStage = (stage: 'source'): LogSessionCause['stage'] => stage;
+    expect([typeof noCount, typeof sourceStage]).toEqual(['function', 'function']);
   });
 });
