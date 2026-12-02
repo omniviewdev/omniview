@@ -958,6 +958,23 @@ async function sectionAxe(page, where, size) {
 
     await sleep(300);
     found[`example ${name}`] = await run([[`[data-example="${name}"]`]]);
+
+    // A wrapped row is as tall as its text (LOGS-MS D11): a line whose characters are not one cell wide is drawn by the browser in more rows than its count says, and the block of its text, which the stylesheet clips to the rows that
+    // were estimated, must not hold more than it shows (the list reads its scroll height). jsdom has no max-height and cannot show it: no block of a line that is not cut is taller in its text than in its box. The figure of the parts
+    // page is too narrow for a message cell that has a column (the clock and the level take 208 px), so the example is staged at the size of the mock's tool for the reading and put back.
+    if (name === 'LogView/WrappedWideCharacters') {
+      const pin = (on) => page.evaluate(([n, w, h, pinned]) => {
+        const figure = document.querySelector(`[data-example="${n}"]`);
+        if (pinned) figure.setAttribute('data-probe-stage', ''); else figure.removeAttribute('data-probe-stage');
+        figure.style.setProperty('--probe-w', `${w}px`);
+        figure.style.setProperty('--probe-h', `${h}px`);
+      }, [name, size[0], size[1], on]);
+      await pin(true);
+      await sleep(700);
+      const clipped = await page.evaluate((n) => [...document.querySelectorAll(`[data-example="${n}"] [data-ov-body]`)].filter((body) => body.closest('[role="row"]')?.querySelector('[data-ov-more]') === null && body.scrollHeight > body.clientHeight + 1).map((body) => body.textContent.slice(0, 24)), name);
+      await pin(false);
+      checks.push(equal('wrap.wide.unclipped', [], clipped));
+    }
   }
 
   // One check a state: the serious and critical violations it has, as words (none is the pass).
