@@ -1342,4 +1342,18 @@ describe('PagedPicker: the facets', () => {
     fireEvent.click(button('Clear Group'));
     expect(document.activeElement).toBe(facetList('Group'));
   });
+
+  it('puts the focus on the list of values when Try again is pressed for the values that did not come', async () => {
+    const { facets } = await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    await act(async () => {
+      facets[0]?.reject(new Error('Timed out'));
+    });
+    act(() => {
+      button('Try again').focus();
+    });
+    fireEvent.click(button('Try again'));
+    expect(document.activeElement).toBe(facetList('Group'));
+  });
 });

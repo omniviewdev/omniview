@@ -207,6 +207,8 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
           shown={keys.length}
           matching={undefined}
           onRetry={() => {
+            // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
+            list.current?.focus({ preventScroll: true });
             reader.retry();
           }}
         />,
@@ -281,6 +283,8 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
         <Button
           size="compact"
           onClick={() => {
+            // The button goes with the press: the focus goes to the list first, or it falls to the page, and Escape is not heard.
+            list.current?.focus({ preventScroll: true });
             setAll(true);
           }}
         >
@@ -291,6 +295,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
         <Button
           size="compact"
           onClick={() => {
+            list.current?.focus({ preventScroll: true });
             onChange([]);
           }}
         >

@@ -334,6 +334,8 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           shown={rows.length}
           matching={matching}
           onRetry={() => {
+            // The button goes with the failure: the focus goes to the list first, or it falls to the page, and Escape is not heard.
+            list.current?.focus({ preventScroll: true });
             reader.retry();
           }}
         />,
@@ -397,6 +399,13 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           event.preventDefault();
           event.stopPropagation();
           onClose(true);
+        }
+      }}
+      onMouseDown={(event) => {
+        // A press on the padding, the footer or a button must not take the focus out of the dialog (the dialog of a dimension is inside this one, and its presses come here too); one on a field puts the caret, and one on a
+        // list puts the focus on it.
+        if (!(event.target instanceof Element) || event.target.closest('input, [role="listbox"]') === null) {
+          event.preventDefault();
         }
       }}
     >
