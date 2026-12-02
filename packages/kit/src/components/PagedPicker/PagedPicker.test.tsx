@@ -1038,6 +1038,50 @@ describe('PagedPicker: the keyboard', () => {
     await answer(pending[1], { rows: [{ id: 'item-new', label: 'Item new' }, ...rows(0, 12)], matching: 13 });
     expect(named()).toContain('Item 002');
   });
+
+  /** A picker with `count` rows in one page, its list focused, that reads again when the revision changes. */
+  async function readable(count: number) {
+    const catalog = holding();
+    const view = render(<Harness loadPage={catalog.loadPage} revision={1} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, count), matching: count });
+    act(() => {
+      list().focus();
+    });
+    return {
+      ...catalog,
+      again: (revision: number) => {
+        view.rerender(<Harness loadPage={catalog.loadPage} revision={revision} />);
+      },
+    };
+  }
+  const named = () => document.getElementById(list().getAttribute('aria-activedescendant') ?? '')?.textContent ?? '';
+
+  it('goes on from the place of the active row when a re-read drops it: the row that is last now is the active one, and the next arrow key does not go back to the top of the list', async () => {
+    const { pending, again } = await readable(200);
+    fireEvent.keyDown(list(), { key: 'End' });
+    expect(named()).toContain('Item 199');
+    again(2);
+    await answer(pending[1], { rows: rows(0, 199), matching: 199 });
+    expect(named()).toContain('Item 198');
+    fireEvent.keyDown(list(), { key: 'ArrowUp' });
+    expect(named()).toContain('Item 197');
+    expect(list().scrollTop).toBeGreaterThan(24 * 150);
+  });
+
+  it('makes the row that took the place of the active row the active one when a re-read drops it from the middle of the list', async () => {
+    const { pending, again } = await readable(100);
+    for (let step = 0; step < 50; step += 1) {
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    }
+
+    expect(named()).toContain('Item 050');
+    again(2);
+    await answer(pending[1], { rows: rows(0, 100).filter((entry) => entry.id !== 'item-050'), matching: 99 });
+    expect(named()).toContain('Item 051');
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    expect(named()).toContain('Item 052');
+  });
 });
 
 describe('PagedPicker: the facets', () => {
