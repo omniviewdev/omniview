@@ -55,8 +55,8 @@ const chipAt = (index: number): HTMLElement => {
 };
 
 describe('the examples of the strip of sources', () => {
-  it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row and the log that holds it', () => {
-    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'States']);
+  it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row, a listing that is part of a bigger catalog and the log that holds it', () => {
+    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'PartOfACatalog', 'States']);
   });
 
   it('FewSources: the sources are chips, the first two on', () => {
@@ -83,6 +83,14 @@ describe('the examples of the strip of sources', () => {
     expect(screen.getByRole('dialog', { name: 'Sources' })).toBeTruthy();
   });
 
+  it('PartOfACatalog: a listing of the three sources that are on, of 340, is the summary at a width where three chips fit, and the picker leads to the rest', () => {
+    show(examples.PartOfACatalog, 2000);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    const summary = screen.getByRole('button', { name: '3 of 340 sources' });
+    fireEvent.click(summary);
+    expect(screen.getByRole('dialog', { name: 'Sources' })).toBeTruthy();
+  });
+
   it('Narrow: a row with room for a few of its chips is the summary too', () => {
     show(examples.Narrow, 120);
     expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
@@ -100,7 +108,9 @@ describe('the examples of the strip of sources', () => {
       const state = chip.getAttribute('data-ov-state');
       const marked = state !== 'streaming' && state !== 'available';
       expect(chip.querySelector('[data-ov-glyph]') !== null).toBe(marked);
-      expect(chip.getAttribute('data-ov-tip')).toContain('\n'.repeat(marked ? 1 : 0));
+      // A source with a state worth a glyph says the state in words after its name, on a line of its own; one with none says its name only.
+      const tip = chip.getAttribute('data-ov-tip') ?? '';
+      expect(tip.includes('\n')).toBe(marked);
     }
   });
 
