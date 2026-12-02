@@ -22,8 +22,8 @@ export type LogViewControls = {
   /** What a Copy control writes: every line the list draws (the mock's Copy writes the lines of its view; the keyboard's copy is the selection's), the source of each included, in the clock `timestamps` names (the one the rows show). Undefined when the list draws no line. */
   readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
   /**
-   * The rows of the list for a file (an export): the rows Copy writes, kept as they are when this is called and read a slice at a time (`LogViewRows`), so the write can take as many turns of the event loop as it needs while the log goes on. The
-   * lines the view holds back to put them in the order of their clocks go in first. Undefined when the list draws no line, and while no view is bound.
+   * The rows of the list for a file (an export): the rows Copy writes, kept as they are when this is called and read a slice at a time (`LogViewRows`), so the write can take as many turns of the event loop as it needs while the log goes on, and let go of
+   * a slice once it is written (`LogViewRows.release`), so that the rows pin neither the lines the view evicted since nor the view. The lines the view holds back to put them in the order of their clocks go in first. Undefined when the list draws no line, and while no view is bound.
    */
   readonly rows: () => LogViewRows | undefined;
   /**

@@ -882,6 +882,7 @@ export type LogViewRows = {
     readonly lines: number;
     readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
     readonly read: (from: number, to: number) => readonly LogViewRow[];
+    readonly release: (to: number) => void;
 };
 
 // @public

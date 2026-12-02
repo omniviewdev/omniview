@@ -232,16 +232,22 @@ export type LogViewRow = {
 /**
  * The rows of the list, as they were when they were asked for (`LogViewModel.rows`): what a control that writes the log to a file reads a slice at a time, over as many turns of the event loop as it likes. They are the rows Copy writes,
  * with the same filters (the level and the sources the reader hides; a search narrows nothing). A new line, a Clear, a change of filter and the head of the log going to make room change nothing here: the entries are kept, and are immutable.
+ * They are kept until the writer lets go of them (`release`), and they hold the entries and what the sources were called, never the view: a writer that is slow pins neither the lines the view evicted since nor the view itself.
  */
 export type LogViewRows = {
-  /** How many rows there are, a marker row and the row of dropped lines included. */
+  /** How many rows there are, a marker row and the row of dropped lines included. It is what it was when the rows were asked for, whatever has been let go of. */
   readonly length: number;
-  /** How many of them are lines. */
+  /** How many of them are lines. It is what it was when the rows were asked for, whatever has been let go of. */
   readonly lines: number;
-  /** Rows `from` up to `to` as Copy writes them (`entryText`), a row each, joined by line feeds, in the clock `timestamps` names (the viewer's own by default). Nothing for no row. */
+  /** Rows `from` up to `to` as Copy writes them (`entryText`), a row each, joined by line feeds, in the clock `timestamps` names (the viewer's own by default). Nothing for no row, and for a row that was let go of. */
   readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
-  /** What rows `from` up to `to` say, an object each. Nothing for no row. */
+  /** What rows `from` up to `to` say, an object each. Nothing for no row, and for a row that was let go of. */
   readonly read: (from: number, to: number) => readonly LogViewRow[];
+  /**
+   * Lets go of the rows before row `to`: what a writer calls when it has written them, so that the entries they were made of can be collected (the ones the view evicted since have no other holder). The rows from `to` on, and the place
+   * of every row, stay as they were: the rows let go of read as no row. A number that is 0, past the end, or not more than one given before changes nothing it has not done already; a row is never given back.
+   */
+  readonly release: (to: number) => void;
 };
 
 const defaultSchedule = (callback: () => void): (() => void) => {
@@ -1030,7 +1036,8 @@ export class LogViewModel {
   /**
    * The rows of the list as they are now, fixed, for a control that writes them to a file (LOGS-MS 4.5, Export): the rows Copy writes (`copyLines`: the level filter applies and so do the sources the reader hides, a search narrows
    * nothing, a marker row and the row of dropped lines are rows) kept as the entries themselves, one pointer each and no text, so that they can be read over many turns of the event loop and stay what they were when asked for, whatever the
-   * log does meanwhile. What the ordering stage still holds goes in first (`settle`), so that the file has every line the view has read. Undefined when the list draws no line.
+   * log does meanwhile. What the ordering stage still holds goes in first (`settle`), so that the file has every line the view has read. The rows keep the registry of the sources and not the view (a marker names its source by a slot, which the
+   * registry answers whenever it is asked), and the writer lets go of the entries it has written (`LogViewRows.release`), so a slow writer does not pin the view or the lines it evicted. Undefined when the list draws no line.
    */
   rows(): LogViewRows | undefined {
     this.settle();
@@ -1040,15 +1047,23 @@ export class LogViewModel {
       return undefined;
     }
 
-    const entries: LogEntry[] = Array.from({ length }, (_, index) => this.view.at(index));
-    const sources = this.sources.describe();
+    // A loop and not a callback: a closure that read `this` would make the context that every closure below shares hold the view.
+    const entries: Array<LogEntry | undefined> = [];
+    for (let index = 0; index < length; index += 1) {
+      entries.push(this.view.at(index));
+    }
+
+    const registry = this.sources;
+    const sources = registry.describe();
+    // How many rows from the first the writer has let go of: they are `undefined` in `entries`, and no read starts before them.
+    let released = 0;
     const rowOf = (entry: LogEntry): LogViewRow => {
       if (entry.kind === 'gap') {
         return { time: '', level: undefined, source: '', label: '', labels: NO_VALUES, text: gapText(entry.dropped), system: true };
       }
 
       // A marker is about the source whose interned index it carries (a slot is one more).
-      const id = entry.kind === 'line' ? entry.source : entry.sourceIndex === undefined ? '' : this.sources.idOfSlot(entry.sourceIndex + 1);
+      const id = entry.kind === 'line' ? entry.source : entry.sourceIndex === undefined ? '' : registry.idOfSlot(entry.sourceIndex + 1);
       const source = sources.get(id);
       const named = { source: id, label: source?.label ?? id, labels: source?.labels ?? NO_VALUES };
       return entry.kind === 'line'
@@ -1061,7 +1076,7 @@ export class LogViewModel {
       lines,
       text: (from, to, timestamps = 'local') => {
         const out: string[] = [];
-        for (let index = Math.max(0, from); index < Math.min(to, length); index += 1) {
+        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(entryText(entry, entry.kind === 'line' ? sources.get(entry.source)?.label : undefined, timestamps));
@@ -1070,7 +1085,24 @@ export class LogViewModel {
 
         return out.join('\n');
       },
-      read: (from, to) => entries.slice(Math.max(0, from), Math.max(0, to)).map(rowOf),
+      read: (from, to) => {
+        const out: LogViewRow[] = [];
+        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
+          const entry = entries[index];
+          if (entry !== undefined) {
+            out.push(rowOf(entry));
+          }
+        }
+
+        return out;
+      },
+      release: (to) => {
+        const end = Math.min(to, length);
+        while (released < end) {
+          entries[released] = undefined;
+          released += 1;
+        }
+      },
     };
   }
 
