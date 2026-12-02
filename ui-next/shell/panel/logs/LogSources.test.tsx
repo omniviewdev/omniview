@@ -230,6 +230,29 @@ describe('the strip of sources', () => {
     expect(summaryButton().getAttribute('aria-haspopup')).toBe('dialog');
   });
 
+  it('is the one control that opens the picker for a feed that says how many sources stream and not how many there are, whatever room there is: what it lists may be a part of its catalog', () => {
+    const { feed } = setFeed(SOURCES, undefined, summaryOf({ total: undefined, selected: undefined, streaming: 3 }));
+    mount(feed);
+    expect(strip()).toBeNull();
+    expect(screen.getByRole('button', { name: '3 streaming' }).getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('is drawn as that control for a feed of unknown size that lists one source, or none: the rest of its catalog is behind the picker', () => {
+    const { feed } = setFeed([SOURCES[0]], undefined, summaryOf({ total: undefined, selected: undefined, streaming: 1 }));
+    mount(feed);
+    expect(screen.getByRole('button', { name: '1 streaming' }).getAttribute('aria-haspopup')).toBe('dialog');
+    cleanup();
+    const none = setFeed([], undefined, summaryOf({ total: undefined, selected: undefined, streaming: 0 }));
+    mount(none.feed);
+    expect(screen.getByRole('button', { name: '0 streaming' }).getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('is chips for a feed with calls that says no summary at all: nothing says its listing is a part of a catalog', () => {
+    const feed = fakeFeed({ state: 'streaming', sources: SOURCES, dimensions: DIMENSIONS, catalog: catalogOf().catalog });
+    mount(feed);
+    expect(chips().map((button) => button.textContent)).toEqual(NAMES);
+  });
+
   it('appears while the session is open when the feed lists a second source', () => {
     const feed = fakeFeed({ state: 'streaming', sources: [SOURCES[0]], dimensions: DIMENSIONS, catalog: catalogOf().catalog });
     mount(feed);
