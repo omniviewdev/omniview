@@ -1120,6 +1120,34 @@ describe('PagedPicker: Apply and Cancel', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  describe.each([
+    ['Apply', () => fireEvent.click(button('Apply'))],
+    ['Cancel', () => fireEvent.click(button('Cancel'))],
+    ['Escape', () => fireEvent.keyDown(list(), { key: 'Escape' })],
+    ['a press outside it', () => fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }))],
+    ['the trigger', () => fireEvent.click(trigger())],
+  ])('when it is closed by %s', (_name, close) => {
+    it('aborts the request for the next page that is on its way', async () => {
+      const { pending } = await opened({ rows: rows(0, 50), next: 'p2' });
+      scrollTo(list(), 24 * 40);
+      expect(pending).toHaveLength(2);
+      expect(pending[1]?.signal.aborted).toBe(false);
+      close();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(pending[1]?.signal.aborted).toBe(true);
+    });
+
+    it('aborts the request for the first page when it has not come', async () => {
+      const catalog = holding();
+      render(<Harness loadPage={catalog.loadPage} />);
+      fireEvent.click(trigger());
+      expect(catalog.pending[0]?.signal.aborted).toBe(false);
+      close();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(catalog.pending[0]?.signal.aborted).toBe(true);
+    });
+  });
+
   it('reports nothing when nothing changed, however it is closed', async () => {
     const onApply = vi.fn();
     await opened({ rows: rows(0, 4), matching: 4 }, { onApply });
@@ -1434,6 +1462,23 @@ describe('PagedPicker: the facets', () => {
     expect(facets[2]?.request).toEqual({ key: 'group', text: 'v0', cursor: undefined });
     await answer(facets[2], { values: [{ value: 'v000' }] });
     expect(facetOptions('Group').map((value) => value.textContent)).toEqual(['v000']);
+  });
+
+  it('aborts the request for the values when the list of a dimension closes, and when the picker that holds it does', async () => {
+    const { facets } = await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    expect(facets[0]?.signal.aborted).toBe(false);
+    fireEvent.keyDown(facetList('Group'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Group' })).toBeNull();
+    expect(facets[0]?.signal.aborted).toBe(true);
+
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    expect(facets[1]?.signal.aborted).toBe(false);
+    fireEvent.click(button('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(facets[1]?.signal.aborted).toBe(true);
   });
 
   it('has a search field in a facet that has more values, and none in one that has no more', async () => {
