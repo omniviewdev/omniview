@@ -376,15 +376,47 @@ describe('the menu of a chip', () => {
     expect(pressed()).toEqual(['false', 'true', 'false']);
   });
 
-  it('has "Show all", which restores the default rule', async () => {
-    const { feed, calls } = setFeed();
+  it('has "Show all", which keeps the pins and the rules of the selection, adds the default rule and forgets the exclusions: a source that was turned on is not dropped from the selection by it', async () => {
+    const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')]);
     mount(feed);
+    press('worker-1 · proxy');
+    await later();
+    // The feed applied the pin: the source is selected and named.
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { pinned: true }), source('worker-2', 'app')], summary: summaryOf({ revision: 2 }) });
+    });
     press('worker-2 · app');
     await later();
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app'), source('worker-1', 'proxy', { pinned: true }), source('worker-2', 'app', { state: 'available', selected: false })], summary: summaryOf({ selected: 2, streaming: 2, revision: 3 }) });
+    });
+    expect(pressed()).toEqual(['true', 'true', 'false']);
     contextMenu('worker-1 · app');
     fireEvent.click(entry('Show all'));
-    expect(calls.select).toHaveBeenLastCalledWith(DEFAULT_SELECTION, undefined);
+    expect(calls.select).toHaveBeenLastCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
     expect(pressed()).toEqual(['true', 'true', 'true']);
+  });
+
+  it('has "Show all" turn on at once a listed source that the default rule does not take, by pinning it: the entry is not one that does nothing', () => {
+    const { feed, calls } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'available', selected: false }), source('worker-2', 'app')]);
+    mount(feed);
+    expect(pressed()).toEqual(['true', 'false', 'true']);
+    contextMenu('worker-1 · app');
+    fireEvent.click(entry('Show all'));
+    expect(pressed()).toEqual(['true', 'true', 'true']);
+    expect(calls.select).toHaveBeenCalledTimes(1);
+    expect(calls.select).toHaveBeenCalledWith({ rules: [{ defaultsOnly: true }], include: [PROXY_1], exclude: [] }, undefined);
+  });
+
+  it('has "Show all" disabled, and says why, while every source is shown: it would change nothing', () => {
+    const { feed, calls } = setFeed();
+    mount(feed);
+    contextMenu('worker-1 · app');
+    const all = entry('Show all');
+    expect(all.getAttribute('aria-disabled')).toBe('true');
+    expect(all.getAttribute('data-ov-tip')).toBe('Every source is shown');
+    fireEvent.click(all);
+    expect(calls.select).not.toHaveBeenCalled();
   });
 
   it('is what the kit says it is when a presses leave one source on: that is a press, not "only this", and leaves the rules and the exclusions of the sources it turned off', () => {
