@@ -86,7 +86,10 @@ func (c *controller) ReadResourceLogs(
 
 	// The session is in the index before the plugin is called: its first lines can reach the host before the reply does.
 	reply, err := stream.provider.CreateSession(sessionContext(admitted, s.connectionID), opts)
-	if err == nil && (reply == nil || reply.ID != opts.SessionID) {
+	switch {
+	case err != nil:
+		err = creationFailure(ctx, err)
+	case reply == nil || reply.ID != opts.SessionID:
 		err = resourcev2.NewError("PROVIDER_ERROR", "Log provider returned an invalid session.")
 	}
 	if err != nil {
@@ -172,6 +175,15 @@ func targetSelection(resources []sdklogs.ResourceInfo, resourceKey, target strin
 		}
 	}
 	return sdklogs.SourceSelection{Rules: rules, Include: nil, Exclude: nil}, nil
+}
+
+// creationFailure is the error of a creation that the plugin failed, as it leaves the controller: the class of the failure and a text of the host's own, since an agent may read the error and the plugin's words are the
+// plugin's. A caller that gave up is told so, as itself, whatever the plugin made of it.
+func creationFailure(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return resourcev2.NewError(resourcev2.ErrorCode(err), "Log session could not be created.")
 }
 
 // readFailure is the error of a read that failed or was cut short. A read whose time ran out says so, whatever the call it was in made of the context that ended.
