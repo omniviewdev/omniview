@@ -213,11 +213,11 @@ describe('a line of more than 50 rows', () => {
     const { layout, push } = world(4);
     const long = lineOf(8000, 1);
     push(long);
-    expect(layout.toggle(0, long)).toBe(true);
+    expect(layout.toggle(0, long)).toBe('toggled');
     expect(layout.shape(long)).toMatchObject({ rows: 100, control: 'less', height: 24 + 99 * 18 + 18, cut: 0 });
     expect(layout.heightAt(0)).toBe(24 + 99 * 18 + 18);
     expect(layout.total).toBe(24 + 99 * 18 + 18);
-    expect(layout.toggle(0, long)).toBe(true);
+    expect(layout.toggle(0, long)).toBe('toggled');
     expect(layout.shape(long)).toMatchObject({ rows: 50, control: 'more', height: 924 });
     expect(layout.total).toBe(924);
   });
@@ -302,7 +302,7 @@ describe('a line whose rows are said by the DOM', () => {
     // The text takes 75 rows of 18 px (its scroll height: the block is clipped to the 38 that were estimated, and its box would say so).
     expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
     expect(layout.shape(drawn)).toMatchObject({ rows: 50, control: 'more', height: 924, measure: false });
-    expect(layout.toggle(0, drawn)).toBe(true);
+    expect(layout.toggle(0, drawn)).toBe('toggled');
     expect(layout.shape(drawn)).toMatchObject({ rows: 38, control: undefined, measure: true });
     // Expanded and drawn whole it is 75 rows again, which is a line that is cut with its control "Show less".
     expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
@@ -366,7 +366,7 @@ describe('where a character of a line is', () => {
     expect(layout.drawn(long)).toBe(4000);
     expect(layout.rowOf(long, 3999)).toBe(49);
     expect(layout.rowOf(long, 7999)).toBe(49);
-    expect(layout.toggle(0, long)).toBe(true);
+    expect(layout.toggle(0, long)).toBe('toggled');
     expect(layout.drawn(long)).toBe(8000);
     expect(layout.rowOf(long, 7999)).toBe(99);
   });
@@ -431,9 +431,34 @@ describe('the height the list can scroll', () => {
     const { layout, push } = world(4, { maxHeight: 1000 });
     const long = lineOf(8000, 1);
     push(long);
-    expect(layout.toggle(0, long)).toBe(false);
-    expect(layout.shape(long).control).toBe('more');
+    expect(layout.shape(long).refused).toBe(false);
+    expect(layout.toggle(0, long)).toBe('refused');
+    expect(layout.shape(long)).toMatchObject({ control: 'more', refused: true });
     expect(layout.total).toBe(924);
+    // Asked again it is refused again, and a line that is not cut is not a line the control is asked of.
+    expect(layout.toggle(0, long)).toBe('refused');
+    const short = lineOf(10, 2);
+    push(short);
+    expect(layout.toggle(1, short)).toBe('none');
+    expect(layout.shape(short).refused).toBe(false);
+  });
+
+  it('forgets a refusal when the rows change in any way: another line expanded or cut, the rows built again, the log cleared', () => {
+    // 8,000 characters (924 px cut, 1,824 whole) and 4,081 (52 rows: 924 cut, 960 whole), under a bound of 2,000: the first cannot be expanded and the second can.
+    const { layout, push, buffer, everyRow } = world(4, { maxHeight: 2000 });
+    const refused = lineOf(8000, 1);
+    const other = lineOf(4081, 2);
+    push(refused);
+    push(other);
+    expect(layout.toggle(0, refused)).toBe('refused');
+    expect(layout.toggle(1, other)).toBe('toggled');
+    expect(layout.shape(refused).refused).toBe(false);
+    expect(layout.toggle(0, refused)).toBe('refused');
+    layout.rebuild(buffer, everyRow, false);
+    expect(layout.shape(refused).refused).toBe(false);
+    expect(layout.toggle(0, refused)).toBe('refused');
+    layout.reset();
+    expect(layout.shape(refused).refused).toBe(false);
   });
 
   it('starts again from 50 rows at every build: the cap that a narrow width lowered is not kept for a wide one', () => {
@@ -461,7 +486,7 @@ describe('the height the list can scroll', () => {
     const { layout, push, buffer, everyRow } = world(4, { maxHeight: 5000 });
     const first = lineOf(8000, 1);
     push(first);
-    expect(layout.toggle(0, first)).toBe(true);
+    expect(layout.toggle(0, first)).toBe('toggled');
     for (let n = 2; n <= 4; n += 1) {
       push(lineOf(8000, n));
     }

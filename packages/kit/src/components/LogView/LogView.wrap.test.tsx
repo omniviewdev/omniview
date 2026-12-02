@@ -9,6 +9,7 @@ import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { LogView } from './LogView';
+import { LogWrappedRow, type LogWrappedRowProps } from './LogWrappedRow';
 import { SyntheticFeed } from './syntheticFeed';
 
 const LIST = { height: 625, header: 25, row: 24 };
@@ -823,5 +824,28 @@ describe('the rules of a view with wrap', () => {
     const probe = await rule('.wrapProbe');
     expect(probe.visibility).toBe('hidden');
     expect(probe.height).toBe('0');
+  });
+});
+
+describe('the row of a line that is cut', () => {
+  const entry = { kind: 'line', n: 1, seq: 1, source: '', timestamp: '', text: 'k'.repeat(8000), level: undefined, runs: undefined } as const;
+  const props: LogWrappedRowProps = { entry, id: 'row-1', position: 2, selected: false, current: false, active: false, pattern: undefined, sourceColumn: false, source: undefined, timestamps: 'local', height: 924, rows: 50, control: 'more', refused: false, cut: 4000, measure: false };
+
+  it('says why the line cannot be expanded beside its control, in a status the row already has when there is nothing to say: a live region that appears together with its words is not announced', () => {
+    const view = render(<LogWrappedRow {...props} />);
+    const status = within(view.container).getByRole('status');
+    expect(status.textContent).toBe('');
+    view.rerender(<LogWrappedRow {...props} refused />);
+    expect(within(view.container).getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('The log is too tall to expand this line.');
+    expect(status.previousElementSibling?.matches('button')).toBe(true);
+    view.rerender(<LogWrappedRow {...props} />);
+    expect(status.textContent).toBe('');
+  });
+
+  it('has no status in a row that has no control', () => {
+    const view = render(<LogWrappedRow {...props} control={undefined} height={24} rows={1} cut={0} />);
+    expect(within(view.container).queryByRole('status')).toBeNull();
+    expect(view.container.querySelector('button')).toBeNull();
   });
 });

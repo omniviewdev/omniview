@@ -671,6 +671,56 @@ describe('a wrapped list with a line of more than 50 rows', () => {
       expect(published.length).toBe(before);
     });
   });
+
+  describe('a line that cannot be expanded', () => {
+    it('says so in its row, and nothing else moves: the list is where it was, and a reader who follows goes on following', () => {
+      const { model, push, published } = setup({ wrapMaxHeight: 1000 });
+      push(['first', long]);
+      const n = model.getSnapshot().rows[1]?.entry.n ?? 0;
+      const before = { published: published.length, command: model.getSnapshot().scroll?.id };
+      expect(model.toggleLine(n)).toBe(true);
+      expect(published.length).toBe(before.published + 1);
+      expect(model.getSnapshot().rows[1]?.wrap).toMatchObject({ rows: 50, control: 'more', refused: true });
+      expect(model.getSnapshot().following).toBe(true);
+      expect(model.getSnapshot().scroll?.id).toBe(before.command);
+      // A line that is not cut has nothing to refuse: no key is taken and nothing is published.
+      expect(model.toggleLine(model.getSnapshot().rows[0]?.entry.n ?? 0)).toBe(false);
+      expect(published.length).toBe(before.published + 1);
+    });
+
+    it('says it no more when the rows are laid out again', () => {
+      const { model, push } = setup({ wrapMaxHeight: 1000 });
+      push(['first', long]);
+      model.toggleLine(model.getSnapshot().rows[1]?.entry.n ?? 0);
+      model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 480 });
+      expect(model.getSnapshot().rows[1]?.wrap?.refused).toBe(false);
+    });
+  });
+
+  describe('the cap of a line that is cut', () => {
+    it('is 50 rows, and is told by `wrapCap` and in the snapshot of a list that wraps; a list that does not has none', () => {
+      const { model, push } = setup();
+      push(['first', long]);
+      expect(model.wrapCap()).toBe(50);
+      expect(wrapOf(model).cap).toBe(50);
+      const plain = setup({ wrap: false });
+      plain.push(['first', long]);
+      expect(plain.model.wrapCap()).toBeUndefined();
+      expect(plain.model.getSnapshot().wrap).toBeUndefined();
+    });
+
+    it('is the rows that fit when the content is too tall for an engine to scroll, and 50 again when it fits', () => {
+      // Eight lines of 2,000 characters: 25 rows at 80 columns under the bound of 3,700 px, 200 at 10 columns, cut at the 24 that fit.
+      const { model, push } = setup({ wrapMaxHeight: 3700 });
+      push(Array.from({ length: 8 }, () => 'z'.repeat(2000)));
+      model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 80 });
+      expect(model.wrapCap()).toBe(24);
+      expect(wrapOf(model).cap).toBe(24);
+      model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
+      expect(model.wrapCap()).toBe(50);
+      expect(wrapOf(model).cap).toBe(50);
+    });
+  });
 });
 
 describe('a wrapped list whose rows are taller than an engine scrolls', () => {
