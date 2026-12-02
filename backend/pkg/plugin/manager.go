@@ -118,6 +118,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
+	AddUninstallObserver(observer UninstallObserver)
 }
 
 // NewManager returns a new plugin manager.
@@ -173,6 +174,7 @@ func NewManager(
 		pluginLogMgr:       nil, // set by SetPluginLogManager
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
 		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
+		uninstallObservers: nil, // set by AddUninstallObserver
 		backendFactory:     nil, // tests only
 		telemetryConfigFn:  telemetryConfigFn,
 		pluginPprofEnabled: pluginPprofEnabled,
@@ -223,6 +225,7 @@ type pluginManager struct {
 	pluginLogMgr        *pluginlog.Manager
 	pluginStateRelease  func(pluginID string) // set by SetPluginStateReleaser
 	startupEraseBudget  time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers  []UninstallObserver
 	backendFactory      func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
 	emitter             resource.EventEmitter
 	telemetryConfigFn   func(string) (TelemetryEnvConfig, error)
@@ -538,6 +541,15 @@ func (pm *pluginManager) SetPluginLogManager(mgr *pluginlog.Manager) {
 // begin.
 func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 	pm.pluginStateRelease = release
+}
+
+// AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps
+// state for a plugin outside every controller, the credential store's records. An uninstall calls each one after
+// the controllers, in the order they were added, under the contract of UninstallObserver. It must be called before
+// plugin operations begin, as SetPluginStateReleaser must; the manager holds no lock of its own while it calls an
+// observer.
+func (pm *pluginManager) AddUninstallObserver(observer UninstallObserver) {
+	pm.uninstallObservers = append(pm.uninstallObservers, observer)
 }
 
 // Initialize discovers and loads all installed plugins.

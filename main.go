@@ -636,6 +636,9 @@ func main() {
 	// An uninstall releases the plugin's cached store and data roots, so that a
 	// plugin installed again under the same ID gets roots on its new directories.
 	pluginManager.SetPluginStateReleaser(stateDir.ReleasePluginRoots)
+	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
+	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
+	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService)
 	telemetry.RegisterPluginProcessSource(func() []telemetry.PluginProcess {
 		var processes []telemetry.PluginProcess
