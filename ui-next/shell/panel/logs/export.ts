@@ -3,8 +3,8 @@ import type { FileSink } from './save';
 
 // Export (LOGS-MS 4.5, D12): the rows the Logs tool's Copy would write, as a file. Which rows: the kit's `LogViewControls.rows()`, which are the rows of the list as Copy writes them (the level filter and the sources the reader hides apply;
 // a search narrows nothing; a marker row and the row of dropped lines are rows), the whole buffer and not the window, with what the ordering stage still holds let go first. Text is a line a row, as Copy writes it, in the clock the rows show;
-// JSON is an object a line. Either file ends with a line feed. The write is a chunk of rows at a time with a turn of the event loop given up between two chunks: a log of 100,000 lines is a hundred strings of a thousand rows, never one
-// string of the lot in one task. Pure but for the sink and the turn the caller gives it.
+// JSON is an object a line. Either file ends with a line feed. The write is a chunk of rows at a time with a turn of the event loop given up between two chunks: a chunk ends at a thousand rows or about a million characters, whichever comes first, and a
+// row longer than that goes alone, so that a log of 100,000 lines is a hundred strings of a thousand rows and a log of lines of a mebibyte is a string of one line each, never one string of the lot in one task. Pure but for the sink and the turn the caller gives it.
 
 export type ExportFormat = 'text' | 'json';
 
@@ -22,8 +22,14 @@ export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
   json: { label: 'JSON', extension: 'jsonl', type: 'application/x-ndjson' },
 };
 
-/** The rows written between two turns of the event loop: a thousand rows is a string of about 150 KB and a millisecond or two of work. */
+/** The most rows written between two turns of the event loop: a thousand rows of ordinary lines is a string of about 150 KB and a millisecond or two of work. */
 export const EXPORT_CHUNK_ROWS = 1000;
+
+/**
+ * About how many characters a chunk holds at most, when its rows are long: a chunk ends when the next row would take it past this, so that the work between two turns is bounded by what a row says and not by how many rows there are (a thousand
+ * lines of a mebibyte are a gibibyte, which is more than an engine can make one string of: V8's longest is 512 Mi characters). A row longer than this is a chunk of its own, and the only one over it.
+ */
+export const EXPORT_CHUNK_CHARS = 1_000_000;
 
 /** The most characters of the session's title in the name of the file. */
 const TITLE_MAX = 80;
@@ -117,20 +123,64 @@ export type WriteRows = {
   readonly yieldTurn: () => Promise<void>;
   /** Told after each chunk how many rows are written of how many. */
   readonly onProgress?: ((done: number, total: number) => void) | undefined;
-  /** The rows of a chunk. */
+  /** The most rows of a chunk. */
   readonly chunk?: number | undefined;
+  /** About the most characters of a chunk. */
+  readonly chars?: number | undefined;
 };
+
+/** The text of each row of the file, one row at a time: a text row as Copy writes it, an object of the JSON file for a row. The rows of the kit are read a window at a time (a row of the JSON file is made from the row it reads, which holds the strings it has), and a text row is asked for alone, so that no string is ever of more rows than one. */
+function* piecesOf(rows: LogViewRows, format: ExportFormat, timestamps: LogTimestamps): Generator<string> {
+  for (let from = 0; from < rows.length; from += EXPORT_CHUNK_ROWS) {
+    const to = Math.min(rows.length, from + EXPORT_CHUNK_ROWS);
+    if (format === 'text') {
+      for (let index = from; index < to; index += 1) {
+        yield rows.text(index, index + 1, timestamps);
+      }
+    } else {
+      for (const row of rows.read(from, to)) {
+        yield jsonLine(row);
+      }
+    }
+  }
+}
+
+/** A part of the file, and how many rows of the log the file holds up to the end of it. */
+type Chunk = { readonly part: string; readonly to: number };
+
+/**
+ * The parts of the file in order: each row's text is joined to the rows before it until the next one would take the part past `chars` characters or `limit` rows, and then the part is let go with its line feed at the end. A row that does not fit
+ * the part it comes to starts the next one (which it fills alone when it is longer than `chars`); it was made once, and is not made again.
+ */
+function* chunksOf(pieces: Iterable<string>, limit: number, chars: number): Generator<Chunk> {
+  let held: string[] = [];
+  let size = 0;
+  let done = 0;
+  for (const piece of pieces) {
+    if (held.length > 0 && (held.length >= limit || size + piece.length + 1 > chars)) {
+      yield { part: `${held.join('\n')}\n`, to: done };
+      held = [];
+      size = 0;
+    }
+
+    held.push(piece);
+    size += piece.length + 1;
+    done += 1;
+  }
+
+  if (held.length > 0) {
+    yield { part: `${held.join('\n')}\n`, to: done };
+  }
+}
 
 /**
  * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers
  * the name the file was saved under, which the sink says (nothing when the person turned the file down at the end).
  */
-export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS }: WriteRows): Promise<string | undefined> {
+export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS, chars = EXPORT_CHUNK_CHARS }: WriteRows): Promise<string | undefined> {
   try {
-    for (let from = 0; from < rows.length; from += chunk) {
-      const to = Math.min(rows.length, from + chunk);
-      const part = format === 'text' ? rows.text(from, to, timestamps) : rows.read(from, to).map(jsonLine).join('\n');
-      await sink.write(`${part}\n`);
+    for (const { part, to } of chunksOf(piecesOf(rows, format, timestamps), chunk, chars)) {
+      await sink.write(part);
       onProgress?.(to, rows.length);
       if (to < rows.length) {
         await yieldTurn();
