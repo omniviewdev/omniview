@@ -38,7 +38,7 @@ const CONFIRM_MS = 2000;
 
 /**
  * One Logs session's body inside the box the panel gives it: the toolbar (a 40 px column) and the kit's log view beside it, and the session's own choices, which are React state of this component: the clock
- * the rows show, and the confirmation of a copy. Follow and Pause are not state of the toolbar: the view and its stream hold them (the toolbar reads them through the view's controls), so the strip, the
+ * the rows show, whether the list wraps its lines (LOGS-MS D11; it is the session's, so it stays when the log is read again with another Since or Previous: the new feed's view is made with it), and the confirmation of a copy. Follow and Pause are not state of the toolbar: the view and its stream hold them (the toolbar reads them through the view's controls), so the strip, the
  * keys of the list and the toolbar always say the same thing. The host mounts it once per session and keeps it for as long as the session lives, so what the session chose survives another tool being shown and
  * another session being chosen; it is not saved, and a restored session starts as a new one (nothing of a stream is saved either). It lives inside the body's `Activity`: while the body is not on screen its
  * effects are released, so the toolbar holds no subscription and no timer.
@@ -95,6 +95,7 @@ export function LogSession({ label, feed, session, status, selection, select, si
     }
   }, [slots]);
   const [timestamps, setTimestamps] = useState<LogTimestamps>('local');
+  const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState(false);
   // How many copies succeeded: each one starts the confirmation's two seconds again, also when the last has not run out.
   const [copies, setCopies] = useState(0);
@@ -129,6 +130,9 @@ export function LogSession({ label, feed, session, status, selection, select, si
         break;
       case 'timestamps':
         setTimestamps((now) => (now === 'utc' ? 'local' : 'utc'));
+        break;
+      case 'wrap':
+        setWrap((now) => !now);
         break;
       case 'clear':
         controls.clear();
@@ -173,7 +177,7 @@ export function LogSession({ label, feed, session, status, selection, select, si
           }
         }}
       >
-        <LogToolbar tools={logToolsOf({ state, timestamps, copied })} slots={slots} onPress={press} />
+        <LogToolbar tools={logToolsOf({ state, timestamps, wrap, copied })} slots={slots} onPress={press} />
       </div>
       <div ref={view} className={styles.view}>
         <LogView
@@ -181,6 +185,7 @@ export function LogSession({ label, feed, session, status, selection, select, si
           feed={feed}
           controls={controls}
           timestamps={timestamps}
+          wrap={wrap}
           readOptions={readOptions}
           sources={sources.sources}
           hiddenSources={sources.hiddenSources}

@@ -2,7 +2,7 @@ import type { IconName, LogTimestamps, LogViewState } from '@omniviewdev/kit';
 
 // The buttons of the Logs tool's vertical toolbar for the controls the kit's log view has (P1b-4a), as the mock draws them (shell-panel.js 2467-2483 `logsToolbar`, shell-regions.js 298-320 `toolbarHtml`): 28 px
 // icon buttons in a 40 px column at the left of the body, in the mock's order, a toggle with one fixed name and its state in `aria-pressed` (ch16 S117), and a button that cannot apply says why. Pure: the
-// component draws what this says. What the mock has and this slice does not (Wrap lines, Display options, Jump to time, Filter, Export, the `⋯` that holds what does not fit) is in docs/ui-next/status/P1b-4a.md.
+// component draws what this says. What the mock has and this slice does not (Display options, Jump to time, Filter, Export, the `⋯` that holds what does not fit) is in docs/ui-next/status/P1b-4a.md; Wrap lines is LOGS-MS D11.
 
 /** The toolbar's accessible name: the tool, then `tools` (the mock's `aria-label="${title} tools"`). */
 export const LOG_TOOLS_LABEL = 'Logs tools';
@@ -10,7 +10,7 @@ export const LOG_TOOLS_LABEL = 'Logs tools';
 export const MORE_LABEL = 'More actions';
 export const MORE_MENU_LABEL = 'Logs actions';
 
-export type LogToolId = 'follow' | 'pause' | 'timestamps' | 'clear' | 'copy';
+export type LogToolId = 'follow' | 'pause' | 'wrap' | 'timestamps' | 'clear' | 'copy';
 
 /** One button: its name (fixed), its glyph, whether it is a toggle and in what state, and why it cannot be pressed now. */
 export type LogTool = {
@@ -28,14 +28,19 @@ export type LogToolsInput = {
   readonly state: LogViewState;
   /** The clock the rows show. */
   readonly timestamps: LogTimestamps;
+  /** The list wraps its long lines (the session's choice, `LogView`'s `wrap`). */
+  readonly wrap: boolean;
   /** A copy was just made: the Copy button confirms itself with a check, for two seconds (the mock's `confirmCopy`). */
   readonly copied: boolean;
 };
 
 const NO_LINES = 'There are no lines yet';
 
-/** The buttons, in the mock's order. The timestamps toggle stands where the mock's Display options button does: that menu (timestamps, source badges, line numbers, colours, density) is a later slice. */
-export function logToolsOf({ state, timestamps, copied }: LogToolsInput): readonly LogTool[] {
+/**
+ * The buttons, in the mock's order: Wrap lines stands after Pause, where the mock draws it. The timestamps toggle stands where the mock's Display options button does: that menu (timestamps, source badges, line numbers, colours,
+ * density) is a later slice. The registry has no soft-wrap glyph (the mock's is Int UI's), so the return arrow stands for it.
+ */
+export function logToolsOf({ state, timestamps, wrap, copied }: LogToolsInput): readonly LogTool[] {
   return [
     { id: 'follow', label: 'Follow', icon: 'arrow-down-to-line', pressed: state.following },
     {
@@ -46,6 +51,7 @@ export function logToolsOf({ state, timestamps, copied }: LogToolsInput): readon
       // The mock disables it for a stream that has ended ('The stream has ended'); one that failed is as over, and a pause on it holds nothing.
       disabledReason: state.feed === 'ended' ? 'The stream has ended' : state.feed === 'failed' ? 'The stream has failed' : undefined,
     },
+    { id: 'wrap', label: 'Wrap lines', icon: 'undo', pressed: wrap },
     { id: 'timestamps', label: 'Show timestamps in UTC', icon: 'globe', pressed: timestamps === 'utc' },
     { id: 'clear', label: 'Clear', icon: 'eraser', disabledReason: state.held ? undefined : NO_LINES },
     { id: 'copy', label: 'Copy', icon: copied ? 'check' : 'copy', disabledReason: state.drawn ? undefined : state.held ? 'No lines match the filters' : NO_LINES },
@@ -108,6 +114,8 @@ function nameInMenu(tool: LogTool): string {
       return tool.pressed === true ? 'Stop following' : 'Follow';
     case 'pause':
       return tool.pressed === true ? 'Resume log updates' : tool.label;
+    case 'wrap':
+      return tool.pressed === true ? 'Stop wrapping lines' : tool.label;
     case 'timestamps':
       return tool.pressed === true ? 'Show timestamps in local time' : tool.label;
     case 'clear':
