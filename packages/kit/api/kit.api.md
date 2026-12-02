@@ -813,6 +813,9 @@ export type LogFeedStats = {
 };
 
 // @public
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+
+// @public
 export type LogSourceCounts = {
     readonly retained: number;
     readonly evicted: number;
@@ -834,6 +837,7 @@ export type LogViewControls = {
     readonly pause: (on: boolean) => void;
     readonly clear: () => void;
     readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
+    readonly rows: () => LogViewRows | undefined;
     readonly sourceCounts: (id: string) => LogSourceCounts | undefined;
     readonly subscribeCounts: (listener: () => void) => () => void;
 };
@@ -860,6 +864,25 @@ export type LogViewProps = {
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export type LogViewRow = {
+    readonly time: string;
+    readonly level: LogLevel | undefined;
+    readonly source: string;
+    readonly label: string;
+    readonly labels: Readonly<Record<string, string>>;
+    readonly text: string;
+    readonly system: boolean;
+};
+
+// @public
+export type LogViewRows = {
+    readonly length: number;
+    readonly lines: number;
+    readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
+    readonly read: (from: number, to: number) => readonly LogViewRow[];
+};
 
 // @public
 export type LogViewState = {

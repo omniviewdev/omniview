@@ -211,6 +211,8 @@ export type LineEntry = {
   readonly runs: readonly PaintedRun[] | undefined;
   /** The interned index of the line's source in this view (the order the view heard of its sources in, from 0): what a filter by source and the per-source counters are keyed by. Undefined for a line that names none. */
   readonly sourceIndex?: number | undefined;
+  /** The line is the log engine's own words about a source (the feed gave it the origin `system`: it restarted, it failed, it was removed), and not a line the source wrote. True or undefined: an export says which it is. */
+  readonly system?: boolean | undefined;
 };
 
 /** Lines the feed dropped between two batches: a marker where they would have been. */

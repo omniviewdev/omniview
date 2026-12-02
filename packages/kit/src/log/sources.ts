@@ -59,6 +59,15 @@ type Known = {
   tag: SourceTag | undefined;
 };
 
+/** What an export says of a source: its full name and the values the feed last gave it. */
+export type SourceInfo = {
+  readonly label: string;
+  readonly labels: Readonly<Record<string, string>>;
+};
+
+/** The values of a source that has none: one object, so that a row of such a source does not make one. */
+export const NO_VALUES: Readonly<Record<string, string>> = Object.freeze({});
+
 /** The value a source has for a key: undefined when it has none or an empty one. */
 function valueOf(labels: Readonly<Record<string, string>> | undefined, key: string): string | undefined {
   if (labels === undefined || !Object.hasOwn(labels, key)) {
@@ -301,6 +310,19 @@ export class LogSources {
   /** The tag of a source the view has heard of. */
   tag(id: string): SourceTag | undefined {
     return this.known.get(id)?.tag;
+  }
+
+  /**
+   * What the view knows of each source it has heard of, by id, as it is now: the full name and the values the feed last gave it. For a file that says the source of each of its rows: worked out once for all of them, and the
+   * same objects the sources hold, which are replaced and never changed, so a snapshot of it stays what it was.
+   */
+  describe(): ReadonlyMap<string, SourceInfo> {
+    const info = new Map<string, SourceInfo>();
+    for (const known of this.order) {
+      info.set(known.id, { label: known.label, labels: known.labels ?? NO_VALUES });
+    }
+
+    return info;
   }
 
   /**

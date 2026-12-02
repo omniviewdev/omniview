@@ -1,8 +1,8 @@
-import type { LogViewCopy, LogViewModel, LogViewState } from '../../log/logViewModel';
+import type { LogViewCopy, LogViewModel, LogViewRow, LogViewRows, LogViewState } from '../../log/logViewModel';
 import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
 
-export type { LogSourceCounts, LogViewCopy, LogViewState };
+export type { LogSourceCounts, LogViewCopy, LogViewRow, LogViewRows, LogViewState };
 
 /**
  * The hands of a log view, for a toolbar that stands beside it (the mock's vertical toolbar: Follow, Pause, Clear, Copy). The toolbar makes one with `createLogViewControls`, gives it to the view
@@ -21,6 +21,11 @@ export type LogViewControls = {
   readonly clear: () => void;
   /** What a Copy control writes: every line the list draws (the mock's Copy writes the lines of its view; the keyboard's copy is the selection's), the source of each included, in the clock `timestamps` names (the one the rows show). Undefined when the list draws no line. */
   readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
+  /**
+   * The rows of the list for a file (an export): the rows Copy writes, kept as they are when this is called and read a slice at a time (`LogViewRows`), so the write can take as many turns of the event loop as it needs while the log goes on. The
+   * lines the view holds back to put them in the order of their clocks go in first. Undefined when the list draws no line, and while no view is bound.
+   */
+  readonly rows: () => LogViewRows | undefined;
   /**
    * What the view says of the lines of the source `id` (the id its lines carry; '' is the lines that name no source): how many it holds, how many it gave up to make room for newer ones, and how many the feed dropped
    * before the view read them, and whether that last is the feed's own word (`LogFeedBatch.droppedBySource`) or an estimate (`exact`). The one way the picker and the strip of sources read them. They move at the pace of
@@ -70,6 +75,7 @@ export function createLogViewControls(): LogViewControls {
       model?.clear();
     },
     copy: (timestamps) => model?.copyLines(timestamps),
+    rows: () => model?.rows(),
     sourceCounts: (id) => model?.sourceCounts(id),
     subscribeCounts: (listener) => {
       countsListeners.add(listener);

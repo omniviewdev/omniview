@@ -26,5 +26,6 @@ export function makeLineEntry(line: LogFeedLine, n: number, sourceIndex?: number
     level: line.level === undefined ? detectLevel(text) : levelOfFeed(line.level),
     runs: parsed.hasAnsi ? paintedRuns(parsed.segments) : undefined,
     sourceIndex,
+    system: line.origin === 'system' ? true : undefined,
   };
 }

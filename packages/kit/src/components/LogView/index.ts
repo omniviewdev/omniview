@@ -1,7 +1,7 @@
 export { LogView } from './LogView';
 export type { LogViewProps } from './LogView';
 export { createLogViewControls } from './LogViewControls';
-export type { LogSourceCounts, LogViewControls, LogViewCopy, LogViewState } from './LogViewControls';
+export type { LogSourceCounts, LogViewControls, LogViewCopy, LogViewRow, LogViewRows, LogViewState } from './LogViewControls';
 export type {
   LogFeed,
   LogFeedBatch,
@@ -16,5 +16,6 @@ export type {
   LogFeedSourceState,
   LogFeedState,
   LogFeedStats,
+  LogLevel,
   LogTimestamps,
 } from '../../log/types';

@@ -28,9 +28,9 @@ import { LineView } from './lineView';
 import { OpeningHold, type OpeningProgress } from './openingHold';
 import { OrderStage, type StageSink } from './orderStage';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
-import { LogSources, type SourceTag } from './sources';
+import { LogSources, NO_VALUES, type SourceTag } from './sources';
 import { formatStamp } from './time';
-import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogTimestamps } from './types';
+import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { windowAround, windowOf, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
 
@@ -210,6 +210,39 @@ export type LogViewState = {
 /** What the Copy control copies: the lines as plain text, and how many lines that is (a marker is no line). */
 export type LogViewCopy = { readonly text: string; readonly lines: number };
 
+/** One row of the list as a file says it (what `LogViewRows.read` gives): the line, the source it is of, and whether it is the log engine's own words. */
+export type LogViewRow = {
+  /** When the line was written, as the RFC 3339 text the feed gave it; '' for a line that has no time and for a row that is no line. */
+  readonly time: string;
+  /** The level of the line as the view tells it (a feed's `fatal` is an `error`; a line the feed gave none is read from its text); undefined for a line that says none and for a row that is no line. */
+  readonly level: LogLevel | undefined;
+  /** The id of the source the row is about; '' when it names none. */
+  readonly source: string;
+  /** The full name of that source, as the listing gives it, else its id; '' when the row names no source. */
+  readonly label: string;
+  /** The values the listing gave that source of the feed's dimensions, by dimension; empty when it gave none and when the row names no source. */
+  readonly labels: Readonly<Record<string, string>>;
+  /** What the row says: the line without its escapes; for a row that is no line, its sentence without the dashes Copy sets around it. */
+  readonly text: string;
+  /** The row is the log engine's and no source's: a line the feed gave the origin `system`, or a sentence the view itself makes (a source that joined after the log began, lines that were dropped). */
+  readonly system: boolean;
+};
+
+/**
+ * The rows of the list, as they were when they were asked for (`LogViewModel.rows`): what a control that writes the log to a file reads a slice at a time, over as many turns of the event loop as it likes. They are the rows Copy writes,
+ * with the same filters (the level and the sources the reader hides; a search narrows nothing). A new line, a Clear, a change of filter and the head of the log going to make room change nothing here: the entries are kept, and are immutable.
+ */
+export type LogViewRows = {
+  /** How many rows there are, a marker row and the row of dropped lines included. */
+  readonly length: number;
+  /** How many of them are lines. */
+  readonly lines: number;
+  /** Rows `from` up to `to` as Copy writes them (`entryText`), a row each, joined by line feeds, in the clock `timestamps` names (the viewer's own by default). Nothing for no row. */
+  readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
+  /** What rows `from` up to `to` say, an object each. Nothing for no row. */
+  readonly read: (from: number, to: number) => readonly LogViewRow[];
+};
+
 const defaultSchedule = (callback: () => void): (() => void) => {
   if (typeof requestAnimationFrame === 'function') {
     const id = requestAnimationFrame(callback);
@@ -251,7 +284,7 @@ function sameStats(a: StatsSnapshot, b: StatsSnapshot): boolean {
  */
 export function entryText(entry: LogEntry, label?: string, timestamps: LogTimestamps = 'local'): string {
   if (entry.kind === 'gap') {
-    return `-- ${entry.dropped.toLocaleString('en-US')} ${entry.dropped === 1 ? 'line' : 'lines'} dropped --`;
+    return `-- ${gapText(entry.dropped)} --`;
   }
 
   if (entry.kind === 'marker') {
@@ -264,6 +297,11 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
   }
 
   return [clock, entry.level?.toUpperCase() ?? '', entry.text].filter((part, index) => part !== '' || index === 2).join(' ');
+}
+
+/** What the row of lines the feed dropped says: how many. Copy sets dashes around it. */
+function gapText(dropped: number): string {
+  return `${dropped.toLocaleString('en-US')} ${dropped === 1 ? 'line' : 'lines'} dropped`;
 }
 
 /** What a marker row says when the replay of a source that joined after the log began goes: the source, and how many lines follow it as one block. */
@@ -942,6 +980,82 @@ export class LogViewModel {
    */
   copyLines(timestamps: LogTimestamps = 'local'): LogViewCopy | undefined {
     return this.textOfRows(0, this.view.length, timestamps);
+  }
+
+  /**
+   * The rows of the list as they are now, fixed, for a control that writes them to a file (LOGS-MS 4.5, Export): the rows Copy writes (`copyLines`: the level filter applies and so do the sources the reader hides, a search narrows
+   * nothing, a marker row and the row of dropped lines are rows) kept as the entries themselves, one pointer each and no text, so that they can be read over many turns of the event loop and stay what they were when asked for, whatever the
+   * log does meanwhile. What the ordering stage still holds goes in first (`settle`), so that the file has every line the view has read. Undefined when the list draws no line.
+   */
+  rows(): LogViewRows | undefined {
+    this.settle();
+    const length = this.view.length;
+    const lines = this.view.lineCount;
+    if (lines === 0) {
+      return undefined;
+    }
+
+    const entries: LogEntry[] = Array.from({ length }, (_, index) => this.view.at(index));
+    const sources = this.sources.describe();
+    const rowOf = (entry: LogEntry): LogViewRow => {
+      if (entry.kind === 'gap') {
+        return { time: '', level: undefined, source: '', label: '', labels: NO_VALUES, text: gapText(entry.dropped), system: true };
+      }
+
+      // A marker is about the source whose interned index it carries (a slot is one more).
+      const id = entry.kind === 'line' ? entry.source : entry.sourceIndex === undefined ? '' : this.sources.idOfSlot(entry.sourceIndex + 1);
+      const source = sources.get(id);
+      const named = { source: id, label: source?.label ?? id, labels: source?.labels ?? NO_VALUES };
+      return entry.kind === 'line'
+        ? { time: entry.timestamp, level: entry.level, ...named, text: entry.text, system: entry.system === true }
+        : { time: '', level: undefined, ...named, text: entry.text, system: true };
+    };
+
+    return {
+      length,
+      lines,
+      text: (from, to, timestamps = 'local') => {
+        const out: string[] = [];
+        for (let index = Math.max(0, from); index < Math.min(to, length); index += 1) {
+          const entry = entries[index];
+          if (entry !== undefined) {
+            out.push(entryText(entry, entry.kind === 'line' ? sources.get(entry.source)?.label : undefined, timestamps));
+          }
+        }
+
+        return out.join('\n');
+      },
+      read: (from, to) => entries.slice(Math.max(0, from), Math.max(0, to)).map(rowOf),
+    };
+  }
+
+  /**
+   * Gives the view what the ordering stage holds, now and in the order of the clocks, and ends the wait of a first screen: what a Pause does in the next frame, done at once for a reader that wants every line the view has read in
+   * its hand. The lines the stage lets go are appended as any other, so the list, the counts and the selection are told as a frame tells them; what a frame does besides (the search, the strip's numbers) is asked for. Nothing
+   * is done for a log that holds nothing back.
+   */
+  settle(): void {
+    if (!this.ordering || (this.stage.held === 0 && !this.opening.holding)) {
+      return;
+    }
+
+    const evictedBefore = this.buffer.evicted;
+    this.shifted = 0;
+    this.added = 0;
+    this.shiftedPx = 0;
+    this.openUp();
+    this.stage.flush();
+    while (this.stage.release(this.now(), this.sink, RELEASE_CHUNK_LINES)) {
+      // Every line the stage holds goes: the work is bounded by what it holds (8,000 lines, 10,000 for a first screen).
+    }
+
+    if (this.buffer.evicted > evictedBefore) {
+      this.afterEviction(this.shifted, this.shiftedPx);
+    }
+
+    this.disarmHold();
+    this.publish(this.following ? 'end' : undefined);
+    this.requestFrame();
   }
 
   /** The text of the selected range, or undefined with no selection, or when none of its lines is in the list. */
