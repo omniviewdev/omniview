@@ -281,6 +281,13 @@ describe('the strip of sources', () => {
     expect(chip('worker-1 · proxy').getAttribute('data-ov-tip')).toContain('Failed: Forbidden');
     expect(chip('worker-2 · app').getAttribute('data-ov-tip')).toContain('Waiting: limit 20 reached');
   });
+
+  it('says why a source is held back after failures in the tip of its chip, in the host\'s words when the feed gave none, and says the feed\'s own words when it gave some', () => {
+    const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'waiting', waitingReason: 'breaker' }), source('worker-2', 'app', { state: 'waiting', waitingReason: 'breaker', message: 'Held back by the plugin' })], undefined, summaryOf({ waiting: 2, streaming: 1 }));
+    mount(feed);
+    expect(chip('worker-1 · proxy').getAttribute('data-ov-tip')).toContain('Waiting: held back until the failures stop');
+    expect(chip('worker-2 · app').getAttribute('data-ov-tip')).toContain('Waiting: Held back by the plugin');
+  });
 });
 
 describe('a chip pressed', () => {
@@ -440,6 +447,42 @@ describe('the menu of a chip', () => {
     expect(all.getAttribute('data-ov-tip')).toBe('Every source is shown');
     fireEvent.click(all);
     expect(calls.select).not.toHaveBeenCalled();
+  });
+
+  it('hides the lines of the sources that were removed when "Show only this" is chosen on another source: what they wrote is still in the log, and is not what was asked to see', () => {
+    const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'removed', selected: false }), source('worker-2', 'app')]);
+    mount(feed);
+    act(() => {
+      feed.push(2, PROXY_1);
+      feed.push(2, APP_1);
+      feed.push(2, APP_2);
+    });
+    frames();
+    expect(cells()).toHaveLength(6);
+    contextMenu('worker-1 · app');
+    fireEvent.click(entry('Show only this'));
+    frames();
+    expect(cells()).toHaveLength(2);
+  });
+
+  it('shows again the lines of a source that was removed and that the reader hid when "Show all" is chosen: all of them are shown', async () => {
+    const { feed } = setFeed([source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'removed', selected: false }), source('worker-2', 'app')]);
+    mount(feed);
+    act(() => {
+      feed.push(2, PROXY_1);
+      feed.push(2, APP_1);
+      feed.push(2, APP_2);
+    });
+    frames();
+    press('worker-1 · proxy');
+    press('worker-2 · app');
+    frames();
+    expect(cells()).toHaveLength(2);
+    await later();
+    contextMenu('worker-1 · app');
+    fireEvent.click(entry('Show all'));
+    frames();
+    expect(cells()).toHaveLength(6);
   });
 
   it('is what the kit says it is when a presses leave one source on: that is a press, not "only this", and leaves the rules and the exclusions of the sources it turned off', () => {
