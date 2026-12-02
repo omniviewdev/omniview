@@ -266,6 +266,11 @@
     gap: var(--ov-spacing-8);
   }
 
+  /* What the footer says of a change it refused: the words, in the plain text colour; never colour alone. */
+  .notice {
+    color: var(--ov-fg);
+  }
+
   .line {
     display: flex;
     flex-wrap: wrap;

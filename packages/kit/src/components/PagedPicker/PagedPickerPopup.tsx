@@ -6,7 +6,7 @@ import { ValuePicker } from '../ValuePicker';
 import { FacetFilter } from './FacetFilter';
 import { PagedReader } from './reader';
 import { OptionRow, TailRow } from './rows';
-import { NO_SELECTION, isChecked, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
+import { NAMED_MAX, NO_SELECTION, isChecked, namedCount, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
 import type {
   PagedPickerDimension,
   PagedPickerFacet,
@@ -16,6 +16,7 @@ import type {
   PagedPickerQuery,
   PagedPickerResult,
   PagedPickerRow,
+  PagedPickerSelection,
   PagedPickerState,
 } from './types';
 import { useListbox } from './useListbox';
@@ -40,6 +41,7 @@ const NO_STATES: readonly PagedPickerState[] = [];
 const ANY_STATE = 'Any state';
 const STATE_REASON = 'A state filter is set: a rule cannot match by state. Select the rows shown instead.';
 const UNSETTLED_REASON = 'The search has not caught up with the text in the field: wait for the list, or press Enter.';
+const NAMED_REASON = `Not changed: a selection names at most ${NUMBER.format(NAMED_MAX)} rows one by one (rows ticked and rows left out). Select all matching, or clear the selection.`;
 const SHOWN_REASON = `Refine the search: at most ${NUMBER.format(SHOWN_MAX)} rows can be selected one by one.`;
 
 /** What the catalog says of itself with a first page. */
@@ -175,10 +177,22 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     }
   };
 
+  // A selection names at most 5,000 rows: a change of the selection that would name more than that is refused, and the reason is said where it can be read. A change that names no more (or fewer) is always allowed.
+  const [refused, setRefused] = useState(false);
+  const change = (selection: PagedPickerSelection) => {
+    if (namedCount(selection) > NAMED_MAX && namedCount(selection) > namedCount(draft.selection)) {
+      setRefused(true);
+      return;
+    }
+
+    setRefused(false);
+    edit({ ...draft, selection });
+  };
+
   const toggle = (index: number) => {
     const row = rows[index];
     if (row !== undefined) {
-      edit({ ...draft, selection: setChecked(draft.selection, row, !isChecked(draft.selection, row)) });
+      change(setChecked(draft.selection, row, !isChecked(draft.selection, row)));
     }
   };
 
@@ -489,6 +503,11 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
         )}
       </div>
       <div className={styles.footer}>
+        {refused ? (
+          <div className={styles.notice} role="status">
+            {NAMED_REASON}
+          </div>
+        ) : null}
         <div className={styles.line}>
           {footer === undefined ? <span className={styles.summary} /> : <span className={styles.summary}>{footer}</span>}
           <span className={styles.group}>
@@ -496,7 +515,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
               size="compact"
               disabledReason={stateful ? STATE_REASON : text.trim() === settled.trim() ? undefined : UNSETTLED_REASON}
               onClick={() => {
-                edit({ ...draft, selection: selectAllMatching(draft.selection, query.text, query.where) });
+                change(selectAllMatching(draft.selection, query.text, query.where));
               }}
             >
               {matching === undefined ? 'Select all matching' : `Select all ${NUMBER.format(matching)} matching`}
@@ -506,7 +525,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
                 size="compact"
                 disabledReason={shown > SHOWN_MAX ? SHOWN_REASON : undefined}
                 onClick={() => {
-                  edit({ ...draft, selection: selectRows(draft.selection, rows) });
+                  change(selectRows(draft.selection, rows));
                 }}
               >
                 {`Select the ${NUMBER.format(shown)} shown`}
@@ -515,7 +534,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
             <Button
               size="compact"
               onClick={() => {
-                edit({ ...draft, selection: NO_SELECTION });
+                change(NO_SELECTION);
               }}
             >
               Clear

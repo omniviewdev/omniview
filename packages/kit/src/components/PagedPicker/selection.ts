@@ -6,6 +6,14 @@ import type { PagedPickerFilter, PagedPickerRow, PagedPickerRule, PagedPickerSel
 /** A selection with nothing in it: it chooses nothing. */
 export const NO_SELECTION: PagedPickerSelection = { rules: [], include: [], exclude: [] };
 
+/** The most rows a selection names, in `include` and `exclude` together (LOGS-MS 3.4.11): beyond it the selection is a rule. */
+export const NAMED_MAX = 5000;
+
+/** How many rows a selection names: the rows it includes and the rows it leaves out. A rule names none. */
+export function namedCount(selection: PagedPickerSelection): number {
+  return selection.include.length + selection.exclude.length;
+}
+
 /** Whether a rule covers a row: every part of the rule that is set must match. */
 export function matchesRule(rule: PagedPickerRule, row: PagedPickerRow): boolean {
   if (rule.defaultsOnly === true && row.default !== true) {
