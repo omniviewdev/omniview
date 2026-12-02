@@ -142,18 +142,100 @@ export function sameSelection(a: LogSourceSelection, b: LogSourceSelection): boo
 
 // ---- the words ----
 
+/** The class of a failure in words: `PERMISSION_DENIED` is "Permission denied". */
+function classWords(failureClass: string | undefined): string {
+  const words = (failureClass ?? '').trim().toLowerCase().replaceAll('_', ' ');
+  return words === '' ? '' : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+/** A sentence of the feed without its closing full stop, for a label that ends with it and for a sentence that another part follows. */
+function withoutStop(words: string): string {
+  return words.replace(/[.!?]+$/u, '');
+}
+
+/** "24 failed: Forbidden": how many failed, and why in the feed's words when it gives some. */
+function failedClause(failed: number, said: string): string {
+  const why = withoutStop(said);
+  return `${n(failed)} failed${why === '' ? '' : `: ${why}`}`;
+}
+
+/**
+ * What the feed says of the failures behind sources that do not stream (the first real run of LOGS-MS, evidence 22-j-nologs-web-logs: the cluster refused the logs of 24 of 60 sources, the scheduler held promotions back after failures
+ * of one class in a row, and the 36 that waited did not wait for a slot). It is what the feed's own words add up to; nothing here names what a source is.
+ */
+export type LogFailure = {
+  /** The class of the failure, as the summary says it; '' when it says none. */
+  readonly failureClass: string;
+  /** How many sources failed. */
+  readonly failed: number;
+  /** The feed's sentence for it: the words of the first source it lists as failed that has some, else the words of its stalled fact, else the class in words; '' when it names none. */
+  readonly said: string;
+  /** How many sources wait because the failures hold promotions back, and not because of the limit; 0 when none do. */
+  readonly held: number;
+  /** No source streams and none is waiting for an instance to read: what is left is failed, held back or over. */
+  readonly idle: boolean;
+};
+
+/** The feed's sentence for the failures (see `LogFailure.said`). */
+function failureWords(listing: readonly LogSourceListing[], stalled: LogStalled | undefined, failureClass: string): string {
+  for (const listed of listing) {
+    const words = listed.state === 'failed' ? (listed.message?.trim() ?? '') : '';
+    if (words !== '') {
+      return words;
+    }
+  }
+
+  const stalledWords = stalled?.message.trim() ?? '';
+  return stalledWords === '' ? classWords(failureClass) : stalledWords;
+}
+
+/**
+ * The failures the strip, the footer and the empty list explain, and undefined when there is none to explain. Sources are held back by the failures, and not by the limit, when some wait and either no source streams and the summary
+ * carries the class of the failures (a limit holds sources back only while the slots are all taken), or the feed says that is why a source it lists waits. A session whose sources all failed and none waits has the failures to explain too,
+ * when the summary carries their class. While sources stream and the feed says nothing of why they wait, the limit is why, as it always was.
+ */
+export function failureOf(summary: LogSummary | undefined, listing: readonly LogSourceListing[], stalled: LogStalled | undefined): LogFailure | undefined {
+  if (summary === undefined) {
+    return undefined;
+  }
+
+  const failureClass = (summary.failureClass ?? '').trim();
+  const waiting = summary.waiting ?? 0;
+  const none = summary.streaming === 0;
+  const named = none && failureClass !== '';
+  const held = waiting > 0 && (named || listing.some((listed) => listed.state === 'waiting' && listed.waitingReason === 'breaker')) ? waiting : 0;
+  if (!named && held === 0) {
+    return undefined;
+  }
+
+  return { failureClass, failed: summary.failed ?? 0, said: failureWords(listing, stalled, failureClass), held, idle: none && (summary.pending ?? 0) === 0 };
+}
+
 /**
  * What the summary button says: how many of the sources the selection takes stream (the sources that match: a catalog of sixty with thirty selected says thirty, and the footer of the picker says the sixty), and, when there are some,
- * how many more match (they wait for a slot, with the limit that holds them) and how many failed. A feed that does not say how many are selected counts them out of its catalog, and one that knows neither says how many stream: what it
+ * how many more match (they wait for a slot, with the limit that holds them) and how many failed. When failures hold sources back, and the limit is not why they wait, it says how many failed and why, in the feed's words, and how many
+ * are held back, and never the limit ("0 of 60 sources · 24 failed: Forbidden · 36 held back"). A feed that does not say how many are selected counts them out of its catalog, and one that knows neither says how many stream: what it
  * lists is not the size of the catalog. It never says "waiting": that is the strip's word for the lines it holds back. A feed that says no counts is counted from what it lists.
  */
-export function triggerText(summary: LogSummary | undefined, fallback: { readonly shown: number; readonly listed: number }): string {
+export function triggerText(summary: LogSummary | undefined, fallback: { readonly shown: number; readonly listed: number }, failure?: LogFailure): string {
   if (summary === undefined) {
     return `${n(fallback.shown)} of ${n(fallback.listed)} sources`;
   }
 
   const matching = summary.selected ?? summary.total;
   const parts = [matching === undefined ? `${n(summary.streaming)} streaming` : `${n(summary.streaming)} of ${n(matching)} sources`];
+  if (failure !== undefined) {
+    if ((summary.failed ?? 0) > 0) {
+      parts.push(failedClause(summary.failed ?? 0, failure.said));
+    }
+
+    if (failure.held > 0) {
+      parts.push(`${n(failure.held)} held back`);
+    }
+
+    return parts.join(' · ');
+  }
+
   if ((summary.waiting ?? 0) > 0) {
     parts.push(`${n(summary.waiting ?? 0)} more match (limit ${n(summary.limit)})`);
   }
@@ -171,12 +253,20 @@ export const NOT_APPLIED = 'Changes not applied';
 /**
  * What the picker's footer says of the selection that is applied: that the changes in the dialog are not applied while its draft differs (first, since a footer that is cut loses its end, and a person must not miss that Apply has not
  * been pressed: the first real run of LOGS-MS read "10 more match (limi…"), how many of the catalog are selected (the size of the catalog is said here, and not in the button), how many stream and, when sources wait, how many more
- * match, with the limit; and that the list of sources is no longer updated when the feed stopped following its catalog. Each is a sentence, and the sentences are told apart by a full stop.
+ * match, with the limit (when failures hold them back, how many failed and why and how many are held back, and no limit: it is not why they wait); and that the list of sources is no longer updated when the feed stopped following its
+ * catalog. Each is a sentence, and the sentences are told apart by a full stop.
  */
-export function footerText(summary: LogSummary, differs: boolean): string {
+export function footerText(summary: LogSummary, differs: boolean, failure?: LogFailure): string {
   const selected = summary.selected === undefined ? undefined : summary.total === undefined ? `${n(summary.selected)} selected` : `${n(summary.selected)} of ${n(summary.total)} selected`;
-  const counts = [selected, `${n(summary.streaming)} stream`, (summary.waiting ?? 0) > 0 ? `${n(summary.waiting ?? 0)} more match` : undefined].filter((part) => part !== undefined);
-  const sentences = [`${counts.join(', ')} (limit ${n(summary.limit)})`];
+  const counts = [selected, `${n(summary.streaming)} stream`];
+  if (failure !== undefined && failure.held > 0) {
+    counts.push((summary.failed ?? 0) > 0 ? failedClause(summary.failed ?? 0, failure.said) : undefined, `${n(failure.held)} held back`);
+  } else if ((summary.waiting ?? 0) > 0) {
+    counts.push(`${n(summary.waiting ?? 0)} more match`);
+  }
+
+  const held = failure !== undefined && failure.held > 0;
+  const sentences = [`${counts.filter((part) => part !== undefined).join(', ')}${held ? '' : ` (limit ${n(summary.limit)})`}`];
   if (differs) {
     sentences.unshift(NOT_APPLIED);
   }
@@ -188,9 +278,9 @@ export function footerText(summary: LogSummary, differs: boolean): string {
   return sentences.join('. ');
 }
 
-/** The limit the picker offers to raise to when sources wait: as many as are selected, up to what the feed allows, and only when that is more than the limit. */
-export function raiseLimitOf(summary: LogSummary): { readonly label: string; readonly value: number } | undefined {
-  if ((summary.waiting ?? 0) <= 0) {
+/** The limit the picker offers to raise to when sources wait: as many as are selected, up to what the feed allows, and only when that is more than the limit. None while failures hold sources back: a higher limit starts none of them. */
+export function raiseLimitOf(summary: LogSummary, failure?: LogFailure): { readonly label: string; readonly value: number } | undefined {
+  if ((summary.waiting ?? 0) <= 0 || (failure?.held ?? 0) > 0) {
     return undefined;
   }
 
@@ -198,16 +288,24 @@ export function raiseLimitOf(summary: LogSummary): { readonly label: string; rea
   return value > summary.limit ? { label: `Raise limit to ${n(value)}`, value } : undefined;
 }
 
-/** The class of a failure in words: `PERMISSION_DENIED` is "Permission denied". */
-function classWords(failureClass: string | undefined): string {
-  const words = (failureClass ?? '').trim().toLowerCase().replaceAll('_', ' ');
-  return words === '' ? '' : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+/** What the list says when every selected source failed and nothing streams: how many failed and why, in the feed's sentence (else the class of the failure), and how many sources are held back when there are some. */
+export function stalledText(stalled: LogStalled, held = 0): string {
+  const said = stalled.message.trim() === '' ? classWords(stalled.failureClass) : stalled.message.trim();
+  const why = held > 0 ? withoutStop(said) : said;
+  return `No source is streaming · ${n(stalled.failed)} failed${why === '' ? '' : `: ${why}`}${held > 0 ? ` · ${n(held)} held back` : ''}`;
 }
 
-/** What the list says when every selected source failed and nothing streams: how many failed and why, in the feed's sentence (else the class of the failure). */
-export function stalledText(stalled: LogStalled): string {
-  const said = stalled.message.trim() === '' ? classWords(stalled.failureClass) : stalled.message.trim();
-  return `No source is streaming · ${n(stalled.failed)} failed${said === '' ? '' : `: ${said}`}`;
+/**
+ * What the list says when it has no line to show and no source streams: the feed's own fact that every selected source failed (`stalled`), or the failures it carries in its counts while the sources it holds back wait, which that fact
+ * does not cover (it is made only when no source waits). Nothing while a source streams, and while the limit is why sources wait.
+ */
+export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailure | undefined): string | undefined {
+  const held = failure?.held ?? 0;
+  if (stalled !== undefined) {
+    return stalledText(stalled, held);
+  }
+
+  return failure?.idle === true && failure.failed > 0 ? stalledText({ failureClass: failure.failureClass, failed: failure.failed, message: failure.said }, held) : undefined;
 }
 
 /**

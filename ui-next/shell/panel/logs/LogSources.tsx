@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
 import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, stalledText, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
+import { emptyNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -246,7 +246,9 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   const rowActions = (row: PagedPickerRow): readonly MenuItem[] => (row.state === 'failed' ? [retryItem(row.id)] : NO_ITEMS);
 
   const differs = draft !== undefined && (!sameSelection(draft.selection, mine.selection) || (limit !== undefined && draft.limit !== undefined && draft.limit !== limit));
-  const trigger = triggerText(live ? summary : undefined, { shown: shown.size, listed: listing.length });
+  // What the feed says of the failures behind sources that do not stream: when failures hold sources back (and not the limit), the strip and the footer say how many failed, why and how many are held back, and the picker offers no higher limit.
+  const failure = useMemo(() => (live ? failureOf(summary, listing, snapshot.stalled) : undefined), [live, summary, listing, snapshot.stalled]);
+  const trigger = triggerText(live ? summary : undefined, { shown: shown.size, listed: listing.length }, failure);
 
   const picker =
     calls === undefined ? (
@@ -274,9 +276,9 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
         dimensions={snapshot.dimensions}
         states={PICKER_STATES}
         revision={summary?.revision}
-        footer={summary === undefined ? undefined : footerText(summary, differs)}
+        footer={summary === undefined ? undefined : footerText(summary, differs, failure)}
         limit={summary === undefined ? undefined : { label: 'Streams at once', value: summary.limit, min: 1, max: summary.ceiling }}
-        raiseLimit={summary === undefined ? undefined : raiseLimitOf(summary)}
+        raiseLimit={summary === undefined ? undefined : raiseLimitOf(summary, failure)}
         loadPage={async (asked, signal) => loadPage(calls, asked, signal, limit)}
         loadFacetValues={async (asked, signal) => loadFacetValues(calls, asked, signal)}
         rowActions={rowActions}
@@ -322,7 +324,7 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
   return {
     sources,
     hiddenSources,
-    emptyNotice: snapshot.stalled === undefined ? undefined : stalledText(snapshot.stalled),
+    emptyNotice: emptyNoticeOf(snapshot.stalled, failure),
     // The refusal of a change is the person's news; how the session ended is the feed's, and so is that it stopped following its catalog: they are said when nothing newer is.
     statusNote: statusNoteOf(mine.note, snapshot),
     onSourcesChange: present ? choose : undefined,
