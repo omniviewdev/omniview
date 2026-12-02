@@ -161,7 +161,7 @@ describe('the curated entry as a contributor sees it', () => {
     const { copy: seen, spies, controller, stream } = copy();
     const opened = { ...stream(), id: 'one', read: vi.fn() };
     spies[open].mockReturnValueOnce(opened);
-    const returned = seen[open]({ connection: 'c' }) as unknown as typeof opened;
+    const returned = seen[open]({ connection: 'c' }) as unknown as { readonly id: string; readonly read: unknown; readonly close: () => Promise<void> };
     expect(Object.keys(returned).sort()).toEqual(['close', 'id', 'read']);
     expect(returned.id).toBe('one');
     expect(returned.read).toBe(opened.read);
