@@ -479,7 +479,6 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       removed.add(record);
     }
     liveSources += Number(goesLive(record));
-    lastN = -1;
     listStale = true;
     changed = true;
   };
