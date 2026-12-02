@@ -3,6 +3,7 @@ package logsv2
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -955,15 +956,17 @@ func TestTheSessionIsClosedAtThePluginWhateverTheReadMadeOfItAndTheCloseOutlives
 		h := newHost(t)
 		h.startPlugin()
 		h.admitting()
-		refusal := resourcev2.NewError("FORBIDDEN", "No.")
 		h.provider.create = func(*sdktypes.PluginContext, sdklogs.CreateSessionOptions) (*sdklogs.Session, error) {
-			return nil, refusal
+			return nil, resourcev2.NewError("FORBIDDEN", "PLUGIN-TEXT secret token=hunter2")
 		}
 
 		result, err := h.reads(aHeadlessRequest())
 
 		assert.Nil(t, result)
-		assert.Same(t, refusal, err, "the caller is told what the plugin said")
+		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), "the caller is told the class of what the plugin said")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "PLUGIN-TEXT", "and none of its words: an agent may read the error")
+		assert.NotContains(t, err.Error(), "hunter2")
 		h.assertClosed(h.createdWith().SessionID) // the reply may have been lost after the plugin made the session
 	})
 	for name, reply := range map[string]func(opts sdklogs.CreateSessionOptions) *sdklogs.Session{
@@ -985,6 +988,54 @@ func TestTheSessionIsClosedAtThePluginWhateverTheReadMadeOfItAndTheCloseOutlives
 			h.assertClosed(h.createdWith().SessionID)
 		})
 	}
+}
+
+func TestAnErrorOfTheCreationOfAReadIsTheClassOfTheFailureWithATextOfTheHostsOwn(t *testing.T) {
+	for name, c := range map[string]struct {
+		failure error
+		want    string
+	}{
+		"a class of the contract":         {resourcev2.NewError("NOT_FOUND", "PLUGIN-TEXT the pod is gone"), "NOT_FOUND"},
+		"another class of the contract":   {resourcev2.NewError("CONNECTION_ERROR", "PLUGIN-TEXT dial tcp 10.0.0.1"), "CONNECTION_ERROR"},
+		"a class this host does not know": {resourcev2.NewError("WEIRD_CLASS", "PLUGIN-TEXT"), "INTERNAL"},
+		"an error with no class":          {errors.New("PLUGIN-TEXT secret"), "INTERNAL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.startPlugin()
+			h.admitting()
+			h.provider.create = func(*sdktypes.PluginContext, sdklogs.CreateSessionOptions) (*sdklogs.Session, error) {
+				return nil, c.failure
+			}
+
+			result, err := h.reads(aHeadlessRequest())
+
+			assert.Nil(t, result)
+			assert.Equal(t, c.want, resourcev2.ErrorCode(err))
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "PLUGIN-TEXT")
+			assert.Contains(t, err.Error(), "Log session could not be created.")
+		})
+	}
+}
+
+func TestACallerThatGivesUpWhileThePluginMakesTheSessionIsToldItGaveUpAndNotWhatThePluginSaidOfIt(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	h.admitting()
+	ctx, cancel := context.WithCancel(t.Context())
+	h.provider.create = func(pc *sdktypes.PluginContext, _ sdklogs.CreateSessionOptions) (*sdklogs.Session, error) {
+		cancel()
+		<-pc.Context.Done()
+		return nil, resourcev2.NewError("PROVIDER_ERROR", "PLUGIN-TEXT the request was cancelled")
+	}
+
+	result, err := h.ctrl.ReadResourceLogs(ctx, testPlugin, aHeadlessRequest())
+
+	assert.Nil(t, result)
+	require.ErrorIs(t, err, context.Canceled, "the caller gave up, and that is what it is told")
+	assert.NotContains(t, err.Error(), "PLUGIN-TEXT")
+	h.assertClosed(h.createdWith().SessionID)
 }
 
 func TestACleanupThatFailsGivesInternalAndNoResultAndNotTheWordsOfTheFailure(t *testing.T) {
