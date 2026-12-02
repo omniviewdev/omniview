@@ -141,6 +141,7 @@ func New(o Options) *Relay {
 	}
 	r.showConfirmation = o.ShowConfirmation
 	r.logs = o.Logs
+	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
 	r.graph = o.Graph
 	r.borrowedConnections = o.BorrowedConnections
@@ -612,7 +613,7 @@ func (r *Relay) discover(revision uint64) {
 					}
 				}
 			}
-			readers := ResourceReaders{Logs: r.logs, Metrics: r.metrics, Graph: r.graph}
+			readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph}
 			generated, discoveryErr := BuildResourceCatalogWithReaders(discoveryCtx, r.connections, routes, readers)
 			catalog = append(catalog, generated...)
 			if discoveryErr != nil {

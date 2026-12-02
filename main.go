@@ -780,6 +780,7 @@ func main() {
 		Authority:           mcpAuthority,
 		Boundary:            resourceBoundary,
 		Logs:                logsController,
+		LogsV2:              logsV2Controller,
 		Metrics:             metricController,
 		Graph:               relayGraph,
 		ShowConfirmation: func() error {

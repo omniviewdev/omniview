@@ -90,23 +90,33 @@ func aLogsResult() *hostlogs.HeadlessResult {
 	}
 }
 
-var (
-	fixtureItemsV1 = map[string][]sdklogs.Handler{"fixture": {{Plugin: "fixture", Resource: "opaque/items"}}}
-	fixtureItemsV2 = map[string][]sdklogsv2.ResourceInfo{"fixture": {{Resource: "opaque/items"}}}
-)
+// fixtureItemsV1 and fixtureItemsV2 say that the fixture plugin has logs for its items, as contract v1 and as contract v2 say it.
+func fixtureItemsV1() map[string][]sdklogs.Handler {
+	return map[string][]sdklogs.Handler{"fixture": {{Plugin: "fixture", Resource: "opaque/items"}}}
+}
 
-// logsTools are the logs tools of the route "route-a" that a catalog of the fixture plugin advertises, and the service that built them.
-func logsTools(t *testing.T, readers ResourceReaders) (*laneService, []ToolInfo) {
+func fixtureItemsV2() map[string][]sdklogsv2.ResourceInfo {
+	return map[string][]sdklogsv2.ResourceInfo{"fixture": {{Resource: "opaque/items"}}}
+}
+
+// logsToolsOf are the logs tools of the route "route-a" that the catalog of the fixture plugin in the service advertises.
+func logsToolsOf(t *testing.T, service *laneService, readers ResourceReaders) []ToolInfo {
 	t.Helper()
-	ctrl, _ := generatedController(t)
-	service := newLaneService(t, ctrl)
 	var found []ToolInfo
 	for _, tool := range laneTools(t, service, readers) {
 		if tool.Resource.Route.Connection == "route-a" && tool.Resource.Operation == "logs.CreateSession" {
 			found = append(found, tool)
 		}
 	}
-	return service, found
+	return found
+}
+
+// logsTools are the logs tools of a catalog of the fixture plugin, and the service that built them.
+func logsTools(t *testing.T, readers ResourceReaders) (*laneService, []ToolInfo) {
+	t.Helper()
+	ctrl, _ := generatedController(t)
+	service := newLaneService(t, ctrl)
+	return service, logsToolsOf(t, service, readers)
 }
 
 func TestALogsToolIsBoundToTheContractItsPluginServesAndToOneOnly(t *testing.T) {
@@ -116,11 +126,11 @@ func TestALogsToolIsBoundToTheContractItsPluginServesAndToOneOnly(t *testing.T) 
 		noV2Lane bool
 		lane     string
 	}{
-		"a plugin that serves v1":                             {v1: fixtureItemsV1, v2: map[string][]sdklogsv2.ResourceInfo{"another": {{Resource: "opaque/items"}}}, lane: "v1"},
-		"a plugin that serves v2":                             {v2: fixtureItemsV2, lane: "v2"},
-		"a plugin that serves both is read through v2 only":   {v1: fixtureItemsV1, v2: fixtureItemsV2, lane: "v2"},
-		"a v2 plugin that does not support the type has none": {v1: fixtureItemsV1, v2: map[string][]sdklogsv2.ResourceInfo{"fixture": {{Resource: "opaque/other"}}}, lane: ""},
-		"a host with no v2 controller":                        {v1: fixtureItemsV1, noV2Lane: true, lane: "v1"},
+		"a plugin that serves v1":                             {v1: fixtureItemsV1(), v2: map[string][]sdklogsv2.ResourceInfo{"another": {{Resource: "opaque/items"}}}, lane: "v1"},
+		"a plugin that serves v2":                             {v2: fixtureItemsV2(), lane: "v2"},
+		"a plugin that serves both is read through v2 only":   {v1: fixtureItemsV1(), v2: fixtureItemsV2(), lane: "v2"},
+		"a v2 plugin that does not support the type has none": {v1: fixtureItemsV1(), v2: map[string][]sdklogsv2.ResourceInfo{"fixture": {{Resource: "opaque/other"}}}, lane: ""},
+		"a host with no v2 controller":                        {v1: fixtureItemsV1(), noV2Lane: true, lane: "v1"},
 		"a plugin that serves neither":                        {lane: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -162,7 +172,7 @@ func TestTheArgumentsOfALogsToolAreTheOnesTheReaderItIsBoundToIsCalledWith(t *te
 	route := resourcev2.AccessRoute{Connection: "route-a"}
 
 	t.Run("v2", func(t *testing.T) {
-		v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1, result: aLogsResult()}, &fakeLogsV2{plugins: fixtureItemsV2, result: aLogsResult()}
+		v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1(), result: aLogsResult()}, &fakeLogsV2{plugins: fixtureItemsV2(), result: aLogsResult()}
 		service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
 		require.Len(t, tools, 1)
 
@@ -183,7 +193,7 @@ func TestTheArgumentsOfALogsToolAreTheOnesTheReaderItIsBoundToIsCalledWith(t *te
 		assert.Empty(t, v1.asked(), "the read of a v2 plugin never reaches v1")
 	})
 	t.Run("v1", func(t *testing.T) {
-		v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1, result: aLogsResult()}, &fakeLogsV2{plugins: map[string][]sdklogsv2.ResourceInfo{"another": nil}, result: aLogsResult()}
+		v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1(), result: aLogsResult()}, &fakeLogsV2{plugins: map[string][]sdklogsv2.ResourceInfo{"another": nil}, result: aLogsResult()}
 		service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
 		require.Len(t, tools, 1)
 
@@ -204,9 +214,12 @@ func TestTheArgumentsOfALogsToolAreTheOnesTheReaderItIsBoundToIsCalledWith(t *te
 }
 
 func TestALogsToolAnswersTheSameShapeWhicheverContractServesIt(t *testing.T) {
+	// One catalog: a reference is bound to the authority of the catalog it was advertised in.
+	ctrl, _ := generatedController(t)
+	service := newLaneService(t, ctrl)
 	answer := func(t *testing.T, readers ResourceReaders) []byte {
 		t.Helper()
-		service, tools := logsTools(t, readers)
+		tools := logsToolsOf(t, service, readers)
 		require.Len(t, tools, 1)
 		value, err := laneCall(t, service, tools[0], map[string]any{"reference": laneReference(tools[0], "opaque/items")})
 		require.NoError(t, err)
@@ -217,8 +230,8 @@ func TestALogsToolAnswersTheSameShapeWhicheverContractServesIt(t *testing.T) {
 		return encoded
 	}
 
-	fromV1 := answer(t, ResourceReaders{Logs: &fakeLogsV1{handlers: fixtureItemsV1, result: aLogsResult()}})
-	fromV2 := answer(t, ResourceReaders{LogsV2: &fakeLogsV2{plugins: fixtureItemsV2, result: aLogsResult()}})
+	fromV1 := answer(t, ResourceReaders{Logs: &fakeLogsV1{handlers: fixtureItemsV1(), result: aLogsResult()}})
+	fromV2 := answer(t, ResourceReaders{LogsV2: &fakeLogsV2{plugins: fixtureItemsV2(), result: aLogsResult()}})
 
 	assert.JSONEq(t, string(fromV1), string(fromV2))
 	var shape struct {
@@ -244,11 +257,11 @@ func TestALogsToolOfAPluginThatServesV2IsReadThroughV2OverHTTPAndOneThatServesV1
 		wantV1 int
 		wantV2 int
 	}{
-		"v2": {v2: fixtureItemsV2, wantV1: 0, wantV2: 1},
+		"v2": {v2: fixtureItemsV2(), wantV1: 0, wantV2: 1},
 		"v1": {v2: map[string][]sdklogsv2.ResourceInfo{"another": nil}, wantV1: 1, wantV2: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1, result: aLogsResult()}, &fakeLogsV2{plugins: c.v2, result: aLogsResult()}
+			v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1(), result: aLogsResult()}, &fakeLogsV2{plugins: c.v2, result: aLogsResult()}
 			// The relay and the tool the agent calls are made by one service: a reference is bound to the authority of the catalog it was advertised in.
 			service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
 			require.Len(t, tools, 1)

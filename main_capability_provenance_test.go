@@ -209,7 +209,7 @@ func TestProductionHeadlessLogsV2PreserveExternalAuthority(t *testing.T) {
 		if operation == "logs.CreateSession" {
 			observed = principal.Origin()
 			if observed == invocation.ExternalAgent {
-				return fmt.Errorf("external logs denied")
+				return errors.New("external logs denied")
 			}
 		}
 		return nil
