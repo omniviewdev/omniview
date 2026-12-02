@@ -89,8 +89,17 @@ describe('the runtime\'s session is the widened contract\'s feed', () => {
     expectTypeOf<LogFeedSourcesV1['list']>().parameter(2).toEqualTypeOf<AbortSignal | undefined>();
     expectTypeOf<LogFeedSourcesV1['facetValues']>().parameter(3).toEqualTypeOf<AbortSignal | undefined>();
     expectTypeOf<LogFeedSourcesV1['select']>().returns.resolves.toEqualTypeOf<LogSelectionResultV1>();
+    expectTypeOf<LogSourceRowV1['kind']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<LogSourcePageV1['revision']>().toEqualTypeOf<number | undefined>();
     const selection = (given: LogSourceSelection): LogSourceSelectionV1 => given;
     expect(typeof selection).toBe('function');
+  });
+
+  it('is satisfied by a page that says no revision and rows that name no kind, which the host reads neither of: a plugin that writes its own feed need not invent them', () => {
+    type Bare = Omit<LogSourcePageV1, 'revision' | 'sources'> & { readonly sources: ReadonlyArray<Omit<LogSourceRowV1, 'kind'>> };
+    expectTypeOf<Bare>().toExtend<LogSourcePageV1>();
+    const page = (bare: Bare): LogSourcePageV1 => bare;
+    expect(typeof page).toBe('function');
   });
 });
 
@@ -173,11 +182,13 @@ describe('the checks above can fail', () => {
     expect([typeof odd, typeof text]).toEqual(['function', 'function']);
   });
 
-  it('a page that does not say the revision it was read at, and a rule that is not a rule, are not the contract\'s', () => {
-    // @ts-expect-error a page is told apart from the catalog after it changed by its revision
-    const noRevision = (page: Omit<LogSourcePageV1, 'revision'>): LogSourcePageV1 => page;
+  it('a page that says its revision as text, a row that names its kind with a number, and a rule that is not a rule, are not the contract\'s', () => {
+    // @ts-expect-error a page's revision, when it has one, is the number of the catalog it was read at
+    const text = (page: Omit<LogSourcePageV1, 'revision'> & { readonly revision: string }): LogSourcePageV1 => page;
+    // @ts-expect-error a row's kind, when it has one, is the word its feed names it with
+    const kind = (row: Omit<LogSourceRowV1, 'kind'> & { readonly kind: number }): LogSourceRowV1 => row;
     // @ts-expect-error a selection's rules are rules (a text, a filter, the default sources) and not words
     const words = (selection: Omit<LogSourceSelectionV1, 'rules'> & { readonly rules: readonly string[] }): LogSourceSelectionV1 => selection;
-    expect([typeof noRevision, typeof words]).toEqual(['function', 'function']);
+    expect([typeof text, typeof kind, typeof words]).toEqual(['function', 'function', 'function']);
   });
 });
