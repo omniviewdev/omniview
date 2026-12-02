@@ -181,14 +181,15 @@ describe('the footer of the picker', () => {
     expect(footerText(summary({ waiting: 320 }), false)).toBe('340 of 340 selected, 20 stream, 320 more match (limit 20)');
   });
 
-  it('says the changes are not applied while the draft differs', () => {
-    expect(footerText(summary({ selected: 20 }), true)).toBe('20 of 340 selected, 20 stream (limit 20), changes not applied');
-    expect(footerText(summary({ waiting: 320 }), true)).toBe('340 of 340 selected, 20 stream, 320 more match (limit 20), changes not applied');
+  // Rewritten for the first real run of LOGS-MS (evidence 10-c-picker-limit-40-draft): the footer ended with ", changes not applied", the part a footer that is cut loses first. The sentence that tells what Apply would do comes first.
+  it('says first that the changes are not applied while the draft differs', () => {
+    expect(footerText(summary({ selected: 20 }), true)).toBe('Changes not applied. 20 of 340 selected, 20 stream (limit 20)');
+    expect(footerText(summary({ waiting: 320 }), true)).toBe('Changes not applied. 340 of 340 selected, 20 stream, 320 more match (limit 20)');
   });
 
   it('says the list of sources is no longer updated when the feed stopped following its catalog', () => {
     expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
-    expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`20 of 340 selected, 20 stream (limit 20), changes not applied. ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`Changes not applied. 20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
     expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
   });
 });

@@ -995,7 +995,8 @@ describe('the summary button and its picker', () => {
     expect(within(dialog()).getByText('20 of 340 selected, 20 stream (limit 20)')).toBeTruthy();
     fireEvent.click(within(dialog()).getAllByRole('option')[0]);
     await later();
-    expect(within(dialog()).getByText('20 of 340 selected, 20 stream (limit 20), changes not applied')).toBeTruthy();
+    // Rewritten for the first real run of LOGS-MS (evidence 10-c-picker-limit-40-draft): the sentence that says the changes are not applied is the first one of the footer.
+    expect(within(dialog()).getByText('Changes not applied. 20 of 340 selected, 20 stream (limit 20)')).toBeTruthy();
   });
 
   it('says in the button and in the footer how many more match, with the limit, when sources wait, and offers to raise the limit to the number selected, up to what the feed allows', async () => {
