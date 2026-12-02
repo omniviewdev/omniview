@@ -109,12 +109,14 @@ describe('changing the sources a session streams', () => {
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 100 });
   });
 
-  it('keeps the limit the session had when the call leaves it out', async () => {
+  it('keeps the limit the session had when the call leaves it out: the feed keeps its limit and answers it', async () => {
     const { streams, target } = harness();
-    const { catalog } = catalogOf();
+    const { catalog, select } = catalogOf();
+    select.mockResolvedValueOnce({ revision: 2, limit: 30 });
     const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: DEFAULT_SELECTION, limit: 30 })?.id ?? '';
     await streams.select(id, ONLY_A);
-    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 20 });
+    expect(select).toHaveBeenCalledWith(ONLY_A, undefined);
+    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 30 });
   });
 
   it('leaves the record as it was, and tells the caller, when the feed refuses', async () => {
@@ -233,7 +235,7 @@ describe('a feed that has calls to choose sources with', () => {
     const feed = fakeFeed({ state: 'streaming' });
     const broken = { ...feed, sources: { select: () => undefined } } as unknown as FakeFeed;
     expect(streams.open(target(broken))).toBeUndefined();
-    expect(feed.closed()).toBe(0);
+    expect(feed.closed()).toBe(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('list, facetValues and select'));
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
   });

@@ -27,6 +27,8 @@ import type {
   LogFeedSourcesV1,
   LogFeedSourceV1,
   LogFeedStalledV1,
+  LogFeedSummaryV1,
+  LogFeedV1,
   LogOpenOptionsV1,
   LogSelectionResultV1,
   LogSourcePageV1,

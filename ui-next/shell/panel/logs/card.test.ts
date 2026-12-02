@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { UNLOADED_CAUSE, type Session } from '../../core/panel';
 import { cardOf } from '../card';
 import { completeLogCard, logCardOf } from './card';
+import { DEFAULT_SELECTION } from './catalog';
 import type { LogSessionRecord } from './LogStreams';
 
 // What the hover card of a Logs session says (ch16 SCD1; the mock's `cardFor`): the kind, the resource as a link, the facts between the resource and the state (the sources, and that the reader paused),
@@ -15,6 +16,8 @@ const record = (patch: Partial<LogSessionRecord> = {}): LogSessionRecord => ({
   plugin: 'acme',
   resource: { label: 'Item orders-api', kind: 'Item', icon: 'layers', route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } } },
   snapshot: { state: 'streaming', paused: false, cause: undefined },
+  selection: DEFAULT_SELECTION,
+  limit: undefined,
   ...patch,
 });
 
