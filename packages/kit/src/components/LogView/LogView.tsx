@@ -64,7 +64,8 @@ export type LogViewProps = {
   readonly emptyNotice?: string | undefined;
   /**
    * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
-   * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says.
+   * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says, and when the session
+   * goes on while every source the feed lists has ended (a finished batch, which a follow leaves open) that is "Every source has ended", in the same region, in the place of the rate and of Following.
    */
   readonly statusNote?: string | undefined;
 } & DataAttributes;
@@ -213,6 +214,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         state={status.state}
         paused={status.paused}
         hostNote={statusNote}
+        sources={status.sources}
         following={snapshot.following}
         onResume={() => {
           feed.resume();
