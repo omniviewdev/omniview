@@ -17,6 +17,10 @@
 //
 // Scroll commands. The model never touches the DOM. When the list must move (pin to the end, show a match, keep a reader on the same line when the head
 // goes) the snapshot carries a command with a new id; the list applies each id once, in a layout effect, and says where it landed.
+//
+// Wrap (LOGS-MS D11). With `wrap` the rows are not one height: a long line takes the rows its characters make at the columns of the message cell, computed, and the places that asked a multiplication (how far down a row is, which
+// row is at an offset, how many rows a page is, how high the content is) ask the layout (`wrapLayout.ts`, a prefix-sum index over the heights, O(log n)). A reader scrolled back keeps the line they were looking at, and how far into it,
+// across a change of width, density or filter, a head that goes, a line the DOM measured or the reader expanded. Without it none of that is made, and every number is the one it was.
 import { makeLineEntry } from './entry';
 import { LineBuffer } from './lineBuffer';
 import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch';
@@ -27,7 +31,8 @@ import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, type SourceTag } from './sources';
 import { formatStamp } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogTimestamps } from './types';
-import { windowOf, type RowWindow } from './window';
+import { windowAround, windowOf, type RowWindow } from './window';
+import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
 
 /** The most entries a view keeps unless it is told otherwise: the cap of the old viewer (HLT-4, MNR-L2). */
 export const DEFAULT_MAX_LINES = 100_000;
@@ -49,6 +54,11 @@ const RATE_WINDOW_MS = 3000;
 const OWN_SCROLL_TOLERANCE = 3;
 /** Lines the model lets the stage release between two readings of the clock, so that the work of a merge is counted against the budget of a frame (FEED_BUDGET_MS). */
 const RELEASE_CHUNK_LINES = 500;
+/** The viewport ends at its bottom edge: the row that begins there is not in view, so the last row in view is the one that has the px just above it, in px. */
+const BOTTOM_EDGE = 1e-6;
+
+/** Where a reader who is scrolled back is, for a change of the rows to put them back: the ordinal of the line first in view, and how far into it, in px. */
+type Anchor = { readonly ordinal: number; readonly within: number };
 
 export type ViewModelOptions = {
   /** The most entries the view keeps; older ones are dropped and counted (HLT-4: 100,000). */
@@ -58,6 +68,13 @@ export type ViewModelOptions = {
   readonly schedule?: ((callback: () => void) => () => void) | undefined;
   /** Runs `callback` after `ms`; returns what cancels it. */
   readonly timer?: ((callback: () => void, ms: number) => () => void) | undefined;
+  /**
+   * The list wraps its long lines (LOGS-MS D11): the rows are then not one height, and the model keeps a layout of their heights, computed from the characters of each line and the columns of the message cell, which the list tells it (`setWrapMetrics`).
+   * Default false: every row is the density's height, and nothing is made for wrap.
+   */
+  readonly wrap?: boolean | undefined;
+  /** The most px the rows of a wrapped list are together (default `WRAP_MAX_HEIGHT`, which the engines can scroll); a seam for tests. */
+  readonly wrapMaxHeight?: number | undefined;
 };
 
 /** A range of lines by ordinal. The focus is the line that moves with the arrow keys; the anchor stays. */
@@ -87,12 +104,28 @@ export type SearchSnapshot = {
   readonly capped: boolean;
 };
 
+/** What a list that wraps its lines draws with (D11): how high the rows are together, where the mounted rows begin, and the columns the text is drawn in. */
+export type WrapSnapshot = {
+  /** How high all the rows are together, in px: the height of the block the mounted rows sit in. */
+  readonly height: number;
+  /** How far down the first mounted row is, in px. */
+  readonly top: number;
+  /** The columns of the message cell: whole character cells, which the text is drawn at; 0 while the list has not measured them. */
+  readonly columns: number;
+  /** A number that moves when what the DOM said of the lines is no longer true (the columns, the character cell or the line height changed): a row that was measured measures again. */
+  readonly epoch: number;
+  /** A mounted row holds a line that nobody has measured at these columns: the list measures it (`measureRows`) in the layout phase of the commit that mounted it. */
+  readonly measure: boolean;
+};
+
 /** One row of the window: the entry, and whether the search found a match in it. Made when the snapshot is, so a render reads no mutable state. */
 export type ViewRow = {
   readonly entry: LogEntry;
   readonly hit: boolean;
   /** The tag of the line's source while the view has a source column; undefined without one, and for a line that names none and a marker. The same object for a source until its label changes (HLT-2). */
   readonly source: SourceTag | undefined;
+  /** The height, the rows and the control of the row in a list that wraps (D11); undefined for a marker, and for every row of a list that does not. */
+  readonly wrap: RowShape | undefined;
 };
 
 export type ViewSnapshot = {
@@ -102,7 +135,7 @@ export type ViewSnapshot = {
   readonly count: number;
   /** Lines the view holds, whatever the filter shows: an empty list with lines behind it is a filter, not a quiet log. */
   readonly buffered: number;
-  /** The rows to mount, in order, from `window.start`. Meaningful for the fixed-height list; a wrapped list is windowed by its own measures. They are in the snapshot and
+  /** The rows to mount, in order, from `window.start` (a wrapped list finds the window in its height index). They are in the snapshot and
    *  not read from the model during render: a render that read them by index would be cached on the window by the compiler, and at the cap (a count that has stopped
    *  growing) it would never draw a new line (T-10). */
   readonly rows: readonly ViewRow[];
@@ -126,6 +159,8 @@ export type ViewSnapshot = {
   readonly sourcesHidden: boolean;
   /** The tag of every source that has one (its hue and what the Source column says of it), by id. The same map until a tag changes: what the strip of sources reads, so that a chip and a row of one source agree. */
   readonly sourceTags: ReadonlyMap<string, SourceTag>;
+  /** The list wraps its lines (D11): how high its rows are together and where its window begins, in px. Undefined for a list of one row height, which is windowed by its count. */
+  readonly wrap: WrapSnapshot | undefined;
 };
 
 /** What the strip says. A new object only when a number changed. */
@@ -298,6 +333,11 @@ export class LogViewModel {
   private readonly countsListeners = new Set<() => void>();
 
   private rowHeight = 24;
+  /** The layout of a list that wraps its lines (D11): the height of each row, in an index that mirrors the buffer, and what the DOM said of the lines that are not computed. Undefined for a list of one row height. */
+  private layout: WrapLayout | undefined;
+  private readonly wrapMaxHeight: number | undefined;
+  /** What left the head of the list in this frame, in px: what `shifted` is for a list that wraps. */
+  private shiftedPx = 0;
   private viewport = 0;
   private scrollTop = 0;
   private expectedTop: number | undefined;
@@ -331,6 +371,11 @@ export class LogViewModel {
     this.search = new LineSearch(this.view, this.now);
     this.schedule = options.schedule ?? defaultSchedule;
     this.timer = options.timer ?? defaultTimer;
+    this.wrapMaxHeight = options.wrapMaxHeight;
+    if (options.wrap === true) {
+      this.layout = new WrapLayout(options.maxLines, { maxHeight: options.wrapMaxHeight });
+    }
+
     this.searchSnapshot = this.makeSearchSnapshot();
     this.sample(true);
     const first = this.stream.getSnapshot();
@@ -438,8 +483,24 @@ export class LogViewModel {
    * no longer holds goes with it (the matches, a selection, the place of a reader scrolled back).
    */
   setMaxLines(maxLines: number): void {
+    const before = this.buffer.capacity;
     const lost = this.buffer.resize(maxLines);
+    const layout = this.layout;
+    let grown = false;
+    if (layout !== undefined && maxLines > before) {
+      // The ring is larger: the rows are laid out again from the buffer, in one pass, and the reader keeps the line they were looking at.
+      const anchor = this.anchor();
+      layout.grow(maxLines);
+      layout.rebuild(this.buffer, this.shows, true);
+      this.restore(anchor);
+      grown = true;
+    }
+
     if (lost.length === 0) {
+      if (grown) {
+        this.publish(this.following ? 'end' : undefined);
+      }
+
       return;
     }
 
@@ -449,7 +510,11 @@ export class LogViewModel {
       }
     }
 
-    this.afterEviction(this.view.shrunk(lost));
+    const lead = this.view.hasLead;
+    const rows = this.view.shrunk(lost);
+    // A list that wraps counts what left its head in px, and a marker that became the lead is one row that did not leave (as in `append`).
+    const px = layout === undefined ? 0 : layout.evict(lost) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    this.afterEviction(rows, px);
     // The search lost the matches of the lines that went. The current one may have been among them, and a snapshot that named it would say matches were kept and none was current.
     if (this.search.version !== this.searchRevision) {
       this.pickCurrent();
@@ -466,6 +531,18 @@ export class LogViewModel {
       return;
     }
 
+    const layout = this.layout;
+    if (layout !== undefined) {
+      // Every row is another height: the rows are built again, and the reader keeps the line they were looking at.
+      const anchor = this.anchor();
+      this.rowHeight = height;
+      if (layout.setRowHeight(height)) {
+        this.relayout(anchor);
+      }
+
+      return;
+    }
+
     this.scrollTop = (this.scrollTop / this.rowHeight) * height;
     this.rowHeight = height;
     this.publish(this.following ? 'end' : this.scrollTop);
@@ -479,6 +556,107 @@ export class LogViewModel {
 
     this.viewport = height;
     this.publish(this.following ? 'end' : undefined);
+  }
+
+  // ---- wrap (D11) ----
+
+  /**
+   * The list wraps its long lines, or does not (the prop `wrap`). A list that wraps has a layout of its rows, built from the buffer in one pass; one that does not has none, and every number is the one a list of one row height has. The reader keeps the line they
+   * were looking at, and a reader who follows the end goes on following it. The columns come with `setWrapMetrics`: until they do, no line is more than one row.
+   */
+  setWrap(on: boolean): void {
+    if (on === (this.layout !== undefined)) {
+      return;
+    }
+
+    const anchor = this.anchor();
+    if (on) {
+      const layout = new WrapLayout(this.buffer.capacity, { maxHeight: this.wrapMaxHeight });
+      layout.setRowHeight(this.rowHeight);
+      layout.rebuild(this.buffer, this.shows, true);
+      this.layout = layout;
+    } else {
+      this.layout = undefined;
+    }
+
+    this.restore(anchor, true);
+    this.publish(this.following ? 'end' : undefined);
+  }
+
+  /**
+   * The list measured the message cell: a line of its text and a character cell, in px, and its width. The columns are the whole cells in the width, and the rows are laid out again when they move, and not for a width that changes none (a
+   * change that is less than a cell). The reader keeps the line they were looking at, and a reader who follows the end stays at it. Nothing for a list that does not wrap.
+   */
+  setWrapMetrics(metrics: WrapMetrics): void {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return;
+    }
+
+    const anchor = this.anchor();
+    if (layout.setMetrics(metrics)) {
+      this.relayout(anchor);
+    }
+  }
+
+  /**
+   * The rows that were drawn say how tall the text of their lines is, in px, all of them at once: their lines hold a character that is not one cell wide, and the DOM is the one that knows their rows (`ViewRow.wrap.measure` says which are asked, once, when
+   * they mount). Each is the line's rows until the columns change. Nothing is published when every one is the rows that were computed; else one snapshot, and a reader who is scrolled back stays on the line they were looking at: the rows that are
+   * wholly above their view move it by what they grew.
+   */
+  measureRows(measures: ReadonlyArray<readonly [n: number, textHeight: number]>): void {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return;
+    }
+
+    let changed = false;
+    let moved = 0;
+    for (const [n, textHeight] of measures) {
+      const entry = this.buffer.byOrdinal(n);
+      if (entry?.kind !== 'line') {
+        continue;
+      }
+
+      const position = n - this.buffer.first;
+      const top = this.topOf(this.view.lowerBound(n));
+      const before = layout.heightAt(position);
+      if (layout.measure(position, entry, textHeight)) {
+        changed = true;
+        if (!this.following && top + before <= this.scrollTop + moved) {
+          moved += layout.heightAt(position) - before;
+        }
+      }
+    }
+
+    if (!changed) {
+      return;
+    }
+
+    if (moved !== 0) {
+      this.scrollTop += moved;
+      this.issue(this.scrollTop);
+    }
+
+    this.publish(this.following ? 'end' : undefined);
+  }
+
+  /**
+   * The reader expands the line `n` (its "Show more"), or cuts it again ("Show less"). The line's height is then the one its rows make, uncapped, and the reader keeps the line they were looking at and how far into it. An expansion that would take
+   * the rows past what an engine scrolls is refused. Nothing for a line that is not cut, and for a list that does not wrap.
+   */
+  toggleLine(n: number): void {
+    const layout = this.layout;
+    const entry = this.buffer.byOrdinal(n);
+    if (layout === undefined || entry?.kind !== 'line') {
+      return;
+    }
+
+    const anchor = this.anchor();
+    if (layout.toggle(n - this.buffer.first, entry)) {
+      this.restore(anchor);
+      this.publish(this.following ? 'end' : undefined);
+    }
   }
 
   /**
@@ -569,6 +747,7 @@ export class LogViewModel {
     this.buffer.clear();
     this.counters.clear();
     this.view.reset();
+    this.layout?.reset();
     this.search.restart();
     this.pickCurrent();
     this.autoCurrent = true;
@@ -636,7 +815,16 @@ export class LogViewModel {
   // ---- the level filter ----
 
   setMinRank(rank: number): void {
+    const layout = this.layout;
+    // A list that wraps keeps the line the reader is looking at when the rows that show change: its rows are not one height, so an offset is not where a row is any more.
+    const rebuilds = layout !== undefined && rank !== this.view.rank;
+    const anchor = rebuilds ? this.anchor() : undefined;
     this.view.setMinRank(rank);
+    if (rebuilds) {
+      layout.rebuild(this.buffer, this.shows, false);
+      this.restore(anchor);
+    }
+
     this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;
@@ -677,7 +865,7 @@ export class LogViewModel {
     this.autoCurrent = false;
     this.leaveEnd();
     const index = this.view.lowerBound(next);
-    this.scrollTop = this.clampTop(index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2);
+    this.scrollTop = this.clampTop(this.layout === undefined ? index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2 : this.topOf(index) + this.heightOf(index) / 2 - this.viewport / 2);
     this.publish(this.scrollTop);
     return true;
   }
@@ -715,13 +903,13 @@ export class LogViewModel {
 
     const top = this.effectiveTop();
     // The rows in view are the rows the viewport touches, one cut by its top or its bottom included (the mock's `visibleRows`: a page is that many less one), not the rows that fit whole.
-    const rows = Math.max(1, Math.ceil((top + this.viewport) / this.rowHeight) - Math.floor(top / this.rowHeight));
-    const firstVisible = Math.min(count - 1, Math.floor(top / this.rowHeight));
+    const rows = this.rowsInView(top, this.firstRow(top));
+    const firstVisible = this.firstRow(top);
     let index: number;
     if (this.selection === undefined) {
       // Nothing is active: a move down starts at the first line in view, a move up at the last. The last is the row at the viewport's bottom edge, a row that edge cuts included:
       // it comes from the top plus the height, not from how many whole rows fit, because a list scrolled by part of a row shows part of one more.
-      const lastVisible = Math.min(count - 1, Math.max(firstVisible, Math.ceil((top + this.viewport) / this.rowHeight) - 1));
+      const lastVisible = this.lastRow(top, firstVisible);
       index = move === 'home' ? 0 : typeof move === 'number' && move < 0 ? lastVisible : move === 'pageUp' ? lastVisible : firstVisible;
     } else {
       // `place` is where the active line is, or would be: the first row at or after it. A line the level filter hides is between two rows, and `place` is the one after it, so
@@ -800,6 +988,9 @@ export class LogViewModel {
     this.refreshControls();
   };
 
+  /** Whether the list shows an entry: the filter's own question, asked of each entry when the rows of a list that wraps are built again. */
+  private readonly shows = (entry: LogEntry): boolean => this.view.shows(entry);
+
   private requestFrame(): void {
     if (this.cancelFrame === undefined && this.unsubscribe !== undefined) {
       this.cancelFrame = this.schedule(() => {
@@ -842,6 +1033,7 @@ export class LogViewModel {
     let again = false;
     this.shifted = 0;
     this.added = 0;
+    this.shiftedPx = 0;
     const nextBefore = this.buffer.next;
     const evictedBefore = this.buffer.evicted;
 
@@ -976,7 +1168,13 @@ export class LogViewModel {
     // The buffer lost entries whether or not the list showed them: a level filter hides lines, and an ordinal that names a line the buffer no longer holds
     // must not outlive it. `shifted` is only what the LIST lost.
     if (this.buffer.evicted > evictedBefore) {
-      this.afterEviction(this.shifted);
+      this.afterEviction(this.shifted, this.shiftedPx);
+    }
+
+    // The rows are taller than an engine can scroll: a line that is cut shows fewer rows from now (D11).
+    if (this.layout?.tooTall === true) {
+      this.guardHeight();
+      changed = true;
     }
 
     if (this.search.step(SEARCH_SLICE_MS)) {
@@ -1110,17 +1308,14 @@ export class LogViewModel {
    */
   private applyFilter(): void {
     this.filterDirty = false;
-    const count = this.view.length;
-    const anchor = count === 0 ? undefined : this.view.ordinalAt(Math.min(count - 1, Math.floor(this.effectiveTop() / this.rowHeight)));
+    const anchor = this.anchor();
     this.view.setHidden(this.sources.hidden);
+    this.layout?.rebuild(this.buffer, this.shows, false);
     this.recountUnseen();
     this.search.restart();
     this.currentMatch = 0;
     this.autoCurrent = true;
-    if (!this.following) {
-      this.scrollTop = this.clampTop((anchor === undefined ? 0 : this.view.lowerBound(anchor)) * this.rowHeight);
-      this.issue(this.scrollTop);
-    }
+    this.restore(anchor);
 
     this.tellSoon();
   }
@@ -1184,18 +1379,27 @@ export class LogViewModel {
       this.counters.evict((evicted.sourceIndex ?? -1) + 1);
     }
 
-    return this.view.pushed(entry, evicted);
+    const layout = this.layout;
+    if (layout === undefined) {
+      return this.view.pushed(entry, evicted);
+    }
+
+    // A list that wraps keeps a row of its index for each entry of the buffer, and counts what left its head in px: a marker that became the lead is one row that did not leave (as in `LineView.pushed`).
+    const lead = this.view.hasLead;
+    const rows = this.view.pushed(entry, evicted);
+    this.shiftedPx += layout.append(entry, shows, evicted) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    return rows;
   }
 
   /**
    * The head of the buffer lost entries, and the list lost `shift` of them (fewer when a level filter hid some): the matches of those lines go, a selection is
    * clipped to what the buffer still holds, and a reader scrolled back stays on their line by the rows of the list that left, and moves for none when none did.
    */
-  private afterEviction(shift: number): void {
+  private afterEviction(shift: number, px: number): void {
     this.search.trim(this.buffer.first);
     this.selection = this.clip(this.selection);
     if (shift > 0 && !this.following) {
-      this.scrollTop = Math.max(0, this.scrollTop - shift * this.rowHeight);
+      this.scrollTop = Math.max(0, this.scrollTop - (this.layout === undefined ? shift * this.rowHeight : px));
       this.issue(this.scrollTop);
     }
   }
@@ -1230,19 +1434,21 @@ export class LogViewModel {
       return;
     }
 
-    const first = this.view.ordinalAt(Math.min(this.view.length - 1, Math.floor(this.scrollTop / this.rowHeight)));
+    const first = this.view.ordinalAt(this.firstRow(this.scrollTop));
     this.currentMatch = this.search.after(first - 1) ?? this.search.at(this.search.count - 1);
   }
 
   /** Scrolls the least that shows the row `index`; following ends when that leaves the end of the log, and begins when it reaches it. */
   private reveal(index: number): void {
     const top = this.effectiveTop();
-    const rowTop = index * this.rowHeight;
+    const rowTop = this.topOf(index);
+    const height = this.heightOf(index);
     let next = top;
     if (rowTop < top) {
       next = rowTop;
-    } else if (rowTop + this.rowHeight > top + this.viewport) {
-      next = rowTop + this.rowHeight - this.viewport;
+    } else if (rowTop + height > top + this.viewport) {
+      // A row taller than the view is shown from its top: a reader who steps into a long line starts at its start.
+      next = this.layout !== undefined && height > this.viewport ? rowTop : rowTop + height - this.viewport;
     }
 
     if (next === top) {
@@ -1262,10 +1468,71 @@ export class LogViewModel {
     this.publish(this.scrollTop);
   }
 
+  /** Where the reader is, for a change of the rows to put them back: the line first in view, and how far into it. Undefined while they follow the end (the end is where they stay) and for a list with no row. */
+  private anchor(): Anchor | undefined {
+    if (this.following || this.view.length === 0) {
+      return undefined;
+    }
+
+    const index = this.firstRow(this.scrollTop);
+    return { ordinal: this.view.ordinalAt(index), within: this.scrollTop - this.topOf(index) };
+  }
+
+  /**
+   * Puts a reader who is scrolled back on the line they were looking at: the line, or the next one that shows when the rows no longer have it. A list that wraps puts them as far into it as they were, or at its end when it is shorter now; a list
+   * of one row height puts them at its top, as it always has. A reader who follows the end is left to the command that pins them to it.
+   */
+  private restore(anchor: Anchor | undefined, keepWithin = this.layout !== undefined): void {
+    if (this.following) {
+      return;
+    }
+
+    if (anchor === undefined) {
+      this.scrollTop = this.clampTop(0);
+    } else {
+      const index = this.view.lowerBound(anchor.ordinal);
+      const within = keepWithin && index < this.view.length && this.view.ordinalAt(index) === anchor.ordinal ? Math.min(anchor.within, Math.max(0, this.heightOf(index) - 1)) : 0;
+      this.scrollTop = this.clampTop(this.topOf(index) + within);
+    }
+
+    this.issue(this.scrollTop);
+  }
+
+  /** The rows are laid out again for other columns, another line height or another density, in one pass: the reader keeps the line they were looking at, and a reader who follows the end stays at it. */
+  private relayout(anchor: Anchor | undefined): void {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return;
+    }
+
+    layout.rebuild(this.buffer, this.shows, false);
+    while (layout.shrinkCap()) {
+      layout.rebuild(this.buffer, this.shows, false);
+    }
+
+    this.restore(anchor);
+    this.publish(this.following ? 'end' : undefined);
+  }
+
+  /** The rows are taller than an engine scrolls: a line that is cut shows fewer rows, in as many builds of the rows as it takes, and the reader keeps the line they were looking at. */
+  private guardHeight(): void {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return;
+    }
+
+    const anchor = this.anchor();
+    while (layout.shrinkCap()) {
+      layout.rebuild(this.buffer, this.shows, false);
+    }
+
+    this.restore(anchor);
+  }
+
   // ---- geometry helpers ----
 
   private maxTop(): number {
-    return Math.max(0, this.view.length * this.rowHeight - this.viewport);
+    return Math.max(0, this.contentHeight() - this.viewport);
   }
 
   private clampTop(top: number): number {
@@ -1277,7 +1544,90 @@ export class LogViewModel {
     return this.following ? this.maxTop() : this.scrollTop;
   }
 
+  /** How high the content is, in px: every row of the list, the lead's included. */
+  private contentHeight(): number {
+    const layout = this.layout;
+    return layout === undefined ? this.view.length * this.rowHeight : (this.view.hasLead ? layout.markerHeight : 0) + layout.total;
+  }
+
+  /** How far down the top of row `index` of the list is, in px; the height of the content for the end. */
+  private topOf(index: number): number {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return index * this.rowHeight;
+    }
+
+    if (index >= this.view.length) {
+      return this.contentHeight();
+    }
+
+    if (this.view.hasLead) {
+      return index === 0 ? 0 : layout.markerHeight + layout.offsetOf(this.view.ordinalAt(index) - this.buffer.first);
+    }
+
+    return layout.offsetOf(this.view.ordinalAt(index) - this.buffer.first);
+  }
+
+  /** How high row `index` of the list is, in px. */
+  private heightOf(index: number): number {
+    const layout = this.layout;
+    if (layout === undefined) {
+      return this.rowHeight;
+    }
+
+    return index === 0 && this.view.hasLead ? layout.markerHeight : layout.heightAt(this.view.ordinalAt(index) - this.buffer.first);
+  }
+
+  /** The row of a list that wraps which has the offset `px`, clamped to the rows there are: the lead is the first row, and the index says which entry the rest of the offset is in. */
+  private wrappedRowAt(px: number): number {
+    const layout = this.layout;
+    const count = this.view.length;
+    if (layout === undefined || count === 0) {
+      return 0;
+    }
+
+    let offset = px;
+    if (this.view.hasLead) {
+      if (offset < layout.markerHeight) {
+        return 0;
+      }
+
+      offset -= layout.markerHeight;
+    }
+
+    return Math.min(count - 1, this.view.lowerBound(this.buffer.first + layout.rowAt(offset)));
+  }
+
+  /** The first row in view when the list is scrolled to `top`: the row that holds the offset. */
+  private firstRow(top: number): number {
+    return this.layout === undefined ? Math.min(this.view.length - 1, Math.floor(top / this.rowHeight)) : this.wrappedRowAt(top);
+  }
+
+  /** The last row in view, the row the viewport's bottom edge cuts included (a row that begins at the edge is not in view), given the first. */
+  private lastRow(top: number, first: number): number {
+    if (this.layout === undefined) {
+      return Math.min(this.view.length - 1, Math.max(first, Math.ceil((top + this.viewport) / this.rowHeight) - 1));
+    }
+
+    return Math.max(first, this.wrappedRowAt(top + this.viewport - BOTTOM_EDGE));
+  }
+
+  /** The rows in view: the rows the viewport touches, one cut by its top or its bottom included (the mock's `visibleRows`: a page is that many less one). */
+  private rowsInView(top: number, first: number): number {
+    if (this.layout === undefined) {
+      return Math.max(1, Math.ceil((top + this.viewport) / this.rowHeight) - Math.floor(top / this.rowHeight));
+    }
+
+    return this.lastRow(top, first) - first + 1;
+  }
+
   private computeWindow(): RowWindow {
+    if (this.layout !== undefined) {
+      const top = this.effectiveTop();
+      const first = this.wrappedRowAt(top);
+      return windowAround(this.view.length, first, Math.max(first, this.wrappedRowAt(top + this.viewport - BOTTOM_EDGE)), OVERSCAN_ROWS, RANGE_STEP);
+    }
+
     return windowOf({
       count: this.view.length,
       rowHeight: this.rowHeight,
@@ -1318,11 +1668,23 @@ export class LogViewModel {
     const window = this.computeWindow();
     const pattern = this.searchSnapshot.pattern;
     const sourceColumn = this.sources.count > 1;
+    const layout = this.layout;
     const rows: ViewRow[] = [];
+    let measure = false;
     for (let index = window.start; index < window.end; index += 1) {
       const entry = this.view.at(index);
       const line = entry.kind === 'line';
-      rows.push({ entry, hit: line && pattern !== null && this.search.hit(entry.n), source: sourceColumn && line ? this.sources.tag(entry.source) : undefined });
+      const wrap = layout === undefined || entry.kind !== 'line' ? undefined : layout.shape(entry);
+      if (wrap?.measure === true) {
+        measure = true;
+      }
+
+      rows.push({
+        entry,
+        hit: line && pattern !== null && this.search.hit(entry.n),
+        source: sourceColumn && line ? this.sources.tag(entry.source) : undefined,
+        wrap,
+      });
     }
 
     return {
@@ -1340,6 +1702,7 @@ export class LogViewModel {
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),
+      wrap: layout === undefined ? undefined : { height: this.contentHeight(), top: this.topOf(window.start), columns: layout.columns, epoch: layout.epoch, measure },
     };
   }
 

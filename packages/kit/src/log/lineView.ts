@@ -58,6 +58,11 @@ export class LineView {
     return this.lead + (!this.filtering ? this.source.length : this.ordinals.length - this.start);
   }
 
+  /** The view has a lead: the first row of the list is the marker of lines that left the head of the buffer, and the entries of the buffer are the rows after it. */
+  get hasLead(): boolean {
+    return this.lead === 1;
+  }
+
   /** How many of the entries are lines, markers left out: what the strip counts. */
   get lineCount(): number {
     return !this.filtering ? this.source.lines : this.shownLines;

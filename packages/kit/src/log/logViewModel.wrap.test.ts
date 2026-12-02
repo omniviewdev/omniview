@@ -263,11 +263,20 @@ describe('a wrapped list that follows the end', () => {
 });
 
 describe('a wrapped list that was scrolled back', () => {
-  /** The list scrolled so that line `index` of `texts` is the first in view, `into` px down its own rows. */
+  /** The first line from `from` on that takes at least `rows` rows at `columns`: a line that is tall enough to be scrolled into. */
+  function tallFrom(texts: readonly string[], from: number, rows: number, columns: number): number {
+    const found = texts.findIndex((text, index) => index >= from && rowsOf(text, columns) >= rows);
+    expect(found).toBeGreaterThanOrEqual(0);
+    return found;
+  }
+
+  /** The list scrolled so that line `index` of `texts` is the first in view, `into` px down its own rows (which is a place in the line). */
   function scrolledTo(texts: readonly string[], index: number, into: number, options: Options = {}) {
     const world = setup(options);
     world.push(texts);
-    const top = (place(texts, 80).tops[index] ?? 0) + into;
+    const columns = Math.floor((options.width ?? WIDTH) / CELL);
+    expect(into).toBeLessThan(heightOf(texts[index] ?? '', columns));
+    const top = (place(texts, columns).tops[index] ?? 0) + into;
     world.model.onScroll(top);
     expect(world.model.getSnapshot().following).toBe(false);
     return { ...world, top };
@@ -275,25 +284,30 @@ describe('a wrapped list that was scrolled back', () => {
 
   it('keeps the first line in view at the same place in it when the width changes: the line, and how far into it', () => {
     const texts = varied(600);
-    const { model } = scrolledTo(texts, 300, 25);
+    // A line of four rows or more at 80 columns, 25 px down it (the second of its rows).
+    const at = tallFrom(texts, 300, 4, 80);
+    const { model } = scrolledTo(texts, at, 25);
     const asked = model.getSnapshot().scroll?.id ?? 0;
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 320 });
     const after = place(texts, 40);
-    // The 25 px into line 300 is where it was, if the line is that tall now, else the end of the line.
-    const expected = (after.tops[300] ?? 0) + Math.min(25, (after.heights[300] ?? 0) - 1);
+    // The 25 px into the line is where it was, if the line is that tall now, else the end of the line.
+    const expected = (after.tops[at] ?? 0) + Math.min(25, (after.heights[at] ?? 0) - 1);
     expect(model.getSnapshot().scroll?.id).toBeGreaterThan(asked);
     expect(commanded(model)).toBe(expected);
-    expect(rowAt(after, commanded(model)).index).toBe(300);
+    expect(rowAt(after, commanded(model)).index).toBe(at);
     expect(model.getSnapshot().following).toBe(false);
   });
 
-  it('keeps it when the lines get shorter, and the line it was in is one row now', () => {
+  it('keeps it when the lines get shorter, and the line it was in is shorter now: at its end, when the place in it is past that', () => {
     const texts = varied(600);
-    const { model } = scrolledTo(texts, 400, 60, { width: 320 });
+    const at = tallFrom(texts, 400, 4, 40);
+    const { model } = scrolledTo(texts, at, 55, { width: 320 });
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 1600 });
     const after = place(texts, 200);
-    expect(rowAt(after, commanded(model)).index).toBe(400);
-    expect(commanded(model)).toBe((after.tops[400] ?? 0) + Math.min(60, (after.heights[400] ?? 0) - 1));
+    expect(rowAt(after, commanded(model)).index).toBe(at);
+    expect(commanded(model)).toBe((after.tops[at] ?? 0) + Math.min(55, (after.heights[at] ?? 0) - 1));
+    // The line is two rows at 200 columns, or one: 55 px is past its end if it is one.
+    expect(after.heights[at]).toBeLessThanOrEqual(60);
   });
 
   it('keeps it when the density changes', () => {
@@ -400,19 +414,36 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     push(['plain', tabbed(2), 'also plain', tabbed(4)]);
     const n = model.getSnapshot().rows[1]?.entry.n ?? 0;
     expect(wrapOf(model).height).toBe(24 + 42 + 24 + 42);
+    expect(wrapOf(model).measure).toBe(true);
     const before = published.length;
     // The DOM drew it in four rows.
-    model.measureRow(n, 72);
+    model.measureRows([[n, 72]]);
     expect(published.length).toBe(before + 1);
     expect(wrapOf(model).height).toBe(24 + 78 + 24 + 42);
     expect(model.getSnapshot().rows[1]?.wrap).toMatchObject({ rows: 4, height: 78, measure: false });
     // Told again, it is the same: nothing changes and nothing is published.
-    model.measureRow(n, 72);
+    model.measureRows([[n, 72]]);
     expect(published.length).toBe(before + 1);
-    // A line that the DOM drew in the rows that were estimated for it (two) changes no height, is not published, and is not asked again.
-    model.measureRow(model.getSnapshot().rows[3]?.entry.n ?? 0, 36);
+    // A line that the DOM drew in the rows that were estimated for it (two) changes no height and is not published: the snapshot that comes next says it is not asked again, and the other line is no longer asked either.
+    model.measureRows([[model.getSnapshot().rows[3]?.entry.n ?? 0, 36]]);
     expect(published.length).toBe(before + 1);
+    model.select(1, false);
     expect(model.getSnapshot().rows[3]?.wrap?.measure).toBe(false);
+    expect(wrapOf(model).measure).toBe(false);
+  });
+
+  it('takes the rows of several lines at once, and publishes once for all of them', () => {
+    const { model, push, published } = setup();
+    push(['plain', tabbed(2), 'also plain', tabbed(4)]);
+    const before = published.length;
+    const [a, b] = [1, 3].map((row) => model.getSnapshot().rows[row]?.entry.n ?? 0);
+    model.measureRows([
+      [a ?? 0, 72],
+      [b ?? 0, 90],
+    ]);
+    expect(published.length).toBe(before + 1);
+    expect(wrapOf(model).height).toBe(24 + 78 + 24 + 96);
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.measure)).toEqual([false, false, false, false]);
   });
 
   it('says nothing of a row that is not in the list, a marker, or a measure of no height', () => {
@@ -424,10 +455,12 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const marker = model.getSnapshot().rows.find((row) => row.entry.kind === 'gap')?.entry.n ?? 0;
     expect(marker).toBeGreaterThan(0);
     const before = published.length;
-    model.measureRow(999, 72);
-    model.measureRow(0, 72);
-    model.measureRow(marker, 72);
-    model.measureRow(model.getSnapshot().rows[0]?.entry.n ?? 0, 0);
+    model.measureRows([
+      [999, 72],
+      [0, 72],
+      [marker, 72],
+      [model.getSnapshot().rows[0]?.entry.n ?? 0, 0],
+    ]);
     expect(published.length).toBe(before);
   });
 
@@ -441,7 +474,7 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const n = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(1))?.entry.n ?? 0;
     expect(n).toBeGreaterThan(0);
     // The tab line was drawn in 6 rows, not the 2 that were estimated: 72 px taller.
-    model.measureRow(n, 108);
+    model.measureRows([[n, 108]]);
     expect(commanded(model)).toBe((placed.tops[4] ?? 0) + 3 + 72);
   });
 
@@ -453,7 +486,7 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     model.onScroll((placed.tops[2] ?? 0) + 5);
     const id = model.getSnapshot().scroll?.id;
     const n = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(2))?.entry.n ?? 0;
-    model.measureRow(n, 108);
+    model.measureRows([[n, 108]]);
     expect(model.getSnapshot().scroll?.id).toBe(id);
     expect(model.getSnapshot().wrap?.height).toBe(placed.total + 72);
   });
@@ -462,7 +495,7 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const { model, push } = setup();
     push(['a', 'b', tabbed(2)]);
     const asked = model.getSnapshot().scroll?.id ?? 0;
-    model.measureRow(model.getSnapshot().rows[2]?.entry.n ?? 0, 108);
+    model.measureRows([[model.getSnapshot().rows[2]?.entry.n ?? 0, 108]]);
     expect(model.getSnapshot().scroll).toMatchObject({ top: 'end' });
     expect(model.getSnapshot().scroll?.id).toBeGreaterThan(asked);
   });
@@ -471,7 +504,7 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const { model, push } = setup();
     push(['plain', tabbed(2)]);
     const n = model.getSnapshot().rows[1]?.entry.n ?? 0;
-    model.measureRow(n, 72);
+    model.measureRows([[n, 72]]);
     model.setMinRank(0);
     model.setHiddenSources(new Set());
     expect(model.getSnapshot().rows[1]?.wrap?.measure).toBe(false);
@@ -812,7 +845,7 @@ describe('a list that is not wrapped', () => {
     push(varied(500));
     const before = published.length;
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 320 });
-    model.measureRow(5, 72);
+    model.measureRows([[5, 72]]);
     model.toggleLine(5);
     expect(published.length).toBe(before);
     const snapshot = model.getSnapshot();

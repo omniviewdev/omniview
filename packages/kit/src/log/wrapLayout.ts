@@ -83,6 +83,11 @@ export class WrapLayout {
     return this.builds;
   }
 
+  /** The content is taller than the engines scroll, and a line that is cut can still show fewer rows: the model asks for `shrinkCap` and a build of the rows again. */
+  get tooTall(): boolean {
+    return this.index.total > this.maxHeight && this.rowCap > 1;
+  }
+
   /** How high all the rows are, in px. */
   get total(): number {
     return this.index.total;
