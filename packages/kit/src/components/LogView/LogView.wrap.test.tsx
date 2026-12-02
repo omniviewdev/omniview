@@ -418,15 +418,54 @@ describe('a line of more than 50 rows', () => {
     expect(row(view, 1).querySelector('button')).toBeNull();
   });
 
-  it('is a Tab stop: a button that is not taken out of the order of Tab, and a name that says what it does', () => {
+  it('is not a Tab stop: the list is the one stop of the grid, and the control is reached through it, by Enter on the active line or by the pointer', () => {
     const { view } = mount({ texts: [long], wrap: true });
     const control = view.getByRole('button', { name: 'Show more' }) as HTMLButtonElement;
     expect(control.tagName).toBe('BUTTON');
     expect(control.type).toBe('button');
-    expect(control.tabIndex).toBe(0);
-    expect(control.hasAttribute('tabindex')).toBe(false);
+    expect(control.tabIndex).toBe(-1);
+  });
+
+  it('is expanded and cut again by Enter on the active line, which the list answers, and Enter on a line that is not cut is left alone', () => {
+    const { view, list } = mount({ texts: ['before', long, 'after'], wrap: true });
+    list.focus();
+    fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
+    // The key is taken: it toggled the line.
+    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(false);
+    expect(custom(row(view, 2), '--_rows')).toBe('100');
+    expect(within(row(view, 2)).getByRole('button', { name: 'Show less' })).toBeTruthy();
+    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(false);
+    expect(custom(row(view, 2), '--_h')).toBe('924');
+    fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
+    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(true);
+    expect(custom(row(view, 1), '--_h')).toBe('24');
+  });
+
+  it('says on the active row that the line is cut and that Enter shows more, and when it is drawn whole that Enter shows less: the accessible description of the row', () => {
+    const { view, list } = mount({ texts: ['before', long], wrap: true });
+    expect(row(view, 2).hasAttribute('aria-description')).toBe(false);
+    fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
+    expect(row(view, 2).getAttribute('aria-description')).toBe('This line is cut after 50 rows. Press Enter to show more.');
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(row(view, 2).getAttribute('aria-description')).toBe('This line is shown whole. Press Enter to show less.');
+    // An active row with no control has no description, and a row with a control that is not active has none.
+    fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
+    expect(row(view, 1).hasAttribute('aria-description')).toBe(false);
+    expect(row(view, 2).hasAttribute('aria-description')).toBe(false);
+  });
+
+  it('puts the focus on the list when its control is pressed, and the list keeps it when the row leaves the window: the keys of the list go on working', () => {
+    const { view, list, scroll } = mount({ texts: [long, ...varied(300)], wrap: true });
+    scroll.setContent(100_000);
+    scroll.scrollTo(0);
+    const control = view.getByRole('button', { name: 'Show more' });
+    // The press of a pointer focuses a button in most engines.
     control.focus();
-    expect(document.activeElement).toBe(control);
+    fireEvent.click(control);
+    expect(document.activeElement).toBe(list);
+    scroll.scrollTo(100_000);
+    expect(rowsOf(view).some((candidate) => candidate.getAttribute('data-n') === '1')).toBe(false);
+    expect(document.activeElement).toBe(list);
   });
 
   it('is expanded by its control: all of its text, 100 rows and a control that says "Show less", and cut again by it', () => {
