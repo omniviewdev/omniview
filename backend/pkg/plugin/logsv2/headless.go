@@ -76,7 +76,7 @@ func (c *controller) ReadResourceLogs(
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("session_id", opts.SessionID))
 	sink := newHeadlessSink(c, pluginID, opts.SessionID, tail)
 	s := &session{id: opts.SessionID, pluginID: pluginID, connectionID: request.Route.Connection, headless: true, sink: sink}
-	if err = c.reserve(s); err != nil {
+	if err = c.reserve(s, stream); err != nil {
 		return nil, err
 	}
 	defer func() { result, err = c.closeHeadless(admitted, stream, s, result, err) }()

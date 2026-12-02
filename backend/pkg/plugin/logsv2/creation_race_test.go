@@ -100,3 +100,34 @@ func TestACreationThatIsOvertakenIsRefusedAndLeavesNothingRunningAtThePlugin(t *
 		})
 	}
 }
+
+func TestASessionIsNotReservedForAStreamThatIsNotThePluginsCurrentOne(t *testing.T) {
+	// A creation looks the stream of its plugin up and reserves its session a moment later. A stop, a start or a break of the stream in between leaves a session in the index that no line of it could ever reach: the
+	// window would wait for it as it initialises.
+	for name, interrupt := range map[string]func(h *host){
+		"the plugin stopped": func(h *host) {
+			require.NoError(h.t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))
+		},
+		"the plugin started again": func(h *host) { h.startPlugin() },
+		"its stream broke": func(h *host) {
+			id := h.create()
+			h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
+			h.awaitEnded(id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.startPlugin()
+			found, err := h.ctrl.openStream(testPlugin)
+			require.NoError(t, err)
+			interrupt(h)
+
+			id := uuid.NewString()
+			s := &session{id: id, pluginID: testPlugin, connectionID: testConnection, headless: false, sink: newWindowSink(h.ctrl, testPlugin, id)}
+			err = h.ctrl.reserve(s, found)
+
+			assert.Equal(t, "CONNECTION_ERROR", resourcev2.ErrorCode(err))
+			assert.False(t, h.indexed(id))
+		})
+	}
+}

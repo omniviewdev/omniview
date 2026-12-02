@@ -378,7 +378,7 @@ func (c *controller) createSession(
 		id: opts.SessionID, pluginID: pluginID, connectionID: connectionID, headless: false,
 		sink: newWindowSink(c, pluginID, opts.SessionID),
 	}
-	if err = c.reserve(s); err != nil {
+	if err = c.reserve(s, stream); err != nil {
 		return nil, err
 	}
 	pctx, err := c.connectedContext(ctx, pluginID, connectionID)
@@ -392,6 +392,11 @@ func (c *controller) createSession(
 	}
 	if err == nil && (reply == nil || reply.ID != opts.SessionID) {
 		err = resourcev2.NewError("PROVIDER_ERROR", "Log provider returned an invalid session.")
+	}
+	// A close, a stop of the plugin or a break of its stream may have come while the plugin made the session: none of them reaches a session that the plugin has not registered yet, so the reply is no success
+	// when the host let go of the session meanwhile, and the plugin is asked to close what it made.
+	if err == nil && !c.holds(s) {
+		err = apperror.SessionNotFound(opts.SessionID)
 	}
 	if err != nil {
 		c.abandon(ctx, stream.provider, s)
@@ -449,16 +454,32 @@ func sessionIDFor(requested string) (string, error) {
 	return requested, nil
 }
 
-// reserve puts a session in the index, or refuses an ID that is in use.
-func (c *controller) reserve(s *session) error {
+// reserve puts a session in the index, or refuses it: an ID that is in use, or a plugin whose stream is not the one the caller found. A plugin that stopped, started again or lost its stream since then would never
+// carry a line of the session.
+func (c *controller) reserve(s *session, stream *pluginStream) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.plugins[s.pluginID] != stream || stream.down {
+		s.sink.discard()
+		return streamClosedError()
+	}
 	if _, taken := c.sessions[s.id]; taken {
 		s.sink.discard()
 		return resourcev2.NewError("INVALID_REQUEST", "Log session ID is already in use.")
 	}
 	c.sessions[s.id] = s
 	return nil
+}
+
+// holds says whether the index holds the session still: a close, a stop of its plugin and a break of its stream take it out.
+func (c *controller) holds(s *session) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.sessions[s.id] == s
+}
+
+func streamClosedError() error {
+	return resourcev2.NewError("CONNECTION_ERROR", "Log stream of the plugin is closed.")
 }
 
 // release takes a session out of the index and stops its sink. A session that was replaced by another of the same ID is not the one released.
@@ -501,7 +522,7 @@ func (c *controller) openStream(pluginID string) (*pluginStream, error) {
 		return nil, apperror.PluginNotFound(pluginID)
 	}
 	if stream.down {
-		return nil, resourcev2.NewError("CONNECTION_ERROR", "Log stream of the plugin is closed.")
+		return nil, streamClosedError()
 	}
 	return stream, nil
 }

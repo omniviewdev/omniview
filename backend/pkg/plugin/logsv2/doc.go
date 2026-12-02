@@ -223,6 +223,11 @@
 // stream broke takes no new session until it starts again. After CloseSession, nothing more is sent for the
 // session, and what the host held for it is dropped.
 //
+// A creation that is overtaken is refused. When the session is closed, its plugin stops or its stream breaks while
+// the plugin is still making the session, CreateSession answers session-not-found and never a session that the
+// host has let go of: the plugin is asked to close what it made, and the host holds nothing. The window is told of
+// an end that was not its own (plugin-stopped, connection-lost) as for any session.
+//
 // # Not the window's
 //
 // ReadResourceLogs is a finite read for the host's own consumers (the MCP relay): a session that does not follow,
