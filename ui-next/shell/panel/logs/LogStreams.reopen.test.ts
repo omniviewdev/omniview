@@ -1,0 +1,508 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPanelStore, type PanelStore } from '../../core/panel';
+import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
+import type { LogOpenOptions, LogSupportedOptions, LogTarget } from './feed';
+import { createLogStreams, type LogReopened, type LogStreams } from './LogStreams';
+import { fakeFeed, type FakeFeed, type FakeFeedOptions } from './testing';
+import { LOGS_TOOL } from './tool';
+
+// What the registry does when the reader changes how a session is read (LOGS-MS 3.3, 4.5): Since and Previous read the log again in the same panel session. The registry opens the target again with the session's selection and limit
+// and the new options, puts the new feed in the session in place of the one it had, lets the old one go, and keeps what the session is read with in its record. A reading that cannot be made leaves the session as it was. Against the real
+// panel model, with invented plugins and feeds; the clock is the test's.
+
+const OPTIONS: LogSupportedOptions = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
+const NOW = new Date('2026-12-02T10:00:00.000Z');
+const ONLY_A: LogSourceSelection = { rules: [], include: ['orders-api/app'], exclude: [] };
+
+type Harness = {
+  readonly store: PanelStore;
+  readonly streams: LogStreams;
+  readonly warn: ReturnType<typeof vi.fn<(message: string, error?: unknown) => void>>;
+  /** A target that opens the feeds it is given, one for each call, and the calls it was made with. */
+  readonly target: (...feeds: Array<FakeFeed | Error | unknown>) => LogTarget & { readonly open: ReturnType<typeof vi.fn<LogTarget['open']>> };
+};
+
+function harness(): Harness {
+  let counter = 0;
+  const store = createPanelStore({ now: () => 1_000, newId: () => `store-${String(++counter)}` });
+  store.registerTool(LOGS_TOOL);
+  store.syncPlugins([{ id: 'acme', tools: [] }]);
+  const warn = vi.fn<(message: string, error?: unknown) => void>();
+  const streams = createLogStreams(store, { newId: () => `log-${String(++counter)}`, warn });
+  streams.attach();
+  return {
+    store,
+    streams,
+    warn,
+    target: (...feeds) => {
+      const queue = [...feeds];
+      const open = vi.fn<LogTarget['open']>(() => {
+        const next = queue.shift();
+        if (next instanceof Error) {
+          throw next;
+        }
+
+        return next as FakeFeed;
+      });
+      return { plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open };
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Lets the promise callbacks that are due run. */
+const settle = async (): Promise<void> => {
+  for (let tick = 0; tick < 12; tick += 1) {
+    await Promise.resolve();
+  }
+};
+
+function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>> } {
+  const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
+  const catalog: LogSourceCatalog = {
+    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined, revision: 1 })),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    select,
+  };
+  return { catalog, select };
+}
+
+/** The feed of a session as it runs: streaming, and saying what its resource supports. */
+const running = (over: FakeFeedOptions = {}): FakeFeed => fakeFeed({ state: 'streaming', options: OPTIONS, ...over });
+
+/** The minutes ago a time is, from the test's clock. */
+const minutesAgo = (time: Date | undefined): number | undefined => (time === undefined ? undefined : Math.round((NOW.getTime() - time.getTime()) / 60_000));
+
+describe('reading a session again', () => {
+  it('opens the target again with the selection and the limit the session has, the time the reader asked for worked out once from the clock, and whether the previous instance is read', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const next = running();
+    const given = target(first, next);
+    const id = streams.open(given)?.id ?? '';
+    expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'reopened' });
+    expect(given.open).toHaveBeenCalledTimes(2);
+    const options = given.open.mock.calls[1]?.[0];
+    expect(options).toMatchObject({ selection: DEFAULT_SELECTION, previous: false });
+    expect(options?.limit).toBeUndefined();
+    expect(options?.since).toEqual(new Date('2026-12-02T09:45:00.000Z'));
+  });
+
+  it('gives the selection and the limit the session was chosen with: what the feed accepted last', async () => {
+    const { streams, target } = harness();
+    const { catalog } = catalogOf();
+    const given = target(running({ catalog }), running());
+    const id = streams.open(given)?.id ?? '';
+    await streams.select(id, ONLY_A, 40);
+    streams.reopen(id, { previous: true });
+    expect(given.open.mock.calls[1]?.[0]).toMatchObject({ selection: ONLY_A, limit: 40, previous: true });
+  });
+
+  it('puts the new feed in the session: the stream the registry gives is the new one, the old one is closed once and let go of, and the new one has the registry\'s one listener', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const next = running();
+    const id = streams.open(target(first, next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(streams.feedOf(id)).toBe(next);
+    expect(first.closed()).toBe(1);
+    expect(first.listeners()).toBe(0);
+    expect(next.closed()).toBe(0);
+    expect(next.listeners()).toBe(1);
+  });
+
+  it('tells whoever follows the feeds once, when the session has the new feed, and never for a reading that was refused', () => {
+    const { streams, target } = harness();
+    const id = streams.open(target(running(), new Error('no')))?.id ?? '';
+    const told = vi.fn();
+    streams.subscribeFeeds(told);
+    streams.reopen(id, { previous: true });
+    expect(told).not.toHaveBeenCalled();
+    const again = harness();
+    const next = running();
+    const other = again.streams.open(again.target(running(), next))?.id ?? '';
+    const heard = vi.fn(() => {
+      expect(again.streams.feedOf(other)).toBe(next);
+    });
+    const stop = again.streams.subscribeFeeds(heard);
+    again.streams.reopen(other, { previous: true });
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    again.streams.reopen(other, { since: '5m' });
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the panel session as it was: its id, title, scope, plugin, tool and place; only its state follows the new feed', () => {
+    const { store, streams, target } = harness();
+    const first = running();
+    const other = streams.open({ plugin: 'acme', id: 'item/orders-api/other', title: 'orders-api/other', scope: 'north', open: () => running() })?.id ?? '';
+    const id = streams.open(target(first, running({ state: 'starting' })))?.id ?? '';
+    const before = store.getSnapshot();
+    expect(before.sessions[id]?.state).toBe('running');
+    streams.reopen(id, { since: '1h' });
+    const after = store.getSnapshot();
+    expect(after.order).toEqual(before.order);
+    expect(after.order).toEqual([other, id]);
+    expect(after.sessions[id]).toMatchObject({ id, title: 'orders-api/app', scope: 'north', plugin: 'acme', tool: 'logs', state: 'starting' });
+    expect(after.active).toEqual(before.active);
+    expect(Object.keys(after.sessions)).toEqual(Object.keys(before.sessions));
+  });
+
+  it('writes the state of the new feed to the session as it comes: a stream that ended in the time the plugin took is not one that runs', () => {
+    const { store, streams, target } = harness();
+    const id = streams.open(target(running(), running({ state: 'failed', cause: { stage: 'create', message: 'It was refused' } })))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'failed' });
+  });
+
+  it('keeps what the session is read with in its record: the range the reader chose with the time it worked out to, and whether the previous instance is read', () => {
+    const { streams, target } = harness();
+    const id = streams.open(target(running(), running(), running()))?.id ?? '';
+    expect(streams.recordOf(id)).toMatchObject({ since: undefined, previous: false });
+    streams.reopen(id, { since: '15m' });
+    const record = streams.recordOf(id);
+    expect(record?.since?.id).toBe('15m');
+    expect(minutesAgo(record?.since?.from)).toBe(15);
+    expect(record?.previous).toBe(false);
+  });
+
+  it('works the time out once, when the reader asks: the previous instance that is asked for later is read from the same time, whatever the clock says by then', () => {
+    const { streams, target } = harness();
+    const given = target(running(), running(), running());
+    const id = streams.open(given)?.id ?? '';
+    streams.reopen(id, { since: '15m' });
+    const from = streams.recordOf(id)?.since?.from;
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000));
+    streams.reopen(id, { previous: true });
+    expect(streams.recordOf(id)?.since?.from).toEqual(from);
+    expect(given.open.mock.calls[2]?.[0]?.since).toEqual(from);
+    expect(given.open.mock.calls[2]?.[0]?.previous).toBe(true);
+    expect(streams.recordOf(id)).toMatchObject({ previous: true });
+  });
+
+  it('goes back to the feed\'s own tail with no range: the target is opened with no time, and the record has none', () => {
+    const { streams, target } = harness();
+    const given = target(running(), running(), running());
+    const id = streams.open(given)?.id ?? '';
+    streams.reopen(id, { since: '6h' });
+    streams.reopen(id, { since: null });
+    expect(given.open.mock.calls[2]?.[0]?.since).toBeUndefined();
+    expect(streams.recordOf(id)?.since).toBeUndefined();
+  });
+
+  it('keeps the selection and the limit in the record across the reading', async () => {
+    const { streams, target } = harness();
+    const { catalog } = catalogOf();
+    const id = streams.open(target(running({ catalog }), running({ catalog: catalogOf().catalog })))?.id ?? '';
+    await streams.select(id, ONLY_A, 40);
+    streams.reopen(id, { since: '5m' });
+    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40 });
+  });
+});
+
+describe('a reading that is refused', () => {
+  /** The registry gave this reason, asked nothing of the plugin, and left the session as it was. */
+  const refusedWith = (message: string, run: () => LogReopened, h: Harness, id: string, first: FakeFeed) => {
+    expect(run()).toEqual({ status: 'refused', message });
+    expect(h.streams.feedOf(id)).toBe(first);
+    expect(first.closed()).toBe(0);
+  };
+
+  it('is the answer, with the reason, for a session that is not here', () => {
+    const { streams } = harness();
+    expect(streams.reopen('nobody', { previous: true })).toEqual({ status: 'refused', message: 'There is no log session to read again.' });
+  });
+
+  it('is the answer for a session that was stopped, one its plugin\'s unload ended, and one whose feed ended or failed on its own: none is read again, and the plugin is not asked', () => {
+    const { store, streams, target } = harness();
+    const stopped = running();
+    const first = target(stopped, running());
+    const a = streams.open(first)?.id ?? '';
+    streams.stopOf(a)?.();
+    expect(streams.reopen(a, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+    expect(first.open).toHaveBeenCalledTimes(1);
+
+    const ended = running();
+    const given = target(ended, running());
+    const b = streams.open({ ...given, id: 'ended' })?.id ?? '';
+    ended.set({ state: 'ended' });
+    expect(streams.reopen(b, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+    const failed = running();
+    const c = streams.open({ ...target(failed, running()), id: 'failed' })?.id ?? '';
+    failed.set({ state: 'failed', cause: { stage: 'session', message: 'It broke' } });
+    expect(streams.reopen(c, { previous: true })).toEqual({ status: 'refused', message: 'The log session has failed.' });
+
+    const kept = running();
+    const d = streams.open({ ...target(kept, running()), id: 'kept' })?.id ?? '';
+    store.syncPlugins([]);
+    expect(streams.reopen(d, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+  });
+
+  it('is the answer while the feed has not started: a second reading made before the first one connected would close a stream that is still being made', () => {
+    const h = harness();
+    const first = running({ state: 'starting' });
+    const given = h.target(first, running());
+    const id = h.streams.open(given)?.id ?? '';
+    refusedWith('The log is still connecting.', () => h.streams.reopen(id, { previous: true }), h, id, first);
+    expect(given.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the answer for an option the feed does not say it supports: the range for a feed that cannot start from a time, the previous instance for one that has none', () => {
+    const h = harness();
+    const first = running({ options: { previous: { label: 'Previous instance' } } });
+    const given = h.target(first, running());
+    const id = h.streams.open(given)?.id ?? '';
+    refusedWith('This log cannot be read that way.', () => h.streams.reopen(id, { since: '5m' }), h, id, first);
+    const other = running({ options: { since: { label: 'Since' } } });
+    const b = h.streams.open({ ...h.target(other, running()), id: 'since-only' })?.id ?? '';
+    expect(h.streams.reopen(b, { previous: true })).toEqual({ status: 'refused', message: 'This log cannot be read that way.' });
+    const none = running({ options: undefined });
+    const c = h.streams.open({ ...h.target(none, running()), id: 'none' })?.id ?? '';
+    expect(h.streams.reopen(c, { since: '5m' })).toEqual({ status: 'refused', message: 'This log cannot be read that way.' });
+    expect(given.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the answer for a reading the session has: the same range, or the same previous instance, is no change and no new stream', () => {
+    const h = harness();
+    const first = running();
+    const given = h.target(first, running(), running());
+    const id = h.streams.open(given)?.id ?? '';
+    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { previous: false }), h, id, first);
+    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { since: null }), h, id, first);
+    refusedWith('The log is read that way already.', () => h.streams.reopen(id, {}), h, id, first);
+    expect(given.open).toHaveBeenCalledTimes(1);
+    h.streams.reopen(id, { since: '1h' });
+    const current = h.streams.feedOf(id);
+    expect(h.streams.reopen(id, { since: '1h' })).toEqual({ status: 'refused', message: 'The log is read that way already.' });
+    expect(h.streams.feedOf(id)).toBe(current);
+  });
+
+  it('is the answer, with the plugin\'s own words, when the plugin\'s `open` throws: nothing was changed, the old stream is not closed and is still listened to, the log says why, and nobody is told of a new feed', () => {
+    const { streams, target, warn } = harness();
+    const first = running();
+    const refusal = new Error('The fixture refused to open again');
+    const given = target(first, refusal);
+    const id = streams.open(given)?.id ?? '';
+    const told = vi.fn();
+    streams.subscribeFeeds(told);
+    const before = streams.recordOf(id);
+    expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'refused', message: 'The fixture refused to open again' });
+    expect(streams.feedOf(id)).toBe(first);
+    expect(first.closed()).toBe(0);
+    expect(first.listeners()).toBe(1);
+    expect(told).not.toHaveBeenCalled();
+    expect(streams.recordOf(id)).toMatchObject({ since: before?.since, previous: before?.previous });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the log again'), refusal);
+  });
+
+  it('is the answer when what the plugin gave is not a feed: it is closed if it can be, the old stream stays, and the reason is that the plugin gave none', () => {
+    const { streams, target, warn } = harness();
+    const first = running();
+    const close = vi.fn();
+    const id = streams.open(target(first, { close }))?.id ?? '';
+    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave no log stream.' });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(streams.feedOf(id)).toBe(first);
+    expect(first.closed()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('gave no log feed'));
+  });
+
+  it('is the answer when the new feed\'s status cannot be read: it is closed, the old stream stays', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const broken = running();
+    vi.spyOn(broken, 'getSnapshot').mockImplementation(() => {
+      throw new Error('no status');
+    });
+    const id = streams.open(target(first, broken))?.id ?? '';
+    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave a log stream whose status cannot be read.' });
+    expect(broken.closed()).toBe(1);
+    expect(streams.feedOf(id)).toBe(first);
+  });
+
+  it('is the answer when the new feed cannot be listened to: it is closed, the old stream stays and is still listened to', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const deaf = running();
+    vi.spyOn(deaf, 'subscribe').mockImplementation(() => {
+      throw new Error('cannot listen');
+    });
+    const id = streams.open(target(first, deaf))?.id ?? '';
+    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave a log stream that cannot be listened to.' });
+    expect(deaf.closed()).toBe(1);
+    expect(streams.feedOf(id)).toBe(first);
+    expect(first.listeners()).toBe(1);
+  });
+});
+
+describe('the registry after a reading', () => {
+  it('asks the new feed, once, for the selection and the limit the session has, since a plugin whose `open` does not take them runs the default; the old feed is asked nothing', async () => {
+    const { streams, target } = harness();
+    const old = catalogOf();
+    const again = catalogOf();
+    const id = streams.open(target(running({ catalog: old.catalog }), running({ catalog: again.catalog })))?.id ?? '';
+    await streams.select(id, ONLY_A, 40);
+    old.select.mockClear();
+    streams.reopen(id, { previous: true });
+    await settle();
+    expect(again.select).toHaveBeenCalledTimes(1);
+    expect(again.select).toHaveBeenCalledWith(ONLY_A, 40);
+    expect(old.select).not.toHaveBeenCalled();
+  });
+
+  it('says in the log that the new feed refused them, and the record keeps what the session had', async () => {
+    const { streams, target, warn } = harness();
+    const again = catalogOf();
+    const refusal = new Error('too many sources');
+    again.select.mockRejectedValueOnce(refusal);
+    const id = streams.open(target(running({ catalog: catalogOf().catalog }), running({ catalog: again.catalog })))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    await settle();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('reopened'), refusal);
+    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION });
+  });
+
+  it('asks nothing of a feed that has no calls to choose with', async () => {
+    const { streams, target, warn } = harness();
+    const id = streams.open(target(running(), running()))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    await settle();
+    expect(warn).not.toHaveBeenCalled();
+    expect(streams.recordOf(id)).toMatchObject({ previous: true });
+  });
+
+  it('does not let the answer of a change of sources that was on its way to the old feed change the record: the session has another feed now, and the change was made to the one that went', async () => {
+    const { streams, target } = harness();
+    const old = catalogOf();
+    const answer = Promise.withResolvers<LogSelectionResult>();
+    old.select.mockReturnValueOnce(answer.promise);
+    const id = streams.open(target(running({ catalog: old.catalog }), running({ catalog: catalogOf().catalog })))?.id ?? '';
+    const pending = streams.select(id, ONLY_A, 40);
+    streams.reopen(id, { previous: true });
+    answer.resolve({ revision: 9, limit: 99 });
+    await pending;
+    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: undefined });
+  });
+
+  it('closes the new feed with the session, once, and the old one stays closed once: the tab\'s closing is the session\'s end', () => {
+    const { store, streams, target } = harness();
+    const first = running();
+    const next = running();
+    const id = streams.open(target(first, next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    store.closeSession(id);
+    expect(next.closed()).toBe(1);
+    expect(first.closed()).toBe(1);
+    expect(next.listeners()).toBe(0);
+    expect(streams.feedOf(id)).toBeUndefined();
+  });
+
+  it('logs a close of the old feed that fails, and has read the log again all the same', async () => {
+    const { streams, target, warn } = harness();
+    const failure = new Error('close failed');
+    const first = running({ close: async () => Promise.reject(failure) });
+    const next = running();
+    const id = streams.open(target(first, next))?.id ?? '';
+    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
+    await settle();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not close the log stream'), failure);
+    expect(streams.feedOf(id)).toBe(next);
+  });
+
+  it('does not take what the old feed says as it closes for the session\'s own: a stream that publishes that it ended as it is closed changes nothing of the session now', () => {
+    const { store, streams, target } = harness();
+    const first: FakeFeed = running({
+      close: () => {
+        first.set({ state: 'ended', endMessage: 'The read ended.' });
+      },
+    });
+    const id = streams.open(target(first, running()))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'running' });
+    expect(streams.statusOf(id)?.getSnapshot().state).toBe('streaming');
+    expect(streams.statusOf(id)?.getSnapshot().endMessage).toBeUndefined();
+  });
+
+  it('can read the log again more than once: each reading is made from the one before, so the session ends up with the options of the last', () => {
+    const { streams, target } = harness();
+    const given = target(running(), running(), running(), running());
+    const id = streams.open(given)?.id ?? '';
+    streams.reopen(id, { since: '5m' });
+    streams.reopen(id, { previous: true });
+    streams.reopen(id, { since: '24h', previous: false });
+    const last = given.open.mock.calls[3]?.[0];
+    expect(minutesAgo(last?.since)).toBe(24 * 60);
+    expect(last?.previous).toBe(false);
+    expect(streams.recordOf(id)).toMatchObject({ previous: false });
+    expect(streams.recordOf(id)?.since?.id).toBe('24h');
+  });
+});
+
+describe('the status a view reads after a reading', () => {
+  it('is the same store, with the new feed\'s status: its listeners are told once when the session has the new feed, and again for what the new feed says; the old feed is not heard', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const next = running();
+    const id = streams.open(target(first, next))?.id ?? '';
+    const status = streams.statusOf(id);
+    const heard = vi.fn();
+    status?.subscribe(heard);
+    streams.reopen(id, { previous: true });
+    expect(streams.statusOf(id)).toBe(status);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(status?.getSnapshot()).toBe(next.getSnapshot());
+    next.set({ endMessage: 'Something' });
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(status?.getSnapshot()).toBe(next.getSnapshot());
+    first.set({ endMessage: 'Late news of a stream that went' });
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it('says what the session\'s feeds said they support while the new feed says nothing yet: a feed that was just opened has not heard from its plugin, and the controls must not go for a moment', () => {
+    const { streams, target } = harness();
+    const next = running({ options: undefined });
+    const id = streams.open(target(running(), next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(next.getSnapshot().options).toBeUndefined();
+    expect(streams.statusOf(id)?.getSnapshot().options).toEqual(OPTIONS);
+    expect(streams.recordOf(id)?.options).toEqual(OPTIONS);
+    // The status is the same object until something in it changes.
+    expect(streams.statusOf(id)?.getSnapshot()).toBe(streams.statusOf(id)?.getSnapshot());
+  });
+
+  it('says what the new feed says when it says it, and no longer what the old one did', () => {
+    const { streams, target } = harness();
+    const next = running({ options: undefined });
+    const id = streams.open(target(running(), next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    next.set({ options: { since: { label: 'From' } } });
+    expect(streams.statusOf(id)?.getSnapshot().options).toEqual({ since: { label: 'From' } });
+    expect(streams.recordOf(id)?.options).toEqual({ since: { label: 'From' } });
+  });
+
+  it('is what the first feed says, untouched, until a reading is made: the status is the feed\'s own object', () => {
+    const { streams, target } = harness();
+    const first = running();
+    const id = streams.open(target(first))?.id ?? '';
+    expect(streams.statusOf(id)?.getSnapshot()).toBe(first.getSnapshot());
+  });
+});
+
+describe('opening a target for the first time', () => {
+  it('takes no range and no previous instance from the options: those are the reader\'s, and come only through a reading', () => {
+    const { streams, target } = harness();
+    const given = target(running());
+    const options: LogOpenOptions = { selection: ONLY_A, limit: 40 };
+    const id = streams.open(given, options)?.id ?? '';
+    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40, since: undefined, previous: false });
+  });
+});

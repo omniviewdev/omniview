@@ -18,6 +18,9 @@ const record = (patch: Partial<LogSessionRecord> = {}): LogSessionRecord => ({
   snapshot: { state: 'streaming', paused: false, cause: undefined },
   selection: DEFAULT_SELECTION,
   limit: undefined,
+  since: undefined,
+  previous: false,
+  options: undefined,
   ...patch,
 });
 
@@ -103,6 +106,37 @@ describe('the card of a Logs session', () => {
     expect(ended.facts).toEqual([]);
     const failed = logCardOf(session({ state: 'failed', cause: 'The log stream stopped. x.' }), record({ snapshot: { state: 'failed', paused: true, cause: { stage: 'source', message: 'x' } } }));
     expect(failed.facts).toEqual([]);
+  });
+
+  it('says how far back the session is read from when the reader chose a range, as a fact named with the plugin\'s own label for it, and the choice in words: a card is made when it opens, and says what is in force', () => {
+    const options = { since: { label: 'Since' } };
+    const range = { id: '15m', from: new Date('2026-12-02T09:45:00Z') } as const;
+    expect(logCardOf(session(), record({ since: range, options })).facts).toEqual([['Since', 'Last 15 minutes']]);
+    expect(logCardOf(session(), record({ since: { id: '1h', from: new Date('2026-12-02T09:00:00Z') }, options: { since: { label: 'From' } } })).facts).toEqual([['From', 'Last hour']]);
+  });
+
+  it('says nothing of a range the session was not read from, and of one the feed does not say it supports: there is no word for it', () => {
+    expect(logCardOf(session(), record({ options: { since: { label: 'Since' } } })).facts).toEqual([]);
+    expect(logCardOf(session(), record({ since: { id: '5m', from: new Date('2026-12-02T09:55:00Z') } })).facts).toEqual([]);
+  });
+
+  it('says the previous reading is on with the plugin\'s own label for it, as it says that the reader paused: the host has no word of its own for it', () => {
+    const options = { previous: { label: 'Previous instance' } };
+    expect(logCardOf(session(), record({ previous: true, options })).facts).toEqual([['Previous instance', 'Yes']]);
+    expect(logCardOf(session(), record({ previous: false, options })).facts).toEqual([]);
+    expect(logCardOf(session(), record({ previous: true })).facts).toEqual([]);
+  });
+
+  it('puts the range and the previous reading after the sources and before the pause, in that order', () => {
+    const snapshot = { state: 'paused' as const, paused: true, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }] };
+    const options = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
+    const range = { id: '5m', from: new Date('2026-12-02T09:55:00Z') } as const;
+    expect(logCardOf(session(), record({ snapshot, since: range, previous: true, options })).facts).toEqual([
+      ['Sources', 'a, b'],
+      ['Since', 'Last 5 minutes'],
+      ['Previous instance', 'Yes'],
+      ['Paused', 'Yes'],
+    ]);
   });
 
   it('words the state as the mock does for a log, and a creation that failed as one that never started', () => {
