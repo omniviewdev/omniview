@@ -151,9 +151,14 @@ describe('the glyph registry', () => {
         let y = 0;
         for (const [, command, args = ''] of layer.d.matchAll(/([MHVLA])([^MHVLA]*)/g)) {
           const n = args.trim().split(/[\s,]+/).map(Number);
-          if (command === 'H') x = n[0] ?? x;
-          else if (command === 'V') y = n[0] ?? y;
-          else [x = 0, y = 0] = n.slice(-2);
+          if (command === 'H') {
+            x = n[0] ?? x;
+          } else if (command === 'V') {
+            y = n[0] ?? y;
+          } else {
+            [x = 0, y = 0] = n.slice(-2);
+          }
+
           xs.push(x);
           ys.push(y);
         }
