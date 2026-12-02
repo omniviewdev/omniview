@@ -231,6 +231,25 @@ describe('the create call', () => {
     void none.close();
   });
 
+  it('sends no tail budget with a range: a Since reads the whole range, and the view\'s buffer is the bound; without one the default tail stays, and a budget given is sent as given', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:00:00.000Z'));
+    const sent = (over: Partial<LogSessionOpenRequest>): Record<string, unknown> => {
+      const { session } = open(over);
+      const options = JSON.parse(transport.create.mock.calls.at(-1)![2]).options as Record<string, unknown>;
+      void session.close();
+      return options;
+    };
+    // 0 is no limit to the host and the SDK (logsv2 doc.go, "An absent tail budget is no limit").
+    expect(sent({ sinceSeconds: 3600 })).toMatchObject({ tail_budget: 0, since_time: '2026-12-01T09:00:00.000Z' });
+    expect(sent({ sinceTime: new Date('2026-11-30T00:00:00.000Z') })).toMatchObject({ tail_budget: 0, since_time: '2026-11-30T00:00:00.000Z' });
+    expect(sent({ sinceSeconds: 3600, tailBudget: 500 })).toMatchObject({ tail_budget: 500 });
+    expect(sent({ sinceSeconds: 3600, tailBudget: 0 })).toMatchObject({ tail_budget: 0 });
+    expect(sent({})).toMatchObject({ tail_budget: 1000 });
+    expect(sent({ sinceSeconds: 0 })).toMatchObject({ tail_budget: 1000 });
+    expect(sent({ tailBudget: 200 })).toMatchObject({ tail_budget: 200 });
+  });
+
   it('subscribes to both topics of the session before it makes the call, under the id it sends', () => {
     const seen: string[][] = [];
     transport.create.mockImplementation((_plugin, _connection, encoded) => {
