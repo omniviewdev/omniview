@@ -102,10 +102,11 @@ type HarnessProps = {
   readonly onShownChange?: (change: SourceChipsChange) => void;
   readonly menuItems?: (source: LogFeedSource) => readonly MenuItem[];
   readonly onOpenChange?: (open: boolean) => void;
+  readonly total?: number;
 };
 
 /** The strip written the way a host writes it: the host holds what is shown, and what the strip reports becomes it. */
-function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'], onShownChange, menuItems, onOpenChange }: HarnessProps) {
+function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'], onShownChange, menuItems, onOpenChange, total }: HarnessProps) {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set(first));
   return (
     <MenuHost>
@@ -115,6 +116,7 @@ function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/
         sources={sources}
         dimensions={DIMENSIONS}
         shown={shown}
+        total={total}
         onShownChange={(change) => {
           onShownChange?.(change);
           setShown((previous) => new Set([...previous, ...change.on].filter((id) => !change.off.includes(id))));
@@ -353,6 +355,54 @@ describe('SourceChips: chips or one summary button', () => {
     });
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
     expect(chips()).toHaveLength(3);
+  });
+});
+
+describe('SourceChips: a listing that is part of the catalog', () => {
+  const stripIn = (container: HTMLElement) => container.querySelector('[data-ov-part="source-chips"]');
+
+  it('is the one summary button, whatever room the box has, when the catalog has more sources than the listing: the chips are the whole catalog, and the picker is the way to the rest', () => {
+    boxWidth = 10_000;
+    render(<Harness total={340} />);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    expect(summary().getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('is the summary for a catalog that has sources and a listing that has none: nothing is selected, and the picker is how to select', () => {
+    boxWidth = 10_000;
+    render(<Harness sources={[]} total={340} />);
+    expect(summary()).toBeTruthy();
+  });
+
+  it.each([3, 2, undefined])('shows the chips when the listing is all of the catalog: a total of %s (a source that is gone is listed while its lines are held, beyond the total)', (total) => {
+    boxWidth = 10_000;
+    render(<Harness total={total} />);
+    expect(chips()).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: '3 of 40 sources' })).toBeNull();
+  });
+
+  it('goes back to the chips when the catalog is the listing again, with the room to spare, and to the summary when it grows', () => {
+    boxWidth = 10_000;
+    const view = render(<Harness total={340} />);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    view.rerender(<Harness total={3} />);
+    expect(chips()).toHaveLength(3);
+    view.rerender(<Harness total={41} />);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    expect(summary()).toBeTruthy();
+  });
+
+  it('draws nothing for one source when the catalog has no more, as the mock shows the strip for more than one, and the summary when it has', () => {
+    boxWidth = 10_000;
+    const one = [source('worker-1', 'app')];
+    const alone = render(<Harness sources={one} shown={['worker-1/app']} />);
+    expect(stripIn(alone.container)).toBeNull();
+    alone.unmount();
+    const counted = render(<Harness sources={one} shown={['worker-1/app']} total={1} />);
+    expect(stripIn(counted.container)).toBeNull();
+    counted.unmount();
+    render(<Harness sources={one} shown={['worker-1/app']} total={5} />);
+    expect(summary()).toBeTruthy();
   });
 });
 
