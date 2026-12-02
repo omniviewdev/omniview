@@ -19,21 +19,29 @@ const (
 	lineOverhead = 64
 )
 
+// The bound of a headless read (ReadResourceLogs) is the one of contract v1's headless read, which the consumers of the finite read were written against.
+const (
+	// headlessBytes is the most JSON the lines of a read take up: the 128 bytes kept back from 1 MiB are the envelope of the result.
+	headlessBytes = (1 << 20) - 128
+)
+
 // limits are the bounds of one controller; a test gives a controller smaller ones.
 type limits struct {
-	batchLines   int
-	batchBytes   int
-	flushAfter   time.Duration
-	pendingCount int
-	pendingBytes int
+	batchLines    int
+	batchBytes    int
+	flushAfter    time.Duration
+	pendingCount  int
+	pendingBytes  int
+	headlessBytes int
 }
 
 func defaultLimits() limits {
 	return limits{
-		batchLines:   batchLines,
-		batchBytes:   batchBytes,
-		flushAfter:   flushAfter,
-		pendingCount: pendingBatches,
-		pendingBytes: pendingBytes,
+		batchLines:    batchLines,
+		batchBytes:    batchBytes,
+		flushAfter:    flushAfter,
+		pendingCount:  pendingBatches,
+		pendingBytes:  pendingBytes,
+		headlessBytes: headlessBytes,
 	}
 }
