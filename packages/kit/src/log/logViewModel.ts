@@ -680,8 +680,9 @@ export class LogViewModel {
   }
 
   /**
-   * The reader expands the line `n` (its "Show more"), or cuts it again ("Show less"). The line's height is then the one its rows make, uncapped, and the reader keeps the line they were looking at and how far into it. An expansion that would take
-   * the rows past what an engine scrolls is refused. Nothing for a line that is not cut, and for a list that does not wrap.
+   * The reader expands the line `n` (its "Show more"), or cuts it again ("Show less"). The line's height is then the one its rows make, uncapped, and the reader keeps the line they were looking at and how far into it. A reader who follows the end is
+   * at the line that is first in view there, and stops following when the line changes: the rows an expansion adds are below them, and not the new end of the log they would be pinned to. An expansion that would take the rows past what an engine scrolls
+   * is refused. Nothing for a line that is not cut, and for a list that does not wrap.
    */
   toggleLine(n: number): void {
     const layout = this.layout;
@@ -690,10 +691,15 @@ export class LogViewModel {
       return;
     }
 
-    const anchor = this.anchor();
+    const following = this.following;
+    const anchor = this.anchorAt(following ? this.maxTop() : this.scrollTop);
     if (layout.toggle(n - this.buffer.first, entry)) {
+      if (following) {
+        this.leaveEnd();
+      }
+
       this.restore(anchor);
-      this.publish(this.following ? 'end' : undefined);
+      this.publish(undefined);
     }
   }
 
@@ -1584,12 +1590,17 @@ export class LogViewModel {
 
   /** Where the reader is, for a change of the rows to put them back: the line first in view, and how far into it. Undefined while they follow the end (the end is where they stay) and for a list with no row. */
   private anchor(): Anchor | undefined {
-    if (this.following || this.view.length === 0) {
+    return this.following ? undefined : this.anchorAt(this.scrollTop);
+  }
+
+  /** The line first in view when the list is scrolled to `top`, and how far into it: undefined for a list with no row. */
+  private anchorAt(top: number): Anchor | undefined {
+    if (this.view.length === 0) {
       return undefined;
     }
 
-    const index = this.firstRow(this.scrollTop);
-    return { ordinal: this.view.ordinalAt(index), within: this.scrollTop - this.topOf(index) };
+    const index = this.firstRow(top);
+    return { ordinal: this.view.ordinalAt(index), within: top - this.topOf(index) };
   }
 
   /**
