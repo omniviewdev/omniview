@@ -154,7 +154,6 @@ func (c *controller) OnPluginStart(
 	delete(c.baseline, pluginID)
 	c.hydrated[pluginID] = false
 	c.mu.Unlock()
-	c.notify(pluginID)
 
 	// Hydrate the plugin from bbolt (hydratePlugin clears the hydrating flag via its callers).
 	c.hydratePlugin(ctx, pluginID, provider, logger)
@@ -252,6 +251,7 @@ func (c *controller) hydratePlugin(
 	}
 	c.baseline[pluginID] = baseline
 	c.mu.Unlock()
+	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
 	c.drainPendingChanges(pluginID, client)

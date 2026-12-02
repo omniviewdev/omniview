@@ -64,12 +64,17 @@ describe('what a page reads and writes of its connections\' settings', () => {
     expect(await acme.read('north-1')).toEqual({ ok: true, ...ours });
     await acme.write('north-1', { set: { count: '9007199254740993' }, clear: ['offset'] });
     await acme.write('south-2', {});
-    await acme.reset('north-1');
+    await acme.write('north-1', { clearAll: true });
+    expect(await acme.resetAll()).toEqual({ ok: true });
     await of('other').read('east-3');
 
     expect(service.GetConnectionSettings).toHaveBeenCalledWith('acme', 'north-1');
-    expect(service.CommitConnectionSettings.mock.calls).toEqual([['acme', 'north-1', { count: '9007199254740993' }, ['offset']], ['acme', 'south-2', {}, []]]);
-    expect(service.ResetConnectionSettings).toHaveBeenCalledWith('acme', 'north-1');
+    expect(service.CommitConnectionSettings.mock.calls).toEqual([
+      ['acme', 'north-1', { count: '9007199254740993' }, ['offset'], false],
+      ['acme', 'south-2', {}, [], false],
+      ['acme', 'north-1', {}, [], true],
+    ]);
+    expect(service.ResetConnectionSettings).toHaveBeenCalledWith('acme');
     expect(service.GetConnectionSettings).toHaveBeenLastCalledWith('other', 'east-3');
   });
 
@@ -80,35 +85,47 @@ describe('what a page reads and writes of its connections\' settings', () => {
     [{ refusal: 'corrupt' }, { ok: false, reason: 'corrupt' }],
     [{ refusal: 'failed' }, { ok: false, reason: 'failed' }],
     [{ refusal: 'a word of a later host' }, { ok: false, reason: 'failed' }],
-  ])('answers the host\'s %j as %j', async (answer, refusal) => {
+  ])('answers the host\'s %j as %j, for a write and for a reset of every connection\'s values', async (answer, refusal) => {
     service.CommitConnectionSettings.mockResolvedValueOnce({ ...ours, ...answer });
+    service.ResetConnectionSettings.mockResolvedValueOnce({ ...ours, ...answer });
+    const acme = pages()('acme');
 
-    expect(await pages()('acme').write('north-1', { set: { count: '-1' } })).toMatchObject(refusal);
+    expect(await acme.write('north-1', { set: { count: '-1' } })).toMatchObject(refusal);
+    expect(await acme.resetAll()).toMatchObject({ ok: false, reason: refusal.reason });
   });
 
-  it('is bound to its own plugin: a page of acme cannot read, write, reset or hear another plugin\'s connection, nor a key that nobody lists', async () => {
+  it('is bound to its own plugin: a page of acme cannot read or write another plugin\'s connection, nor a key that nobody lists', async () => {
     const acme = pages()('acme');
 
     for (const key of ['east-3', 'nowhere', '']) {
       expect(await acme.read(key)).toEqual({ ok: false, reason: 'failed' });
       expect(await acme.write(key, { set: { image: 'x' } })).toEqual({ ok: false, reason: 'failed' });
-      expect(await acme.reset(key)).toEqual({ ok: false, reason: 'failed' });
-      acme.subscribe(key, vi.fn())();
+      expect(await acme.write(key, { clearAll: true })).toEqual({ ok: false, reason: 'failed' });
     }
 
-    for (const verb of Object.values(service)) {
+    for (const verb of [service.GetConnectionSettings, service.CommitConnectionSettings]) {
       expect(verb).not.toHaveBeenCalled();
     }
+  });
 
-    expect(bus.handlers.size + bus.reconnects.size).toBe(0);
+  it('is told a new answer for each refusal: what one page does to the one it was given is not what another page reads', async () => {
+    const of = pages();
+    const given = await of('acme').read('nowhere');
+
+    Reflect.set(given, 'reason', 'notRunning');
+
+    expect(await of('other').read('nowhere')).toEqual({ ok: false, reason: 'failed' });
+    expect(await of('acme').read('nowhere')).not.toBe(given);
   });
 
   it('never rejects and says nothing to the console, whatever the host answers', async () => {
     const spies = (['debug', 'error', 'info', 'log', 'warn'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
     const acme = pages()('acme');
     service.CommitConnectionSettings.mockRejectedValueOnce(new Error('registry.example/never-logged:1'));
+    service.ResetConnectionSettings.mockRejectedValueOnce(new Error('registry.example/never-logged:1'));
 
     expect(await acme.write('north-1', { set: { image: 'registry.example/never-logged:1' } })).toEqual({ ok: false, reason: 'failed' });
+    expect(await acme.resetAll()).toEqual({ ok: false, reason: 'failed' });
     await acme.read('nowhere');
 
     for (const spy of spies) {
@@ -120,7 +137,7 @@ describe('what a page reads and writes of its connections\' settings', () => {
 describe('what a page is told of a change', () => {
   it('hears its plugin\'s connection and plugin-level settings and the events connection coming back, and nothing else, until it stops', () => {
     const listener = vi.fn();
-    const stop = pages()('acme').subscribe('north-1', listener);
+    const stop = pages()('acme').subscribe(listener);
 
     told({ kind: 'connection', pluginId: 'acme' });
     told({ kind: 'plugin', pluginId: 'acme' });
@@ -139,5 +156,39 @@ describe('what a page is told of a change', () => {
 
     expect(listener).toHaveBeenCalledTimes(3);
     expect(bus.handlers.size + bus.reconnects.size).toBe(0);
+  });
+
+  it('is registered for a plugin that lists no connection yet: the events are the plugin\'s', () => {
+    const listener = vi.fn();
+    pages()('late').subscribe(listener);
+
+    told({ kind: 'connection', pluginId: 'late' });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls every listener when one throws, and two subscriptions of one function are two', () => {
+    const acme = pages()('acme');
+    const throwing = vi.fn(() => {
+      throw new Error('the page failed');
+    });
+    const heard = vi.fn();
+    acme.subscribe(throwing);
+    const first = acme.subscribe(heard);
+    acme.subscribe(heard);
+
+    expect(() => {
+      told({ kind: 'connection', pluginId: 'acme' });
+    }).not.toThrow();
+    expect(heard).toHaveBeenCalledTimes(2);
+
+    first();
+    told({ kind: 'connection', pluginId: 'acme' });
+    for (const reconnect of [...bus.reconnects]) {
+      reconnect();
+    }
+
+    expect(heard).toHaveBeenCalledTimes(4);
+    expect(throwing).toHaveBeenCalledTimes(3);
   });
 });

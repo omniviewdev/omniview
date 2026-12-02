@@ -182,8 +182,8 @@ export class CommitResult {
 }
 
 /**
- * ConnectionResult answers a read, a write or a reset of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
- * or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993.
+ * ConnectionResult answers a read or a write of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
+ * or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993. A reset of every connection's settings answers Refusal alone.
  */
 export class ConnectionResult {
     "settings": ConnectionSetting[];

@@ -17272,6 +17272,19 @@ async function checkConnectionSettings(browser, engine, binary, work) {
     await press(first, 'Read a connection nobody lists');
     await says(`${engine}: a key nobody lists is refused`, async () => answerOf(first).textContent(), 'refused: failed');
 
+    // 7. Everything one connection holds is cleared, and every connection's values of the plugin are reset.
+    await first.getByLabel('Note', { exact: true }).fill('pinned-a');
+    await press(first, 'Write north');
+    await says(`${engine}: a write after the plugin-level change answers the connection's own note`, async () => answerOf(first).textContent(), noteSays('global-2', 'pinned-a'));
+    await press(first, 'Clear all of north');
+    await says(`${engine}: clearing everything the connection holds gives the inherited note back`, async () => answerOf(first).textContent(), noteSays('global-2', 'none'));
+    await press(first, 'Write north');
+    await says(`${engine}: the connection holds a note of its own again`, async () => answerOf(first).textContent(), noteSays('global-2', 'pinned-a'));
+    await press(first, 'Reset all');
+    await says(`${engine}: a reset of every connection's values is answered`, async () => answerOf(first).textContent(), 'reset');
+    await press(first, 'Read north');
+    await says(`${engine}: a reset left the connection no note of its own`, async () => answerOf(first).textContent(), noteSays('global-2', 'none'));
+
     assert.deepEqual(errors, [], `${engine}: the whole scenario wrote no page error`);
     assert.deepEqual(messages.filter((line) => /pinned-a|refused|global-/.test(line) && !/Failed to load resource/.test(line)), [], `${engine}: no line of the console holds a note`);
     assert.equal(/pinned-a|global-1|global-2/.test(host.output()), false, `${engine}: nothing the host wrote holds a note`);

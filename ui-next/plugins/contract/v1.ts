@@ -253,9 +253,9 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // for `ctx.panel`: a host that predates the member reads a request of three members and refuses one that has a fourth (`This resource shell is unavailable.`), so a bundle that gives a `title` opens no shell there and never one that is named otherwise than it asked; the handle has no member to test for, so a plugin gives `title` to the host it was built
 // for. The host that ships it gives the text the bounds the panel gives every title (its text gate, 200 characters), takes an empty or blank one as none, refuses one that is not text before anything starts, numbers two sessions of one name as twins as it always did, and keeps the name the person saw in the saved panel, so a restored window shows the same tab.
 //
-// What a plugin's own pages read and write of each connection's settings (LH5) is minor, on the terms of the open verbs (LH1): `ContextV1` gains ONE NEW optional member that the HOST fills in, `settings`, with ONE member, `connection` (`ConnectionSettingsV1`: `read`, `write`, `reset` and `subscribe`), and a custom page's `settings` holds it beside `open`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter, as for `openPage`: a host that predates it leaves `settings.connection` absent, which a page that draws a connection's settings tests for.
-// It is the OWNER's: a detail page and a custom page have it, and a contributor, a list page, an overview and a sidebar never do (decision A29). The host binds it to the plugin whose page it is, so a page names a connection of its own plugin and of no other (a key that is not one of its connections in this window is answered `failed`). A refusal is an answer and never a rejection: `invalid` has the plugin's own words for each setting it refused and changes nothing; `corrupt` is stored values the host cannot read, which only `reset` (it empties every connection of the plugin) clears.
-// A plugin that is stopped answers from the host's store with `running: false`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` calls its listener in every window after a change of the plugin's settings, of either level, and when the plugin starts, stops or falls out of or into step with its stored values, and tells nothing of what changed. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
+// What a plugin's own pages read and write of each connection's settings (LH5) is minor, on the terms of the open verbs (LH1): `ContextV1` gains ONE NEW optional member that the HOST fills in, `settings`, with ONE member, `connection` (`ConnectionSettingsV1`: `read`, `write`, `resetAll` and `subscribe`), and a custom page's `settings` holds it beside `open`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) Rule (3) cannot be kept by the letter, as for `openPage`: a host that predates it leaves `settings.connection` absent, which a page that draws a connection's settings tests for.
+// It is the OWNER's: a detail page and a custom page have it, and a contributor, a list page, an overview and a sidebar never do (decision A29). The host binds it to the plugin whose page it is, so a page names a connection of its own plugin and of no other (a key that is not one of its connections in this window is answered `failed`). A refusal is an answer and never a rejection: `invalid` has the plugin's own words for each setting it refused (at most 16, each cut to 256 characters) and changes nothing; `corrupt` is stored values the host cannot read, which only `resetAll` clears, and it empties EVERY connection's values of the plugin, which a page says where it asks. `write` with `clearAll: true` clears every value ONE connection holds, those the plugin no longer uses too, which `clear` cannot name.
+// A plugin that ran in this session and has stopped answers from the host's store with `running: false`, and one that has not run in it is `notRunning`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` takes no key, for the events are the plugin's: it calls its listener in every window after a change of the plugin's settings, of either level, when the plugin starts, stops or falls out of or into step with its stored values, and when the window's connection to the host's events comes back (a change may have gone by while it was down), and tells nothing of what changed; a listener that throws does not stop the others. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -531,23 +531,25 @@ export type ConnectionsHostV1 = {
   readonly refresh: () => Promise<void>;
 };
 
-/** The value of a setting a connection holds (LH5): text, true or false, or the chosen values of a multiselect; an integer or a float is its DIGITS, a string, so that no page rounds it. */
-export type ConnectionSettingValueV1 = string | boolean | readonly string[];
+/** The value of a setting a connection holds (LH5): text, true or false, or the chosen values of a multiselect, in which a number is a JSON number, exact only to 2^53; an integer or a float setting's value is its DIGITS, a string, so that no page rounds it. */
+export type ConnectionSettingValueV1 = string | boolean | ReadonlyArray<string | number>;
 
 /** A setting of this plugin that each connection may hold its own value of (LH5): `inherited` is what a connection without one uses, `value` its own. `type` is the SDK's (`text`, `integer`, `float`, `toggle`, `select`, `multiselect`, `color`, `datetime`). */
 export type ConnectionSettingV1 = { readonly id: string; readonly label: string; readonly type: string; readonly inherited: ConnectionSettingValueV1; readonly value?: ConnectionSettingValueV1 | undefined };
 
-/** What a read, a write or a reset of one connection's settings came to (LH5). `withheld` counts the stored values, of any connection, that the plugin's version does not use: kept until cleared or edited. */
+/** What a read or a write of one connection's settings came to (LH5). `withheld` counts the stored values, of any connection, that the plugin's version does not use: kept until cleared or edited. */
 export type ConnectionSettingsResultV1 =
   | { readonly ok: true; readonly settings: readonly ConnectionSettingV1[]; readonly running: boolean; readonly inSync: boolean; readonly withheld: number }
   | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed'; readonly fields?: Readonly<Partial<Record<string, string>>> | undefined };
 
-/** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`. `reset` answers for `key` once every connection's values are gone. */
+export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
+
+/** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`, or with `clearAll` clears everything the connection holds and does nothing else. `resetAll` empties EVERY connection's values of the plugin and never refuses as `invalid`. `subscribe` takes no key: its listener is called after any change of the plugin's connection settings. */
 export type ConnectionSettingsV1 = {
   readonly read: (key: string) => Promise<ConnectionSettingsResultV1>;
-  readonly write: (key: string, change: { readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined; readonly clear?: readonly string[] | undefined }) => Promise<ConnectionSettingsResultV1>;
-  readonly reset: (key: string) => Promise<ConnectionSettingsResultV1>;
-  readonly subscribe: (key: string, listener: () => void) => () => void;
+  readonly write: (key: string, change: { readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined; readonly clear?: readonly string[] | undefined; readonly clearAll?: boolean | undefined }) => Promise<ConnectionSettingsResultV1>;
+  readonly resetAll: () => Promise<ConnectionSettingsResetV1>;
+  readonly subscribe: (listener: () => void) => () => void;
 };
 
 /**

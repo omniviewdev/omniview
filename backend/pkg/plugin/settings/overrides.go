@@ -26,6 +26,8 @@ import (
 // maxRefusalRounds bounds the sends of one delivery after the plugin names stored entries it refuses (it names at most 16 each time).
 const maxRefusalRounds = 8
 
+const maxFields, maxMessage = 16, 256 // what a page is told of a refusal: at most this many settings, each in at most this many characters
+
 // OverrideChange is one connection's change: Patch sets a setting or, with nil, clears it; Clear drops every override of the connection instead.
 type OverrideChange struct {
 	Connection string
@@ -108,8 +110,14 @@ func (c *controller) ConnectionSettings(pluginID, connection string) (Connection
 	return view, nil
 }
 
-// ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it.
+// ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it. A plugin that has not run in this session and has nothing stored is not found, and nothing is written for it.
 func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error {
+	c.mu.RLock()
+	_, known := c.schemaCache[pluginID]
+	c.mu.RUnlock()
+	if table, err := c.store.LoadOverrides(pluginID); !known && err == nil && len(table) == 0 {
+		return apperror.PluginNotFound(pluginID)
+	}
 	slot := c.slot(pluginID)
 	if err := slot.lock.Acquire(ctx, 1); err != nil {
 		return err
@@ -267,25 +275,32 @@ func (c *controller) ReadConnection(pluginID, connection string) settingsservice
 }
 
 // WriteConnection checks each value with the plugin's own validator before anything is stored, so that a refusal has the setting's words and not the SDK's fixed text. A number arrives as its digits
-// and goes on as a json.Number, which the plugin reads exactly (Wails would decode a JSON number into a float64).
-func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string) settingsservice.ConnectionResult {
+// and goes on as a json.Number, which the plugin reads exactly (Wails would decode a JSON number into a float64). With clearAll that is the whole change.
+func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) settingsservice.ConnectionResult {
+	if clearAll {
+		return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: nil, Clear: true}))
+	}
 	c.mu.RLock()
 	schema := c.schemaCache[pluginID]
 	c.mu.RUnlock()
-	patch, refused := make(map[string]any, len(set)+len(unset)), []pkgsettings.FieldViolation{}
-	for id, value := range set {
+	patch, bad := make(map[string]any, len(set)+len(unset)), []pkgsettings.FieldViolation{}
+	for _, id := range slices.Sorted(maps.Keys(set)) {
+		if err := ctx.Err(); err != nil {
+			return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, err)
+		}
+		value := set[id]
 		if text, ok := value.(string); ok && (schema[id].Type == pkgsettings.Integer || schema[id].Type == pkgsettings.Float) {
-			if _, err := json.Number(text).Float64(); err == nil { // an empty or a non-numeric text stays text, which the plugin refuses; json.Number("") would be 0
+			if _, err := json.Marshal(json.Number(text)); text != "" && err == nil { // a text that is not a JSON number stays text, which the plugin refuses; json.Number("") would be 0
 				value = json.Number(text)
 			}
 		}
 		if check, err := c.ValidateSetting(pluginID, id, value); err == nil && !check.Valid {
-			refused = append(refused, pkgsettings.FieldViolation{Field: id, Description: check.Message})
+			bad = append(bad, pkgsettings.FieldViolation{Field: id, Description: check.Message})
 		}
 		patch[id] = value
 	}
-	if len(refused) > 0 {
-		return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: refused})
+	if len(bad) > 0 {
+		return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: bad})
 	}
 	for _, id := range unset {
 		patch[id] = nil
@@ -293,18 +308,16 @@ func (c *controller) WriteConnection(ctx context.Context, pluginID, connection s
 	return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: patch, Clear: false}))
 }
 
-func (c *controller) ResetConnections(ctx context.Context, pluginID, connection string) settingsservice.ConnectionResult {
-	err := c.ResetOverrides(ctx, pluginID)
-	view, viewErr := c.ConnectionSettings(pluginID, connection)
-	return resultOf(view, cmp.Or(err, viewErr))
+func (c *controller) ResetConnections(ctx context.Context, pluginID string) settingsservice.ConnectionResult {
+	return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, c.ResetOverrides(ctx, pluginID))
 }
 
-// digits is a number as the text a page reads exactly; its JSON.parse rounds 9007199254740993 to 9007199254740992.
-func digits(number any) any {
-	if text, err := json.Marshal(number); err == nil && number != nil {
+// digits is a number as the text a page reads exactly (its JSON.parse rounds 9007199254740993); a value that is no number, such as a text stored before its setting became one, is left as it is.
+func digits(value any) any {
+	if text, err := json.Marshal(value); err == nil && (text[0] == '-' || '0' <= text[0] && text[0] <= '9') {
 		return string(text)
 	}
-	return nil
+	return value
 }
 
 // resultOf is a view, or why there is none, as the page is told: numbers as digits, a refusal as a word, and nothing of err, which may name a value.
@@ -320,9 +333,10 @@ func resultOf(view ConnectionView, err error) settingsservice.ConnectionResult {
 	switch {
 	case err == nil:
 	case errors.As(err, &invalid):
-		result.Refusal, result.Fields = "invalid", make(map[string]string, len(invalid.Violations))
-		for _, violation := range invalid.Violations {
-			result.Fields[violation.Field] = violation.Description
+		result.Refusal, result.Fields = "invalid", make(map[string]string, min(len(invalid.Violations), maxFields))
+		for _, violation := range invalid.Violations[:min(len(invalid.Violations), maxFields)] {
+			words := []rune(violation.Description)
+			result.Fields[violation.Field] = string(words[:min(len(words), maxMessage)])
 		}
 	case errors.As(err, &app) && app.Type == apperror.TypePluginNotFound, status.Code(err) == codes.Unavailable:
 		result.Refusal = "notRunning"

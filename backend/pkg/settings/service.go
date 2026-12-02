@@ -49,8 +49,8 @@ type ConnectionSetting struct {
 	Value     any                     `json:"value,omitempty"`
 }
 
-// ConnectionResult answers a read, a write or a reset of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
-// or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993.
+// ConnectionResult answers a read or a write of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
+// or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993. A reset of every connection's settings answers Refusal alone.
 type ConnectionResult struct {
 	Settings []ConnectionSetting `json:"settings"`
 	Running  bool                `json:"running"`
@@ -89,8 +89,8 @@ type Plugins interface {
 	ValidateSetting(string, string, any) (pkgsettings.ValidationResult, error)
 	CommitSettings(context.Context, string, map[string]any, pkgsettings.PersistFunc) (pkgsettings.CommitResult, error)
 	ReadConnection(pluginID, connection string) ConnectionResult
-	WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string) ConnectionResult
-	ResetConnections(ctx context.Context, pluginID, connection string) ConnectionResult
+	WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) ConnectionResult
+	ResetConnections(ctx context.Context, pluginID string) ConnectionResult
 }
 
 type Service struct {
@@ -245,6 +245,20 @@ func (s *Service) ConnectionChanged(pluginID string) {
 	if changed != nil {
 		changed(Scope{Kind: "connection", PluginID: pluginID})
 	}
+}
+
+// connection is a call of the plugin side for a page, `failed` before one is attached; a call that changes settings is told to every window after it, a refusal too.
+func (s *Service) connection(pluginID string, changes bool, call func(Plugins) ConnectionResult) ConnectionResult {
+	s.mu.RLock()
+	plugins := s.plugins
+	s.mu.RUnlock()
+	if plugins == nil {
+		return ConnectionResult{Settings: nil, Running: false, InSync: false, Withheld: 0, Refusal: "failed", Fields: nil}
+	}
+	if changes {
+		defer s.ConnectionChanged(pluginID)
+	}
+	return call(plugins)
 }
 func validScope(scope Scope) error {
 	if scope.Kind == hostScopeKind && scope.PluginID == "" || scope.Kind == pluginScopeKind && scope.PluginID != "" {

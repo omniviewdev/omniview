@@ -32,7 +32,7 @@ function Body({ context }: { readonly context: CustomPageContextV1 }) {
     }
 
     let count = 0;
-    return accessor.subscribe(north, () => {
+    return accessor.subscribe(() => {
       count += 1;
       const nth = count;
       void accessor.read(north).then((result) => {
@@ -63,6 +63,14 @@ function Body({ context }: { readonly context: CustomPageContextV1 }) {
         <Button onClick={() => {
           ask(north, async (own, key) => own.write(key, { clear: [NOTE] })); 
         }}>Clear north</Button>
+        <Button onClick={() => {
+          ask(north, async (own, key) => own.write(key, { clearAll: true }));
+        }}>Clear all of north</Button>
+        <Button onClick={() => {
+          void accessor?.resetAll().then((result) => {
+            setAnswer(result.ok ? 'reset' : `refused: ${result.reason}`);
+          });
+        }}>Reset all</Button>
         <Button onClick={() => {
           ask('nowhere', async (own, key) => own.read(key)); 
         }}>Read a connection nobody lists</Button>

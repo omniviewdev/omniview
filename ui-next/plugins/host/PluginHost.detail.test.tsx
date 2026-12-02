@@ -316,7 +316,7 @@ describe('the settings of a plugin\'s connections (LH5)', () => {
     cleanup();
     mount({ ...over, link: { plugin: 'acme', page: 'widgets', connection: 'north', params: {} } });
 
-    expect(Object.keys(detail.mock.calls[0]?.[0].settings?.connection ?? {}).sort()).toEqual(['read', 'reset', 'subscribe', 'write']);
+    expect(Object.keys(detail.mock.calls[0]?.[0].settings?.connection ?? {}).sort()).toEqual(['read', 'resetAll', 'subscribe', 'write']);
     expect(list.mock.calls[0]?.[0].settings).toBeUndefined();
   });
 });
