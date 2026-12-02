@@ -521,14 +521,14 @@ describe('SourceChips: the menu of a chip', () => {
     expect(entry('Show all')).toBeTruthy();
     fireEvent.click(entry('Show only this'));
     expect(onShownChange).toHaveBeenCalledTimes(1);
-    expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: ['worker-1/app', 'worker-2/app'] });
+    expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: ['worker-1/app', 'worker-2/app'], action: 'only' });
     advance(1000);
     expect(onShownChange).toHaveBeenCalledTimes(1);
     expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
 
     open('worker-2 · app');
     fireEvent.click(entry('Show all'));
-    expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app', 'worker-2/app'], off: [] });
+    expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app', 'worker-2/app'], off: [], action: 'all' });
     expect(chips().every((button) => button.getAttribute('aria-pressed') === 'true')).toBe(true);
   });
 
@@ -539,9 +539,26 @@ describe('SourceChips: the menu of a chip', () => {
     render(<Harness sources={sources} shown={['worker-1/app']} onShownChange={onShownChange} />);
     open('worker-1 · app');
     fireEvent.click(entry('Show all'));
-    expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: [] });
+    expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: [], action: 'all' });
     open('worker-1 · app');
     expect(entry('Show all').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  // LOGS-MS S4b: a host that turns the reports into a choice of sources needs to tell "only this" (one source pinned) and "all" (the default sources) from presses that happen to leave one source on or turn every one on.
+  it('says which action a report was only for the two entries of the menu, and says nothing for presses, however they add up', () => {
+    boxWidth = 10_000;
+    const onShownChange = vi.fn();
+    render(<Harness shown={['worker-1/app', 'worker-1/proxy']} onShownChange={onShownChange} />);
+    fireEvent.click(chip('worker-1 · app'));
+    advance(400);
+    expect(onShownChange).toHaveBeenCalledTimes(1);
+    expect(onShownChange.mock.calls[0]?.[0]).toEqual({ on: [], off: ['worker-1/app'] });
+    expect(onShownChange.mock.calls[0]?.[0]).not.toHaveProperty('action');
+    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('worker-2 · app'));
+    advance(400);
+    expect(onShownChange.mock.calls[1]?.[0]).toEqual({ on: ['worker-1/app', 'worker-2/app'], off: [] });
+    expect(onShownChange.mock.calls[1]?.[0]).not.toHaveProperty('action');
   });
 
   it('puts the entries of the caller after its own, for the source the menu was opened on', () => {
