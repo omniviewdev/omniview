@@ -403,6 +403,19 @@ describe('PagedReader: refresh', () => {
     expect(reader.getSnapshot().hasMore).toBe(false);
   });
 
+  it('asks for the page that was on its way when the re-read began once the re-read has landed, though nothing asked for it again: the re-read superseded it, and the list may be at its end with nothing to tell it', async () => {
+    const { calls, reader, ids } = await loaded();
+    reader.more();
+    expect(calls[3]?.cursor).toBe('c3');
+    reader.refresh(4);
+    expect(calls[3]?.signal.aborted).toBe(true);
+    await calls[4]?.answer(page([item('b1'), item('b2'), item('b3')], 'c9'));
+    expect(calls).toHaveLength(6);
+    expect(calls[5]?.cursor).toBe('c9');
+    await calls[5]?.answer(page([item('d1')]));
+    expect(ids()).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'd1']);
+  });
+
   it('asks for the page that was wanted when the re-read fails, from the cursor it had, and asks for none that nobody wanted', async () => {
     const { calls, reader } = await loaded();
     reader.refresh(4);
