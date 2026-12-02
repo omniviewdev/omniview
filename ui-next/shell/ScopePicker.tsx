@@ -19,6 +19,9 @@ import styles from './ScopePicker.module.css';
 /** The most that the field takes: the palette's own limit, so a pasted page of text never lands in the live region. */
 const MAX_QUERY = 256;
 
+/** The pixels an offset may be past the furthest the group can go and still be at it: an offset is fractional (a zoom, a screen of more than one device pixel to a pixel) where the extent it is held against is a whole number. */
+const SUBPIXEL = 1;
+
 /** The first option of a list that was just opened or narrowed: the browser's own `showPopover` throws where the popover is open already (a development build mounts an effect twice), and there is nothing to do then. */
 function showPopover(element: HTMLElement): void {
   try {
@@ -181,7 +184,9 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
   const hinted = picker.note !== undefined && picker.note !== '';
   const optionId = (optionKey: string): string => domId(`${ids}-option`, optionKey);
   const empty = picker.options.length === 0;
-  const note = empty ? picker.empty : results.length === 0 && !rows.some((row) => row.kind === 'use') ? noMatches(query.trim()) : '';
+  // What the list says where it has no row for what is asked: that it is empty, or that nothing matches. Where the picker takes what is typed, its row is what the list says (`Use "west"`), and neither notice is.
+  const takesTyped = rows.some((row) => row.kind === 'use');
+  const note = takesTyped ? '' : empty ? picker.empty : results.length === 0 ? noMatches(query.trim()) : '';
 
   // Mounting is opening: the popover goes to the top layer, is placed from the rectangle of the face and its own (and again when a clamp moves the face, below), and the field takes the keyboard. The popup is `position: fixed` whether or not the engine has the Popover API, so
   // where it has none (an engine that does not know the attribute) it is simply the open box it is drawn as, which clips only under an ancestor with a transform, a filter or containment.
@@ -212,12 +217,11 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
     };
   }, [anchor]);
 
-  // The group's furthest offset, as it was when the popup opened and at each scroll since. A group whose content gets narrower (a choice made the face's text shorter) has its offset clamped by the browser, which fires `scroll`
-  // with no one having scrolled: that scroll comes with another furthest offset, the popup stays, and it is placed again, for the clamp moved the face under it.
-  const reach = useRef<number | undefined>(undefined);
+  // Where the group was scrolled to when the popup opened, and at each scroll since. A group whose content gets narrower (a choice made the face's text shorter) has its offset clamped by the browser, which fires `scroll` with no one having scrolled. The group's
+  // furthest offset also moves when the content gets wider or narrower and nothing scrolls, so it says nothing of a scroll: a scroll is a clamp when the offset before it is past the furthest the group can go now, and every other is the person's.
+  const offset = useRef(0);
   useLayoutEffect(() => {
-    const lane = anchor.parentElement;
-    reach.current = lane === null ? undefined : lane.scrollWidth - lane.clientWidth;
+    offset.current = Math.abs(anchor.parentElement?.scrollLeft ?? 0);
   }, [anchor]);
 
   // The popup follows the face through a clamp and no other scroll: close it if the window resizes or its anchor moves in the header's horizontal scroller by a scroll the person made.
@@ -225,9 +229,9 @@ export function ScopePicker({ picker, anchor, id, onClose }: ScopePickerProps) {
     const view = anchor.ownerDocument.defaultView;
     const lane = anchor.parentElement;
     const onScroll = (): void => {
-      const now = lane === null ? undefined : lane.scrollWidth - lane.clientWidth;
-      const clamped = now !== reach.current;
-      reach.current = now;
+      const before = offset.current;
+      offset.current = lane === null ? 0 : Math.abs(lane.scrollLeft);
+      const clamped = lane !== null && before - (lane.scrollWidth - lane.clientWidth) > SUBPIXEL;
       if (!clamped) {
         onClose();
       } else if (root.current !== null) {
