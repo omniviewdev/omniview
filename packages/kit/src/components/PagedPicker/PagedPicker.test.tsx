@@ -890,6 +890,85 @@ describe('PagedPicker: what it reports', () => {
   });
 });
 
+describe('PagedPicker: the bound on the rows a selection names', () => {
+  /** `count` ids that name no row of the catalog. */
+  const named = (count: number) => Array.from({ length: count }, (_, index) => `gone-${index}`);
+  const notice = () => within(popup()).queryByRole('status');
+  const REASON = /at most 5,000 rows/;
+
+  it('refuses to name a row beyond 5,000 names (included and left out together), says why where it can be read, tells the caller nothing and keeps the draft', async () => {
+    const onApply = vi.fn();
+    const onDraftChange = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: { rules: [], include: named(4999), exclude: [] }, onApply, onDraftChange });
+    expect(notice()).toBeNull();
+    fireEvent.click(row('Item 000'));
+    expect(row('Item 000').getAttribute('aria-selected')).toBe('true');
+    expect(onDraftChange).toHaveBeenCalledTimes(1);
+    expect(notice()).toBeNull();
+
+    fireEvent.click(row('Item 001'));
+    expect(row('Item 001').getAttribute('aria-selected')).toBe('false');
+    expect(onDraftChange).toHaveBeenCalledTimes(1);
+    expect(notice()?.textContent).toMatch(REASON);
+
+    fireEvent.click(button('Apply'));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: [...named(4999), 'item-000'], exclude: [] }, limit: undefined });
+  });
+
+  it('counts the rows a selection leaves out: a row a rule covers is not left out beyond 5,000 names either', async () => {
+    const onDraftChange = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: { rules: [{}], include: [], exclude: named(5000) }, onDraftChange });
+    expect(row('Item 000').getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(row('Item 000'));
+    expect(row('Item 000').getAttribute('aria-selected')).toBe('true');
+    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(notice()?.textContent).toMatch(REASON);
+  });
+
+  it('refuses Select the N shown when it would name more than the bound, and takes nothing of it', async () => {
+    const catalog = holding();
+    const onDraftChange = vi.fn();
+    render(<Harness loadPage={catalog.loadPage} states={STATES} selection={{ rules: [], include: named(4999), exclude: [] }} onDraftChange={onDraftChange} />);
+    fireEvent.click(trigger());
+    await answer(catalog.pending[0], { rows: rows(0, 3), matching: 3 });
+    fireEvent.click(screen.getByRole('combobox', { name: 'State' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'State' })).getByRole('option', { name: 'Active' }));
+    await answer(catalog.pending[1], { rows: rows(0, 3), matching: 3 });
+    fireEvent.keyDown(screen.getByRole('listbox', { name: 'State' }), { key: 'Escape' });
+    fireEvent.click(button('Select the 3 shown'));
+    expect(options().some((candidate) => candidate.getAttribute('aria-selected') === 'true')).toBe(false);
+    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(notice()?.textContent).toMatch(REASON);
+  });
+
+  it('allows what takes a name away, at the bound, and takes the notice away with the next change', async () => {
+    const onDraftChange = vi.fn();
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: { rules: [], include: ['item-000', ...named(4999)], exclude: [] }, onDraftChange });
+    fireEvent.click(row('Item 001'));
+    expect(notice()?.textContent).toMatch(REASON);
+    fireEvent.click(row('Item 000'));
+    expect(row('Item 000').getAttribute('aria-selected')).toBe('false');
+    expect(notice()).toBeNull();
+    fireEvent.click(row('Item 001'));
+    expect(row('Item 001').getAttribute('aria-selected')).toBe('true');
+    expect(onDraftChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not count a rule, and a rule is no bound: Select all matching works at the bound', async () => {
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: { rules: [], include: named(5000), exclude: [] } });
+    fireEvent.click(button('Select all 4 matching'));
+    expect(row('Item 000').getAttribute('aria-selected')).toBe('true');
+    expect(notice()).toBeNull();
+  });
+
+  it('has no axe violation with the notice shown', async () => {
+    await opened({ rows: rows(0, 4), matching: 4 }, { selection: { rules: [], include: named(5000), exclude: [] } });
+    fireEvent.click(row('Item 000'));
+    expect(notice()).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+});
+
 describe('PagedPicker: the limit', () => {
   const LIMIT = { label: 'Streams at once', value: 20, min: 1, max: 100 };
   const field = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Streams at once' });
