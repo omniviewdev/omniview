@@ -1,4 +1,5 @@
 import { Fragment, cloneElement, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
 import { Icon } from '../Icon';
@@ -69,9 +70,10 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
  * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not, or when the
  * listing is only part of the catalog (`total`, `partial`).
  *
- * The box never sizes from its content (`flex: 1 1 0; min-width: 0; overflow: hidden`): the row's other controls never move for a chip. One ResizeObserver watches it; the width of each chip is its text, measured
- * once from a canvas in the font the chips are drawn in, plus what the chip draws round it, and at most 240 px. The chips show while they fit and the summary when they do not, and come back only when they fit with 24 px to
- * spare; the focus stays on the strip across the switch. The chips are one roving group (one Tab stop, the arrows, Home and End) of toggle buttons (`aria-pressed`); each has the hue and the words its source has in the
+ * The box never sizes from its content (`flex: 1 1 0; min-width: 0; overflow: hidden`): the row's other controls never move for a chip. One ResizeObserver watches it while the chips can be drawn, and its report is the
+ * only way the strip learns the box's width: nothing of the page is read in a commit (a read there makes the engine lay the page out in the middle of it). The width of each chip is its text, measured once from a canvas in the
+ * font the chips are drawn in, plus what the chip draws round it, and at most 240 px. The chips show while they fit and the summary when they do not, and come back only when they fit with 24 px to spare; the focus stays on
+ * the strip across the switch. The chips are one roving group (one Tab stop, the arrows, Home and End) of toggle buttons (`aria-pressed`); each has the hue and the words its source has in the
  * Source column of the log (the view's own registry, so a chip and a row agree), a glyph for a state worth one with the words in its tooltip and its description (never colour alone), and a menu (a right press, or Shift+F10).
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
@@ -86,7 +88,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   const [mode, setMode] = useState<Mode>('chips');
   /** The mode the focus was handed to: the strip had the focus when it changed to it, and the control that is drawn now takes it. */
   const [handedTo, setHandedTo] = useState<Mode>();
-  /** What was read of the page: the box's width, and the font the chips are drawn in (the probe has the chips' text rules). Nothing is read in a render. */
+  /** What was read of the page: the box's width, and the font the chips are drawn in (the probe has the chips' text rules). Nothing is read in a render, or in a commit: only the observer's report reads it. */
   const [look, setLook] = useState({ width: 0, font: '' });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<ReadonlyMap<string, boolean>>(NO_PRESSES);
@@ -125,26 +127,27 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
     setLook((previous) => (previous.width === width && previous.font === font ? previous : { width, font }));
   });
 
-  // What the page says is read when the strip is drawn and whenever the sources are what it draws; one observer watches the box, for a change of its width is the one thing that moves the line between the chips and the
-  // summary that no render tells.
-  useLayoutEffect(() => {
-    read();
-  }, [sources, tags]);
-
+  // What the page says (the box's width, the font the chips are drawn in) is read when the one observer reports the box: an engine does that after it laid the page out and before it paints, when it starts to watch a box
+  // that has a size and again for every change of it, and a read there asks it for nothing. A read in the commit that draws the strip (a layout effect) makes the engine lay the page out in the middle of the commit, which is a
+  // layout more than the frame needs when anything else changes the page before the frame's own layout: the second source of a log is listed in one commit and read by the view in the next, in one frame, and the strip is
+  // drawn in the first. The report is drawn before the engine paints (`flushSync`), so the first frame has the mode the box calls for. The chips need the width only while they can be drawn: a listing that is part of the
+  // catalog is the summary whatever room there is, and nothing is watched for it. A change of the width is the one thing that moves the line between the chips and the summary that no render tells.
   useEffect(() => {
     const element = box.current;
-    if (!present || element === null || typeof ResizeObserver === 'undefined') {
+    if (!present || !whole || element === null || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
 
     const observer = new ResizeObserver(() => {
-      read();
+      flushSync(() => {
+        read();
+      });
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
-  }, [present]);
+  }, [present, whole]);
 
   useLayoutEffect(() => {
     const element = box.current;

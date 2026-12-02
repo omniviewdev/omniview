@@ -1,5 +1,5 @@
-// The examples of the strip of sources as the parts page meets them: each is a component with no props. jsdom has no layout, so the width of the strip's box is a number the test sets, and the strip measures
-// text with an estimate; what is asserted is that each example shows the state it is named for at a width where that state is what the strip shows.
+// The examples of the strip of sources as the parts page meets them: each is a component with no props. jsdom has no layout, so the width of the strip's box is a number the test sets and its observer tells (once the example is
+// drawn, as an engine's does when it starts to watch a box it has laid out), and the strip measures text with an estimate; what is asserted is that each example shows the state it is named for at a width where that state is what the strip shows.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,9 +7,31 @@ import { MenuHost } from '../Menu';
 import * as examples from './SourceChips.examples';
 
 let boxWidth = 0;
+/** The observers of the page and what each watches. */
+const watchers: Array<{ readonly callback: () => void; readonly observed: Element[] }> = [];
 
 beforeEach(() => {
   boxWidth = 0;
+  watchers.length = 0;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      readonly watcher: (typeof watchers)[number];
+
+      constructor(callback: () => void) {
+        this.watcher = { callback, observed: [] };
+        watchers.push(this.watcher);
+      }
+
+      observe(element: Element) {
+        this.watcher.observed.push(element);
+      }
+
+      disconnect() {
+        this.watcher.observed.length = 0;
+      }
+    },
+  );
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
     return this.getAttribute('data-ov-part') === 'source-chips' ? boxWidth : 0;
@@ -25,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -36,6 +59,13 @@ const show = (Example: () => ReactElement, width: number) => {
       <Example />
     </MenuHost>,
   );
+  act(() => {
+    for (const watcher of watchers) {
+      if (watcher.observed.length > 0) {
+        watcher.callback();
+      }
+    }
+  });
   act(() => {
     vi.advanceTimersByTime(300);
   });

@@ -43,11 +43,51 @@ beforeAll(() => {
 
 afterAll(teardown);
 
-/** How wide the box of the strip is, in px: jsdom has no layout, so a test says (none: the chips show). */
+/** How wide the box of the strip is, in px: jsdom has no layout, so a test says (none: the chips show). The strip learns it when its observer reports the box (`reportBox`), as an engine's does once it laid the page out. */
 let boxWidth = 0;
+/** The observers of the page, and what each watches. */
+const watchers: Array<{ readonly callback: () => void; readonly observed: Element[] }> = [];
+
+/** The engine tells the observer of the strip's box how wide it is, which it does when the observer starts to watch a box it has laid out. */
+const reportBox = () => {
+  act(() => {
+    for (const watcher of watchers) {
+      if (watcher.observed.some((element) => element.getAttribute('data-ov-part') === 'source-chips')) {
+        watcher.callback();
+      }
+    }
+  });
+};
 
 beforeEach(() => {
   boxWidth = 0;
+  watchers.length = 0;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      readonly watcher: (typeof watchers)[number];
+
+      constructor(callback: () => void) {
+        this.watcher = { callback, observed: [] };
+        watchers.push(this.watcher);
+      }
+
+      observe(element: Element) {
+        this.watcher.observed.push(element);
+      }
+
+      unobserve(element: Element) {
+        const at = this.watcher.observed.indexOf(element);
+        if (at >= 0) {
+          this.watcher.observed.splice(at, 1);
+        }
+      }
+
+      disconnect() {
+        this.watcher.observed.length = 0;
+      }
+    },
+  );
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
   // jsdom has no canvas: the strip measures a text with an estimate of its own.
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -58,6 +98,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -145,6 +186,7 @@ function mount(feed: FakeFeed, options: { readonly selection?: LogSourceSelectio
       </MenuHost>
     </ThemeProvider>,
   );
+  reportBox();
   return { store, streams, feed, session };
 }
 

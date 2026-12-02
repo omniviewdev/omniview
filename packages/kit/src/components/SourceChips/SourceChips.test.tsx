@@ -471,6 +471,8 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     const view = render(<Harness total={340} />);
     expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
     view.rerender(<Harness total={3} />);
+    // The box was not watched while the strip was the summary whatever the room: the observer reports it when it starts to.
+    report();
     expect(chips()).toHaveLength(3);
     view.rerender(<Harness total={41} />);
     expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
@@ -511,6 +513,7 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     const view = render(<Harness partial />);
     expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
     view.rerender(<Harness />);
+    report();
     expect(chips()).toHaveLength(3);
   });
 });
