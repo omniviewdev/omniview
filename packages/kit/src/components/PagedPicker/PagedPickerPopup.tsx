@@ -39,6 +39,7 @@ const NO_DIMENSIONS: readonly PagedPickerDimension[] = [];
 const NO_STATES: readonly PagedPickerState[] = [];
 const ANY_STATE = 'Any state';
 const STATE_REASON = 'A state filter is set: a rule cannot match by state. Select the rows shown instead.';
+const UNSETTLED_REASON = 'The search has not caught up with the text in the field: wait for the list, or press Enter.';
 const SHOWN_REASON = `Refine the search: at most ${NUMBER.format(SHOWN_MAX)} rows can be selected one by one.`;
 
 /** What the catalog says of itself with a first page. */
@@ -493,7 +494,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           <span className={styles.group}>
             <Button
               size="compact"
-              disabledReason={stateful ? STATE_REASON : undefined}
+              disabledReason={stateful ? STATE_REASON : text.trim() === settled.trim() ? undefined : UNSETTLED_REASON}
               onClick={() => {
                 edit({ ...draft, selection: selectAllMatching(draft.selection, query.text, query.where) });
               }}
