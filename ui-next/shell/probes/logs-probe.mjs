@@ -102,6 +102,8 @@ const PERTURBATIONS = {
   'state-lost': { sections: ['toolbar'], expected: /^toolbar .*: session: back on the first session/ },
   // `more-missing` reads the column's buttons without the More button at the panel's least height, which the check of the buttons that stay and the one behind it must see.
   'more-missing': { sections: ['toolbar'], expected: /^toolbar .*: short: at 120 px the column holds/ },
+  // LOGS-MS D11, Wrap lines: the list draws no wrap while the toolbar says Wrap lines is pressed (the list's attribute is taken off while it is read and put back right after).
+  'wrap-ignored': { sections: ['toolbar'], expected: /^toolbar .*: wrap: / },
   'pause-commits': { sections: ['hidden'], expected: /^hidden .*: toggling Pause at \d+ lines a second cost/ },
   'toolbar-timer': { sections: ['hidden'], expected: /^hidden .*: the panel closed: \d+ mutations/ },
   // LOGS-MS (the sources of a Logs session): each is made in the page right before the check it is named for and undone right after, and each is for ONE check (logs-sources.mjs says what each does and which it is).
@@ -109,7 +111,7 @@ const PERTURBATIONS = {
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 /** The controls that trip their own assertion and no other, and the run says so (see the end of this file): those of P1b-4a, the toolbar, and those of the sources of a session. */
-const OWN_ASSERTION_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer', ...Object.keys(SOURCES_CONTROLS)]);
+const OWN_ASSERTION_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer', ...Object.keys(SOURCES_CONTROLS)]);
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 /** The two parts the probe is run in, by the units of CI: the sections of the Logs tool and the sections of the sources of a session (logs-sources.mjs). Every section is in one part and only one. */
 const PARTS = {
@@ -1318,7 +1320,7 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// P1b-4a: the toolbar of a Logs session (Follow, Pause log updates, Show timestamps in UTC, Clear, Copy), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
+// P1b-4a, LOGS-MS D11: the toolbar of a Logs session (Follow, Pause log updates, Wrap lines, Show timestamps in UTC, Clear, Copy: the mock's order, where Wrap lines is the third button and the timestamps toggle stands where its Display options does), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
 // at 1440 x 900 only):
 //   geometry   the toolbar's column and its buttons against the mock's own (`mock-logs-toolbar.json`, measured from the mock's Logs tool by mock-logs-toolbar-measure.mjs): the column's rectangle in the body, the first button, the
 //              pitch, the size, and the log view's rectangle (the body less the column), each within 1 px
@@ -1330,7 +1332,8 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
 //              off and on; Clear forgets everything made so far (the stream's unread lines too) and every line made after it is shown, exactly (made since = shown); Copy writes every line the list draws with
 //              its source label (a selection does not narrow it: the keyboard's copy is the selection's), only the lines a level filter lets through, and confirms itself for two seconds (and says how many in the polite region); UTC changes the rows' clock to its
 //              Z form and the copy with it
-//   session    what a session chose (UTC, a pause, Follow off) is its own and survives another tool being shown and another session being chosen
+//   wrap       Wrap lines (D11), the toolbar's third button: pressed it says so and the list draws wrapped (`data-ov-wrap`), pressed again it does not, with the keyboard too (Space and Enter), and no line is lost by either
+//   session    what a session chose (UTC, Wrap lines, a pause, Follow off) is its own and survives another tool being shown and another session being chosen
 //   short      a panel too short for every button (120 px, its least, and 200 px): the first buttons stay and the last stand behind a `⋯` More actions button that takes the last slot (the mock's rule and its geometry), the column
 //              does not scroll, the kit's menu lists what is behind it in the column's order and presses it (Pause becomes Resume), and the keys of the toolbar are the same with the More button last
 // The controls of this section perturb one thing in the page right before the check they are named for (see PERTURBATIONS).
@@ -1361,6 +1364,7 @@ const READ_TOOLBAR = () => {
     said: body?.querySelector(':scope > [role=status]')?.textContent ?? '',
     clocks,
     timestamps: body?.querySelector('[data-ov-timestamps]')?.getAttribute('data-ov-timestamps') ?? '',
+    wrapped: grid?.getAttribute('data-ov-wrap') === 'true',
     tools,
   };
 };
@@ -1370,8 +1374,9 @@ const MOCK_TOOLBAR = JSON.parse(readFileSync(new URL('./mock-logs-toolbar.json',
 const near = (a, b, within = 1) => a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= within);
 const PAINT_KEYS = ['backgroundColor', 'color', 'borderTopWidth', 'borderTopColor', 'borderTopLeftRadius'];
 
-const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy' };
-const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', timestamps: 'globe', clear: 'eraser', copy: 'copy' };
+// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does). The glyph of Wrap lines is the kit's return arrow, `undo`: the registry has no soft-wrap glyph.
+const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy' };
+const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'undo', timestamps: 'globe', clear: 'eraser', copy: 'copy' };
 const TOOL_ORDER = Object.keys(TOOL_LABELS);
 const NO_LINES = 'There are no lines yet';
 const tool = (id) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="${id}"]`;
@@ -1404,7 +1409,7 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     if (one.glyph !== TOOL_GLYPHS[id]) fail(where, `words: the ${id} button draws "${String(one.glyph)}", wanted "${TOOL_GLYPHS[id]}"`);
   }
 
-  const want = { follow: 'true', pause: 'false', timestamps: 'false', clear: null, copy: null };
+  const want = { follow: 'true', pause: 'false', wrap: 'false', timestamps: 'false', clear: null, copy: null };
   for (const id of TOOL_ORDER) if (quiet.tools[id] !== undefined && quiet.tools[id].pressed !== want[id]) fail(where, `words: the ${id} button's aria-pressed is ${String(quiet.tools[id].pressed)}, wanted ${String(want[id])}`);
   for (const id of ['clear', 'copy']) {
     const one = quiet.tools[id];
@@ -1499,15 +1504,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Tab');
   walk.push(await at());
   await page.keyboard.press('Shift+Tab');
-  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
     await page.keyboard.press(key);
     walk.push(await at());
   }
   if (walk[0] !== 'follow') fail(where, `keys: the Tab from Hide panel landed on ${walk[0]}, wanted the toolbar's Follow`);
   if (stops !== 1) fail(where, `keys: ${String(stops)} buttons of the toolbar are Tab stops, wanted one`);
   if (walk[1] !== 'INPUT:Search logs') fail(where, `keys: the Tab after the toolbar landed on ${String(walk[1])}, wanted the find field (the toolbar is one stop)`);
-  const wanted = ['pause', 'timestamps', 'clear', 'copy', 'copy', 'clear', 'follow', 'copy', 'follow'];
-  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x5, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
+  const wanted = ['pause', 'wrap', 'timestamps', 'clear', 'copy', 'copy', 'clear', 'follow', 'copy', 'follow'];
+  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x6, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
   // Enter and Space press a button: Space on Follow turns it off, Enter turns Pause on, and again.
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
@@ -1515,6 +1520,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await sleep(250);
   const keyed = await read();
   if (keyed.tools.follow?.pressed !== 'false' || keyed.tools.pause?.pressed !== 'true') fail(where, `keys: Space on Follow and Enter on Pause left them ${String(keyed.tools.follow?.pressed)} and ${String(keyed.tools.pause?.pressed)}, wanted false and true`);
+  // Space turns Wrap lines on and Enter turns it off: the list's `wrap` follows each, and the keys leave it off, as the rest of the section expects.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await sleep(250);
+  const keyedWrap = await read();
+  await page.keyboard.press('Enter');
+  await sleep(250);
+  const keyedUnwrap = await read();
+  if (keyedWrap.tools.wrap?.pressed !== 'true' || !keyedWrap.wrapped || keyedUnwrap.tools.wrap?.pressed !== 'false' || keyedUnwrap.wrapped) fail(where, `keys: Space on Wrap lines left it ${String(keyedWrap.tools.wrap?.pressed)} and the list wrapped ${String(keyedWrap.wrapped)}, Enter left it ${String(keyedUnwrap.tools.wrap?.pressed)} and the list wrapped ${String(keyedUnwrap.wrapped)}, wanted true and true, then false and false`);
   report.toolbar[`${engine} ${viewportName}`].keys = { walk, stops };
 
   // --- a panel too short for every button: the first ones stay and the last stand behind `⋯` More actions (the mock's rule, shell-regions.js 298-308), the column does not scroll, and the menu lists them and presses them ---
@@ -1545,8 +1559,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     };
   }, { perturb });
   // What the menu says: an item that cannot apply says why in its text (this session, `quiet`, has no line).
-  const words = { follow: 'Follow', pause: 'Pause log updates', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)' };
-  const order = ['follow', 'pause', 'timestamps', 'clear', 'copy'];
+  const words = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)' };
+  const order = ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy'];
   const shorts = {};
   // [the panel's height, the mock's data for that height]: 120 is the panel's least (a body of 79 px holds two slots), 200 a body of 159 px (four slots)
   for (const [size, mockAt] of [[120, mockShort?.min?.slots], [200, mockShort?.at200?.slots]]) {
@@ -1611,7 +1625,7 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   const regrown = await read();
   if (regrown.tools.pause?.pressed !== 'false') fail(where, `short: after Pause log updates and Resume log updates from the menu the toolbar's Pause is ${String(regrown.tools.pause?.pressed)}, wanted not pressed`);
   if (grown.active !== 'pause') fail(where, `short: the panel grew while the More button had the focus and the focus is on ${grown.active}, wanted the button that took its slot (pause): the arrows would stop reaching the toolbar`);
-  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with the panel's own height again the column holds ${grown.names.join(', ')}, wanted the five buttons and no More button`);
+  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with the panel's own height again the column holds ${grown.names.join(', ')}, wanted the six buttons and no More button`);
   report.toolbar[`${engine} ${viewportName}`].short = { shorts, keys: { stops: shortStops, down: shortDown, stop: shortStop, up: shortUp.active, end: shortEnd }, back: grown.names };
 
   // --- the stream: the session `app` (20 lines a second) ---
@@ -1666,6 +1680,21 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   if (off.tools.follow?.pressed !== 'false' || countIn(off.strip, /Scrolled back, ([\d,]+) new lines?/) < 8) fail(where, `follow: Follow off at the end: pressed ${String(off.tools.follow?.pressed)}, the strip says "${off.strip}", wanted not pressed and Scrolled back, N new lines`);
   await press('follow');
   await sleep(500);
+
+  // Wrap lines (LOGS-MS D11): the toggle is the list's `wrap`. Pressed, it says so and the list draws wrapped; pressed again, it does not; no line is lost by either.
+  const unwrapped = await read();
+  await press('wrap');
+  await sleep(400);
+  // The control `wrap-ignored`: the list draws no wrap while the toolbar says it is pressed (the attribute is put back right after the reading, so no other check sees it).
+  if (CONTROL === 'wrap-ignored') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]').removeAttribute('data-ov-wrap'); });
+  const wrappedRead = await read();
+  if (CONTROL === 'wrap-ignored') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]').setAttribute('data-ov-wrap', 'true'); });
+  if (unwrapped.wrapped || wrappedRead.tools.wrap?.pressed !== 'true' || !wrappedRead.wrapped || wrappedRead.rows < unwrapped.rows) fail(where, `wrap: before the press the list wrapped ${String(unwrapped.wrapped)}; after it Wrap lines is ${String(wrappedRead.tools.wrap?.pressed)}, the list wraps ${String(wrappedRead.wrapped)} and holds ${String(wrappedRead.rows)} rows (${String(unwrapped.rows)} before), wanted false, then pressed, wrapped and no fewer rows`);
+  await press('wrap');
+  await sleep(400);
+  const unwrappedAgain = await read();
+  if (unwrappedAgain.tools.wrap?.pressed !== 'false' || unwrappedAgain.wrapped || unwrappedAgain.rows < wrappedRead.rows) fail(where, `wrap: pressed again Wrap lines is ${String(unwrappedAgain.tools.wrap?.pressed)}, the list wraps ${String(unwrappedAgain.wrapped)} and holds ${String(unwrappedAgain.rows)} rows (${String(wrappedRead.rows)} before), wanted not pressed, not wrapped and no fewer rows`);
+  report.toolbar[`${engine} ${viewportName}`].wrap = { before: unwrapped.wrapped, pressed: wrappedRead.wrapped, after: unwrappedAgain.wrapped, rows: [unwrapped.rows, wrappedRead.rows, unwrappedAgain.rows] };
 
   // Copy: every line the list draws, with its source; the copy confirms itself for two seconds and says how many.
   await press('copy');
@@ -1757,14 +1786,16 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   if (/dropped/.test(done.strip)) fail(where, `clear: the strip says "${done.strip}": what was cleared is not dropped`);
   if (settled.counters.closed !== cleared.counters.closed || settled.counters.listeners !== cleared.counters.listeners) fail(where, `clear: the stream's counters moved (${JSON.stringify(cleared.counters)}, then ${JSON.stringify(settled.counters)}): Clear is the view's, not the stream's`);
 
-  // --- a session's choices are its own: UTC, Follow off and a pause in `app` survive another tool being shown and another session being chosen, and `pair` is as a new session is ---
+  // --- a session's choices are its own: UTC, Wrap lines, Follow off and a pause in `app` survive another tool being shown and another session being chosen, and `pair` is as a new session is ---
   const other = await make(4);
   await sleep(300);
   const fresh = await read();
   if (fresh.tools.timestamps?.pressed !== 'false' || fresh.tools.pause?.pressed !== 'false' || fresh.tools.follow?.pressed !== 'true') fail(where, `session: a new session starts with UTC ${String(fresh.tools.timestamps?.pressed)}, Pause ${String(fresh.tools.pause?.pressed)}, Follow ${String(fresh.tools.follow?.pressed)}, wanted false, false, true`);
+  if (fresh.tools.wrap?.pressed !== 'false' || fresh.wrapped) fail(where, `session: a new session starts with Wrap lines ${String(fresh.tools.wrap?.pressed)} and its list wrapped ${String(fresh.wrapped)}, wanted not pressed and not wrapped`);
   await page.locator(`[data-shell-part="sessionTab"][data-tab-id="${first}"] [role=tab]`).click();
   await sleep(300);
   await press('timestamps');
+  await press('wrap');
   await press('pause');
   await press('follow');
   await sleep(300);
@@ -1782,6 +1813,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   report.toolbar[`${engine} ${viewportName}`].session = { appBack: Object.fromEntries(Object.entries(back.tools).map(([id, one]) => [id, one.pressed])), pair: Object.fromEntries(Object.entries(pair.tools).map(([id, one]) => [id, one.pressed])) };
   if (back.tools.timestamps?.pressed !== 'true' || back.timestamps !== 'utc' || back.tools.pause?.pressed !== 'true' || back.tools.follow?.pressed !== 'false') fail(where, `session: back on the first session UTC is ${String(back.tools.timestamps?.pressed)}, Pause ${String(back.tools.pause?.pressed)}, Follow ${String(back.tools.follow?.pressed)}, wanted true, true, false`);
   if (pair.tools.timestamps?.pressed !== 'false' || pair.tools.pause?.pressed !== 'false' || pair.tools.follow?.pressed !== 'true') fail(where, `session: the other session shows UTC ${String(pair.tools.timestamps?.pressed)}, Pause ${String(pair.tools.pause?.pressed)}, Follow ${String(pair.tools.follow?.pressed)}: a choice of the first leaked into it`);
+  if (back.tools.wrap?.pressed !== 'true' || !back.wrapped) fail(where, `session: after another tool and another session Wrap lines of the first session is ${String(back.tools.wrap?.pressed)} and its list wrapped ${String(back.wrapped)}, wanted pressed and wrapped`);
+  if (pair.tools.wrap?.pressed !== 'false' || pair.wrapped) fail(where, `session: the other session shows Wrap lines ${String(pair.tools.wrap?.pressed)} and its list wrapped ${String(pair.wrapped)}: a choice of the first leaked into it`);
 
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();

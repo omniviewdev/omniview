@@ -120,6 +120,7 @@
       "clear-miscount",
       "state-lost",
       "more-missing",
+      "wrap-ignored",
       "pause-commits",
       "toolbar-timer",
       "chips-thrash",

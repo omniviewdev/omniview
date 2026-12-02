@@ -8,7 +8,7 @@
 // after forced collections (CDP) falls back once the tab of a session that held 100,000 lines is closed. A Logs session is its plugin and its target (A22, section `identity`): pressing a target whose session is running
 // shows it and starts no second stream, moves no focus, opens the panel and chooses Logs from a hidden panel or another tool; a twin of another scope makes both tabs draw their scope and closing one takes it off the other;
 // a target whose session ended or failed opens a new session beside it, the tabs named `x, ended` and `x (2)`; and (section `a11y`) axe on the real log view with the scoped twin tabs and with an ended session beside its
-// replacement. The toolbar (P1b-4a, section `toolbar`): the column and its five buttons, their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
+// replacement. The toolbar (P1b-4a, LOGS-MS D11, section `toolbar`): the column and its six buttons (Wrap lines is the third), their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
 // reasons, the keys of a vertical toolbar, Pause that holds the stream and counts the lines it holds, Follow, Clear, Copy that writes every line the list draws with its source, UTC, what a session chose and keeps, the level
 // filter, and a panel too short for every button, where the last buttons are behind the `⋯` More actions menu. It builds its own fixtures, so it does not read PROBE_DIST. The script holds two probes, `PART=tool` (all of the above, which
 // this unit runs) and `PART=set` (the sources of a Logs session, which logs-sources-probe.mjs runs as the unit `logs-sources`): the tool's took 420 s on the runner before the second existed and no unit may pass the limit.
@@ -49,14 +49,14 @@ export const units = [
     seconds: 125,
   },
 
-  // The negative controls of the Logs probe, second group, the toolbar's (P1b-4a): the toolbar's column stands 3 px from where the mock's does, the view draws lines while the toolbar says paused, a copy names no source, the
-  // count of lines after a Clear is one more than the stream made, a session's choice of UTC is lost when it comes back, the buttons read without the More button at the panel's least height, a Pause press costs one more
-  // commit, and a toolbar that keeps its confirmation's clock while hidden changes the closed window.
+  // The negative controls of the Logs probe, second group, the toolbar's (P1b-4a, D11): the toolbar's column stands 3 px from where the mock's does, the view draws lines while the toolbar says paused, a copy names no source, the
+  // count of lines after a Clear is one more than the stream made, a session's choice of UTC is lost when it comes back, the buttons read without the More button at the panel's least height, the list draws no wrap while Wrap lines is
+  // pressed, a Pause press costs one more commit, and a toolbar that keeps its confirmation's clock while hidden changes the closed window.
   {
     id: 'logs-controls-toolbar',
     name: 'Probe that the logs probe sees a toolbar that is wrong',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer'],
+    controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer'],
     plants: 'page',
     seconds: 185,
   },
