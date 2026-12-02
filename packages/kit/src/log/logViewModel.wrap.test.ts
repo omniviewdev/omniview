@@ -514,6 +514,53 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     expect(model.getSnapshot().rows[1]?.wrap?.measure).toBe(true);
     expect(wrapOf(model).epoch).toBeGreaterThan(epoch);
   });
+
+  describe('a measurement that is made in the commit of a measurement', () => {
+    /** The rows of the window the snapshot asks to be measured, as the list reads them: each said to be one row of text, where its count says 3. */
+    const measuresOf = (model: LogViewModel) => model.getSnapshot().rows.flatMap((row) => (row.wrap?.measure === true ? [[row.entry.n, LINE] as const] : []));
+    const longTabs = (count: number) => Array.from({ length: count }, (_, index) => `${String(index)}\t${'x'.repeat(200)}`);
+
+    it('is taken, and published in the next frame: a frame has one commit more than its own for the rows it mounted, and the rows that came into view after it wait', () => {
+      const { model, push, published, clock } = setup();
+      push(longTabs(60));
+      const first = model.getSnapshot();
+      const asked = measuresOf(model);
+      expect(asked.length).toBeGreaterThan(0);
+      const before = published.length;
+      // The rows of the first snapshot say one row each (24 px where 60 were counted): the list is shorter, and more rows come into the window.
+      model.measureRows(asked, first.version);
+      expect(published.length).toBe(before + 1);
+      const second = model.getSnapshot();
+      const more = measuresOf(model);
+      expect(more.length).toBeGreaterThan(0);
+      // The commit of that snapshot measures the rows that came in: they are taken into the layout, and not published in this frame.
+      model.measureRows(more, second.version);
+      expect(published.length).toBe(before + 1);
+      expect(model.getSnapshot()).toBe(second);
+      // The next frame publishes them, with their heights.
+      clock.advance(FRAME_MS);
+      expect(published.length).toBe(before + 2);
+      const third = model.getSnapshot();
+      expect(third.version).toBeGreaterThan(second.version);
+      expect(third.rows.filter((row) => row.wrap?.measure === true).length).toBeLessThan(more.length + asked.length);
+      expect(third.rows.filter((row) => row.wrap !== undefined && row.entry.n >= (more[0]?.[0] ?? 0) && !row.wrap.measure).every((row) => row.wrap?.height === 24)).toBe(true);
+    });
+
+    it('is published at once when it is not made in the commit of a measurement: a reader who scrolls, or lines that come, mount rows of their own', () => {
+      const { model, push, published } = setup();
+      push(longTabs(60));
+      const asked = measuresOf(model);
+      model.measureRows(asked, model.getSnapshot().version);
+      const before = published.length;
+      // Another snapshot, from a scroll, and its rows are measured: its own commit, and one more.
+      model.onScroll(0);
+      const scrolled = model.getSnapshot();
+      const next = measuresOf(model);
+      expect(next.length).toBeGreaterThan(0);
+      model.measureRows(next, scrolled.version);
+      expect(published.length).toBe(before + 2);
+    });
+  });
 });
 
 describe('a wrapped list with a line of more than 50 rows', () => {
