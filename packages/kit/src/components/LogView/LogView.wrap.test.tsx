@@ -796,6 +796,15 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
     expect(rowsOf(view).length).toBeLessThanOrEqual(26 + 2 * 10 + 2 * 3);
     expect(rowsOf(view).length).toBeGreaterThan(20);
   });
+
+  it('mounts the rows that hold the overscan when every line is 924 px: three rows, and not twenty-eight bodies of 4,000 characters', () => {
+    const texts = Array.from({ length: 300 }, () => 'k'.repeat(5000));
+    const { view, scroll } = mount({ texts, wrap: true });
+    scroll.setContent(300 * 924);
+    scroll.scrollTo(150 * 924 + 100);
+    // The view is 600 px, and the overscan is 240 px at each side (ten rows of 24 px), rounded out to steps of 96 px: the first of the three lines holds the top of that, and the last holds the bottom.
+    expect(rowsOf(view).map((candidate) => candidate.getAttribute('data-n'))).toEqual(['150', '151', '152']);
+  });
 });
 
 describe('the rules of a view with wrap', () => {

@@ -215,6 +215,77 @@ describe('a wrapped list', () => {
   });
 });
 
+describe('a wrapped list mounts its overscan in px: about ten rows of the density above the view and ten below it, whatever the height of the rows', () => {
+  /** A line of more than 50 rows at 80 columns: 24 px, 49 lines of 18 and the line of its control, 924 px. */
+  const TALL = 'k'.repeat(5000);
+
+  /** The rows `[start, end)` that hold the px from `overscan` above the view to `overscan` below it, each bound rounded outwards to whole steps of 4 rows of the density: the rule, written out. */
+  function mounted(placed: Placed, top: number, density: number) {
+    const overscan = 10 * density;
+    const step = 4 * density;
+    const low = Math.floor(Math.max(0, top - overscan) / step) * step;
+    const high = Math.ceil((top + VIEWPORT + overscan) / step) * step;
+    return { start: rowAt(placed, low).index, end: rowAt(placed, high - 1e-6).index + 1 };
+  }
+
+  it('mounts the rows that hold the overscan and no more: lines of 924 px mount three rows, where ten rows of them above the view and ten below it were twenty-eight bodies of 4,000 characters', () => {
+    const texts = Array.from({ length: 300 }, () => TALL);
+    const { model, push } = setup();
+    push(texts);
+    const placed = place(texts, 80);
+    expect(placed.heights[150]).toBe(924);
+    const top = (placed.tops[150] ?? 0) + 100;
+    model.onScroll(top);
+    const { window } = model.getSnapshot();
+    expect(window).toEqual(mounted(placed, top, ROW));
+    expect(window.end - window.start).toBe(3);
+    expect(model.getSnapshot().rows.length).toBe(3);
+    expect(wrapOf(model).top).toBe(placed.tops[window.start]);
+  });
+
+  it('mounts the same rows at the end of the log, where the reader follows it: the last row and the one before it', () => {
+    const texts = Array.from({ length: 300 }, () => TALL);
+    const { model, push } = setup();
+    push(texts);
+    expect(model.getSnapshot().following).toBe(true);
+    const placed = place(texts, 80);
+    const { window } = model.getSnapshot();
+    expect(window).toEqual(mounted(placed, placed.total - VIEWPORT, ROW));
+    expect(window.end).toBe(300);
+    expect(window.end - window.start).toBeLessThanOrEqual(3);
+  });
+
+  it('mounts the rows of a list of one row height as it always did when every line fits in a row, at any offset and any density: ten rows at each side, in steps of four', () => {
+    const texts = Array.from({ length: 500 }, (_, index) => `line ${String(index)}`);
+    for (const density of [24, 32, 20]) {
+      const wrapped = setup();
+      const plain = setup({ wrap: false });
+      for (const world of [wrapped, plain]) {
+        world.model.setRowHeight(density);
+        world.push(texts);
+      }
+
+      const total = 500 * density;
+      for (const top of [0, 1, density - 1, density, 4 * density, 100 * density, 100 * density + 1, 7777, total - VIEWPORT - 1, total - VIEWPORT, total]) {
+        wrapped.model.onScroll(top);
+        plain.model.onScroll(top);
+        expect(wrapped.model.getSnapshot().window).toEqual(plain.model.getSnapshot().window);
+      }
+    }
+  });
+
+  it('mounts rows of different heights by the px they hold: the window is the rows that touch the overscan, wherever the reader is', () => {
+    const texts = varied(2000);
+    const { model, push } = setup();
+    push(texts);
+    const placed = place(texts, 80);
+    for (const top of [0, 333, 5000, 51_234, placed.total / 2, placed.total - VIEWPORT - 7]) {
+      model.onScroll(top);
+      expect(model.getSnapshot().window).toEqual(mounted(placed, top, ROW));
+    }
+  });
+});
+
 describe('a wrapped list that follows the end', () => {
   it('stays at the end as lines arrive: the window is the last rows and each snapshot asks for the end', () => {
     const { model, push } = setup();
