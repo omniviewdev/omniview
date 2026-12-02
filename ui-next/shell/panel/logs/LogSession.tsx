@@ -8,7 +8,7 @@ import { useLogReads } from './LogReads';
 import { LogToolbar } from './LogToolbar';
 import { useLogSources } from './LogSources';
 import type { LogFeedStatusStore, LogReopened } from './LogStreams';
-import type { LogReadChange, LogSinceId } from './reads';
+import { READ_NOTE_MS, type LogReadChange, type LogSinceId } from './reads';
 import type { SaveRoute } from './save';
 import { announcementOf, logToolsOf, slotsFor, type LogAnnouncement, type LogToolChoice, type LogToolId } from './toolbar';
 import styles from './LogsBody.module.css';
@@ -55,10 +55,43 @@ const CONFIRM_MS = 2000;
 export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save, released }: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
   const view = useRef<HTMLDivElement>(null);
-  // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. The sources' hook says it in the place of a refusal of a change of the sources when there is none.
-  const [news, setNews] = useState<string | undefined>(undefined);
-  const sources = useLogSources({ feed, status: status ?? feed, initial: selection ?? DEFAULT_SELECTION, select: select ?? refuse, root: view, news });
-  const readOptions = useLogReads({ status: status ?? feed, since, previous: previous ?? false, reopen, changing: sources.changing, dismiss: sources.dismiss, onNote: setNews });
+  // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. It is said for a while, as the word of an export is (`READ_NOTE_MS`), and the next change of the sources is the news then; each is a new
+  // object, so that a second reading says its news as long as the first. The sources' hook says it after what the feed says of itself, and after a refusal of a change of the sources.
+  const [news, setNews] = useState<{ readonly text: string } | undefined>(undefined);
+  useEffect(() => {
+    if (news === undefined) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      setNews(undefined);
+    }, READ_NOTE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [news]);
+  const sources = useLogSources({
+    feed,
+    status: status ?? feed,
+    initial: selection ?? DEFAULT_SELECTION,
+    select: select ?? refuse,
+    root: view,
+    news: news?.text,
+    onChange: () => {
+      setNews(undefined);
+    },
+  });
+  const readOptions = useLogReads({
+    status: status ?? feed,
+    since,
+    previous: previous ?? false,
+    reopen,
+    changing: sources.changing,
+    dismiss: sources.dismiss,
+    onNote: (text) => {
+      setNews({ text });
+    },
+  });
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   // How many buttons the column holds, from its height (the body's): every button until it is measured, and while it cannot be (a body that is not laid out is 0 px high).
   const column = useRef<HTMLDivElement>(null);

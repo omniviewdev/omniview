@@ -76,6 +76,9 @@ export function reopenFailure(why: string): string {
   return said === '' ? 'The log was not read again.' : `The log was not read again: ${/[.!?]$/.test(said) ? said : `${said}.`}`;
 }
 
+/** How long the strip keeps what it says of a reading (that the log was read again, or why it was not), in ms: as long as it keeps the word that an export is whole or could not be saved (`EXPORT_NOTE_MS`). */
+export const READ_NOTE_MS = 8000;
+
 /** Why the controls cannot be used while the feed that was opened for them has not started, and while a change of the sources is on its way to the feed. */
 export const CONNECTING = 'The log is connecting';
 export const SOURCES_BUSY = 'The sources are being changed';

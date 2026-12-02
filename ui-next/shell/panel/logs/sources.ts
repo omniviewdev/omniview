@@ -348,11 +348,13 @@ export function failureNote(error: unknown, outcome: 'unchanged' | 'restored' | 
 }
 
 /**
- * The sentence the status strip says after the state. While the session can still choose its sources: the refusal of a change (`note`: the person's news) first; else, that the feed stopped following its catalog, since in chips
- * mode nothing else tells a person that the list is no longer updated. Once it is over: how it ended, in the feed's words, and nothing else: the person's news is over with the session, and a refusal that came before the end does
- * not stand in front of it (the words of an end that a running session holds are not said).
+ * The sentence the status strip says after the state. While the session can still choose its sources, the first of these that there is: the refusal of a change (`note`: the person's news, which stands until they ask again); that the feed stopped
+ * following its catalog, since in chips mode nothing else tells a person that the list is no longer updated; and what became of a reading the reader asked for (`news`: that the log was read again, or why it was not), which goes after a while
+ * and when the sources are changed. The feed's own facts outrank the news: it says nothing when every source the feed lists has ended and the session is live, so that the kit's strip says it in its own words ("Every source has ended"), as it
+ * does for a feed that was not read again. Once the session is over: how it ended, in the feed's words, and nothing else: the person's news is over with the session, and a refusal that came before the end does not stand in front of it (the
+ * words of an end that a running session holds are not said).
  */
-export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary'>): string | undefined {
+export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary' | 'sources'>, news?: string | undefined): string | undefined {
   if (isOver(status)) {
     return status.state === 'ended' ? status.endMessage : undefined;
   }
@@ -361,7 +363,13 @@ export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatu
     return note;
   }
 
-  return status.summary?.catalogStopped === true ? `${CATALOG_STOPPED}.` : undefined;
+  if (status.summary?.catalogStopped === true) {
+    return `${CATALOG_STOPPED}.`;
+  }
+
+  // The kit's strip says every source ended for a session that is live; while the feed starts it says nothing of its own, and the news is the only word there is.
+  const live = status.state === 'streaming' || status.state === 'paused';
+  return live && endedNoticeOf(status.sources ?? []) !== undefined ? undefined : news;
 }
 
 // ---- the picker ----

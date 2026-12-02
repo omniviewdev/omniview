@@ -28,8 +28,10 @@ export type LogSourcesInput = {
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
   /** The element that holds the view: where the strip is looked for when the list asks to choose sources. */
   readonly root: RefObject<HTMLElement | null>;
-  /** The news of what the reader asked of the log besides its sources (the log was read again, or could not be), which the strip says in the place of the refusal of a change of the sources when there is none. */
+  /** The news of what the reader asked of the log besides its sources (the log was read again, or could not be): the strip says it when nothing outranks it, which are the person's refusal of a change of the sources and what the feed says of itself (`statusNoteOf`). */
   readonly news?: string | undefined;
+  /** The reader changed which sources show: what the strip said of how the log was read is said of the log as it was, and is forgotten. */
+  readonly onChange?: (() => void) | undefined;
 };
 
 /** What the body gives the log view. */
@@ -84,7 +86,7 @@ function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * has the view's own filter: the person's selection over the sources the feed listed, where a press only hides lines and the feed is asked for nothing (`shown.ts`). A session that is over starts that filter from what the strip showed
  * while it ran.
  */
-export function useLogSources({ feed, status, initial, select, root, news }: LogSourcesInput): LogSourcesView {
+export function useLogSources({ feed, status, initial, select, root, news, onChange }: LogSourcesInput): LogSourcesView {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const canSelect = (): boolean => !isOver(status.getSnapshot());
   const [made, setMade] = useState(() => ({ feed, choice: createLogChoice(initial, feed.sources === undefined ? undefined : select, canSelect) }));
@@ -151,6 +153,7 @@ export function useLogSources({ feed, status, initial, select, root, news }: Log
   const present = partial || (live ? Math.max(summary?.total ?? 0, listing.length) : listing.length) > 1;
 
   const request = (steps: readonly LogSourceSelection[], turned: ReadonlyMap<string, boolean>, withLimit?: number): void => {
+    onChange?.();
     choice.request(steps.map((selection) => ({ selection, limit: withLimit })), turned);
   };
 
@@ -187,6 +190,7 @@ export function useLogSources({ feed, status, initial, select, root, news }: Log
       }
 
       if (!sameSelection(chosen, view)) {
+        onChange?.();
         choice.setView(chosen);
       }
 
@@ -284,6 +288,7 @@ export function useLogSources({ feed, status, initial, select, root, news }: Log
         loadFacetValues={async (asked) => Promise.resolve(localFacetValues(listing, asked))}
         onApply={(result) => {
           if (!sameSelection(result.selection, view)) {
+            onChange?.();
             choice.setView(result.selection);
           }
         }}
@@ -347,8 +352,8 @@ export function useLogSources({ feed, status, initial, select, root, news }: Log
     hiddenSources,
     // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
     emptyNotice: emptyNoticeOf(snapshot.stalled, failure) ?? (isOver(snapshot) ? undefined : endedNoticeOf(listing)),
-    // The refusal of a change is the person's news, and so is what became of a reading they asked for; how the session ended is the feed's, and so is that it stopped following its catalog: they are said when nothing newer is.
-    statusNote: statusNoteOf(mine.note ?? news, snapshot),
+    // The refusal of a change is the person's news and stands until they ask again; how the session ended is the feed's, and so is that it stopped following its catalog or that every source ended; what became of a reading they asked for comes after those.
+    statusNote: statusNoteOf(mine.note, snapshot, news),
     onSourcesChange: present ? choose : undefined,
     changing: mine.pending > 0,
     dismiss: choice.dismiss,
