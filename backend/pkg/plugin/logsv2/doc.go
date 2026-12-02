@@ -57,7 +57,10 @@
 //	CloseSession(plugin, connectionID, sessionID)
 //	AckLines(plugin, connectionID, sessionID, seq)
 //
-// Every list is a list and never null. A count that a plugin does not know is absent, never zero.
+// Every list is a list and never null. A count that a plugin does not know is absent, never zero: the total,
+// matching and facets of a page of sources, the count of a facet value, and the counts of a summary. Each type below
+// says which of its members are absent when empty or false; every member it does not name is always present. The
+// examples show every member set.
 //
 // The request of CreateSession:
 //
@@ -117,7 +120,8 @@
 // the sources that match every filter but its own, at most 20, the most frequent first.
 //
 // The request of ListFacetValues is {"key": "pod", "text": "", "cursor": "", "limit": 50} and the answer
-// {"values": [{"value": "", "count": 0}], "next": ""}, in value order.
+// {"values": [{"value": "", "count": 0}], "next": ""}, in value order. count is absent when the plugin does not
+// know it.
 //
 // GetSupportedResources lists, for every resource kind a plugin supports logs for:
 //
@@ -132,14 +136,15 @@
 //
 //	{"id": "", "plugin_id": "", "connection_id": "", "origins": [{"resource_key": "", "resource_id": ""}],
 //	 "options": {"follow": true, "tail_budget": 0, "since_time": "...", "previous": false},
-//	 "status": "initializing", "end_cause": "", "end_message": "", "summary": <Summary>,
+//	 "status": "ended", "end_cause": "completed", "end_message": "done", "summary": <Summary>,
 //	 "sources": [<SourceInfo>], "replay_markers": true, "created_at": "..."}
 //
 // status is "initializing" (until every source that was given a slot at the start has opened, ended, failed or
-// turned pending), "active" or "ended". end_cause and end_message are set when it has ended. sources is the whole
-// catalog while the plugin knows its size and it is at most 50 sources, and otherwise the selected sources (those
-// that hold a slot, then the rest in streaming order, at most limit + 100); ListSessions leaves them out, and
-// ListSources pages the catalog. replay_markers says that the plugin accepted the request for replay markers.
+// turned pending), "active" or "ended". end_cause is absent until the session has ended, and end_message is absent
+// when it has none; options.since_time is absent when no time was given. sources is the whole catalog while the
+// plugin knows its size and it is at most 50 sources, and otherwise the selected sources (those that hold a slot,
+// then the rest in streaming order, at most limit + 100); ListSessions leaves them out, and ListSources pages the
+// catalog. replay_markers says that the plugin accepted the request for replay markers.
 //
 // A SourceInfo, as a snapshot, a page and a source_state event carry it, is
 //
@@ -153,18 +158,21 @@
 // yet), "connecting", "streaming", "reconnecting", "ended" (it has no stream to give; ended_message says why when
 // its plugin did), "failed" (failure_code and failure_message say why) or "removed". A state or a reason this host
 // does not know is "unknown". waiting_reason, failure_code, failure_message and ended_message are absent when
-// empty.
+// empty. default, selected and pinned are always present, false when they are not true, and labels is always an
+// object.
 //
 // A Summary counts the sources of a session:
 //
 //	{"total": 340, "selected": 20, "streaming": 18, "waiting": 2, "pending": 0, "failed": 0,
-//	 "failure_class": "FORBIDDEN", "limit": 20, "ceiling": 100, "revision": 4, "catalog_stopped": false}
+//	 "failure_class": "FORBIDDEN", "limit": 20, "ceiling": 100, "revision": 4, "catalog_stopped": true}
 //
-// total, selected, waiting, pending and failed are absent when the plugin does not know them. streaming counts the
-// sources that hold a slot. failure_class is the class of the failure that holds promotions back, or of the latest
-// failed source. revision counts the changes of the selection, the limit and the catalog (it starts at 1; a change
-// of the state of a source does not count). catalog_stopped is true once the plugin has stopped following its
-// catalog: the list is no longer live, and the sources that stream keep streaming.
+// total, selected, waiting, pending and failed are absent when the plugin does not know them, never 0 for a count
+// that is unknown. failure_class is absent when empty and catalog_stopped is absent when false; streaming, limit,
+// ceiling and revision are always present. streaming counts the sources that hold a slot. failure_class is the
+// class of the failure that holds promotions back, or of the latest failed source. revision counts the changes of
+// the selection, the limit and the catalog (it starts at 1; a change of the state of a source does not count).
+// catalog_stopped is true once the plugin has stopped following its catalog: the list is no longer live, and the
+// sources that stream keep streaming.
 //
 // # Events
 //
@@ -192,8 +200,8 @@
 // (trace), 2 (debug), 3 (info), 4 (warn), 5 (error) or 6 (fatal), and origin is 0 (unspecified), 1 (a line of the
 // current instance of the source), 2 (the previous instance) or 3 (a line the SDK wrote: a lifecycle marker such as
 // resumed, restarted, removed, failed, ended or a gap, which carries the n of the source it is about). A number a
-// newer plugin sends is passed on as it came. replay is absent when false. dropped is absent unless lines were
-// dropped (see Order and bounds).
+// newer plugin sends is passed on as it came. In a line replay is absent when false, and in an entry it is always
+// present. dropped is absent unless lines were dropped (see Order and bounds).
 //
 // A payload on the event topic has a type that says which of its other members is set:
 //
@@ -298,7 +306,26 @@
 // A source that failed gives the read the class of its failure when no source gave output (the lines the SDK writes
 // about the life of a source are not output); otherwise what the others gave is the read. A session that did not
 // complete fails the read: CONNECTION_ERROR when the plugin stopped or its stream broke, and INTERNAL for any other
-// end. No error of a read carries a word of the plugin's. The host closes the session at the plugin whatever the
-// read made of it, within 15 seconds and with a context that the end of the read's caller does not reach; a close
-// that fails fails the read with INTERNAL, and no lines.
+// end. No error of a read carries a word of the plugin's, the refusal of a creation included: that error is the
+// class of the plugin's failure with the host's own text ("Log session could not be created."), and a caller that
+// gave up is told so, as itself. The host closes the session at the plugin whatever the read made of it, within 15
+// seconds and with a context that the end of the read's caller does not reach; a close that fails fails the read
+// with INTERNAL, and no lines.
+//
+// # Rules for the runtime
+//
+// Three rules for the runtime that a window uses to show logs.
+//
+// The latest event wins over the snapshot. Events of a session, the state of its sources among them, reach the
+// window before the answer to CreateSession does, and can be older or newer than the snapshot that answer carries,
+// with nothing to say which. For a selected source, the state of the latest source_state event wins over the state
+// of the same source in the snapshot, in whichever order the two arrived.
+//
+// The lines of a session whose creation fails are dropped. Lines and events can reach the window before
+// CreateSession answers, and the answer can be an error (see The end of a session for a creation that was
+// overtaken). A runtime that gets one drops what it received for that session.
+//
+// An absent tail budget is no limit. tail_budget 0, or no tail_budget in the request, sets no limit on the tail: each
+// source streams its whole history. A window that wants a bounded tail sets tail_budget to the number of lines it
+// wants for the whole view.
 package logsv2
