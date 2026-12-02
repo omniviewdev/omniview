@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref, type RefObject } from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { menuTrigger, useMenu } from '../Menu';
 import { NumberInput } from '../NumberInput';
@@ -478,7 +479,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           aria-multiselectable="true"
           aria-busy={snapshot.phase === 'loading' || snapshot.loadingMore ? true : undefined}
           aria-activedescendant={activeId}
-          {...(rowMenu === undefined || activeRow === undefined ? {} : menuTrigger(rowMenu, activeRow.id, 'context'))}
+          {...dataAttributes(rowMenu === undefined || activeRow === undefined ? {} : menuTrigger(rowMenu, activeRow.id, 'context'))}
           tabIndex={0}
           onClick={onListClick}
           onScroll={view.onScroll}

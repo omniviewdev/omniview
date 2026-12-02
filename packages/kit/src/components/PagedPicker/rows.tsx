@@ -51,7 +51,7 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
   return (
     <div
       {...dataAttributes(tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`))}
-      {...(menu === undefined ? {} : menuTrigger(menu, rowId, 'context'))}
+      {...dataAttributes(menu === undefined ? {} : menuTrigger(menu, rowId, 'context'))}
       id={id}
       role="option"
       className={styles.option}

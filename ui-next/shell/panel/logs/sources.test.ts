@@ -116,9 +116,9 @@ describe('the words of the summary button', () => {
     expect(triggerText(summary({ waiting: 318, failed: 2 }), { shown: 1, listed: 3 })).toBe('20 of 340 sources · 318 more match (limit 20) · 2 failed');
   });
 
-  it('counts the sources that stream out of the ones the selection takes, and not out of the whole catalog: a workload of thirty pods with two containers each, thirty of the sixty selected, twenty streaming', () => {
-    const workload = summary({ total: 60, selected: 30, streaming: 20, waiting: 10 });
-    expect(triggerText(workload, { shown: 1, listed: 3 })).toBe('20 of 30 sources · 10 more match (limit 20)');
+  it('counts the sources that stream out of the ones the selection takes, and not out of the whole catalog: sixty sources in the catalog, thirty of them selected, twenty streaming', () => {
+    const catalog = summary({ total: 60, selected: 30, streaming: 20, waiting: 10 });
+    expect(triggerText(catalog, { shown: 1, listed: 3 })).toBe('20 of 30 sources · 10 more match (limit 20)');
     expect(triggerText(summary({ total: 340, selected: 20, streaming: 20 }), { shown: 1, listed: 3 })).toBe('20 of 20 sources');
   });
 
