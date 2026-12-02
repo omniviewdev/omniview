@@ -31,6 +31,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Lets the promise callbacks that are due run: a turn is an async function, and the one that waits for it is another. */
+const settle = async (): Promise<void> => {
+  for (let tick = 0; tick < 6; tick += 1) {
+    await Promise.resolve();
+  }
+};
+
 /** A turn that was asked for, and whether it is over. */
 function asked(turns: Turns): { readonly over: () => boolean } {
   let over = false;
@@ -44,12 +51,12 @@ describe('the turn an export gives up between two chunks', () => {
   it('is over when a message the turn sent to itself comes back, and not before: a task of the message queue', async () => {
     const turns = makeTurns();
     const turn = asked(turns);
-    await Promise.resolve();
+    await settle();
     const [channel] = Channel.made;
     expect(channel?.port2.postMessage).toHaveBeenCalledTimes(1);
     expect(turn.over()).toBe(false);
     channel?.deliver();
-    await Promise.resolve();
+    await settle();
     expect(turn.over()).toBe(true);
   });
 
@@ -57,9 +64,9 @@ describe('the turn an export gives up between two chunks', () => {
     const timer = vi.spyOn(globalThis, 'setTimeout');
     const turns = makeTurns();
     asked(turns);
-    await Promise.resolve();
+    await settle();
     Channel.made[0]?.deliver();
-    await Promise.resolve();
+    await settle();
     expect(timer).not.toHaveBeenCalled();
   });
 
@@ -68,11 +75,11 @@ describe('the turn an export gives up between two chunks', () => {
     expect(Channel.made).toHaveLength(0);
     for (let count = 1; count <= 3; count += 1) {
       const turn = asked(turns);
-      await Promise.resolve();
+      await settle();
       expect(Channel.made).toHaveLength(1);
       expect(Channel.made[0]?.port2.postMessage).toHaveBeenCalledTimes(count);
       Channel.made[0]?.deliver();
-      await Promise.resolve();
+      await settle();
       expect(turn.over()).toBe(true);
     }
   });
@@ -81,7 +88,7 @@ describe('the turn an export gives up between two chunks', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     const turns = makeTurns();
     const turn = asked(turns);
-    await Promise.resolve();
+    await settle();
     expect(turn.over()).toBe(true);
     expect(Channel.made).toHaveLength(0);
   });
@@ -92,24 +99,24 @@ describe('the turn an export gives up between two chunks', () => {
     await turns.turn();
     hidden.mockReturnValue(false);
     const turn = asked(turns);
-    await Promise.resolve();
+    await settle();
     expect(Channel.made[0]?.port2.postMessage).toHaveBeenCalledTimes(1);
     expect(turn.over()).toBe(false);
     Channel.made[0]?.deliver();
-    await Promise.resolve();
+    await settle();
     expect(turn.over()).toBe(true);
   });
 
   it('closes both ports of its channel when it is closed, and makes another for a turn that is asked for after that', async () => {
     const turns = makeTurns();
     asked(turns);
-    await Promise.resolve();
+    await settle();
     Channel.made[0]?.deliver();
     turns.close();
     expect(Channel.made[0]?.port1.close).toHaveBeenCalledTimes(1);
     expect(Channel.made[0]?.port2.close).toHaveBeenCalledTimes(1);
     asked(turns);
-    await Promise.resolve();
+    await settle();
     expect(Channel.made).toHaveLength(2);
   });
 

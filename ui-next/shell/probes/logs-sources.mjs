@@ -27,7 +27,7 @@
 //
 //   export          (few) Export, the toolbar's last button (LOGS-MS 4.5, D12): its menu is Text and JSON; the text file is what Copy writes, with a line feed after each line, and the JSON file is an object a line with the time (the clock of its text), the level, the source,
 //                   its name and its values and the text, and `origin: "system"` on a line the engine wrote itself (a source that was removed); both are named for the session and the time in UTC, with the extension of their format; a log of 2,500 lines is written in
-//                   chunks (the strip says how far it is, in the page where the turn between two chunks is made long enough to be seen), and the Export button is busy, unavailable and says why while it runs, and a second press writes no second file
+//                   chunks (the strip says how far it is, in the page where the turn between two chunks, a message of the export to itself, is made long enough to be seen), and the Export button is busy, unavailable and says why while it runs, and a second press writes no second file
 //
 // The controls of these sections each plant ONE fault in the page right before the check they are named for and take it back right after (a baseline the probe needs and does not find is a failure of its own, with a message the control's
 // pattern does not match, so a page that rendered nothing is no detection). Each trips its own assertion and no other (logs-probe.mjs: the end of the file), and the same fault passes undetected with that assertion removed (ASSERTION_OFF).
@@ -84,8 +84,9 @@ const TRIGGER = '[data-log-sources-picker]';
 const RO_LISTENER = `(() => { window.__roLoops = []; window.addEventListener('error', (event) => { if (/ResizeObserver loop/.test(event.message)) window.__roLoops.push(event.message); }); })();`;
 
 /**
- * The page of the section `export`: what Copy writes to the clipboard and what the host saves are kept (an anchor that carries a download is not followed: the file is read from its Blob), and the 1 ms turn that the export gives up between two chunks of
- * rows is 400 ms here, so that the probe's pointer, which needs a few milliseconds between two presses, finds an export of three chunks still running.
+ * The page of the section `export`: what Copy writes to the clipboard and what the host saves are kept (an anchor that carries a download is not followed: the file is read from its Blob), and the turn that the export gives up between two chunks of rows
+ * can be made long. That turn is a message the export sends to itself over a channel it makes at its first turn (turn.ts), so a channel made while `window.__turnMs` is above 0 delivers its messages that many ms late. The probe sets it for the long
+ * export only, so that the probe's pointer, which needs a few milliseconds between two presses, finds an export of three chunks still running; React's own channel (made when the page loaded) and every other are as they were.
  */
 const EXPORT_SPY = `(() => {
   window.__copied = [];
@@ -95,8 +96,19 @@ const EXPORT_SPY = `(() => {
   const create = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (blob) => { const address = create(blob); blobs.set(address, blob); return address; };
   HTMLAnchorElement.prototype.click = function () { window.__saved.push({ name: this.download, blob: blobs.get(this.href) ?? null }); };
+  window.__turnMs = 0;
   const later = window.setTimeout.bind(window);
-  window.setTimeout = (handler, delay, ...rest) => later(handler, delay === 1 ? 400 : delay, ...rest);
+  const Channel = window.MessageChannel;
+  window.MessageChannel = class extends Channel {
+    constructor() {
+      super();
+      const ms = window.__turnMs;
+      if (ms > 0) {
+        const send = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message) => { later(() => send(message), ms); };
+      }
+    }
+  };
 })();`;
 
 /** The lines the section writes, each from one of the first chips' sources: the three levels, and the characters that a JSON string and a line of text have to carry. */
@@ -1090,6 +1102,9 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     // A long log is written in chunks: the strip says how far it is, the button is busy and says why it cannot be pressed, and a second press writes nothing.
     await page.evaluate((written) => window.__fixtureLogs.write(written), Array.from({ length: EXPORT_BULK }, (_, index) => ({ source: ids[0], at: -(EXPORT_BULK + 100 - index), text: `bulk-${index}`, level: 'info' })));
     ok(await until(page, (count) => Number(document.querySelector('[data-log-session] [role=grid]')?.getAttribute('aria-rowcount') ?? 0) > count, EXPORT_BULK, 15000), 'the long log was not in the list in time');
+    await page.evaluate(() => {
+      window.__turnMs = 400;
+    });
     await choose('Text');
     const running = await page.evaluate((selector) => {
       const button = document.querySelector(selector);
@@ -1101,6 +1116,9 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(running.busy === 'true' && running.disabled === 'true' && running.tip === 'Export\nAn export is already running' && /Exporting [\d,]+ lines as text… \d+%/.test(running.strip), `busy: while the long log is written the Export button says ${JSON.stringify(running)}, wanted aria-busy and aria-disabled true, the tip "Export" over "An export is already running", and the strip's "Exporting N lines as text… N%"`);
     ok(!refused.menu && refused.saved === 2, `busy: a second press while the first runs left a menu open (${String(refused.menu)}) and ${String(refused.saved)} files saved, wanted no menu and the two files of before`);
     ok(await until(page, () => window.__saved.length === 3, undefined, 15000), 'busy: the long log was not saved in time');
+    await page.evaluate(() => {
+      window.__turnMs = 0;
+    });
     await sleep(500);
     const done = await page.evaluate(
       async (selector) => {

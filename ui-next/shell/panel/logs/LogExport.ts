@@ -2,6 +2,7 @@ import type { LogTimestamps, LogViewControls } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EXPORT_FORMATS, estimateChars, exportFailedNote, exportFileName, exportedNote, exportingNote, writeRows, type ExportFormat } from './export';
 import { browserSave, type SaveRoute } from './save';
+import { makeTurns } from './turn';
 
 // The Logs session's Export (LOGS-MS 4.5, D12): the press that writes the log to a file through the route the host has, and what the status strip says of it. The rows come from the view (`LogViewControls.rows()`: the rows Copy would
 // write, the held lines let go first) and are fixed when the press is made, so the file is one log whatever the view does while it is written. One export at a time in a session: a press while one runs is refused (the button says why:
@@ -14,12 +15,6 @@ export const EXPORT_NOTE_MS = 8000;
 const STEP_PERCENT = 10;
 
 const NOTHING = 'There are no lines to export';
-
-/** The turn of the event loop between two chunks: the next timer, which is after the frame and the input that are waiting. */
-const nextTurn = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 1);
-  });
 
 type Input = {
   readonly controls: LogViewControls;
@@ -79,6 +74,7 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
     const file = exportFileName(name, new Date(), format);
     let said = 0;
     setState({ running: true, text: exportingNote(rows.lines, format, 0) });
+    const turns = makeTurns();
     void (async () => {
       try {
         const sink = await route(file, EXPORT_FORMATS[format].type, () => estimateChars(rows, format));
@@ -93,7 +89,7 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
           format,
           timestamps: clock,
           sink,
-          yieldTurn: nextTurn,
+          yieldTurn: turns.turn,
           onProgress: (done, total) => {
             const percent = Math.floor((done * 100) / total);
             if (percent < 100 && percent - said >= STEP_PERCENT) {
@@ -107,6 +103,7 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
       } catch (error) {
         setState({ running: false, text: exportFailedNote(error instanceof Error ? error.message : '') });
       } finally {
+        turns.close();
         busy.current = false;
       }
     })();
