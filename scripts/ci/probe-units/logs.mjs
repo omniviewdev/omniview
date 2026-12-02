@@ -31,7 +31,7 @@ export const units = [
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 300,
+    seconds: 150,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -69,6 +69,6 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap'],
     plants: 'page',
-    seconds: 150,
+    seconds: 120,
   },
 ];

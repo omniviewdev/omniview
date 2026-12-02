@@ -433,12 +433,12 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 6), 'the strip drew no chip for each of the six sources in time');
     await sleep(800);
     let read = await page.evaluate(READ_CHIPS);
-    // The control `failed-hidden`: the chip of the source that failed draws no mark and says nothing in words.
+    // The control `failed-hidden`: the chip of the source that failed draws no mark and says nothing in words (its tip is its name only, which is how the probe knows the chip, and its description is empty).
     if (control === 'failed-hidden') {
       await page.evaluate(() => {
         const chip = [...document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]')].find((one) => one.getAttribute('data-ov-state') === 'failed');
         chip.querySelector('[class*="mark"]')?.remove();
-        chip.removeAttribute('data-ov-tip');
+        chip.setAttribute('data-ov-tip', (chip.getAttribute('data-ov-tip') ?? '').split('\n')[0]);
         for (const id of (chip.getAttribute('aria-describedby') ?? '').split(' ')) if (id !== '') document.getElementById(id).textContent = '';
         chip.removeAttribute('aria-describedby');
       });
@@ -578,11 +578,22 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const empty = await page.evaluate((plant) => {
       const overlay = [...document.querySelectorAll('[data-log-session] [role=status]')].find((one) => /^No lines/.test(one.textContent ?? ''));
       if (overlay === undefined) return { text: '', buttons: [] };
-      if (plant) {
-        overlay.firstChild.textContent = 'No lines match the filters.';
-        overlay.querySelector('button').textContent = 'Clear filters';
+      const words = overlay.firstChild;
+      const action = overlay.querySelector('button');
+      const was = { text: words?.textContent ?? '', action: action?.textContent ?? '' };
+      if (plant && words !== null && action !== null) {
+        words.textContent = 'No lines match the filters.';
+        action.textContent = 'Clear filters';
       }
-      return { text: overlay.firstChild?.textContent ?? '', buttons: [...overlay.querySelectorAll('button')].map((button) => button.textContent ?? '') };
+
+      const read = { text: words?.textContent ?? '', buttons: [...overlay.querySelectorAll('button')].map((button) => button.textContent ?? '') };
+      // The fault is undone as soon as it is read: the steps after it press the page's own offer.
+      if (plant && words !== null && action !== null) {
+        words.textContent = was.text;
+        action.textContent = was.action;
+      }
+
+      return read;
     }, control === 'empty-level-only');
     ok(empty.text === OFF_WORDS && JSON.stringify(empty.buttons) === JSON.stringify(['Choose sources']), `sources and level: the list says ${JSON.stringify(empty.text)} with ${JSON.stringify(empty.buttons)} while every source is off and the level filter is Error, wanted ${JSON.stringify(OFF_WORDS)} with "Choose sources" (the sources come before the level)`);
     await page.getByRole('radio', { name: 'All' }).click();
