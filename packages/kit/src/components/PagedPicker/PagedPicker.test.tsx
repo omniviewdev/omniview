@@ -707,14 +707,14 @@ describe('PagedPicker: the limit', () => {
   const LIMIT = { label: 'Streams at once', value: 20, min: 1, max: 100 };
   const field = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Streams at once' });
 
-  it('says the limit, changes the number only on Enter or blur, and takes a number that is not a whole number in its bounds as no change', async () => {
-    const onApply = vi.fn();
-    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+  it('says the limit, and what is typed in the field is not in the draft until Enter or blur: typing tells the caller nothing', async () => {
+    const onDraftChange = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onDraftChange });
     expect(field().value).toBe('20');
-    // Typing changes nothing.
     fireEvent.change(field(), { target: { value: '35' } });
-    fireEvent.click(button('Apply'));
-    expect(onApply).not.toHaveBeenCalled();
+    expect(onDraftChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onDraftChange).toHaveBeenLastCalledWith({ selection: NO_SELECTION, limit: 35 });
   });
 
   it('commits what was typed on Enter', async () => {
@@ -746,6 +746,79 @@ describe('PagedPicker: the limit', () => {
     }
 
     fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  /** The ways the dialog applies its draft: the button, a press outside, the focus leaving, and a press on the trigger. */
+  const closers: ReadonlyArray<readonly [string, () => void]> = [
+    [
+      'Apply',
+      () => {
+        fireEvent.click(button('Apply'));
+      },
+    ],
+    [
+      'a press outside it',
+      () => {
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+      },
+    ],
+    [
+      'the focus leaving it',
+      () => {
+        act(() => {
+          screen.getByRole('button', { name: 'elsewhere' }).focus();
+        });
+      },
+    ],
+    [
+      'a press on the trigger',
+      () => {
+        fireEvent.click(trigger());
+      },
+    ],
+  ];
+
+  it.each(closers)('applies a number that was typed and not committed when it is closed by %s: the press comes before the field is left', async (_way, close) => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.change(field(), { target: { value: '50' } });
+    close();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledWith({ selection: NO_SELECTION, limit: 50 });
+  });
+
+  it('reports the typed number with the rows that were ticked', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.click(row('Item 000'));
+    fireEvent.change(field(), { target: { value: '50' } });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: ['item-000'], exclude: [] }, limit: 50 });
+  });
+
+  it.each(['500', '0', '2.5', 'many', ''])('takes a typed %j that is not a whole number from the minimum to the maximum for the limit it was', async (text) => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.click(row('Item 000'));
+    fireEvent.change(field(), { target: { value: text } });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+    expect(onApply).toHaveBeenCalledWith({ selection: { rules: [], include: ['item-000'], exclude: [] }, limit: 20 });
+  });
+
+  it('reports nothing for a typed number that is the limit it was, and a typed number is discarded with the rest of the draft by Cancel and by Escape', async () => {
+    const onApply = vi.fn();
+    await opened({ rows: rows(0, 2), matching: 2 }, { limit: LIMIT, onApply });
+    fireEvent.change(field(), { target: { value: '20' } });
+    fireEvent.click(button('Apply'));
+    expect(onApply).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger());
+    fireEvent.change(field(), { target: { value: '50' } });
+    fireEvent.click(button('Cancel'));
+    fireEvent.click(trigger());
+    fireEvent.change(field(), { target: { value: '60' } });
+    fireEvent.keyDown(list(), { key: 'Escape' });
     expect(onApply).not.toHaveBeenCalled();
   });
 
