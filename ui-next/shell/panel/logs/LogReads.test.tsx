@@ -543,7 +543,7 @@ describe('a reading the plugin refuses', () => {
 });
 
 describe('while the log that was read again connects', () => {
-  it('has both controls off, with the reason, which is told when they are asked for: they do nothing, and are on again when the new feed starts', () => {
+  it('has both controls off, with the reason, which is told when they are asked for: they do nothing, and are on again when the new feed starts', async () => {
     const next = running({ state: 'starting' });
     const { open } = mount([running(), next]);
     fireEvent.click(previous());
@@ -558,7 +558,7 @@ describe('while the log that was read again connects', () => {
     fireEvent.click(since());
     expect(screen.queryByRole('menu')).toBeNull();
     expect(open).toHaveBeenCalledTimes(2);
-    act(() => {
+    await act(async () => {
       next.set({ state: 'streaming' });
     });
     for (const control of [since(), previous()]) {
@@ -573,6 +573,84 @@ describe('while the log that was read again connects', () => {
     frames();
     expect(previous().tabIndex).toBeGreaterThanOrEqual(0);
     expect(since().tabIndex).toBeGreaterThanOrEqual(0);
+  });
+
+  it('keeps the old log on screen while the new feed starts, and draws the new feed\'s when it has started: the old feed is closed then, once, and the note says that the log was read again', async () => {
+    const first = running();
+    const next = running({ state: 'starting' });
+    mount([first, next]);
+    first.push(3);
+    frames();
+    expect(cells()).toEqual(['line 1', 'line 2', 'line 3']);
+    fireEvent.click(previous());
+    frames();
+    expect(cells()).toEqual(['line 1', 'line 2', 'line 3']);
+    expect(first.closed()).toBe(0);
+    expect(said()).toBe('');
+    next.push(2);
+    await act(async () => {
+      next.set({ state: 'streaming' });
+    });
+    frames();
+    expect(cells()).toEqual(['line 1', 'line 2']);
+    expect(first.closed()).toBe(1);
+    expect(said()).toBe('Read again: Previous instance');
+  });
+
+  it('shows what was asked for while the new feed starts, and what the log was read with before when it fails to: the old lines stay, the strip says why, and the controls are on again', async () => {
+    const first = running();
+    const next = running({ state: 'starting' });
+    mount([first, next]);
+    first.push(3);
+    frames();
+    choose('Last 15 minutes');
+    expect(since().textContent).toBe('Since: last 15 minutes');
+    expect(previous().getAttribute('aria-pressed')).toBe('false');
+    expect(since().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      next.set({ state: 'failed', cause: { stage: 'create', message: 'No such container' } });
+    });
+    expect(since().textContent).toBe('Since: latest lines');
+    expect(previous().getAttribute('aria-pressed')).toBe('false');
+    expect(since().getAttribute('aria-disabled')).toBeNull();
+    expect(previous().getAttribute('aria-disabled')).toBeNull();
+    expect(cells()).toEqual(['line 1', 'line 2', 'line 3']);
+    expect(first.closed()).toBe(0);
+    expect(next.closed()).toBe(1);
+    expect(said()).toBe('The log was not read again: No such container.');
+  });
+
+  it('shows Previous as pressed while the new feed starts, and as it was when it fails to', async () => {
+    const next = running({ state: 'starting' });
+    mount([running(), next]);
+    fireEvent.click(previous());
+    frames();
+    expect(previous().getAttribute('aria-pressed')).toBe('true');
+    expect(previous().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      next.set({ state: 'failed', cause: { stage: 'create', message: 'No such container' } });
+    });
+    expect(previous().getAttribute('aria-pressed')).toBe('false');
+    expect(previous().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('refuses a change of the sources while the log is being read again, and says why in the strip: the feed is asked nothing', async () => {
+    const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
+    const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
+    const catalog: LogSourceCatalog = {
+      list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
+      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+      select,
+    };
+    mount([running({ sources: listing, catalog }), running({ state: 'starting', sources: listing, catalog })]);
+    fireEvent.click(previous());
+    frames();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(select).not.toHaveBeenCalled();
+    expect(said()).toBe('The sources were not changed: The log is being read again.');
   });
 });
 
