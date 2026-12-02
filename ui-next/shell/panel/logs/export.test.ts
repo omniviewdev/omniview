@@ -123,9 +123,37 @@ describe('the name of the file', () => {
     expect(exportFileName('///', AT, 'json')).toBe('logs-2026-12-02T03-01-02Z.jsonl');
   });
 
-  it('keeps a long title to 80 characters, and the time and the extension after it', () => {
+  it('keeps a long title to 200 bytes of UTF-8, and the time and the extension after it', () => {
     const name = exportFileName('p'.repeat(300), AT, 'text');
-    expect(name).toBe(`${'p'.repeat(80)}-2026-12-02T03-01-02Z.log`);
+    expect(name).toBe(`${'p'.repeat(200)}-2026-12-02T03-01-02Z.log`);
+  });
+
+  it('cuts at a code point and never inside one: a title of three-byte letters or of letters outside the basic plane is cut to the last whole one that fits in 200 bytes, so that the file name is under the 255 bytes of a Linux file name', () => {
+    const bytes = (text: string): number => new TextEncoder().encode(text).length;
+    const katakana = exportFileName('ポ'.repeat(120), AT, 'text');
+    expect(katakana).toBe(`${'ポ'.repeat(66)}-2026-12-02T03-01-02Z.log`);
+    expect(bytes(katakana)).toBeLessThanOrEqual(255);
+    const astral = exportFileName('𝒜'.repeat(120), AT, 'json');
+    expect(astral).toBe(`${'𝒜'.repeat(50)}-2026-12-02T03-01-02Z.jsonl`);
+    expect(astral).not.toMatch(/[\uD800-\uDFFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
+  it('does not end the title with a dash or a dot that the cut left at its end', () => {
+    expect(exportFileName(`${'p'.repeat(199)}-q`, AT, 'text')).toBe(`${'p'.repeat(199)}-2026-12-02T03-01-02Z.log`);
+  });
+
+  it('puts an underscore before a title that Windows takes as a device, whatever its case, with an extension or not: con, prn, aux, nul, com0 to com9, lpt0 to lpt9 and their superscript-digit forms', () => {
+    const stamp = '2026-12-02T03-01-02Z';
+    for (const title of ['con', 'CON', 'Prn', 'aux', 'nul', 'NUL.x', 'nul.tar.gz', 'com0', 'com1', 'COM9.txt', 'lpt0', 'lpt5', 'LPT9', 'com¹', 'COM²', 'lpt³', 'com⁴', 'lpt⁹']) {
+      expect(exportFileName(title, AT, 'text')).toBe(`_${title}-${stamp}.log`);
+    }
+  });
+
+  it('leaves a title alone that only begins like a device: its stem is not the device', () => {
+    const stamp = '2026-12-02T03-01-02Z';
+    for (const title of ['console', 'com10', 'com', 'lpt', 'nully', 'auxiliary', 'a.con', 'x-nul', 'com1x']) {
+      expect(exportFileName(title, AT, 'text')).toBe(`${title}-${stamp}.log`);
+    }
   });
 });
 
