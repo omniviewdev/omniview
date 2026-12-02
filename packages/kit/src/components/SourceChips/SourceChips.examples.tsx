@@ -34,26 +34,30 @@ type SceneProps = {
   /** The ids that are on to begin with. */
   readonly on: readonly string[];
   readonly width: Width;
+  /** The sources are the whole catalog, and the listing is only the ones that are on: a catalog of more than 50 sources lists only the sources that are selected. */
+  readonly partial?: boolean;
   readonly menuItems?: (source: LogFeedSource) => readonly MenuItem[];
 };
 
 const say = (change: SourceChipsChange): string => [change.on.length === 0 ? '' : `on ${change.on.join(', ')}`, change.off.length === 0 ? '' : `off ${change.off.join(', ')}`].filter((part) => part !== '').join('; ');
 
 /** What every example is: the strip in the row, and a line that says what it reported. */
-function Scene({ sources, on, width, menuItems }: SceneProps) {
+function Scene({ sources, on, width, partial = false, menuItems }: SceneProps) {
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set(on));
   const [reported, setReported] = useState('');
   const [catalog] = useState(() => {
     const rows: PagedPickerRow[] = sources.map((entry) => ({ id: entry.id, label: entry.label ?? entry.id, values: entry.labels, default: true, state: entry.state, note: entry.message }));
     return makeCatalog(rows, 50, DIMENSIONS);
   });
+  const listing = partial ? sources.filter((entry) => shown.has(entry.id)) : sources;
   return (
     <div className={styles.scene}>
       <div className={`${styles.row} ${styles[width]}`}>
         <Button size="compact">Since 5m</Button>
         <SourceChips
           label="Sources"
-          sources={sources}
+          sources={listing}
+          total={partial ? sources.length : undefined}
           dimensions={DIMENSIONS}
           shown={shown}
           menuItems={menuItems}
@@ -97,6 +101,14 @@ const MANY = Array.from({ length: 20 }, (_, index) => [source(`instance-${String
 
 /** Forty sources, twenty of them on: they do not fit a row, so the strip is one summary button ("20 of 40 sources"), and the picker is where they are chosen. Apply or close the picker to change which are on. */
 export const ManySources = () => <Scene sources={MANY} on={MANY.slice(0, 20).map((entry) => entry.id)} width="medium" />;
+
+const CATALOG = Array.from({ length: 340 }, (_, index) => source(`instance-${String(index + 1).padStart(3, '0')}`, 'app'));
+
+/**
+ * A catalog of 340 sources of which three are on. A catalog of more than 50 sources lists only the sources that are selected, so the listing the strip is given holds three sources and `total` says there are 340: the strip is
+ * the summary ("3 of 340 sources") though three chips would fit, since the chips would be all it had and the picker is the way to the rest. Apply a selection in the picker and the listing follows it.
+ */
+export const PartOfACatalog = () => <Scene sources={CATALOG} on={CATALOG.slice(0, 3).map((entry) => entry.id)} width="roomy" partial />;
 
 const STATE_SOURCES: readonly LogFeedSource[] = [
   source('api-1', 'app', { state: 'connecting' }),
