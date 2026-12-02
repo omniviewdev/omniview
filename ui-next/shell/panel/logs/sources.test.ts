@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SELECTION, type LogSourceRow, type LogSourceSelection } from './catalog';
-import type { LogStalled, LogSummary } from './feed';
+import type { LogSourceListing, LogStalled, LogSummary } from './feed';
 import {
   CATALOG_STOPPED,
+  emptyNoticeOf,
   failureNote,
+  failureOf,
   footerText,
   isOver,
   leftIn,
@@ -191,6 +193,123 @@ describe('the footer of the picker', () => {
     expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
     expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`Changes not applied. 20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
     expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
+  });
+});
+
+// The first real run of LOGS-MS (evidence 22-j-nologs-web-logs): the cluster refused the logs of a workload's sources (24 failed of 60). After failures of one class in a row the scheduler holds promotions back, so the 36 that wait
+// do not wait for a slot, and the strip still said "0 of 60 sources · 36 more match (limit 20) · 24 failed", with the limit as the reason, and the picker offered to raise it. What the feed says is the class of the failure (in its
+// summary) and, for each source it lists, why it waits and how it failed. Nothing here names what a source is: the sentence and the class come from the feed.
+describe('the failures behind sources that do not stream', () => {
+  const DENIED = 'Access to the logs was denied.';
+  const held = summary({ total: 60, selected: 60, streaming: 0, waiting: 36, failed: 24, failureClass: 'FORBIDDEN' });
+  const failedOne: LogSourceListing = { id: 'a', state: 'failed', message: DENIED, code: 'FORBIDDEN' };
+  const heldOne: LogSourceListing = { id: 'b', state: 'waiting', waitingReason: 'breaker' };
+  const limitedOne: LogSourceListing = { id: 'c', state: 'waiting', waitingReason: 'limit' };
+  const FALLBACK = { shown: 1, listed: 3 };
+
+  describe('what the feed says of them', () => {
+    it('is nothing while the limit is why sources wait: the sources stream and the ones that wait have the slots to wait for', () => {
+      expect(failureOf(summary({ streaming: 20, waiting: 318, failed: 2, failureClass: 'FORBIDDEN' }), [failedOne, limitedOne], undefined)).toBeUndefined();
+      expect(failureOf(summary({ streaming: 20, waiting: 318 }), [limitedOne], undefined)).toBeUndefined();
+    });
+
+    it('is nothing when nothing fails and nothing waits, and when the feed gives no counts', () => {
+      expect(failureOf(summary(), [], undefined)).toBeUndefined();
+      expect(failureOf(undefined, [failedOne, heldOne], undefined)).toBeUndefined();
+      expect(failureOf(summary({ streaming: 0, selected: 2, total: 2, failed: 0 }), [], undefined)).toBeUndefined();
+    });
+
+    it('holds the waiting sources back when no source streams and the feed carries the class of the failures: the limit cannot be why they wait', () => {
+      expect(failureOf(held, [], undefined)).toMatchObject({ held: 36, failed: 24, failureClass: 'FORBIDDEN' });
+    });
+
+    it('holds them back when the feed says that is why a source waits, though others stream', () => {
+      expect(failureOf(summary({ streaming: 5, waiting: 36, failed: 24, failureClass: 'FORBIDDEN' }), [failedOne, heldOne], undefined)).toMatchObject({ held: 36 });
+    });
+
+    it('is the failure of a session that has stopped, with nothing held back, when no source streams and none waits, and the feed carries the class', () => {
+      expect(failureOf(summary({ total: 20, selected: 20, streaming: 0, waiting: 0, failed: 20, failureClass: 'FORBIDDEN' }), [failedOne], undefined)).toMatchObject({ held: 0, failed: 20 });
+    });
+
+    it('says the feed\'s sentence for the failure: the words of the first source it lists as failed, and failing that the words of the stalled fact, and failing that the class in words', () => {
+      const other: LogSourceListing = { id: 'd', state: 'failed', message: 'Another sentence.' };
+      expect(failureOf(held, [other, failedOne], undefined)?.said).toBe('Another sentence.');
+      const stalled: LogStalled = { failureClass: 'FORBIDDEN', failed: 24, message: 'The stalled words.' };
+      expect(failureOf(held, [heldOne], stalled)?.said).toBe('The stalled words.');
+      expect(failureOf(summary({ ...held, failureClass: 'PERMISSION_DENIED' }), [heldOne], undefined)?.said).toBe('Permission denied');
+      expect(failureOf(held, [{ id: 'e', state: 'failed', message: '  ' }], undefined)?.said).toBe('Forbidden');
+    });
+
+    it('says nothing of why when the feed names neither a sentence nor a class', () => {
+      expect(failureOf(summary({ streaming: 0, waiting: 3, failed: 0, failureClass: '' }), [heldOne], undefined)?.said).toBe('');
+    });
+  });
+
+  describe('the words of the summary button', () => {
+    it('says how many failed and why, and how many are held back, and never that the limit holds them: the limit is not why they wait', () => {
+      const text = triggerText(held, FALLBACK, failureOf(held, [failedOne, heldOne], undefined));
+      expect(text).toBe('0 of 60 sources · 24 failed: Access to the logs was denied · 36 held back');
+      expect(text).not.toMatch(/limit|more match/);
+    });
+
+    it('says the class in words when no source gives a sentence', () => {
+      expect(triggerText(held, FALLBACK, failureOf(held, [heldOne], undefined))).toBe('0 of 60 sources · 24 failed: Forbidden · 36 held back');
+    });
+
+    it('says no why when the feed names none, and no count of held sources when none are held', () => {
+      const quiet = summary({ streaming: 0, waiting: 3, failed: 0, failureClass: '' });
+      expect(triggerText(quiet, FALLBACK, failureOf(quiet, [heldOne], undefined))).toBe('0 of 340 sources · 3 held back');
+      const stopped = summary({ total: 20, selected: 20, streaming: 0, waiting: 0, failed: 20, failureClass: 'FORBIDDEN' });
+      expect(triggerText(stopped, FALLBACK, failureOf(stopped, [failedOne], undefined))).toBe('0 of 20 sources · 20 failed: Access to the logs was denied');
+    });
+
+    it('says the same of failures that hold sources back while others stream', () => {
+      const some = summary({ total: 60, selected: 60, streaming: 5, waiting: 36, failed: 19, failureClass: 'FORBIDDEN' });
+      expect(triggerText(some, FALLBACK, failureOf(some, [failedOne, heldOne], undefined))).toBe('5 of 60 sources · 19 failed: Access to the logs was denied · 36 held back');
+    });
+
+    it('says what it said when the limit is why sources wait: more match, with the limit, and how many failed', () => {
+      const limited = summary({ streaming: 20, waiting: 318, failed: 2, failureClass: 'FORBIDDEN' });
+      expect(triggerText(limited, FALLBACK, failureOf(limited, [failedOne, limitedOne], undefined))).toBe('20 of 340 sources · 318 more match (limit 20) · 2 failed');
+    });
+  });
+
+  describe('the footer of the picker', () => {
+    it('says how many failed and why, and how many are held back, with no limit as the reason', () => {
+      const text = footerText(held, false, failureOf(held, [failedOne, heldOne], undefined));
+      expect(text).toBe('60 of 60 selected, 0 stream, 24 failed: Access to the logs was denied, 36 held back');
+      expect(text).not.toMatch(/limit|more match/);
+    });
+
+    it('says first that the changes are not applied, and keeps the sentence about the catalog last', () => {
+      const stopped = summary({ ...held, catalogStopped: true });
+      expect(footerText(stopped, true, failureOf(stopped, [failedOne, heldOne], undefined))).toBe(`Changes not applied. 60 of 60 selected, 0 stream, 24 failed: Access to the logs was denied, 36 held back. ${CATALOG_STOPPED}`);
+    });
+
+    it('offers no higher limit while failures hold sources back: raising it starts none of them', () => {
+      expect(raiseLimitOf(held, failureOf(held, [heldOne], undefined))).toBeUndefined();
+      const limited = summary({ streaming: 20, waiting: 320, ceiling: 100 });
+      expect(raiseLimitOf(limited, failureOf(limited, [limitedOne], undefined))).toEqual({ label: 'Raise limit to 100', value: 100 });
+    });
+  });
+
+  describe('what the list says when nothing streams', () => {
+    it('says it for the sources that failures hold back, which the stalled fact does not cover while sources wait', () => {
+      expect(emptyNoticeOf(undefined, failureOf(held, [failedOne, heldOne], undefined))).toBe('No source is streaming · 24 failed: Access to the logs was denied · 36 held back');
+    });
+
+    it('says the stalled fact as it did, and adds the sources that are held back when there are some', () => {
+      const stalled: LogStalled = { failureClass: 'FORBIDDEN', failed: 20, message: 'Forbidden' };
+      expect(emptyNoticeOf(stalled, undefined)).toBe('No source is streaming · 20 failed: Forbidden');
+      expect(emptyNoticeOf(stalled, failureOf(held, [heldOne], stalled))).toBe('No source is streaming · 20 failed: Forbidden · 36 held back');
+    });
+
+    it('says nothing while a source streams, and while the limit is why sources wait', () => {
+      const some = summary({ streaming: 5, waiting: 36, failed: 19, failureClass: 'FORBIDDEN' });
+      expect(emptyNoticeOf(undefined, failureOf(some, [failedOne, heldOne], undefined))).toBeUndefined();
+      expect(emptyNoticeOf(undefined, failureOf(summary({ streaming: 20, waiting: 318 }), [limitedOne], undefined))).toBeUndefined();
+      expect(emptyNoticeOf(undefined, undefined)).toBeUndefined();
+    });
   });
 });
 

@@ -1173,6 +1173,69 @@ describe('when nothing streams', () => {
   });
 });
 
+// The first real run of LOGS-MS (evidence 22-j-nologs-web-logs): the cluster refused the logs of the sources of a workload (24 of 60 failed). The scheduler held promotions back after failures of one class in a row, so the 36 that
+// waited did not wait for a slot, and the strip said "0 of 60 sources · 36 more match (limit 20) · 24 failed", the footer of the picker said the same with the limit, and the picker offered "Raise limit to 60". What the host says
+// comes from the feed's own words: the class in the summary, why each source it lists waits, and the sentence of a source that failed.
+describe('when failures hold the sources back', () => {
+  const DENIED = 'Access to the logs was denied.';
+  /** A catalog of sixty of which the feed lists three: one failed, two wait, and the feed says it is the failures that hold them. */
+  const held = [source('worker-1', 'app', { state: 'failed', message: DENIED, code: 'FORBIDDEN' }), source('worker-1', 'proxy', { state: 'waiting', waitingReason: 'breaker' }), source('worker-2', 'app', { state: 'waiting', waitingReason: 'breaker' })];
+  const counts = summaryOf({ total: 60, selected: 60, streaming: 0, waiting: 36, failed: 24, failureClass: 'FORBIDDEN', limit: 20 });
+  const emptyNotice = () => screen.getAllByRole('status').find((element) => element.textContent?.includes('No source is streaming'));
+  /** The summary button: the list that has nothing to say offers "Choose sources" as a button too, which the name of the button must not match. */
+  const trigger = () => screen.getByRole('button', { name: /^\d+ of \d+ sources/ });
+
+  it('says in the summary button how many failed and why, and how many are held back, and not that the limit holds them', () => {
+    const { feed } = setFeed(held, undefined, counts);
+    mount(feed);
+    expect(trigger().textContent).toBe('0 of 60 sources · 24 failed: Access to the logs was denied · 36 held back');
+  });
+
+  it('says it in the footer of the picker with no limit as the reason, offers no higher limit, and says first that changes are not applied once the draft differs', async () => {
+    const { feed } = setFeed(held, undefined, counts);
+    mount(feed);
+    fireEvent.click(trigger());
+    await later(10);
+    expect(within(dialog()).getByText('60 of 60 selected, 0 stream, 24 failed: Access to the logs was denied, 36 held back')).toBeTruthy();
+    expect(within(dialog()).queryByRole('button', { name: /Raise limit/ })).toBeNull();
+    fireEvent.click(within(dialog()).getAllByRole('option')[0]);
+    await later();
+    expect(within(dialog()).getByText('Changes not applied. 60 of 60 selected, 0 stream, 24 failed: Access to the logs was denied, 36 held back')).toBeTruthy();
+  });
+
+  it('says in the place of the list that no source is streaming, how many failed and why, and how many are held back, with a way to choose sources: the stalled fact is not there while sources wait', () => {
+    const { feed } = setFeed(held, undefined, counts);
+    mount(feed);
+    frames();
+    const empty = emptyNotice();
+    expect(empty?.textContent).toContain('No source is streaming · 24 failed: Access to the logs was denied · 36 held back');
+    expect(empty?.textContent).not.toContain('Waiting for lines');
+    expect(within(empty!).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
+  });
+
+  it('says what it said while the limit is why sources wait, though the feed carries the class of failures that did not stop the session', () => {
+    const limited = [source('worker-1', 'app'), source('worker-1', 'proxy', { state: 'failed', message: DENIED, code: 'FORBIDDEN' }), source('worker-2', 'app', { state: 'waiting', waitingReason: 'limit' })];
+    const { feed } = setFeed(limited, undefined, summaryOf({ total: 60, selected: 60, streaming: 20, waiting: 36, failed: 4, failureClass: 'FORBIDDEN' }));
+    mount(feed);
+    frames();
+    expect(trigger().textContent).toBe('20 of 60 sources · 36 more match (limit 20) · 4 failed');
+    expect(emptyNotice()).toBeUndefined();
+  });
+
+  it('goes back to the words of the limit when a source streams again, and the notice of the list goes', () => {
+    const { feed } = setFeed(held, undefined, counts);
+    mount(feed);
+    frames();
+    expect(emptyNotice()).toBeTruthy();
+    act(() => {
+      feed.set({ sources: [source('worker-1', 'app', { state: 'failed', message: DENIED, code: 'FORBIDDEN' }), source('worker-1', 'proxy'), source('worker-2', 'app', { state: 'waiting', waitingReason: 'limit' })], summary: summaryOf({ ...counts, streaming: 20, waiting: 16, revision: 2 }) });
+    });
+    frames();
+    expect(trigger().textContent).toBe('20 of 60 sources · 16 more match (limit 20) · 24 failed');
+    expect(emptyNotice()).toBeUndefined();
+  });
+});
+
 describe('when the session ended', () => {
   it('says how it ended in the status strip, after the state, as the feed worded it', () => {
     const { feed } = setFeed();
