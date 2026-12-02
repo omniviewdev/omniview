@@ -2,8 +2,8 @@
 // the plugin counts of its feed (the registry and the view listen while the session is on screen, only the registry while another tool is shown, none once the tab is closed), and what the 10,000 lines a second session
 // costs: at most one commit a frame (and at least one) with the panel open (React's development build), and with the panel closed or another tool shown no commit, no frame requested, no timer started, no DOM mutation and
 // (Chromium) no layout or style recalculation, WHILE THE FEED WENT ON, and back on the Logs tool the view shows newer lines than it had when it was hidden, with every line the feed made since accounted for, at 1440 x 900
-// and 1280 x 800. The source of a line (L2): a session that follows two sources has a Source column whose cell on every row names the source the feed gave the line, one that follows one has none, and a column that
-// appears while a session is open moves no row, scrolls nothing, measures nothing and (Chromium) lays the page out once. A plugin's unload (A21, on the host fixture's `window.__plugin`): the sessions of an item (one
+// and 1280 x 800. The source of a line (L2): a session that follows two sources has a Source column whose cell on every row names the source the feed gave the line, one that follows one has none (and no strip of sources), and a column that
+// appears while a session is open moves no row, scrolls nothing, measures nothing (the strip of sources that comes with it has the one observer of its box, which reports it once) and (Chromium) lays the page out once. A plugin's unload (A21, on the host fixture's `window.__plugin`): the sessions of an item (one
 // streams, one ended, one failed) stay in the same views with the oldest line each showed, each stream is closed once and the registry lets go of it, and closing the tabs leaves no listener; and, in Chromium, the heap
 // after forced collections (CDP) falls back once the tab of a session that held 100,000 lines is closed. A Logs session is its plugin and its target (A22, section `identity`): pressing a target whose session is running
 // shows it and starts no second stream, moves no focus, opens the panel and chooses Logs from a hidden panel or another tool; a twin of another scope makes both tabs draw their scope and closing one takes it off the other;
@@ -31,7 +31,7 @@ export const units = [
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 150,
+    seconds: 105,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -69,6 +69,6 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap'],
     plants: 'page',
-    seconds: 120,
+    seconds: 35,
   },
 ];
