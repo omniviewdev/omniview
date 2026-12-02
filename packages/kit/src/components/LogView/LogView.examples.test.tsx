@@ -187,7 +187,8 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
     const chips = [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:nth-child(3) [data-ov-hue]')];
     const hues = new Map<string, Set<string | null>>();
     for (const chip of chips) {
-      expect(chip.textContent).toMatch(/^orders-[\w-]+ · (?:app|sidecar)$/);
+      // Rewritten for the first real run of LOGS-MS (evidence 24): the three groups start `orders-7d8c6f49b-`, which the column leaves out, so it says the word that tells them apart.
+      expect(chip.textContent).toMatch(/^(?:f8q4m|x2k9z|t5w8c) · (?:app|sidecar)$/);
       const group = (chip.textContent ?? '').split(' · ')[0] ?? '';
       hues.set(group, (hues.get(group) ?? new Set()).add(chip.getAttribute('data-ov-hue')));
     }

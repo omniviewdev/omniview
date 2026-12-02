@@ -1783,6 +1783,72 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     frames.settle();
     expect(published.length).toBe(before + 1);
   });
+
+  // The first real run of LOGS-MS (evidence 24): the sources of a set of instances start alike and the column leaves the start out of what it says; a source that comes with a name that does not start as they do changes the
+  // words of the rows that are drawn. The rows say it in the frame that learns of it, in the snapshot that frame publishes (one snapshot, as every frame makes at most one: MNR-L2), and not when the new source's line is shown.
+  describe('when a source comes with a group that shortens the start the groups share', () => {
+    const INSTANCE: LogFeedDimension = { key: 'instance', label: 'Instance' };
+    const instance = (name: string, part: string, state?: LogFeedSource['state']): LogFeedSource => ({ id: `${name}/${part}`, label: `${name}/${part}`, ...(state === undefined ? {} : { state }), labels: { instance: name, part } });
+    const SET = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-fghij', 'app')];
+    const JOINER = instance('web-6c4d8f9b7-qrstu', 'app');
+    /** A log that holds one line of each of the sources of the set. */
+    const drawn = () => {
+      const made = setup();
+      made.feed.list(SET, [INSTANCE, PART]);
+      SET.forEach((source, index) => {
+        made.feed.pushFrom(source.id, [`line ${String(index + 1)}`], undefined, at(index));
+      });
+      made.frames.settle();
+      made.lapse();
+      return made;
+    };
+
+    it('says the longer words in the snapshot of the frame that reads the listing that has it, and makes one snapshot for it', () => {
+      const { frames, feed, model, published } = drawn();
+      expect(words(model)).toEqual(['abcde', 'fghij']);
+      published.length = 0;
+      feed.list([...SET, JOINER], [INSTANCE, PART]);
+      frames.frame();
+      expect(words(model)).toEqual(['7b56c9d8f4-abcde', '7b56c9d8f4-fghij']);
+      expect(published.length).toBe(1);
+      frames.settle();
+      expect(published.length).toBe(1);
+    });
+
+    it('says them in the snapshot of the frame that reads the first line of a source the feed listed as available, and not when that line is shown 150 ms later', () => {
+      const { frames, feed, model, published } = drawn();
+      feed.list([...SET, { ...JOINER, state: 'available' }], [INSTANCE, PART]);
+      frames.settle();
+      // A source that is only available is not heard of: it has no say in what the column leaves out.
+      expect(words(model)).toEqual(['abcde', 'fghij']);
+      published.length = 0;
+      feed.pushFrom(JOINER.id, ['the joiner speaks'], undefined, at(10));
+      frames.frame();
+      // The line is held for its place in time, and is not a row yet: the rows of the others say what the joiner's group means for them.
+      expect(words(model)).toEqual(['7b56c9d8f4-abcde', '7b56c9d8f4-fghij']);
+      expect(published.length).toBe(1);
+    });
+
+    it('makes one snapshot for a frame that reads a listing, the first line of a new source and a line of one that is heard of (MNR-L2)', () => {
+      const { frames, feed, model, published } = drawn();
+      published.length = 0;
+      feed.list([...SET, { ...JOINER, state: 'available' }], [INSTANCE, PART]);
+      feed.pushFrom(JOINER.id, ['the joiner speaks'], undefined, at(10));
+      feed.pushFrom(SET[0]?.id ?? '', ['more from the first'], undefined, at(20));
+      frames.frame();
+      expect(published.length).toBe(1);
+      expect(words(model)).toEqual(['7b56c9d8f4-abcde', '7b56c9d8f4-fghij']);
+    });
+
+    it('makes no snapshot for a frame that reads a line of a source that is heard of, whose words nothing changes', () => {
+      const { frames, feed, published } = drawn();
+      published.length = 0;
+      feed.pushFrom(SET[0]?.id ?? '', ['more from the first'], undefined, at(30));
+      frames.frame();
+      // The line is held for its place in time: nothing is drawn, and no tag changed.
+      expect(published.length).toBe(0);
+    });
+  });
 });
 
 describe('the rate of a paused or quiet feed (L3)', () => {

@@ -1697,10 +1697,14 @@ describe('a log of several sources (LOGS-MS)', () => {
 
 describe('the words and the hue of a source (LOGS-MS D9)', () => {
   // A feed that says which keys its sources vary by gives the Source column the values of the keys that vary, in one chip whose hue goes by the first of them; the whole label is the tip of the name, and a copy says it
-  // too. The groups are named as a plugin might name them, long enough for the name to be drawn in two halves. The keys of the labels are in the order part, group; the feed declares group first.
+  // too. The groups are named as a plugin might name them: they start alike (`orders-7d8c6f49b-`), and the column leaves that start out, so that what it says is what tells the groups apart (the first real run of LOGS-MS,
+  // evidence 24). The keys of the labels are in the order part, group; the feed declares group first.
   const cellsOf = (element: Element) => [...element.querySelectorAll('[role="gridcell"]')] as HTMLElement[];
   const sourceOf = (element: Element) => cellsOf(element)[2];
   const GROUPS = ['orders-7d8c6f49b-f8q4m', 'orders-7d8c6f49b-x2k9z'] as const;
+  /** What the groups have in common, which the column leaves out, and what a group says without it. */
+  const SHARED = 'orders-7d8c6f49b-';
+  const said = (group: string | undefined) => String(group).slice(SHARED.length);
   const PARTS = ['app', 'sidecar'] as const;
   const SOURCES: readonly LogFeedSource[] = GROUPS.flatMap((group) => PARTS.map((part) => ({ id: `${group}/${part}`, label: `${group}/${part}`, labels: { part, group } })));
   const DIMENSIONS: readonly LogFeedDimension[] = [{ key: 'group', label: 'Group' }, { key: 'part', label: 'Part' }];
@@ -1720,7 +1724,8 @@ describe('the words and the hue of a source (LOGS-MS D9)', () => {
       const source = sourceOfLine(line);
       const chip = sourceOf(line)?.querySelector('[data-ov-hue]');
       const [group, part] = [source?.labels?.group, source?.labels?.part];
-      expect(chip?.textContent).toBe(`${String(group)} · ${String(part)}`);
+      // Rewritten for the first real run of LOGS-MS: the group was said whole before, and a cell that was cut in the middle lost the word that tells the groups apart.
+      expect(chip?.textContent).toBe(`${said(group)} · ${String(part)}`);
       // One hue for each group, the first dimension the feed declares, and not for each part, the first key of the labels.
       expect(chip?.getAttribute('data-ov-hue')).toBe(group === GROUPS[0] ? 'blue' : 'purple');
       expect(chip?.querySelector('[data-ov-clip]')?.getAttribute('data-ov-tip')).toBe(source?.label);
@@ -1743,8 +1748,8 @@ describe('the words and the hue of a source (LOGS-MS D9)', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
     const { view, list } = mount({ feed, lines: 8 });
     lapse();
-    // The column says `group · part`, so the copy saying the label is a choice and not what the row had.
-    expect(sourceOf(row(rowsOf(view), 0))?.textContent).toBe(`${GROUPS[0]} · ${PARTS[0]}`);
+    // The column says `group · part` without what the groups start with, so the copy saying the whole label is a choice and not what the row had.
+    expect(sourceOf(row(rowsOf(view), 0))?.textContent).toBe(`${said(GROUPS[0])} · ${PARTS[0]}`);
     fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
     const setData = vi.fn();
     fireEvent.copy(list, { clipboardData: { setData } });
@@ -1753,6 +1758,71 @@ describe('the words and the hue of a source (LOGS-MS D9)', () => {
     lines.forEach((line, index) => {
       expect(line).toContain(` ${String(SOURCES[index % SOURCES.length]?.label)}  `);
       expect(line).not.toContain(' · ');
+    });
+  });
+
+  // The first real run (evidence 24): a source that joins with a name that does not start as the others' do takes away part of the start the column leaves out. The rows that are drawn say the longer words on the next frame,
+  // each once, and no row whose words did not change is drawn again, then or later (HLT-2).
+  describe('when a source joins with a group that shortens the start the groups share', () => {
+    const LONE: LogFeedSource = { id: 'batch', label: 'the nightly batch' };
+    const JOINER: LogFeedSource = { id: 'orders-5c4d8f9b7-qrstu/app', label: 'orders-5c4d8f9b7-qrstu/app', labels: { part: 'app', group: 'orders-5c4d8f9b7-qrstu' } };
+    /** A log that holds one line of each of the sources, the lone source last, so that rows 1 to 4 say a group and row 5 says its name. */
+    const drawn = () => {
+      const feed = new SyntheticFeed({ rate: 0, sources: [...SOURCES, LONE], dimensions: DIMENSIONS });
+      feed.push([...SOURCES, LONE].map((source) => feed.line(`from ${source.id}`, 'info', source.id)));
+      const mounted = mount({ feed });
+      lapse();
+      return { feed, ...mounted };
+    };
+    const words = (view: RenderResult) => rowsOf(view).map((line) => sourceOf(line)?.textContent);
+
+    it('says the longer words in the rows of the groups it shortens on the next frame, and touches no other row', () => {
+      const { feed, view } = drawn();
+      expect(words(view)).toEqual(['f8q4m · app', 'f8q4m · sidecar', 'x2k9z · app', 'x2k9z · sidecar', 'the nightly batch']);
+      const touched = mutatedRows(view, () => {
+        run(() => {
+          feed.setSources([...SOURCES, LONE, JOINER]);
+        });
+      });
+      // The three groups start `orders-` now, and no more.
+      expect(words(view)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
+      expect(touched).toEqual(new Set(['1', '2', '3', '4']));
+    });
+
+    it('draws no row of the sources that were there again when the joiner speaks, and none after it: each of them was drawn once for its new words', () => {
+      const { feed, view } = drawn();
+      run(() => {
+        feed.setSources([...SOURCES, LONE, JOINER]);
+      });
+      const touched = mutatedRows(view, () => {
+        run(() => {
+          feed.push([feed.line('the joiner speaks', 'info', JOINER.id)]);
+        });
+        lapse();
+        frame(20);
+      });
+      // Only the rows that did not exist before are in what was touched: the marker of the source that joined, and its line.
+      expect(touched.size).toBeGreaterThan(0);
+      for (const n of touched) {
+        expect(Number(n)).toBeGreaterThan(5);
+      }
+
+      expect(words(view).slice(0, 5)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
+      expect(words(view).at(-1)).toBe('5c4d8f9b7-qrstu · app');
+    });
+
+    it('says the longer words on the next frame when the joiner is first heard of from its line: the feed listed it as available, and its state has not moved on', () => {
+      const { feed, view } = drawn();
+      run(() => {
+        feed.setSources([...SOURCES, LONE, { ...JOINER, state: 'available' }]);
+      });
+      // A source that is only available is not heard of: it has no say in what the column leaves out.
+      expect(words(view)).toEqual(['f8q4m · app', 'f8q4m · sidecar', 'x2k9z · app', 'x2k9z · sidecar', 'the nightly batch']);
+      run(() => {
+        feed.push([feed.line('the joiner speaks', 'info', JOINER.id)]);
+      });
+      // The line is held for its order (150 ms), but what its group means for the other rows is known when the line is read, and the rows say it in that frame.
+      expect(words(view)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
     });
   });
 });

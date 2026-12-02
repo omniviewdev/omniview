@@ -24,7 +24,9 @@ const source = (instance: string, part: string, over: Partial<LogFeedSource> = {
 });
 
 const SOURCES: readonly LogFeedSource[] = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')];
-const NAMES = ['worker-1 · app', 'worker-1 · proxy', 'worker-2 · app'];
+// Rewritten for the first real run of LOGS-MS (evidence 24): these chip texts said `worker-1 · app` and so on, whole. The instances start `worker-`, which every known value of the dimension has, and a chip says what is left
+// of each value, as a row of the log does (the chips read the same tags): `1 · app`. The full name is the chip's tip.
+const NAMES = ['1 · app', '1 · proxy', '2 · app'];
 
 /** The width of a text: seven pixels a character, which is what the canvas of these tests says. */
 const textWidth = (text: string) => text.length * 7;
@@ -197,7 +199,7 @@ describe('SourceChips: the chips', () => {
   it('says the full name of a source in its tooltip, so that the words may be the part of it that tells them apart', () => {
     boxWidth = 10_000;
     render(<Harness />);
-    expect(chip('worker-1 · proxy').getAttribute('data-ov-tip')).toBe('worker-1/proxy');
+    expect(chip('1 · proxy').getAttribute('data-ov-tip')).toBe('worker-1/proxy');
   });
 
   it('draws nothing for no source', () => {
@@ -245,7 +247,7 @@ describe('SourceChips: the state of a source', () => {
     expect(document.getElementById(marked.getAttribute('aria-describedby') ?? '')?.textContent).toBe(said);
     // The name of the chip is its words: the state is its description.
     expect(marked.getAttribute('aria-label')).toBeNull();
-    expect(marked.textContent).toBe('worker-1 · app');
+    expect(marked.textContent).toBe('1 · app');
   });
 
   it('draws no mark for a source that streams or is only available, and no description', () => {
@@ -321,7 +323,7 @@ describe('SourceChips: chips or one summary button', () => {
     expect(measured).toHaveLength(before);
     rerender(strip([...SOURCES, source('worker-3', 'app')]));
     expect(chips()).toHaveLength(4);
-    expect(measured.slice(before)).toEqual(['worker-3 · app']);
+    expect(measured.slice(before)).toEqual(['3 · app']);
   });
 
   it('watches the box and nothing else, with one observer', () => {
@@ -526,11 +528,11 @@ describe('SourceChips: what a press reports', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     render(<Harness shown={['worker-1/app']} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-1 · app'));
-    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(chip('1 · app'));
+    expect(chip('1 · app').getAttribute('aria-pressed')).toBe('false');
     advance(299);
     expect(onShownChange).not.toHaveBeenCalled();
-    fireEvent.click(chip('worker-2 · app'));
+    fireEvent.click(chip('2 · app'));
     advance(299);
     expect(onShownChange).not.toHaveBeenCalled();
     advance(1);
@@ -543,9 +545,9 @@ describe('SourceChips: what a press reports', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     render(<Harness shown={['worker-1/app']} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-1 · app'));
-    fireEvent.click(chip('worker-1 · app'));
-    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip('1 · app'));
+    fireEvent.click(chip('1 · app'));
+    expect(chip('1 · app').getAttribute('aria-pressed')).toBe('true');
     advance(1000);
     expect(onShownChange).not.toHaveBeenCalled();
   });
@@ -554,9 +556,9 @@ describe('SourceChips: what a press reports', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     render(<Harness shown={[]} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('1 · app'));
     advance(300);
-    fireEvent.click(chip('worker-1 · proxy'));
+    fireEvent.click(chip('1 · proxy'));
     advance(300);
     expect(onShownChange.mock.calls).toEqual([[{ on: ['worker-1/app'], off: [] }], [{ on: ['worker-1/proxy'], off: [] }]]);
     expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'false']);
@@ -566,7 +568,7 @@ describe('SourceChips: what a press reports', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     const { unmount } = render(<Harness shown={[]} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('1 · app'));
     unmount();
     advance(1000);
     expect(onShownChange).not.toHaveBeenCalled();
@@ -581,22 +583,22 @@ describe('SourceChips: what a press reports', () => {
       </Activity>
     );
     const view = render(strip('visible'));
-    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('1 · app'));
     advance(100);
     // A hidden view releases its effects, and its timer with them.
     view.rerender(strip('hidden'));
     advance(1000);
     expect(onShownChange).not.toHaveBeenCalled();
     view.rerender(strip('visible'));
-    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('1 · app').getAttribute('aria-pressed')).toBe('false');
     advance(299);
     expect(onShownChange).not.toHaveBeenCalled();
     advance(1);
     expect(onShownChange).toHaveBeenCalledTimes(1);
     expect(onShownChange).toHaveBeenCalledWith({ on: [], off: ['worker-1/app'] });
-    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('1 · app').getAttribute('aria-pressed')).toBe('false');
     // Nothing is waiting now: the next press is its own burst.
-    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('1 · app'));
     advance(300);
     expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app'], off: [] });
   });
@@ -613,8 +615,8 @@ describe('SourceChips: the menu of a chip', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     render(<Harness shown={['worker-1/app', 'worker-2/app']} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-2 · app'));
-    open('worker-1 · proxy');
+    fireEvent.click(chip('2 · app'));
+    open('1 · proxy');
     expect(screen.getByRole('menu')).toBeTruthy();
     expect(entry('Show only this')).toBeTruthy();
     expect(entry('Show all')).toBeTruthy();
@@ -625,7 +627,7 @@ describe('SourceChips: the menu of a chip', () => {
     expect(onShownChange).toHaveBeenCalledTimes(1);
     expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
 
-    open('worker-2 · app');
+    open('2 · app');
     fireEvent.click(entry('Show all'));
     expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app', 'worker-2/app'], off: [], action: 'all' });
     expect(chips().every((button) => button.getAttribute('aria-pressed') === 'true')).toBe(true);
@@ -636,10 +638,10 @@ describe('SourceChips: the menu of a chip', () => {
     const onShownChange = vi.fn();
     const sources = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app', { state: 'removed' })];
     render(<Harness sources={sources} shown={['worker-1/app']} onShownChange={onShownChange} />);
-    open('worker-1 · app');
+    open('1 · app');
     fireEvent.click(entry('Show all'));
     expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: [], action: 'all' });
-    open('worker-1 · app');
+    open('1 · app');
     expect(entry('Show all').getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -648,13 +650,13 @@ describe('SourceChips: the menu of a chip', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
     render(<Harness shown={['worker-1/app', 'worker-1/proxy']} onShownChange={onShownChange} />);
-    fireEvent.click(chip('worker-1 · app'));
+    fireEvent.click(chip('1 · app'));
     advance(400);
     expect(onShownChange).toHaveBeenCalledTimes(1);
     expect(onShownChange.mock.calls[0]?.[0]).toEqual({ on: [], off: ['worker-1/app'] });
     expect(onShownChange.mock.calls[0]?.[0]).not.toHaveProperty('action');
-    fireEvent.click(chip('worker-1 · app'));
-    fireEvent.click(chip('worker-2 · app'));
+    fireEvent.click(chip('1 · app'));
+    fireEvent.click(chip('2 · app'));
     advance(400);
     expect(onShownChange.mock.calls[1]?.[0]).toEqual({ on: ['worker-1/app', 'worker-2/app'], off: [] });
     expect(onShownChange.mock.calls[1]?.[0]).not.toHaveProperty('action');
@@ -675,11 +677,11 @@ describe('SourceChips: the menu of a chip', () => {
         ]}
       />,
     );
-    open('worker-1 · app');
+    open('1 · app');
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(expect.arrayContaining(['Show only this', 'Show all', 'Retry', 'Open worker-1/app']));
     fireEvent.click(entry('Retry'));
     expect(retry).toHaveBeenCalledTimes(1);
-    open('worker-2 · app');
+    open('2 · app');
     expect(screen.queryByRole('menuitem', { name: 'Retry' })).toBeNull();
     fireEvent.click(entry('Open worker-2/app'));
     expect(opened).toHaveBeenCalledTimes(1);
