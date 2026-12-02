@@ -566,6 +566,7 @@ func main() {
 
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
+	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
 
 	execController, networkerController, logsController, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,

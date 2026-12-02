@@ -118,7 +118,7 @@ func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error 
 	client, schema, err := c.running(pluginID)
 	committer, ok := client.(sdksettings.OverridesCommitter)
 	live := err == nil && ok && declares(schema)
-	slot.unsynced.Store(live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
+	c.markSync(pluginID, live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
 	if _, err = c.store.ReplaceOverrides(pluginID, nil); err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error 
 // A send that fails (an error comes with an empty view, which is not in sync) loses nothing: the entries stay stored and go with the next change or start.
 func (c *controller) resendOverrides(ctx context.Context, pluginID string, schema map[string]pkgsettings.Setting, logger logging.Logger) {
 	if c.store == nil || !declares(schema) {
-		c.slot(pluginID).unsynced.Store(false) // OnPluginStart marked the start as not in sync: with nothing to send, nothing is out of it
+		c.markSync(pluginID, false) // OnPluginStart marked the start as not in sync: with nothing to send, nothing is out of it
 		return
 	}
 	if view, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false}); !view.InSync {
@@ -155,7 +155,7 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 			for connection, values := range echo {
 				maps.Copy(stored[connection], values)
 			}
-			c.slot(pluginID).unsynced.Store(true) // the plugin holds the old table until it acknowledges this one
+			c.markSync(pluginID, true) // the plugin holds the old table until it acknowledges this one
 			_, err := c.store.ReplaceOverrides(pluginID, stored)
 			return err
 		}
@@ -165,7 +165,7 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 				result, err = committer.CommitOverrides(ctx, send, persist)
 			}
 			c.slot(pluginID).refused.Store(refused)
-			c.slot(pluginID).unsynced.Store(!synced(result, err))
+			c.markSync(pluginID, !synced(result, err))
 			return nil
 		}
 		named, refusal := refusalOf(err, change)
@@ -334,4 +334,20 @@ func resultOf(view ConnectionView, err error) settingsservice.ConnectionResult {
 		result.Refusal = "failed"
 	}
 	return result
+}
+
+// OnConnectionSettingsChange sets who is told when a plugin's connection settings view may have moved: it started or stopped, or its sync state flipped.
+func (c *controller) OnConnectionSettingsChange(told func(pluginID string)) { c.changed = told }
+
+func (c *controller) notify(pluginID string) {
+	if c.changed != nil {
+		c.changed(pluginID)
+	}
+}
+
+// markSync records whether the plugin may not hold the stored table, and tells the windows when that moves.
+func (c *controller) markSync(pluginID string, unsynced bool) {
+	if c.slot(pluginID).unsynced.Swap(unsynced) != unsynced {
+		c.notify(pluginID)
+	}
 }

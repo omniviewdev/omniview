@@ -237,8 +237,8 @@ func (s *Service) SetApplyHandler(fn func(string, map[string]any) error) {
 }
 func (s *Service) SetChangeHandler(fn func(Scope)) { s.mu.Lock(); s.changed = fn; s.mu.Unlock() }
 
-// connectionChanged tells every window that a plugin's connection settings may have changed.
-func (s *Service) connectionChanged(pluginID string) {
+// ConnectionChanged tells every window that a plugin's connection settings may have changed.
+func (s *Service) ConnectionChanged(pluginID string) {
 	s.mu.RLock()
 	changed := s.changed
 	s.mu.RUnlock()

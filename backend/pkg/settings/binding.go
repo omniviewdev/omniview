@@ -27,10 +27,10 @@ func (b *Binding) GetConnectionSettings(pluginID, connection string) ConnectionR
 	return b.Service.plugins.ReadConnection(pluginID, connection)
 }
 func (b *Binding) CommitConnectionSettings(ctx context.Context, pluginID, connection string, set map[string]any, unset []string) ConnectionResult {
-	defer b.Service.connectionChanged(pluginID)
+	defer b.Service.ConnectionChanged(pluginID)
 	return b.Service.plugins.WriteConnection(ctx, pluginID, connection, set, unset)
 }
 func (b *Binding) ResetConnectionSettings(ctx context.Context, pluginID, connection string) ConnectionResult {
-	defer b.Service.connectionChanged(pluginID)
+	defer b.Service.ConnectionChanged(pluginID)
 	return b.Service.plugins.ResetConnections(ctx, pluginID, connection)
 }
