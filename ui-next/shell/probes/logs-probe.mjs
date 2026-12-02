@@ -22,12 +22,13 @@
 //                told    the user is told of every line that was dropped (L1): the sources go quiet once the view has caught up, and then the lines the feed made are EXACTLY the lines the strip shows plus the
 //                        lines it says were dropped (emitted = shown + told-dropped), and the note on the strip says that the lines the stream dropped (its own count) never reached the view
 //   sources    the source of a line (L2): the fixture's `pair` session follows two sources (`app` and `worker`, listed by the stream, its lines taking them in turn): every mounted row has a Source cell, the name in it is the label the
-//              feed gave the line's source, its hue is the source's place in the series (blue, then green), the column is the mock's 168 px in the head and in the rows, and the chip is the mock's (10 px into the cell, 3 px under
-//              the row's top, 18 px high, its name 19 px in, an 8 px swatch with a 2 px radius: MOCK_SOURCE); the `app` session follows one source: no Source head, three cells in a row, no chip
-//   appears    the column appears (L2): the fixture's `late` session follows one source and hears of a second while it is open (`__fixtureLogs.speak()`), once the feeds were quiet, following the end and scrolled back: the
+//              feed gave the line's source, its hue is the source's place in the series (blue, then purple: LOGS-MS D9 puts the hues that double as status roles last), the column is the mock's 168 px in the head and in the rows, and the chip is the mock's (10 px into the cell, 3 px under
+//              the row's top, 18 px high, its name 19 px in, an 8 px swatch with a 2 px radius: MOCK_SOURCE); the `app` session follows one source: no Source head, three cells in a row, no chip, and no strip of sources (there is nothing to choose among)
+//   appears    the column appears (L2): the fixture's `late` session follows one source (no strip of sources is mounted, and none has been observed) and hears of a second while it is open (`__fixtureLogs.speak()`), once the feeds were quiet, following the end and scrolled back: the
 //              rows that were drawn do not move (the same y and height, the clock and level cells where they were, the text 168 px on), the list does not scroll (scrolled back: the same scrollTop and the same rows; following:
-//              at the end, on the newest line, which is the second source's, cut with its whole name for its tip), the view measures nothing (no `getBoundingClientRect` of an element of it, no ResizeObserver callback for it) and,
-//              in Chromium, the page lays out at most once
+//              at the end, on the newest line, which is the second source's, cut with its whole name for its tip: that line is held 150 ms when it is read (LOGS-MS D6), so it comes into the list after the column, as an append, and the probe waits for it),
+//              the view measures nothing (no `getBoundingClientRect` of an element of it, no ResizeObserver callback for the list; the strip of sources that comes with the column has the one observer of LOGS-MS D7 (4.4), which reports the box it starts to
+//              watch once and nothing else) and, in Chromium, the page lays out at most once while the column appears (the strip reads nothing of the page in the commit that mounts it)
 // NEGATIVE_CONTROL=feed-stopped   the feed goes quiet once the view is hidden (Chromium at 1440 x 900, the `hidden` section only): the probe must fail its check that the feed went on, which a view that
 //                                 costs nothing because its feed is quiet would pass; the exit code is 0 when it did, 1 when it did not
 // NEGATIVE_CONTROL=source-label   the name in every Source cell of the `pair` session is the other source's (the text of the name element only: the chip, its hue, its clip marker and the cell stay; the `sources` section only): the probe must fail its check that each row names the feed's source for its line
@@ -891,6 +892,7 @@ const READ_SOURCES = () => {
     heads: [...grid.querySelectorAll('[role=columnheader]')].map((head) => head.textContent),
     headWidths: [...grid.querySelectorAll('[role=columnheader]')].map((head) => r2(head.getBoundingClientRect().width)),
     colcount: grid.getAttribute('aria-colcount'),
+    strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null,
     rows: [...grid.querySelectorAll('[role=row][data-n]')].map((row) => {
       const cells = row.querySelectorAll('[role=gridcell]').length;
       const cell = third(row);
@@ -942,7 +944,8 @@ async function sources(browser, engine, viewportName, viewport, origin) {
     return read;
   };
   const LABELS = ['app', 'worker'];
-  const HUES = ['blue', 'green'];
+  // LOGS-MS D9: a new value takes the hues of the series in the order blue, purple, cyan, green, amber, red, gray (green, amber and red double as status roles and come after the three that do not): the second source is purple. The mock's own order made it green.
+  const HUES = ['blue', 'purple'];
   const two = await readSession(4);
   const one = await readSession(0);
   if (JSON.stringify(two.heads) !== JSON.stringify(['Time', 'Level', 'Source', 'Message'])) fail(where, `two sources: the heads are ${JSON.stringify(two.heads)}, wanted Time, Level, Source, Message`);
@@ -963,21 +966,25 @@ async function sources(browser, engine, viewportName, viewport, origin) {
   if (one.rows.length < 8) fail(where, `one source: ${String(one.rows.length)} rows mounted, wanted at least 8`);
   const extra = one.rows.filter((row) => row.cells !== 3 || row.chips !== 0);
   if (extra.length > 0) fail(where, `one source: ${String(extra.length)} rows draw more than a clock, a level and a text; first: ${JSON.stringify(extra[0])}`);
+  if (one.strip) fail(where, 'one source: a strip of sources is drawn, wanted none: there is nothing to choose among');
   report.sources[`${engine} ${viewportName}`] = { twoHeads: two.heads, twoHeadWidths: two.headWidths, twoRows: two.rows.length, firstTwoRows: two.rows.slice(0, 2), oneHeads: one.heads, oneRows: one.rows.length };
 }
 
 /**
- * What the view measures, counted from the page's start (the probe resets it before the window it reads): the `getBoundingClientRect` calls on an element of a log view, and the ResizeObserver callbacks that told a log view
- * one of its boxes changed. The view reads its row height and its box once when it mounts and when either changes; a column that appears changes neither.
+ * What the view measures, counted from the page's start (the probe resets it before the window it reads): the `getBoundingClientRect` calls on an element of a log view, the ResizeObserver callbacks that told a log view one of its
+ * boxes changed (`observed`: the list's), and apart from them the callbacks that reported the box of the strip of sources (`stripObserved`: LOGS-MS D7, 4.4, gives the strip one observer of its own, which reports a box it starts to
+ * watch once). The view reads its row height and its box once when it mounts and when either changes; a column that appears changes neither.
  */
 const MEASURES = `(() => {
-  const measures = (window.__measures = { observed: 0, rects: 0 });
+  const measures = (window.__measures = { observed: 0, stripObserved: 0, rects: 0 });
   const inView = (element) => element instanceof Element && element.closest('[data-log-session]') !== null;
+  const inStrip = (element) => element instanceof Element && element.closest('[data-ov-part="source-chips"]') !== null;
   const Observer = window.ResizeObserver;
   window.ResizeObserver = class extends Observer {
     constructor(callback) {
       super((entries, observer) => {
-        if (entries.some((entry) => inView(entry.target))) measures.observed += 1;
+        if (entries.some((entry) => inView(entry.target) && !inStrip(entry.target))) measures.observed += 1;
+        if (entries.some((entry) => inStrip(entry.target))) measures.stripObserved += 1;
         callback(entries, observer);
       });
     }
@@ -988,6 +995,9 @@ const MEASURES = `(() => {
     return rect.call(this);
   };
 })();`;
+
+/** Two animation frames in the page: what a commit and the engine's layout and observers of one frame have done by the time it comes back. */
+const TWO_FRAMES = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 /** The list of the session on screen, read in one task: its heads, where it is scrolled, whether it follows, and for each mounted row where it is in the content (its y from the top of the rows' block) and where its cells are (x and width from the canvas). */
 const READ_APPEAR = () => {
@@ -1023,8 +1033,10 @@ const READ_APPEAR = () => {
 
 /**
  * The column appears (L2). The fixture's `late` session (5) follows one source and, when `speak()` is called, hears of a second and writes its first line. The feeds are made quiet first and given the time the strip's rate
- * needs to settle (3 s), so what the page does in the window is the column's own. Read twice: following the end, and scrolled back 150 rows. Chromium counts the page's layouts (CDP); WebKit has no such counter, so the
- * rest of what is asserted, which both have, is what "one layout, no jump" means in a page: no row moved, the list did not scroll, the view measured nothing.
+ * needs to settle (3 s), so what the page does in the window is the column's own. The window is the two frames after the column is on the page: the second source's first line is held 150 ms when it is read (LOGS-MS D6), comes
+ * into the list after it as an append of its own, and is waited for after the window, so that the layouts and callbacks counted are the column's and the strip's that comes with it. Read twice: following the end, and scrolled
+ * back 150 rows. Chromium counts the page's layouts (CDP); WebKit has no such counter, so the rest of what is asserted, which both have, is what "one layout, no jump" means in a page: no row moved, the list did not scroll,
+ * the view measured nothing.
  */
 async function appears(browser, engine, viewportName, viewport, origin) {
   const SECOND = 'late/orders-7d8c6f49b-f8q4m/init-migrations';
@@ -1045,12 +1057,17 @@ async function appears(browser, engine, viewportName, viewport, origin) {
     await page.evaluate(() => window.__fixtureLogs.stopSources());
     await sleep(3800);
     const before = await page.evaluate(READ_APPEAR);
+    // One source: no strip of sources is mounted, and the box of none has been observed since the page began.
+    const alone = await page.evaluate(() => ({ strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null, told: window.__measures.stripObserved }));
     const layoutsBefore = await layouts();
-    await page.evaluate(() => { window.__measures.observed = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
+    await page.evaluate(() => { window.__measures.observed = 0; window.__measures.stripObserved = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-log-session] [role=columnheader]')].some((head) => head.textContent === 'Source'), null, { polling: 'raf', timeout: 5000 });
-    await sleep(120);
+    await page.evaluate(TWO_FRAMES);
     const layoutsAfter = await layouts();
-    const counted = await page.evaluate(() => ({ observed: window.__measures.observed, rects: window.__measures.rects, commits: window.__commits.length - window.__commitsAt }));
+    const counted = await page.evaluate(() => ({ observed: window.__measures.observed, stripObserved: window.__measures.stripObserved, rects: window.__measures.rects, commits: window.__commits.length - window.__commitsAt }));
+    // The second source's first line comes into the list 150 ms after it was read (LOGS-MS D6): it is waited for, and then is the newest line.
+    const arrived = await page.waitForFunction((rows) => Number(document.querySelector('[data-log-session] [role=grid]')?.getAttribute('aria-rowcount') ?? 0) > rows, before.rowcount, { polling: 'raf', timeout: 5000 }).then(() => true, () => false);
+    await page.evaluate(TWO_FRAMES);
     // The negative control: the list is moved when the column has appeared.
     if (CONTROL === 'column-moves' && mode === 'scrolled back') await page.evaluate(() => { document.querySelector('[data-log-session] [role=grid]').scrollTop += 48; });
     const after = await page.evaluate(READ_APPEAR);
@@ -1087,11 +1104,14 @@ async function appears(browser, engine, viewportName, viewport, origin) {
       else if (last.source !== SECOND || last.cut !== true || !near(last.chipWidth ?? 0, MOCK_SOURCE.chipWidthCut, 1)) fail(where, `the newest line's source is not the second source cut to the cell (its whole name for the tip): ${said(last)}`);
     }
 
-    if (counted.observed !== 0) fail(where, `the view was told its box changed ${String(counted.observed)} time(s) when the column appeared, wanted none`);
+    if (alone.strip || alone.told !== 0) fail(where, `with one source the strip of sources was ${alone.strip ? 'mounted' : 'not mounted'} and its box was reported ${String(alone.told)} time(s), wanted it neither mounted nor observed`);
+    if (!arrived) fail(where, 'the second source\'s first line did not come into the list in 5 s: it is held 150 ms when it is read (LOGS-MS D6), and is then an append like any other');
+    if (counted.observed !== 0) fail(where, `the view was told its box changed ${String(counted.observed)} time(s) when the column appeared, wanted none (the strip of sources is counted apart)`);
+    if (counted.stripObserved !== 1) fail(where, `the box of the strip of sources was reported ${String(counted.stripObserved)} time(s) when the column appeared, wanted once: its one observer reports the box it starts to watch (LOGS-MS D7, 4.4)`);
     if (counted.rects !== 0) fail(where, `the view measured ${String(counted.rects)} element(s) when the column appeared, wanted none`);
     const lays = layoutsBefore === null || layoutsAfter === null ? null : layoutsAfter - layoutsBefore;
     if (lays !== null && lays > 1) fail(where, `the page laid out ${String(lays)} times when the column appeared, wanted at most one`);
-    report.appears[`${engine} ${viewportName} ${mode}`] = { layouts: lays, commits: counted.commits, observed: counted.observed, rects: counted.rects, rowsDrawnBefore: before.rows.length, rowsKept: kept, rowsMoved: moved.length, scrollTop: [before.scrollTop, after.scrollTop], following: [before.following, after.following], rowCount: [before.rowcount, after.rowcount] };
+    report.appears[`${engine} ${viewportName} ${mode}`] = { layouts: lays, commits: counted.commits, observed: counted.observed, stripObserved: counted.stripObserved, rects: counted.rects, lineArrived: arrived, rowsDrawnBefore: before.rows.length, rowsKept: kept, rowsMoved: moved.length, scrollTop: [before.scrollTop, after.scrollTop], following: [before.following, after.following], rowCount: [before.rowcount, after.rowcount] };
     if (cdp === null) report.notes.push(`${where}: WebKit has no layout counter: no row moved, the list did not scroll and the view measured nothing is what it checks`);
     for (const error of errors) fail(`errors ${where}`, error);
     await context.close();
