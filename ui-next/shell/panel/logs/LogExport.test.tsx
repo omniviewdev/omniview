@@ -38,8 +38,9 @@ const STAMP = '2024-01-15T10:30:00.123Z';
 const FILE = 'orders-api-app-2026-12-02T10-00-00Z';
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
-  vi.setSystemTime(NOW);
+  // The clock starts at NOW: a fake animation frame comes at 16 - ((now - start) % 16) ms, where `start` is the real time of the install, and `setSystemTime(NOW)` left it there, so once the real clock passed NOW the remainder was negative and
+  // the first frame came 17 to 31 ms later and not within the 16 ms a test lets pass.
+  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
   column.height = 0;
   vi.stubGlobal('ResizeObserver', class {
     observe = vi.fn();
