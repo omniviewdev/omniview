@@ -249,3 +249,120 @@ describe('a feed that has calls to choose sources with', () => {
     expect(streams.feedOf(id)?.sources).toBe(catalog);
   });
 });
+
+describe('the status of a stream the registry closed', () => {
+  it('says the stream ended, whatever the feed says: a feed that publishes nothing as it closes is over all the same, and the views that read the status are told once', () => {
+    const { streams, target } = harness();
+    const feed = fakeFeed({ state: 'streaming', sources: [{ id: 'a' }, { id: 'b' }] });
+    const id = streams.open(target(feed))?.id ?? '';
+    const status = streams.statusOf(id);
+    const heard = vi.fn();
+    status?.subscribe(heard);
+    const running = status?.getSnapshot();
+    expect(running?.state).toBe('streaming');
+    streams.stopOf(id)?.();
+    const over = status?.getSnapshot();
+    expect(over).toMatchObject({ state: 'ended', sources: [{ id: 'a' }, { id: 'b' }] });
+    expect(over).not.toBe(running);
+    expect(status?.getSnapshot()).toBe(over);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(feed.getSnapshot().state).toBe('streaming');
+  });
+
+  it('goes on saying what the feed says of the rest, as a new object each time it says something, and still says it ended', () => {
+    const { streams, target } = harness();
+    const feed = fakeFeed({ state: 'streaming', sources: [{ id: 'a' }, { id: 'b' }] });
+    const id = streams.open(target(feed))?.id ?? '';
+    streams.stopOf(id)?.();
+    const status = streams.statusOf(id);
+    const first = status?.getSnapshot();
+    feed.set({ sources: [{ id: 'a' }] });
+    const second = status?.getSnapshot();
+    expect(second).toMatchObject({ state: 'ended', sources: [{ id: 'a' }] });
+    expect(second).not.toBe(first);
+    expect(status?.getSnapshot()).toBe(second);
+  });
+
+  it('says the same of a session that its plugin\'s unload ended and kept', () => {
+    const { store, streams, target } = harness();
+    const id = streams.open(target(fakeFeed({ state: 'streaming' })))?.id ?? '';
+    store.syncPlugins([]);
+    expect(store.getSnapshot().sessions[id]).toMatchObject({ held: true });
+    expect(streams.statusOf(id)?.getSnapshot().state).toBe('ended');
+  });
+
+  it('is the feed\'s own status when the feed ended or failed on its own, with its own words: nothing is made of it', () => {
+    const { streams, target } = harness();
+    const feed = fakeFeed({
+      state: 'streaming',
+      close: () => {
+        feed.set({ state: 'failed', cause: { stage: 'session', message: 'the connection was reset' }, endMessage: 'The read failed.' });
+      },
+    });
+    const id = streams.open(target(feed))?.id ?? '';
+    streams.stopOf(id)?.();
+    expect(streams.statusOf(id)?.getSnapshot()).toBe(feed.getSnapshot());
+    expect(feed.getSnapshot().state).toBe('failed');
+  });
+});
+
+describe('opening a target a session of sources is reopened with', () => {
+  const settle = async (): Promise<void> => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  it('asks a feed that has calls to choose with for the selection and the limit the target was opened with, once: a plugin whose `open` does not take them would run the default', async () => {
+    const { streams, target } = harness();
+    const { catalog, select } = catalogOf();
+    streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 });
+    await settle();
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledWith(ONLY_A, 40);
+  });
+
+  it('asks with the default selection when the options name a limit and no selection, and with no limit when they name a selection and no limit', async () => {
+    const { streams, target } = harness();
+    const { catalog, select } = catalogOf();
+    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'limit' }), { limit: 30 });
+    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'selection' }), { selection: ONLY_A });
+    await settle();
+    expect(select.mock.calls).toEqual([
+      [DEFAULT_SELECTION, 30],
+      [ONLY_A, undefined],
+    ]);
+  });
+
+  it('asks nothing when the options name neither (Since and Previous are the plugin\'s to honour), when there are none, and of a feed that has no calls to choose with', async () => {
+    const { streams, target } = harness();
+    const { catalog, select } = catalogOf();
+    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'since' }), { since: new Date(1_000), previous: true });
+    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'first' }));
+    const plain = fakeFeed({ state: 'streaming' });
+    expect(streams.open(target(plain, { id: 'plain' }), { selection: ONLY_A, limit: 40 })).toBeDefined();
+    await settle();
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('keeps what the feed answered in the record of the session, as it does for any other change: the limit the feed clamped', async () => {
+    const { streams, target } = harness();
+    const { catalog, select } = catalogOf();
+    select.mockResolvedValueOnce({ revision: 5, limit: 25 });
+    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 })?.id ?? '';
+    await settle();
+    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 25 });
+  });
+
+  it('says in the log that the feed refused it, and the session stays open with the options it was reopened with as its record', async () => {
+    const { streams, target, warn } = harness();
+    const { catalog, select } = catalogOf();
+    const refusal = new Error('too many sources');
+    select.mockRejectedValueOnce(refusal);
+    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 })?.id ?? '';
+    await settle();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('reopened'), refusal);
+    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40 });
+    expect(streams.statusOf(id)).toBeDefined();
+  });
+});

@@ -133,6 +133,94 @@ describe('a choice of sources', () => {
     expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, pending: 0 });
   });
 
+  it('sends the selection from before the request again when a step after the first is refused, so that a change made in steps is one unit: what the feed accepted of it is undone, and the person is told the sources were put back', async () => {
+    const feed = holding();
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
+    choice.request([{ selection: ONLY_A }, { selection: LEFT_B }], new Map([['a', true]]));
+    feed.calls[0]?.answer.resolve({ revision: 2, limit: 20 });
+    await settle();
+    feed.calls[1]?.answer.reject(new Error('refused'));
+    await settle();
+    expect(feed.calls).toHaveLength(3);
+    expect(feed.calls[2]?.selection).toBe(DEFAULT_SELECTION);
+    feed.calls[2]?.answer.resolve({ revision: 4, limit: 20 });
+    await settle();
+    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, overlay: new Map(), pending: 0, revision: 4, note: 'The sources were put back as they were: refused.' });
+  });
+
+  it('puts back the limit the feed had as well: the limit of the last answer before the request', async () => {
+    const feed = holding();
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
+    choice.request([{ selection: LEFT_B }]);
+    feed.calls[0]?.answer.resolve({ revision: 2, limit: 30 });
+    await settle();
+    choice.request([{ selection: ONLY_A, limit: 40 }, { selection: DEFAULT_SELECTION }]);
+    feed.calls[1]?.answer.resolve({ revision: 3, limit: 40 });
+    await settle();
+    feed.calls[2]?.answer.reject(new Error('refused'));
+    await settle();
+    expect(feed.calls[3]).toMatchObject({ selection: LEFT_B, limit: 30 });
+    feed.calls[3]?.answer.resolve({ revision: 5, limit: 30 });
+    await settle();
+  });
+
+  it('says the sources were changed in part when the selection from before is refused as well, and holds what the feed has: the steps it accepted', async () => {
+    const feed = holding();
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
+    choice.request([{ selection: ONLY_A }, { selection: LEFT_B }]);
+    feed.calls[0]?.answer.resolve({ revision: 2, limit: 20 });
+    await settle();
+    feed.calls[1]?.answer.reject(new Error('refused'));
+    await settle();
+    feed.calls[2]?.answer.reject(new Error('refused again'));
+    await settle();
+    expect(choice.getSnapshot()).toMatchObject({ selection: ONLY_A, overlay: new Map(), pending: 0, note: 'The sources were changed in part and could not be put back: refused.' });
+  });
+
+  it('sends nothing that was asked after a unit that was refused, and the unit before it is put back first', async () => {
+    const feed = holding();
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
+    choice.request([{ selection: ONLY_A }, { selection: LEFT_B }]);
+    choice.request([{ selection: DEFAULT_SELECTION }]);
+    feed.calls[0]?.answer.resolve({ revision: 2, limit: 20 });
+    await settle();
+    feed.calls[1]?.answer.reject(new Error('refused'));
+    await settle();
+    feed.calls[2]?.answer.resolve({ revision: 4, limit: 20 });
+    await settle();
+    expect(feed.calls.map((call) => call.selection)).toEqual([ONLY_A, LEFT_B, DEFAULT_SELECTION]);
+    expect(choice.getSnapshot()).toMatchObject({ pending: 0, selection: DEFAULT_SELECTION });
+  });
+
+  it('asks nothing once the session can no longer choose its sources, and says nothing of a call that comes back refused after that: its end is not the person\'s news', async () => {
+    const feed = holding();
+    let open = true;
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select, () => open);
+    choice.request([{ selection: ONLY_A }], new Map([['a', true]]));
+    choice.request([{ selection: LEFT_B }]);
+    open = false;
+    feed.calls[0]?.answer.reject(new Error('The log session has ended.'));
+    await settle();
+    expect(feed.calls).toHaveLength(1);
+    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, overlay: new Map(), pending: 0, note: undefined });
+    choice.request([{ selection: ONLY_A }]);
+    expect(feed.calls).toHaveLength(1);
+    expect(choice.getSnapshot()).toMatchObject({ pending: 0, note: undefined });
+  });
+
+  it('drops the calls that wait for their turn when the session ended while an earlier one was answered: the selection is what the feed accepted', async () => {
+    const feed = holding();
+    let open = true;
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select, () => open);
+    choice.request([{ selection: ONLY_A }]);
+    choice.request([{ selection: LEFT_B }]);
+    open = false;
+    feed.calls[0]?.answer.resolve({ revision: 2, limit: 20 });
+    await settle();
+    expect(feed.calls).toHaveLength(1);
+    expect(choice.getSnapshot()).toMatchObject({ selection: ONLY_A, pending: 0, overlay: new Map(), note: undefined });
+  });
+
   it('asks nothing of a feed that has no calls to choose with, and changes nothing but what the view hides', () => {
     const choice = createLogChoice(DEFAULT_SELECTION, undefined);
     choice.request([{ selection: ONLY_A }], new Map([['a', true]]));
@@ -152,8 +240,19 @@ describe('a choice of sources', () => {
     expect(heard).toHaveBeenCalledTimes(2);
     choice.hide(['zzz'], false);
     expect(heard).toHaveBeenCalledTimes(2);
-    choice.setHidden(new Set(['c']));
-    expect([...choice.getSnapshot().hidden]).toEqual(['c']);
+  });
+
+  it('holds what the reader chose to show of the sources in the view alone, as a selection: none at first, and the one they chose after', () => {
+    const choice = createLogChoice(DEFAULT_SELECTION, undefined);
+    const heard = vi.fn();
+    choice.subscribe(heard);
+    expect(choice.getSnapshot().view).toBeUndefined();
+    choice.setView(ONLY_A);
+    expect(choice.getSnapshot().view).toBe(ONLY_A);
+    expect(heard).toHaveBeenCalledTimes(1);
+    choice.setView(LEFT_B);
+    expect(choice.getSnapshot().view).toBe(LEFT_B);
+    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, hidden: new Set() });
   });
 
   it('stops telling a listener that unsubscribed', () => {
