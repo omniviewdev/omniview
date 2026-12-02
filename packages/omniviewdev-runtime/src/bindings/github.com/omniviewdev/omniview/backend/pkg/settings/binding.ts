@@ -24,9 +24,6 @@ export function Commit(scope: $models.Scope, values: { [_ in string]?: any }): $
     });
 }
 
-/**
- * CommitConnectionSettings sets and clears the settings one connection holds; clearAll instead clears every one it holds, the ones the plugin does not use too.
- */
 export function CommitConnectionSettings(pluginID: string, connection: string, $set: { [_ in string]?: any }, unset: string[], clearAll: boolean): $CancellablePromise<$models.ConnectionResult> {
     return $Call.ByID(1909822023, pluginID, connection, $set, unset, clearAll).then(($result: any) => {
         return $$createType1($result);
@@ -55,9 +52,6 @@ export function GetSnapshot(scope: $models.Scope): $CancellablePromise<$models.S
     });
 }
 
-/**
- * ResetConnectionSettings empties every connection's settings of the plugin.
- */
 export function ResetConnectionSettings(pluginID: string): $CancellablePromise<$models.ConnectionResult> {
     return $Call.ByID(786512319, pluginID).then(($result: any) => {
         return $$createType1($result);
