@@ -33,7 +33,8 @@ export type SourceChipsProps = {
   readonly shown: ReadonlySet<string>;
   /**
    * The reader turned sources on or off. A press is on the screen at once and is reported 300 ms after the last press, as the net change of the burst (a source pressed twice is as it was and is not reported); "Show
-   * only this" and "Show all" report at once, and take back the presses that were waiting. The caller answers by changing `shown`; until it does, the chips show what the reader asked.
+   * only this" and "Show all" report at once, and take back the presses that were waiting. The caller answers by changing `shown`, and MUST update it at once, in the same call (the chips drop what they showed
+   * of the reader's presses when they report): a caller that waits for the round trip to a producer shows the chips flipping back until the answer comes. Until `shown` changes, the chips show what the reader asked.
    */
   readonly onShownChange: (change: SourceChipsChange) => void;
   /**

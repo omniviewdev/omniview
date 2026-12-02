@@ -132,6 +132,9 @@ export type LogFeedSnapshot = {
    * The sources the feed has heard of, in the order it heard of them. A feed that follows several lists them here, so the view has the column before a second source speaks; a feed that lists none is
    * read from its lines. The runtime's stream lists them (`LogStreamSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
    * than its first line, so that the view's first screen waits for it; the listing it sees when the first lines are taken in is the one that decides.
+   *
+   * The listing may be only part of the producer's catalog: a catalog of more than 50 sources lists only the ones that are selected (LOGS-MS 3.5). A strip of sources (`SourceChips`) needs the size of the whole catalog
+   * then (its `total`, which the feed's summary carries): without it the strip reads the listing as all the sources there are, and draws the chips of a few of them where it should lead to the picker of the rest.
    */
   readonly sources?: readonly LogFeedSource[] | undefined;
   /**
