@@ -553,6 +553,31 @@ describe('PagedPicker: a catalog that changes under the list (its revision)', ()
     scrollTo(list(), 24 * 78);
     expect(pending.at(-1)?.request.cursor).toBe('p3b');
   });
+
+  it('loses no row when the catalog changes while the next page is on its way: it asks for no page beside the re-read, and goes on from the cursor the re-read gave', async () => {
+    const catalog = holding();
+    const { pending } = catalog;
+    const view = render(<Harness loadPage={catalog.loadPage} revision={1} />);
+    fireEvent.click(trigger());
+    await answer(pending[0], { rows: rows(0, 40), next: 'p2', matching: 80 });
+    // The list is scrolled to its end: the second page is on its way.
+    scrollTo(list(), 24 * 30);
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.request.cursor).toBe('p2');
+    view.rerender(<Harness loadPage={catalog.loadPage} revision={2} />);
+    // The re-read took its place, and the list does not ask for the page again beside it.
+    expect(pending[1]?.signal.aborted).toBe(true);
+    expect(pending).toHaveLength(3);
+    expect(pending[2]?.request.cursor).toBeUndefined();
+    // A row came in above the end of the first page: item 039 is pushed off it, and the cursor after the page moved.
+    const inserted: PagedPickerRow = { id: 'item-010x', label: 'Item 010x' };
+    await answer(pending[2], { rows: [...rows(0, 10), inserted, ...rows(10, 29)], next: 'p2b', matching: 81 });
+    expect(pending).toHaveLength(4);
+    expect(pending[3]?.request.cursor).toBe('p2b');
+    await answer(pending[3], { rows: rows(39, 41), matching: 81 });
+    scrollTo(list(), 24 * 35);
+    expect(ids().filter((label) => label === 'Item 039')).toHaveLength(1);
+  });
 });
 
 describe('PagedPicker: what it reports', () => {

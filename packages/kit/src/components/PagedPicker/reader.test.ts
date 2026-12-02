@@ -382,6 +382,70 @@ describe('PagedReader: refresh', () => {
     reader.more();
     expect(calls[4]?.cursor).toBe('c3');
   });
+
+  it('asks for no page while the list is being read again, and asks for one when the re-read has landed, from the cursor it gave: the list is not complete before', async () => {
+    const { calls, reader, ids } = await loaded();
+    // The page after the last is on its way when the catalog changes.
+    reader.more();
+    expect(calls[3]?.cursor).toBe('c3');
+    reader.refresh(4);
+    expect(calls[3]?.signal.aborted).toBe(true);
+    // The list is at its end still, and asks for its next page again: not while the re-read is on its way, which would run beside it.
+    reader.more();
+    expect(calls).toHaveLength(5);
+    expect(calls[4]?.cursor).toBe('c1');
+    // A row came in above, so b3 is pushed off its page, and the cursor after it moved.
+    await calls[4]?.answer(page([item('b0'), item('b1'), item('b2')], 'c9'));
+    expect(calls).toHaveLength(6);
+    expect(calls[5]?.cursor).toBe('c9');
+    await calls[5]?.answer(page([item('b3'), item('d1')]));
+    expect(ids()).toEqual(['a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3', 'd1']);
+    expect(reader.getSnapshot().hasMore).toBe(false);
+  });
+
+  it('asks for the page that was wanted when the re-read fails, from the cursor it had, and asks for none that nobody wanted', async () => {
+    const { calls, reader } = await loaded();
+    reader.refresh(4);
+    reader.more();
+    reader.more();
+    expect(calls).toHaveLength(4);
+    await calls[3]?.fail(new Error('Timed out'));
+    expect(calls).toHaveLength(5);
+    expect(calls[4]?.cursor).toBe('c3');
+
+    const again = await loaded();
+    again.reader.refresh(4);
+    await again.calls[3]?.answer(page([item('b1')], 'c9'));
+    expect(again.calls).toHaveLength(4);
+  });
+
+  it('keeps the wish for a page across a re-read that is read again, and asks once', async () => {
+    const { calls, reader } = await loaded();
+    reader.refresh(4);
+    reader.more();
+    reader.refresh(4);
+    expect(calls).toHaveLength(5);
+    await calls[3]?.answer(page([item('b1')], 'c8'));
+    expect(calls).toHaveLength(5);
+    await calls[4]?.answer(page([item('b1')], 'c9'));
+    expect(calls).toHaveLength(6);
+    expect(calls[5]?.cursor).toBe('c9');
+  });
+
+  it('forgets the re-read that was on its way, and the wish for a page, when a new query starts: the list pages again, and the next re-read asks for none', async () => {
+    const { calls, reader } = await loaded();
+    reader.refresh(4);
+    reader.more();
+    reader.query({ text: 'x' });
+    await calls[4]?.answer(page([item('x1'), item('x2'), item('x3')], 'x1'));
+    // The re-read of the old query is gone with it: the new list is not held back by it.
+    reader.more();
+    expect(calls[5]?.cursor).toBe('x1');
+    await calls[5]?.answer(page([item('x4')], 'x2'));
+    reader.refresh(0);
+    await calls[6]?.answer(page([item('x1'), item('x2'), item('x3')], 'x1'));
+    expect(calls).toHaveLength(7);
+  });
 });
 
 describe('PagedReader: its end', () => {
