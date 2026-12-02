@@ -1772,8 +1772,10 @@ describe('the words and the hue of a source (LOGS-MS D9)', () => {
       feed.push([...SOURCES, LONE].map((source) => feed.line(`from ${source.id}`, 'info', source.id)));
       const mounted = mount({ feed });
       lapse();
-      return { feed, ...mounted };
+
+      return mounted;
     };
+
     const words = (view: RenderResult) => rowsOf(view).map((line) => sourceOf(line)?.textContent);
 
     it('says the longer words in the rows of the groups it shortens on the next frame, and touches no other row', () => {

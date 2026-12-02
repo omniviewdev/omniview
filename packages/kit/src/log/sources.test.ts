@@ -596,23 +596,24 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
       it('keeps the words of a value that stays while another source gives it up: a value that two sources have is in the set until both have given it up', () => {
         const sources = new LogSources();
-        const one = [instance('web-a-1', 'app'), instance('web-b-2', 'app'), instance('web-a-1', 'sidecar')];
+        const [first, second, third] = [instance('web-a-1', 'app'), instance('web-b-2', 'app'), instance('web-a-1', 'sidecar')];
+        const one = [first, second, third];
         sources.learn(one, [INSTANCE, PART]);
         expect(texts(sources, one)).toEqual(['a-1 · app', 'b-2 · app', 'a-1 · sidecar']);
         // The third source gives up `web-a-1` for `web-b-2`: the first still has the value, so the set of values is what it was, and so are the words of the first two.
-        const moved = [one[0] as LogFeedSource, one[1] as LogFeedSource, { ...(one[2] as LogFeedSource), labels: { instance: 'web-b-2', part: 'sidecar' } }];
+        const moved = [first, second, { ...third, labels: { instance: 'web-b-2', part: 'sidecar' } }];
         sources.learn(moved, [INSTANCE, PART]);
         expect(texts(sources, moved)).toEqual(['a-1 · app', 'b-2 · app', 'b-2 · sidecar']);
       });
 
       it('says more of the words when the value that shortened the start goes: the start is worked out again from the values that are left', () => {
         const sources = new LogSources();
-        const odd = instance('web-b-2', 'app');
-        const list = [instance('web-a-1', 'app'), odd, instance('web-a-3', 'app')];
+        const [low, odd, high] = [instance('web-a-1', 'app'), instance('web-b-2', 'app'), instance('web-a-3', 'app')];
+        const list = [low, odd, high];
         sources.learn(list, [INSTANCE, PART]);
         expect(texts(sources, list)).toEqual(['a-1', 'b-2', 'a-3']);
         // The feed gives the odd source another value, which starts as the others do.
-        const fixed = [list[0] as LogFeedSource, { ...odd, labels: { instance: 'web-a-9', part: 'app' } }, list[2] as LogFeedSource];
+        const fixed = [low, { ...odd, labels: { instance: 'web-a-9', part: 'app' } }, high];
         expect(sources.learn(fixed, [INSTANCE, PART])).toBe(true);
         expect(texts(sources, fixed)).toEqual(['1', '9', '3']);
       });
