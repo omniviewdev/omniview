@@ -4,6 +4,7 @@ import { normaliseRoute } from '../../core/tabs';
 import type { PanelCard } from '../host';
 import type { LogSummary } from './feed';
 import type { LogSessionRecord } from './LogStreams';
+import { sinceChoice } from './reads';
 import { countText } from './sources';
 import { stateWords } from './state';
 import { LOGS_TOOL } from './tool';
@@ -47,11 +48,20 @@ export function summaryFact(summary: LogSummary | undefined): readonly [label: s
  * kind, the glyph and the words of an ended log, and the shell fills in the resource from the session's own route and title.
  */
 export function logCardOf(session: Session, record: LogSessionRecord | undefined): PanelCard {
-  const { snapshot, resource } = record ?? { snapshot: undefined, resource: undefined };
+  const { snapshot, resource, since, previous, options } = record ?? { snapshot: undefined, resource: undefined, since: undefined, previous: false, options: undefined };
   const facts: Array<readonly [label: string, text: string]> = [];
   const sources = summaryFact(snapshot?.summary) ?? sourcesFact(snapshot?.sources);
   if (sources !== undefined) {
     facts.push(sources);
+  }
+
+  // How the log is read, in the plugin's own words for the options (the host has none of its own for them): the range the reader chose, and the previous reading when it is on.
+  if (since !== undefined && options?.since !== undefined) {
+    facts.push([options.since.label, sinceChoice(since.id).label]);
+  }
+
+  if (previous && options?.previous !== undefined) {
+    facts.push([options.previous.label, 'Yes']);
   }
 
   // The reader's pause outlives the end of a feed ("whatever `state` says"), and means nothing once it is over.

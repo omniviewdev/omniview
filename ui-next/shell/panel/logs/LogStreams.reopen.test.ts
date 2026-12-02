@@ -67,7 +67,7 @@ const settle = async (): Promise<void> => {
 };
 
 function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>> } {
-  const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
+  const select = vi.fn<LogSourceCatalog['select']>(async (_selection, limit) => Promise.resolve({ revision: 2, limit: limit ?? 20 }));
   const catalog: LogSourceCatalog = {
     list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined, revision: 1 })),
     facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
@@ -388,9 +388,12 @@ describe('the registry after a reading', () => {
     const id = streams.open(target(running({ catalog: old.catalog }), running({ catalog: catalogOf().catalog })))?.id ?? '';
     const pending = streams.select(id, ONLY_A, 40);
     streams.reopen(id, { previous: true });
+    await settle();
+    // What the new feed answered when it was asked for the selection the session had (the default: the old feed had not answered yet) is the record.
+    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: 20 });
     answer.resolve({ revision: 9, limit: 99 });
     await pending;
-    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: undefined });
+    expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: 20 });
   });
 
   it('closes the new feed with the session, once, and the old one stays closed once: the tab\'s closing is the session\'s end', () => {

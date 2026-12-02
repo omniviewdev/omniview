@@ -32,7 +32,7 @@ describe('the face of the Since control', () => {
 
 describe('what the log says once it was read again', () => {
   const none = { since: undefined, previous: false } as const;
-  const range = { id: '15m', from: new Date('2026-12-02T09:45:00Z') } as const;
+  const range = '15m';
 
   it('names the range: "Read again: last 15 minutes"', () => {
     expect(readNote({ since: range, previous: false }, 'Previous instance')).toBe('Read again: last 15 minutes');
