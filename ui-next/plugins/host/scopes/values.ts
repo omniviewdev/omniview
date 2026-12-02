@@ -43,7 +43,7 @@ export type ScopeValuesStore = {
   readonly forget: (plugin: string, connection: string) => void;
   /** Ends every read in flight and forgets every listener. Nothing changes afterwards that anyone is told of. */
   readonly dispose: () => void;
-  /** Follows the values of a dimension of a connection while something shows them: each change the host tells is a read again. Answers the function that stops following. */
+  /** Follows the values of a dimension of a connection while something shows them: each change the host tells is a read again, and a key that holds a list that was read is read again as it is followed (what changed while nobody followed it was told to nobody). Answers the function that stops following. */
   readonly follow: (plugin: string, connection: string, dimension: string) => () => void;
 };
 
@@ -227,11 +227,18 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
       }
 
       const entry = entryOf(plugin, connection, dimension);
+      const joining = entry.followers.size > 0;
       const follower = Symbol('follower');
       entry.followers.add(follower);
       entry.stopWatch ??= watch(plugin, connection, dimension, () => {
         changed(entry);
       });
+      // What changed while nobody in the window followed the key was told to nobody, and a stream that another window keeps open gives no first signal to a window that joins it: a key that holds a list that was read is read again, once, as it is followed (through
+      // `refresh`, so a read that is in flight, a picker's open, is shared). A follower that joins a key that is followed is told its changes. A key that was never read is not read by being followed: nothing it shows can be old, and the picker's open reads it.
+      if (!joining && isListed(entry.settled)) {
+        void refresh(plugin, connection, dimension);
+      }
+
       return () => {
         // A follower that was let go of (the connection was forgotten, the store disposed) has nothing to stop, and never stops one that came after it.
         if (entry.followers.delete(follower) && entry.followers.size === 0) {
