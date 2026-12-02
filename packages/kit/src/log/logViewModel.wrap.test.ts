@@ -625,6 +625,52 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(following.model.getSnapshot().scroll?.top).toBe('end');
     expect(following.model.getSnapshot().wrap?.height).toBeLessThanOrEqual(12_000);
   });
+
+  describe('expanded or cut again by a reader who follows the end', () => {
+    const nOf = (model: LogViewModel) => model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)?.entry.n ?? 0;
+
+    it('stops following and keeps the rows they were looking at: they are as far into the line as they were, and the rows the expansion adds are below the view', () => {
+      const { model, push } = setup();
+      const texts = [...varied(30), long];
+      push(texts);
+      expect(model.getSnapshot().following).toBe(true);
+      const placed = place(texts, 80);
+      const top = placed.tops[30] ?? 0;
+      // At the end the view shows the last 600 px of the line, which is 924 px: from its row 19 to its control.
+      model.toggleLine(nOf(model));
+      expect(model.getSnapshot().following).toBe(false);
+      expect(model.getSnapshot().scroll?.top).not.toBe('end');
+      expect(commanded(model)).toBe(top + (placed.total - VIEWPORT - top));
+      expect(model.getSnapshot().rows.find((row) => row.entry.n === nOf(model))?.wrap).toMatchObject({ rows: 100, control: 'less' });
+      // The strip counts the lines that come from here as unseen: the reader is not at the end.
+      push(['after']);
+      expect(model.getSnapshot().following).toBe(false);
+      expect(commanded(model)).toBe(top + (placed.total - VIEWPORT - top));
+    });
+
+    it('stops following and keeps them when it is cut again: the end of the line the reader was deep in, which is where the shorter line ends', () => {
+      const { model, push } = setup();
+      push([...varied(30), long]);
+      const top = place([...varied(30), long], 80).tops[30] ?? 0;
+      model.toggleLine(nOf(model));
+      model.jumpToLatest();
+      expect(model.getSnapshot().following).toBe(true);
+      // At the end of the line drawn whole (1,824 px) the view is 1,224 px into it; cut again (924 px) the offset is past its end: the last 600 px of it, and not the end of the log that is followed.
+      model.toggleLine(nOf(model));
+      expect(model.getSnapshot().following).toBe(false);
+      expect(model.getSnapshot().scroll?.top).not.toBe('end');
+      expect(commanded(model)).toBe(top + 924 - VIEWPORT);
+    });
+
+    it('leaves a reader who follows the end where they are when the line is not cut: nothing changed, so they go on following', () => {
+      const { model, push, published } = setup();
+      push(['first', long]);
+      const before = published.length;
+      model.toggleLine(model.getSnapshot().rows[0]?.entry.n ?? 0);
+      expect(model.getSnapshot().following).toBe(true);
+      expect(published.length).toBe(before);
+    });
+  });
 });
 
 describe('a wrapped list whose rows are taller than an engine scrolls', () => {

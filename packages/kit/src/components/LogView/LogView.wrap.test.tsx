@@ -446,6 +446,18 @@ describe('a line of more than 50 rows', () => {
     expect(within(row(view, 2)).getByRole('button', { name: 'Show more' })).toBe(control);
   });
 
+  it('stops following when it is expanded at the end of the log, and puts the list where the reader was in it: the rows the expansion adds are below, and the strip offers the way back', () => {
+    const texts = [...varied(30), long];
+    const { view, scroll } = mount({ texts, wrap: true });
+    const before = placed(texts.slice(0, 30), 80).total;
+    scroll.setContent(before + 924);
+    expect(view.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: 'Show more' }));
+    // The view was the last 600 px of the line of 924: 324 px into it, and it is there still.
+    expect(scroll.top()).toBe(before + 324);
+    expect(view.getByRole('button', { name: 'Jump to latest' })).toBeTruthy();
+  });
+
   it('does not select the row it is in: the control is its own', () => {
     const { view } = mount({ texts: [long], wrap: true });
     fireEvent.click(view.getByRole('button', { name: 'Show more' }));
