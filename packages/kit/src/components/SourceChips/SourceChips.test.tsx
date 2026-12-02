@@ -2,7 +2,7 @@
 // jsdom has no layout and no canvas, so the box's width is a number the test sets (and tells the one ResizeObserver of), and the width of a text is seven pixels a character: what is asserted is
 // which of the two the strip shows for a width, that the focus stays on it across the switch, and what it reports and when.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useState } from 'react';
+import { Activity, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
 import { MenuHost, type MenuItem } from '../Menu';
@@ -405,6 +405,35 @@ describe('SourceChips: what a press reports', () => {
     unmount();
     advance(1000);
     expect(onShownChange).not.toHaveBeenCalled();
+  });
+
+  it('reports a press that was waiting when the view was hidden once it is shown again, and the chip shows what was pressed until then: the host never keeps what the chip no longer says', () => {
+    boxWidth = 10_000;
+    const onShownChange = vi.fn();
+    const strip = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <Harness shown={['worker-1/app']} onShownChange={onShownChange} />
+      </Activity>
+    );
+    const view = render(strip('visible'));
+    fireEvent.click(chip('worker-1 · app'));
+    advance(100);
+    // A hidden view releases its effects, and its timer with them.
+    view.rerender(strip('hidden'));
+    advance(1000);
+    expect(onShownChange).not.toHaveBeenCalled();
+    view.rerender(strip('visible'));
+    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('false');
+    advance(299);
+    expect(onShownChange).not.toHaveBeenCalled();
+    advance(1);
+    expect(onShownChange).toHaveBeenCalledTimes(1);
+    expect(onShownChange).toHaveBeenCalledWith({ on: [], off: ['worker-1/app'] });
+    expect(chip('worker-1 · app').getAttribute('aria-pressed')).toBe('false');
+    // Nothing is waiting now: the next press is its own burst.
+    fireEvent.click(chip('worker-1 · app'));
+    advance(300);
+    expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app'], off: [] });
   });
 });
 
