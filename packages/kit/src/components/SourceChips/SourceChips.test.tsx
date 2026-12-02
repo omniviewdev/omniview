@@ -1,8 +1,8 @@
 // The strip of sources in the filter row of a log: chips while they all fit, one summary button that opens the picker when they do not, and a debounced report of what the reader turned on and off.
 // jsdom has no layout and no canvas, so the box's width is a number the test sets (and tells the one ResizeObserver of), and the width of a text is seven pixels a character: what is asserted is
 // which of the two the strip shows for a width, that the focus stays on it across the switch, and what it reports and when.
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Activity, useState } from 'react';
+import { act, fireEvent, render as renderOnly, screen, within, type RenderResult } from '@testing-library/react';
+import { Activity, useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
 import { MenuHost, type MenuItem } from '../Menu';
@@ -32,11 +32,14 @@ const widthOfNames = (names: readonly string[], marked: readonly boolean[] = [])
 const total = (names: readonly string[], marked: readonly boolean[] = []) => rowWidth(widthOfNames(names, marked));
 
 let boxWidth = 0;
+/** How many times the box's width was asked for: when the page was changed since the last time, each ask makes the engine lay it out. */
+let reads = 0;
 const watchers: Array<{ readonly callback: () => void; readonly observed: Element[] }> = [];
 const measured: string[] = [];
 
 beforeEach(() => {
   boxWidth = 0;
+  reads = 0;
   watchers.length = 0;
   measured.length = 0;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
@@ -60,7 +63,12 @@ beforeEach(() => {
     },
   );
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
-    return this.getAttribute('data-ov-part') === 'source-chips' ? boxWidth : 0;
+    if (this.getAttribute('data-ov-part') !== 'source-chips') {
+      return 0;
+    }
+
+    reads += 1;
+    return boxWidth;
   });
   // jsdom has no canvas: this one measures seven pixels a character, and remembers what it was asked.
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function getContext() {
@@ -80,14 +88,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The engine has laid the page out and tells the observers that watch a box: it does so once when an observer starts to watch a box that has a size, and again for each change of the box. */
+const report = () => {
+  act(() => {
+    for (const watcher of watchers) {
+      if (watcher.observed.length > 0) {
+        watcher.callback();
+      }
+    }
+  });
+};
+
 /** The box is `width` px wide now, and its observer says so. */
 const resize = (width: number) => {
   boxWidth = width;
-  act(() => {
-    for (const watcher of watchers) {
-      watcher.callback();
-    }
-  });
+  report();
+};
+
+/** The strip drawn in a page that was laid out: its observer tells the box it started to watch, as an engine's does. */
+const render = (ui: ReactElement): RenderResult => {
+  const view = renderOnly(ui);
+  report();
+  return view;
 };
 
 const advance = (ms: number) => {
@@ -372,6 +394,51 @@ describe('SourceChips: chips or one summary button', () => {
     view.rerender(<Harness onOpenChange={onOpenChange} />);
     boxWidth = need + HYSTERESIS;
     resize(boxWidth);
+    expect(chips()).toHaveLength(3);
+  });
+});
+
+describe('SourceChips: what the strip asks of the page', () => {
+  // A strip that is drawn in a commit and asks the engine how wide its box is in the same commit (a layout effect) makes the engine lay the page out in the middle of it. When the strip mounts in a frame in which something else
+  // changes the page before the frame's own layout (a log that gets its Source column in the next commit of the frame: the Logs probe's `appears`), that is a layout more than the frame needs. The width is asked of the box when
+  // its observer reports it, which an engine does after it laid the page out and before it paints.
+  it('asks how wide its box is when its observer reports it and not while it is drawn', () => {
+    boxWidth = total(NAMES) - 1;
+    renderOnly(<Harness />);
+    expect(reads).toBe(0);
+    // A box that has not been measured has no width, and nothing is decided for it.
+    expect(chips()).toHaveLength(3);
+    report();
+    expect(reads).toBeGreaterThan(0);
+    expect(screen.queryByRole('group', { name: 'Sources' })).toBeNull();
+    expect(summary()).toBeTruthy();
+  });
+
+  it('does not ask again when its listing changes: other sources do not make the box wider or narrower', () => {
+    boxWidth = 10_000;
+    const view = render(<Harness />);
+    const asked = reads;
+    view.rerender(<Harness sources={[...SOURCES, source('worker-3', 'app')]} />);
+    expect(chips()).toHaveLength(4);
+    view.rerender(<Harness sources={SOURCES.map((one) => ({ ...one, state: 'waiting' as const }))} />);
+    expect(chips()).toHaveLength(3);
+    expect(reads).toBe(asked);
+  });
+
+  it('watches nothing and asks nothing of a strip that is the summary whatever room the box has: its width decides nothing there', () => {
+    boxWidth = 10_000;
+    render(<Harness total={340} />);
+    expect(summary()).toBeTruthy();
+    expect(watchers.flatMap((watcher) => watcher.observed)).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  it('starts to watch the box when its listing becomes the whole catalog, and decides when the observer reports it', () => {
+    boxWidth = 10_000;
+    const view = render(<Harness total={340} />);
+    view.rerender(<Harness total={3} />);
+    expect(watchers.flatMap((watcher) => watcher.observed)).toEqual([box()]);
+    report();
     expect(chips()).toHaveLength(3);
   });
 });
