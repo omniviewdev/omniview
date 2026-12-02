@@ -20,6 +20,7 @@ type SheetFrameProps = {
   readonly footer: ReactNode;
   /** The user asks to close: the Close control. */
   readonly onClose: () => void;
+  readonly closeDisabledReason: string | undefined;
   readonly children: ReactNode;
 };
 
@@ -28,7 +29,7 @@ type SheetFrameProps = {
  * of `Sheet`, and nothing in it belongs to a modal: no dialog element, no backdrop, no focus trap, no Escape. It asks to close through `onClose` and does nothing else; the focus and the keyboard of the surface it is
  * presented on are that surface's, and so is the name it gives itself from `titleId`. It is internal to the part.
  */
-export function SheetFrame({ titleId, title, size, icon, meta, footer, onClose, children }: SheetFrameProps) {
+export function SheetFrame({ titleId, title, size, icon, meta, footer, onClose, closeDisabledReason, children }: SheetFrameProps) {
   const heading = (
     <h2 id={titleId} className={styles.title} data-ov-part="title">
       {title}
@@ -55,6 +56,7 @@ export function SheetFrame({ titleId, title, size, icon, meta, footer, onClose, 
           label="Close"
           variant="ghost"
           size="row"
+          disabledReason={closeDisabledReason}
           data-ov-part="close"
           onClick={() => {
             onClose();
