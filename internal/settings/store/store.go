@@ -68,7 +68,7 @@ type Store struct {
 }
 
 // Open opens (or creates) a bbolt database at path.
-// The top-level buckets ("core", "plugins", "mcp", "plugin-schemas" and "meta")
+// The top-level buckets ("core", "plugins", "mcp", "plugin-schemas", "connection-settings" and "meta")
 // are pre-created.
 // If the file is corrupt, it is renamed with a .corrupt.<unix-timestamp> suffix
 // and a fresh database is created in its place; corrupt.go says how long that
@@ -154,7 +154,7 @@ func openDatabase(path string, cfg config) (*bolt.DB, string, error) {
 func prepareBuckets(db *bolt.DB) (bool, error) {
 	scrubIsOwed := false
 	err := db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{coreBucket, pluginsBucket, mcpBucket, []byte(pluginSchemasBucketName), []byte(metaBucketName)} {
+		for _, name := range [][]byte{coreBucket, pluginsBucket, mcpBucket, []byte(pluginSchemasBucketName), []byte(overridesBucketName), []byte(metaBucketName)} {
 			if _, bucketErr := tx.CreateBucketIfNotExists(name); bucketErr != nil {
 				return fmt.Errorf("create %s bucket: %w", name, bucketErr)
 			}
