@@ -4,6 +4,7 @@ import type { LogSourceListing, LogStalled, LogSummary } from './feed';
 import {
   CATALOG_STOPPED,
   emptyNoticeOf,
+  endedNoticeOf,
   failureNote,
   failureOf,
   footerText,
@@ -376,6 +377,39 @@ describe('what the list says when nothing streams', () => {
   it('says the class of the failure in words when the feed gave no sentence, and says no more than the count when it gave neither', () => {
     expect(stalledText(stalled({ message: '  ', failureClass: 'PERMISSION_DENIED' }))).toBe('No source is streaming · 20 failed: Permission denied');
     expect(stalledText(stalled({ message: '', failureClass: undefined, failed: 3 }))).toBe('No source is streaming · 3 failed');
+  });
+});
+
+describe('what the list says when every source ended', () => {
+  const ended = (id: string, message?: string): LogSourceListing => ({ id, label: id, state: 'ended', selected: true, ...(message === undefined ? {} : { message }) });
+
+  it('says that every source ended, and the feed\'s words when the sources that have some all say the same: a source that has nothing more to give is not a failure', () => {
+    expect(endedNoticeOf([ended('a', 'No previous instance'), ended('b', 'No previous instance')])).toBe('Every source has ended: No previous instance');
+    expect(endedNoticeOf([ended('a', 'No previous instance'), ended('b')])).toBe('Every source has ended: No previous instance');
+    expect(endedNoticeOf([ended('a', 'The source finished.')])).toBe('Every source has ended: The source finished');
+  });
+
+  it('says only that every source ended when the sources gave different words, or none', () => {
+    expect(endedNoticeOf([ended('a', 'No previous instance'), ended('b', 'The source finished')])).toBe('Every source has ended');
+    expect(endedNoticeOf([ended('a'), ended('b', '  ')])).toBe('Every source has ended');
+  });
+
+  it('leaves out the sources that are only in the catalog or are gone from it, as the strip does: they are not followed', () => {
+    const listing: readonly LogSourceListing[] = [ended('a', 'No previous instance'), { id: 'b', label: 'b', state: 'available', selected: false }, { id: 'c', label: 'c', state: 'removed' }];
+    expect(endedNoticeOf(listing)).toBe('Every source has ended: No previous instance');
+  });
+
+  it('says nothing while a source streams, waits, connects, fails or is not openable yet: something is still to come, or the failure is another sentence', () => {
+    for (const state of ['streaming', 'waiting', 'pending', 'connecting', 'reconnecting', 'failed'] as const) {
+      expect(endedNoticeOf([ended('a', 'No previous instance'), { id: 'b', label: 'b', state, selected: true }])).toBeUndefined();
+    }
+
+    expect(endedNoticeOf([ended('a', 'No previous instance'), { id: 'b', label: 'b', selected: true }])).toBeUndefined();
+  });
+
+  it('says nothing for a listing with no source that ended: the feed lists none, or only sources that are not followed', () => {
+    expect(endedNoticeOf([])).toBeUndefined();
+    expect(endedNoticeOf([{ id: 'a', label: 'a', state: 'available', selected: false }])).toBeUndefined();
   });
 });
 

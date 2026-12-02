@@ -507,3 +507,40 @@ describe('every source ended with no previous reading', () => {
     expect(screen.queryByText(/Every source has ended/)).toBeNull();
   });
 });
+
+describe('what an earlier change of the sources left behind', () => {
+  const sourcesOf = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
+  const catalogOf = (select: LogSourceCatalog['select']): LogSourceCatalog => ({
+    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    select,
+  });
+
+  it('does not stand in front of the news of a reading that was refused: the refusal of a change of the sources was about another thing the reader asked, and the newest news is what the strip says', async () => {
+    const refusing = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.reject(new Error('The sources are read only'))));
+    mount([running({ sources: sourcesOf(), catalog: refusing }), new Error('Not now')]);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(said()).toBe('The sources were not changed: The sources are read only.');
+    fireEvent.click(previous());
+    frames();
+    expect(said()).toBe('The log was not read again: Not now.');
+  });
+
+  it('does not hold the new feed to what the reader turned on and off before it: the sources the new feed lists are what its listing says, and the counts of the old feed do not make the strip wait for a revision the new one never reaches', async () => {
+    const answering = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 })));
+    mount([running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } }), running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } })]);
+    const pressed = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.getAttribute('aria-pressed'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0] as HTMLElement);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    // The reader's change is on the screen until the feed's summary reaches the revision its answer named.
+    expect(pressed()).toEqual(['false', 'true']);
+    fireEvent.click(previous());
+    frames();
+    expect(pressed()).toEqual(['true', 'true']);
+  });
+});

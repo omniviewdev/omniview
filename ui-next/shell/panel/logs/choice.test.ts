@@ -123,6 +123,24 @@ describe('a choice of sources', () => {
     await settle();
   });
 
+  it('says nothing of a refusal once it is dismissed, without the person asking again: the news of something else they asked comes after it, and nobody is told when there was none', async () => {
+    const feed = holding();
+    const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
+    const heard = vi.fn();
+    choice.subscribe(heard);
+    choice.dismiss();
+    expect(heard).not.toHaveBeenCalled();
+    choice.request([{ selection: ONLY_A }]);
+    feed.calls[0]?.answer.reject(new Error('no'));
+    await settle();
+    expect(choice.getSnapshot().note).toBe('The sources were not changed: no.');
+    heard.mockClear();
+    choice.dismiss();
+    expect(choice.getSnapshot().note).toBeUndefined();
+    expect(choice.getSnapshot().selection).toEqual(DEFAULT_SELECTION);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
   it('does not send the steps that come after one the feed refused: they were asked on top of a choice the feed did not accept', async () => {
     const feed = holding();
     const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
