@@ -15,15 +15,23 @@
 // map outside the buffer: it is neither bounded nor evicted with the lines, because an entry is sent once and a line that comes after the lines of its source were dropped still has to be named. A line carries the id of its source as a string, resolved once.
 // The id is the one the plugin gave, and for a session with more than one origin that id after the origin's number and a slash.
 //
-// Backpressure. Nothing in the Wails boundary pushes back. The host bounds what it holds for a window that does not take it (256 payloads, 8 MiB, the oldest dropped, counted for each source in the next payload), and the bound here is the same as the earlier
-// contract's: the consumer owns the pace (`read(max)` takes at most `max` lines, a frame's worth); lines it has not read are held, up to 100,000 lines and 32 Mi characters; past either the OLDEST are dropped and counted. A batch says how many were dropped
-// (`dropped`), and of them how many were each source's (`droppedBySource`): the host's own drops and this buffer's, together, and a jump in `LogLine.seq`. A paused session holds the same bounded buffer: the pause is local, and the host keeps sending.
+// Backpressure. Nothing in the Wails boundary pushes back, so the window says what it has taken in: every payload of lines carries a number (`seq`, from 1), and the session acknowledges the highest it has taken in (`AckLines`), the first at once and then at most every
+// 250 ms, with one more call at the end of a window in which more came in, never after the close; a call that fails is ignored. The host bounds what it has sent and the window has not acknowledged (256 payloads, 8 MiB), and past that drops the oldest lines it holds
+// and counts them for each source in a payload of its own that stands where they were lost; that payload counts as taken in as the others. The bound here is the earlier contract's: the consumer owns the pace (`read(max)` takes at most `max` lines, a frame's
+// worth); lines it has not read are held, up to 100,000 lines and 32 Mi characters; past either the OLDEST are dropped and counted. A batch says how many were dropped (`dropped`), and of them how many were each source's (`droppedBySource`): the host's own drops and
+// this buffer's, together, and a jump in `LogLine.seq`. A batch ends where the host dropped lines, whatever it is asked for, so that the row that says it stands where they were lost. A paused session holds the same bounded buffer and goes on acknowledging: the pause is
+// local, and the host keeps sending.
 //
-// What reaches React. `getSnapshot()` is a new object when something in the status changes: the state, the pause, the cause (at once), and the sources, the counts and what the resource declares (on a 50 ms timer, so that a burst of changes is one render), and
-// never per line: 10,000 lines a second are not 10,000 commits. A consumer that draws lines subscribes with the same `subscribe` and reads on its own clock (one animation frame): the listener runs at most once between two `read()` calls for lines.
+// What reaches React. `getSnapshot()` is a new object when something in the status changes: the state, the pause, the cause and the end message (at once), and the sources, the counts, the stall and what the resource declares (on a 50 ms timer, so that a burst of
+// changes is one render), and never per line: 10,000 lines a second are not 10,000 commits. The cause is the failure of the session, undefined unless its state is `failed`; that every selected source failed is `stalled`, and the words of an end are `endMessage`. A
+// consumer that draws lines subscribes with the same `subscribe` and reads on its own clock (one animation frame): the listener runs at most once between two `read()` calls for lines. At most 1,000 removed sources stay in the list, as in the plugin's catalog.
 //
 // Events the runtime does not know, and values it does not know in the ones it does (a state of a source, a reason it waits), are ignored: they change nothing that the session knew and throw nothing. A host newer than this runtime says "unknown" for what its own
 // contract has not named, and a plugin newer than the host's contract is read through the host.
+//
+// The rules of the contract for a runtime. The latest event wins over the snapshot: the state of a source that a `source_state` event gave is not replaced by the answer to the create call, whichever came first. The lines of a session whose creation fails are dropped,
+// and so is what its table and its events said of its sources. A creation that the host overtook (a close, a stop of the plugin, a break of its stream while the plugin was making the session) is answered with session-not-found: when the host told the end of the session
+// before, that end is the state of the session. A close that the window makes is the end of its session, which the host tells nothing of: `close` sets the state itself.
 //
 // Replay (the host asks every session for it). A source whose table entry says `replay` may flag the lines it already held when its stream opened, and the host sends one `caught_up` event after that replay; a source that has nothing to replay is caught up when it opens,
 // before its entry, which comes with its first line. Each source is `replaying` (a replay is on the way: a source that was opening and no entry has spoken for, or one whose line is flagged), `live` (the host said the replay is over) or `unknown` (the host says nothing of
