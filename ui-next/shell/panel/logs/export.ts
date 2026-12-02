@@ -31,20 +31,47 @@ export const EXPORT_CHUNK_ROWS = 1000;
  */
 export const EXPORT_CHUNK_CHARS = 1_000_000;
 
-/** The most characters of the session's title in the name of the file. */
-const TITLE_MAX = 80;
+/** The most bytes (of UTF-8) of the session's title in the name of the file: with the time and the extension after it the name stays under the 255 bytes that a Linux file name and most file systems allow. */
+const TITLE_MAX_BYTES = 200;
+
+/** The names Windows keeps for devices: its stem is the part before the first dot, in any case, and with or without an extension. The superscript digits are the ones it also takes (and the rest of them, which cost nothing). */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|(?:com|lpt)[0-9\u00B9\u00B2\u00B3\u2070\u2074-\u2079])(?:\.|$)/i;
+
+const utf8Length = (point: string): number => {
+  const code = point.codePointAt(0) ?? 0;
+  if (code < 0x80) {
+    return 1;
+  }
+  if (code < 0x800) {
+    return 2;
+  }
+  return code < 0x10000 ? 3 : 4;
+};
+
+/** The first code points of the text that are at most this many bytes of UTF-8, never a part of one. */
+function cutBytes(text: string, max: number): string {
+  let bytes = 0;
+  let end = 0;
+  for (const point of text) {
+    bytes += utf8Length(point);
+    if (bytes > max) {
+      break;
+    }
+    end += point.length;
+  }
+  return text.slice(0, end);
+}
 
 /**
  * The name of the file: the session's title, a dash, the UTC time of the export (`2026-12-02T03-01-02Z`, with dashes where the colons of the time are, which no file system takes in a name) and the extension of the format. The title keeps
  * its letters, marks and numbers of any script, dots, dashes and underscores; every other run of characters (a slash, a colon, a quote, a space, a control character, a mark that steers text) is one dash, and no dot or dash begins or ends it, so
- * the name cannot reach another folder. A title with nothing to keep is `logs`.
+ * the name cannot reach another folder. The title is cut to 200 bytes of UTF-8 at a code point, and one that Windows keeps as a device (`con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`, with or without an extension) has an underscore before
+ * it. A title with nothing to keep is `logs`.
  */
 export function exportFileName(title: string, at: Date, format: ExportFormat): string {
   const stamp = `${at.toISOString().slice(0, 19).replaceAll(':', '-')}Z`;
-  const kept = [...title.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '')]
-    .slice(0, TITLE_MAX)
-    .join('')
-    .replace(/[-.]+$/, '');
+  const clean = title.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '');
+  const kept = cutBytes(WINDOWS_DEVICE.test(clean) ? `_${clean}` : clean, TITLE_MAX_BYTES).replace(/[-.]+$/, '');
   return `${kept === '' ? 'logs' : kept}-${stamp}.${EXPORT_FORMATS[format].extension}`;
 }
 

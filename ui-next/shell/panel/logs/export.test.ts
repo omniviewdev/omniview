@@ -135,7 +135,6 @@ describe('the name of the file', () => {
     expect(bytes(katakana)).toBeLessThanOrEqual(255);
     const astral = exportFileName('𝒜'.repeat(120), AT, 'json');
     expect(astral).toBe(`${'𝒜'.repeat(50)}-2026-12-02T03-01-02Z.jsonl`);
-    expect(astral).not.toMatch(/[\uD800-\uDFFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
 
   it('does not end the title with a dash or a dot that the cut left at its end', () => {
