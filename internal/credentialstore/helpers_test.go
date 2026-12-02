@@ -223,6 +223,12 @@ func withFlush(flush func() (bool, error)) storeOption {
 	}
 }
 
+// withMaxFile makes a store whose file may be at most n bytes, so that a test crosses the bound of the file with
+// kilobytes and not with the megabytes of the real one.
+func withMaxFile(n int) storeOption {
+	return func(s *Store) { s.maxFile = n }
+}
+
 // withWriteThrough makes a store whose rename returns only when it is on the disk, as on Windows.
 func withWriteThrough() storeOption {
 	return func(s *Store) { s.writeThrough = true }
@@ -239,6 +245,8 @@ type fixture struct {
 	store   *Store
 	// flush is how the stores of the fixture flush the directory: nil is the real flush.
 	flush func() (bool, error)
+	// maxFile is the most bytes that the stores of the fixture hold in a file: 0 is the real bound.
+	maxFile int
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -246,7 +254,7 @@ func newFixture(t *testing.T) *fixture {
 	service := appstate.NewTestService(t)
 	f := &fixture{
 		t: t, service: service, root: service.RootDir(), dir: service.Root(),
-		custody: newFakeCustody(keycustody.KindDevelopmentFile), clock: newTestClock(), store: nil, flush: nil,
+		custody: newFakeCustody(keycustody.KindDevelopmentFile), clock: newTestClock(), store: nil, flush: nil, maxFile: 0,
 	}
 	f.store = f.open(nil)
 	return f
@@ -263,10 +271,14 @@ func newFixtureIn(t *testing.T, mode flushMode) *fixture {
 
 // options are the options every store of the fixture is made with.
 func (f *fixture) options() []storeOption {
-	if f.flush == nil {
-		return nil
+	var options []storeOption
+	if f.flush != nil {
+		options = append(options, withFlush(f.flush))
 	}
-	return []storeOption{withFlush(f.flush)}
+	if f.maxFile != 0 {
+		options = append(options, withMaxFile(f.maxFile))
+	}
+	return options
 }
 
 // open opens a store on the fixture's directory, with a fault hook.
@@ -322,7 +334,7 @@ func (f *fixture) storeBytes() []byte {
 // image parses the store file and returns it, as someone with the file would.
 func (f *fixture) image() *fileImage {
 	f.t.Helper()
-	image, err := parseFile(f.storeBytes())
+	image, err := parseFile(f.storeBytes(), maxFileBytes)
 	require.NoError(f.t, err)
 	return image
 }

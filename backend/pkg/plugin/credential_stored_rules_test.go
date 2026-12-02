@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,9 +26,42 @@ func invalidBy(reason StoredReason, field string) *CredentialInvalidError {
 	return &CredentialInvalidError{Reason: reason, Field: field}
 }
 
-// largestToken is the longest value of the one field of the token type that the store keeps in a record.
-func largestToken() int {
-	return credentialstore.MaxSecretBytes - storedSecretSize([]storedField{{name: "token", value: nil}})
+// wideFields is the fewest fields that can hold what the store keeps in a record: the store's limit is the whole credential's
+// and the SDK's limit of a field is smaller, so only a type of this many fields reaches it.
+const wideFields = 4
+
+func wideOf(owner string) string { return owner + ".wide/v1" }
+
+func wideName(i int) string { return "f" + strconv.Itoa(i) }
+
+// declareWide adds a type of wideFields optional fields to what the plugin pinned.
+func (f *storedFixture) declareWide(owner string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fields := make([]credential.Field, wideFields)
+	for i := range fields {
+		fields[i] = credential.Field{Name: wideName(i)}
+	}
+	inventory := f.bound[owner]
+	inventory.Types = append(slices.Clone(inventory.Types), credential.TypeDeclaration{ID: wideOf(owner), Fields: fields})
+	f.bound[owner] = inventory
+}
+
+// wideMaterial is a material of the wide type that the store keeps in a record of exactly the largest secret, or that many
+// bytes more: no field is larger than the SDK admits, so only the size of the whole can be refused.
+func wideMaterial(over int) credential.Material {
+	fields := make([]storedField, wideFields)
+	for i := range fields {
+		fields[i] = storedField{name: wideName(i), value: nil}
+	}
+	room := credentialstore.MaxSecretBytes - storedSecretSize(fields) + over
+	m := make(credential.Material, wideFields)
+	for i := range fields {
+		n := min(room, maxMaterialFieldBytes)
+		m[wideName(i)] = bytes.Repeat([]byte{'x'}, n)
+		room -= n
+	}
+	return m
 }
 
 func manyFields(n int) credential.Material {
@@ -40,6 +74,7 @@ func manyFields(n int) credential.Material {
 
 func TestEachRuleOfTheCheckRefusesWhatItIsAboutAndWritesNothing(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
+	f.declareWide(storedPluginA)
 	a := storedPluginA
 	var withExtra = material(map[string]string{"token": "t", "unknown-" + storedSentinel: "v"})
 
@@ -63,7 +98,7 @@ func TestEachRuleOfTheCheckRefusesWhatItIsAboutAndWritesNothing(t *testing.T) {
 		{"a field that only a canonical base would declare", loginOf(a), "l", material(map[string]string{"user": "u", "secret": "s", "token": "t"}), invalidBy(StoredReasonFieldUnknown, "")},
 		{"more fields than the SDK admits", tokenOf(a), "l", manyFields(maxMaterialFields + 1), invalidBy(StoredReasonTooManyFields, "")},
 		{"a field beyond what the SDK admits", tokenOf(a), "l", tokenMaterial(strings.Repeat("x", maxMaterialFieldBytes+1)), invalidBy(StoredReasonFieldTooLarge, "token")},
-		{"a material beyond what the store keeps", tokenOf(a), "l", tokenMaterial(strings.Repeat("x", largestToken()+1)), invalidBy(StoredReasonTooLarge, "")},
+		{"a material beyond what the store keeps", wideOf(a), "l", wideMaterial(1), invalidBy(StoredReasonTooLarge, "")},
 		{"a label that is empty", tokenOf(a), "", tokenMaterial("t"), invalidBy(StoredReasonLabel, "")},
 		{"a label that is too long", tokenOf(a), strings.Repeat("l", maxStoredLabelBytes+1), tokenMaterial("t"), invalidBy(StoredReasonLabel, "")},
 		{"a label that is not text", tokenOf(a), "bad\xff", tokenMaterial("t"), invalidBy(StoredReasonLabel, "")},
@@ -92,8 +127,15 @@ func TestEachRuleOfTheCheckRefusesWhatItIsAboutAndWritesNothing(t *testing.T) {
 	}
 }
 
+// A store that cannot take a record, whether for the number of its records or for the size of its file, is the same answer.
+func TestAStoreThatIsFullIsTheCredentialLimit(t *testing.T) {
+	require.ErrorIs(t, storedFailure(credentialstore.ErrStoreFull), ErrCredentialLimit)
+	require.ErrorIs(t, storedFailure(credentialstore.ErrTooLarge), ErrCredentialInvalid)
+}
+
 func TestEachRuleOfTheCheckAdmitsWhatItIsAboutAndTheLimitsAreExact(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
+	f.declareWide(storedPluginA)
 	a := storedPluginA
 	ctx := context.Background()
 
@@ -112,7 +154,8 @@ func TestEachRuleOfTheCheckAdmitsWhatItIsAboutAndTheLimitsAreExact(t *testing.T)
 		{"a type with a required, a secret and an optional field", loginOf(a), "l", material(map[string]string{"user": "u", "secret": "s", "note": "n"}), nil},
 		{"an optional field that was left empty is not kept", loginOf(a), "l", material(map[string]string{"user": "u", "secret": "s", "note": ""}),
 			material(map[string]string{"user": "u", "secret": "s"})},
-		{"the longest material that the store keeps", tokenOf(a), "l", tokenMaterial(strings.Repeat("x", largestToken())), nil},
+		{"a field of the most that the SDK admits", tokenOf(a), "l", tokenMaterial(strings.Repeat("x", maxMaterialFieldBytes)), nil},
+		{"the longest material that the store keeps", wideOf(a), "l", wideMaterial(0), nil},
 		{"the longest label", tokenOf(a), strings.Repeat("l", maxStoredLabelBytes), tokenMaterial("t"), nil},
 		{"a label of letters of every script, with spaces", tokenOf(a), "  Production \u65e5\u672c\u8a9e \u2713 \u00e9  ", tokenMaterial("t"), nil},
 	} {

@@ -108,7 +108,7 @@ func requireSound(t *testing.T, f *fixture, when string) {
 		if name != storeName && name != tempName {
 			continue
 		}
-		image, err := parseFile([]byte(data))
+		image, err := parseFile([]byte(data), maxFileBytes)
 		if err != nil {
 			continue // Not a generation: it refers to no key.
 		}

@@ -115,7 +115,7 @@ func TestAnImageIsWrittenAndParsedBackByteForByte(t *testing.T) {
 	for name, f := range map[string]*fixture{"one record": small(t), "three records": three(t)} {
 		t.Run(name, func(t *testing.T) {
 			data := f.storeBytes()
-			image, err := parseFile(data)
+			image, err := parseFile(data, maxFileBytes)
 			require.NoError(t, err)
 
 			again := append(image.encode(), data[len(data)-fileTagSize:]...)
@@ -126,7 +126,7 @@ func TestAnImageIsWrittenAndParsedBackByteForByte(t *testing.T) {
 	}
 	empty := &fileImage{header: small(t).image().header, entries: nil}
 	data := append(empty.encode(), make([]byte, fileTagSize)...)
-	parsed, err := parseFile(data)
+	parsed, err := parseFile(data, maxFileBytes)
 	require.NoError(t, err, "a store with no record is a file")
 	assert.Empty(t, parsed.entries)
 	assert.Len(t, data, minFileBytes+len(empty.header.custody)-1)

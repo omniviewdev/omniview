@@ -73,11 +73,11 @@ func minimalEntries(count int) []entry {
 func TestAFileThatHoldsMoreRecordsThanTheLimitIsMalformedWhateverTheyAre(t *testing.T) {
 	keys, h := testKeys(t)
 	limit := &fileImage{header: h, entries: minimalEntries(MaxRecords)}
-	_, err := parseFile(limit.file(keys))
+	_, err := parseFile(limit.file(keys), maxFileBytes)
 	require.NoError(t, err, "the limit itself is a file")
 
 	over := &fileImage{header: h, entries: minimalEntries(MaxRecords + 1)}
-	_, err = parseFile(over.file(keys))
+	_, err = parseFile(over.file(keys), maxFileBytes)
 
 	require.ErrorIs(t, err, errMalformed, "one record more is not, though every record in it is well formed and in order")
 }
@@ -95,7 +95,7 @@ func TestARecordCountThatIsHugeIsRefusedBeforeAnythingIsMadeForIt(t *testing.T) 
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 
-		_, err := parseFile(data)
+		_, err := parseFile(data, maxFileBytes)
 
 		runtime.ReadMemStats(&after)
 		require.ErrorIs(t, err, errMalformed)

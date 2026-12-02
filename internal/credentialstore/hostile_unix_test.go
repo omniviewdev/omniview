@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 
@@ -129,5 +130,57 @@ func TestALeftoverLargerThanAnyFileTheFormatAllowsIsRemovedWithoutBeingOverwritt
 		info, err := os.Stat(path)
 		require.NoError(t, err)
 		assert.Equal(t, int64(maxFileBytes)+1, info.Size(), "and does not remove it")
+	})
+}
+
+// allocatedBy is the bytes that the process allocated while fn ran. The tests that use it read a file that is far larger than
+// the bound of the store, so that a read that is not capped allocates what the file is, and a capped one allocates kilobytes.
+func allocatedBy(fn func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A file is read for as many bytes as the bound of the store allows, and one byte more, before it is authenticated: a file
+// that is much larger is not read to its end, at Open or when a change checks the file that is in place.
+func TestAFileMuchLargerThanTheBoundIsNeverReadToItsEnd(t *testing.T) {
+	const huge, allowed = 8 << 20, 1 << 20
+	sparse := func(t *testing.T, path string) {
+		t.Helper()
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+		require.NoError(t, err)
+		require.NoError(t, file.Truncate(huge))
+		require.NoError(t, file.Close())
+		if blocksOf(t, path) > 64 { // 512-byte blocks: the few of the file that was there, and not the 16384 of a file that is written
+			t.Skip("this file system does not make sparse files")
+		}
+	}
+	t.Run("at Open", func(t *testing.T) {
+		f := newFixture(t)
+		f.maxFile = testMaxFile
+		sparse(t, f.storePath())
+
+		var store *Store
+		bytes := allocatedBy(func() { store = f.reopen() })
+
+		assert.Equal(t, LockedDamaged, store.State())
+		assert.Less(t, bytes, uint64(allowed), "the file was not read to its end")
+		opened, created, deleted := f.custody.counts()
+		assert.Zero(t, opened+created+deleted, "and no key was asked for")
+	})
+	t.Run("before a change is written over it", func(t *testing.T) {
+		f, tail := fullStore(t)
+		sparse(t, f.storePath())
+		_, created, deleted := f.custody.counts()
+
+		var err error
+		bytes := allocatedBy(func() { err = f.store.Put(context.Background(), tail) })
+
+		require.ErrorIs(t, err, ErrLocked)
+		assert.Less(t, bytes, uint64(allowed), "the file was not read to its end")
+		_, nowCreated, nowDeleted := f.custody.counts()
+		assert.Equal(t, []int{created, deleted}, []int{nowCreated, nowDeleted})
 	})
 }

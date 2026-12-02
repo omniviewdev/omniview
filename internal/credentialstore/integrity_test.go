@@ -329,26 +329,26 @@ func TestTheParserNeverTakesMoreThanTheLimitsAllow(t *testing.T) {
 		t.Helper()
 		image := f.image()
 		change(image)
-		_, err := parseFile(append(image.encode(), make([]byte, fileTagSize)...))
+		_, err := parseFile(append(image.encode(), make([]byte, fileTagSize)...), maxFileBytes)
 		require.ErrorIs(t, err, errMalformed)
 	}
 
 	t.Run("a count beyond the most records", func(t *testing.T) {
 		data := slices.Clone(valid)
 		data[countAt+2], data[countAt+3] = byte((MaxRecords+1)>>8), byte((MaxRecords+1)&0xff)
-		_, err := parseFile(data)
+		_, err := parseFile(data, maxFileBytes)
 		require.ErrorIs(t, err, errMalformed)
 	})
 	t.Run("a count that promises records the file does not have", func(t *testing.T) {
 		data := slices.Clone(valid)
 		data[countAt+3] = 2
-		_, err := parseFile(data)
+		_, err := parseFile(data, maxFileBytes)
 		require.ErrorIs(t, err, errMalformed)
 	})
 	t.Run("a generation of zero", func(t *testing.T) {
 		data := slices.Clone(valid)
 		clear(data[generationAt : generationAt+8])
-		_, err := parseFile(data)
+		_, err := parseFile(data, maxFileBytes)
 		require.ErrorIs(t, err, errMalformed)
 	})
 	t.Run("a payload longer than a record can be", func(t *testing.T) {

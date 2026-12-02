@@ -161,7 +161,7 @@ func TestErrorsNeverCarryWhatTheyWereCalledWith(t *testing.T) {
 	f.put(canaryRecord())
 	ctx := context.Background()
 	bad := canarySecret + " " + canaryMeta + "/../\x00"
-	long := strings.Repeat(canarySecret, 2000)
+	long := strings.Repeat(canarySecret, MaxSecretBytes/len(canarySecret)+1)
 	cases := map[string]Record{
 		"an id":         Record{ID: bad, Owner: "o", Kind: KindCredential}.WithSecret([]byte(canarySecret)),
 		"an owner":      Record{ID: "i", Owner: bad, Kind: KindCredential}.WithSecret([]byte(canarySecret)),

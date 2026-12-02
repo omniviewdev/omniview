@@ -170,7 +170,7 @@ var (
 	// ErrCredentialPluginNotBound: the plugin has no credential bind now, because it is not loaded or declares nothing, so that
 	// the declarations to check a credential against are not known. Nothing is written.
 	ErrCredentialPluginNotBound = errors.New("plugin: the plugin has no credential declarations to check against")
-	// ErrCredentialLimit: the store holds as many records as it can.
+	// ErrCredentialLimit: the store holds as many records as it can: as many as it counts, or as many bytes as its file may be.
 	ErrCredentialLimit = errors.New("plugin: the credential store holds as many credentials as it can")
 	// ErrCredentialCommitIncomplete: the change was made and is visible, and the store owes its last steps (the flush of its
 	// directory, the replacement or the removal of the file it replaced). The store answers credentialstore.ErrCommitIncomplete for
