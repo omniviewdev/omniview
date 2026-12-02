@@ -320,12 +320,15 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	}
 	// The plugin retires the credential sources of a connection whose configuration it changed itself, and nothing else tells
 	// the host: the references of the sources the host attached for it are revoked and its routes retired, as for a change the
-	// host made, before the new list is published or a connection is started under it.
+	// host made, before the new list is published or a connection is started under it. What the sources were attached under is
+	// forgotten only once the routes are retired: a refresh that fails to retire them finds the records again at the next one,
+	// and retires them then.
 	if stale := c.staleCredentialAttachments(pluginID, connections); len(stale) != 0 {
-		c.revokeCredentialSources(pluginID, stale)
+		c.revokeSources(pluginID, stale)
 		if invalidateErr := c.invalidateProfileRoutes(pluginID, stale); invalidateErr != nil {
 			return nil, invalidateErr
 		}
+		c.forgetCredentialAttachments(pluginID, stale)
 	}
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err

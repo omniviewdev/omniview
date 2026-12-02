@@ -1,0 +1,571 @@
+package plugin
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+)
+
+// The bindings of a plugin's connections (credential_binding.go) are kept in the host's credential records, through the one
+// door to a plugin's records (CredentialRecords.OwnerView), as records of a kind of their own (credentialstore.KindBinding). They
+// are sealed with the credentials they name, they are unreadable while the store cannot be read, and they are erased with the
+// plugin: by its uninstall, and by the settlement of an erasure that the uninstall owed.
+//
+// The record. One record holds every binding of one connection of one plugin:
+//
+//	id        "bind-" and 48 lowercase hexadecimal digits of the SHA-256 of the plugin's ID and the connection's ID: the same record
+//	          for the same connection whatever is bound to it, and no record of another kind or owner under that id
+//	owner     the plugin
+//	Meta      one entry, format "1": the layout of the record. A record of another layout is not read, and not changed
+//	secret    sealed with the record: u8 layout, 1 | u16 connection length | connection | u8 slot count, 1 to 32 |
+//	          for each slot, in byte order of the names: u8 name length | name | u8 credential length | credential ID
+//
+// What names a connection or a slot is in the secret and not in Meta, which the store cannot wipe and which a dump may show; the
+// secret holds no material and no reference, only the ids of what is bound to what. A connection with no binding has no record,
+// and the store holds nothing for a host that never bound one: the first binding makes the store file, as the first credential
+// does.
+//
+// What is read. A plugin's records are read once for each run of the host, all of them, before the first start of one of its
+// connections asks what the connection is bound to and before the first change of one (readBindings), and are kept in the table that
+// a start reads (credentialBinds.desired). A start never makes the read: the controller asks for it before it registers the start
+// (resource.CredentialBinder), so that no start reads a table that was not read and no store call is made under a connection's
+// registration. What a read could not tell is not guessed at. A record that the host holds and cannot read (another layout, a damaged
+// secret, or the record of another connection than its id says) is remembered by its id, which is a function of the plugin and the
+// connection, and the start of that connection is refused; a store that cannot be read is an error, and every start of the plugin's
+// connections is refused. A store with no file has nothing bound, and is read as such; and so is a plugin whose erasure is owed, for
+// what the records hold is the previous installation's, and the door refuses it.
+
+const (
+	// bindingFormat is the layout of a record, in its meta and in its secret.
+	bindingFormat = "1"
+	// bindingMetaFormat is the one key of the meta of a record.
+	bindingMetaFormat = "format"
+	// bindingSecretLayout is the first byte of the secret.
+	bindingSecretLayout byte = 1
+	// bindingIDPrefix and bindingIDBytes make the id of a record: the prefix, and that many bytes of the digest in hexadecimal.
+	// The prefix holds a character that the id of a credential (26 letters and digits) never has, so that the two never meet.
+	bindingIDPrefix = "bind-"
+	bindingIDBytes  = 24
+	// bindingIDDomain is hashed in front of the plugin and the connection, so that the digest means this and nothing else.
+	bindingIDDomain = "omniview-credential-binding"
+	// maxBindingConnectionBytes is the longest connection ID that a bind remembers a revision for (credentialhost's limit).
+	maxBindingConnectionBytes = 4096
+	// bindingLenSize8 and bindingLenSize16 are the sizes of the lengths in the secret.
+	bindingLenSize8  = 1
+	bindingLenSize16 = 2
+)
+
+// validBindingConnection says whether the text can name a connection of a binding: the registry of a bind refuses any other.
+func validBindingConnection(connection string) bool {
+	return connection != "" && len(connection) <= maxBindingConnectionBytes && utf8.ValidString(connection)
+}
+
+// bindingRecordID is the id of the record that holds the bindings of the plugin's connection.
+func bindingRecordID(pluginID, connectionID string) string {
+	sum := sha256.Sum256([]byte(bindingIDDomain + "\x00" + pluginID + "\x00" + connectionID))
+	return bindingIDPrefix + hex.EncodeToString(sum[:bindingIDBytes])
+}
+
+// encodeBindingSecret is the secret of the record of a connection that is bound to slots, which must hold at least one and at
+// most maxCredentialSources, each named and bound to a credential, a name and an ID of less than 256 bytes (a slot's name has at
+// most 128, and the ID of a credential is 26 characters).
+func encodeBindingSecret(connection string, slots map[string]credentialhost.CredentialID) []byte {
+	names := slices.Sorted(maps.Keys(slots))
+	size := bindingLenSize8 + bindingLenSize16 + len(connection) + bindingLenSize8
+	for _, name := range names {
+		size += bindingLenSize8 + len(name) + bindingLenSize8 + len(slots[name])
+	}
+	out := make([]byte, 0, size)
+	out = append(out, bindingSecretLayout)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(connection))) //nolint:gosec // G115: a connection has at most maxBindingConnectionBytes bytes.
+	out = append(out, connection...)
+	out = append(out, byte(len(names))) //nolint:gosec // G115: a connection has at most maxCredentialSources bindings.
+	for _, name := range names {
+		id := slots[name]
+		out = append(out, byte(len(name))) //nolint:gosec // G115: a name is shorter than 256 bytes.
+		out = append(out, name...)
+		out = append(out, byte(len(id))) //nolint:gosec // G115: an ID is shorter than 256 bytes.
+		out = append(out, id...)
+	}
+	return out
+}
+
+// decodeBindingSecret reads the secret of a record, and is strict: it is a secret that encodeBindingSecret could have made, and
+// nothing else is. The connection and the slots are copies, so the secret may be wiped.
+func decodeBindingSecret(secret []byte) (string, map[string]credentialhost.CredentialID, bool) {
+	cur := storedCursor{b: secret, bad: false}
+	if cur.u8() != int(bindingSecretLayout) {
+		return "", nil, false
+	}
+	connection := string(cur.take(bindingU16(&cur)))
+	count := cur.u8()
+	if cur.bad || !validBindingConnection(connection) || count == 0 || count > maxCredentialSources {
+		return "", nil, false
+	}
+	slots := make(map[string]credentialhost.CredentialID, count)
+	previous := ""
+	for range count {
+		name := string(cur.take(cur.u8()))
+		id := credentialhost.CredentialID(cur.take(cur.u8()))
+		if cur.bad || name == "" || id == "" || (len(slots) > 0 && name <= previous) {
+			return "", nil, false
+		}
+		previous = name
+		slots[name] = id
+	}
+	if cur.bad || len(cur.b) != 0 {
+		return "", nil, false
+	}
+	return connection, slots, true
+}
+
+// bindingU16 reads a length of two bytes from the cursor, as storedCursor reads one of one byte and one of four.
+func bindingU16(cur *storedCursor) int {
+	if b := cur.take(bindingLenSize16); len(b) == bindingLenSize16 {
+		return int(binary.BigEndian.Uint16(b))
+	}
+	return 0
+}
+
+// slotAccepts says whether the slot that the declarations define takes a credential of the type. A slot takes exact type IDs
+// and no other: no subtype is guessed at, and who issued a lease is not looked at (credential_binding.go).
+func slotAccepts(inventory credential.Inventory, slot, typeID string) bool {
+	return slices.ContainsFunc(inventory.Slots, func(declared credential.Slot) bool {
+		return declared.Name == slot && slices.Contains(declared.Accepts, typeID)
+	})
+}
+
+// slotDeclared says whether the declarations define a slot of the name.
+func slotDeclared(inventory credential.Inventory, slot string) bool {
+	return slices.ContainsFunc(inventory.Slots, func(declared credential.Slot) bool { return declared.Name == slot })
+}
+
+// credentialTypesOf is the type of each credential that the view's plugin has, as the metadata of its record says: one read of
+// the store, with no secret. A record that is not in a layout that this host reads is left out, so that it can be bound to
+// nothing.
+func credentialTypesOf(ctx context.Context, view *OwnerRecords) (map[credentialhost.CredentialID]string, error) {
+	summaries, err := view.List(ctx, credentialstore.KindCredential)
+	if err != nil {
+		return nil, err
+	}
+	typesOf := make(map[credentialhost.CredentialID]string, len(summaries))
+	for _, summary := range summaries {
+		if meta, ok := decodeStoredMeta(summary.Kind, summary.Meta); ok {
+			typesOf[credentialhost.CredentialID(summary.ID)] = meta.typeID
+		}
+	}
+	return typesOf, nil
+}
+
+// bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
+// what the store says now. A store that cannot be read, a credential that is gone and one that was never the plugin's (the door
+// does not tell them apart) are all a no: the start that asked is refused, and is not started on the set that was attached before.
+func (pm *pluginManager) bindingsAdmitted(
+	ctx context.Context, stored *StoredCredentials, pluginID string, inventory credential.Inventory,
+	desired map[string]credentialhost.CredentialID,
+) bool {
+	view, err := stored.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return false
+	}
+	typesOf, err := credentialTypesOf(ctx, view)
+	if err != nil {
+		return false
+	}
+	for slot, id := range desired {
+		typeID, found := typesOf[id]
+		if !found || !slotAccepts(inventory, slot, typeID) {
+			return false
+		}
+	}
+	return true
+}
+
+// errBindingsMoved says that a read of the plugin's bindings, or a change of them, was overtaken: an uninstall dropped the table, or
+// a change was applied to it, between the moment the read or the change looked at it and the moment it put what it made.
+var errBindingsMoved = errors.New("plugin: the bindings of the plugin moved")
+
+const (
+	// bindingReadAttempts is how many times a read of the plugin's records starts again when it was overtaken.
+	bindingReadAttempts = 3
+	// bindingChangeAttempts is how many times a change starts again when it was overtaken.
+	bindingChangeAttempts = 3
+)
+
+// bindingRecord is what the host found when it read the record under an id.
+type bindingRecord uint8
+
+const (
+	// bindingRecordGone: there is no such record (any more).
+	bindingRecordGone bindingRecord = iota
+	// bindingRecordRead: the record holds the bindings of a connection, and they were read.
+	bindingRecordRead
+	// bindingRecordUnreadable: the record is there and this host cannot read it: another layout, a secret that is not one that
+	// encodeBindingSecret could have made, or the record of another connection than the one its id is made for.
+	bindingRecordUnreadable
+)
+
+// bindingsRead says whether the table holds the plugin's bindings as the records have them.
+func (b *credentialBinds) bindingsRead(pluginID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, read := b.read[pluginID]
+	return read
+}
+
+// marks is how many times the plugin's table was dropped, and how many times it was changed. A read or a change takes them before it
+// looks at the records, and gives them back with what it made: the table is changed only if they are what they were.
+func (b *credentialBinds) marks(pluginID string) (uint64, uint64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.dropped[pluginID], b.changed[pluginID]
+}
+
+// unreadableLocked says whether the host holds a record of the plugin's connection that it could not read. Caller holds mu.
+func (b *credentialBinds) unreadableLocked(pluginID, connectionID string) bool {
+	if len(b.read[pluginID]) == 0 {
+		return false
+	}
+	_, unreadable := b.read[pluginID][bindingRecordID(pluginID, connectionID)]
+	return unreadable
+}
+
+func (b *credentialBinds) unreadable(pluginID, connectionID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.unreadableLocked(pluginID, connectionID)
+}
+
+// knownLocked says whether the table can be asked what the plugin's connection is bound to: the plugin's records were read, and the
+// connection's is not one that could not be. Caller holds mu.
+func (b *credentialBinds) knownLocked(pluginID, connectionID string) bool {
+	_, read := b.read[pluginID]
+	return read && !b.unreadableLocked(pluginID, connectionID)
+}
+
+// boundTo is the credentials that the plugin's connection is bound to, a copy that the caller may change.
+func (b *credentialBinds) boundTo(pluginID, connectionID string) map[string]credentialhost.CredentialID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return maps.Clone(b.desired[pluginID][connectionID])
+}
+
+// setBoundLocked makes slots what the plugin's connection is bound to: none binds nothing. The table is replaced, never changed in
+// place, so that what a start read of it stays what it read. Caller holds mu.
+func (b *credentialBinds) setBoundLocked(pluginID, connectionID string, slots map[string]credentialhost.CredentialID) {
+	if len(slots) == 0 {
+		delete(b.desired[pluginID], connectionID)
+		if len(b.desired[pluginID]) == 0 {
+			delete(b.desired, pluginID)
+		}
+		return
+	}
+	if b.desired == nil {
+		b.desired = make(map[string]map[string]map[string]credentialhost.CredentialID)
+	}
+	if b.desired[pluginID] == nil {
+		b.desired[pluginID] = make(map[string]map[string]credentialhost.CredentialID)
+	}
+	b.desired[pluginID][connectionID] = slots
+}
+
+// movedLocked counts a change of the plugin's table, and a drop of it when dropped. Caller holds mu.
+func (b *credentialBinds) movedLocked(pluginID string, dropped bool) {
+	if b.changed == nil {
+		b.changed = make(map[string]uint64)
+	}
+	b.changed[pluginID]++
+	if !dropped {
+		return
+	}
+	if b.dropped == nil {
+		b.dropped = make(map[string]uint64)
+	}
+	b.dropped[pluginID]++
+}
+
+// install makes the table hold what the records held when a read of them began, if that is still what the table's marks say it was.
+// It answers false when the table was changed or dropped meanwhile, which a read that is not repeated would put back over.
+func (b *credentialBinds) install(
+	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, unreadable map[string]struct{}, dropped, changed uint64,
+) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dropped[pluginID] != dropped || b.changed[pluginID] != changed {
+		return false
+	}
+	if len(loaded) == 0 {
+		delete(b.desired, pluginID)
+	} else {
+		if b.desired == nil {
+			b.desired = make(map[string]map[string]map[string]credentialhost.CredentialID)
+		}
+		b.desired[pluginID] = loaded
+	}
+	if b.read == nil {
+		b.read = make(map[string]map[string]struct{})
+	}
+	b.read[pluginID] = unreadable
+	return true
+}
+
+// apply makes slots what the plugin's connection is bound to, after the records were made to say so. It is the one place that a
+// change reaches the table, and runs under the registration of the connection: it takes no lock but mu, and makes no call. The record
+// is the host's own now, whether or not it could be read before. It answers errBindingsMoved when the plugin's table was dropped
+// since the change began.
+func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]credentialhost.CredentialID, dropped uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dropped[pluginID] != dropped {
+		return errBindingsMoved
+	}
+	b.setBoundLocked(pluginID, connectionID, slots)
+	delete(b.read[pluginID], bindingRecordID(pluginID, connectionID))
+	b.movedLocked(pluginID, false)
+	return nil
+}
+
+// unread forgets that the plugin's records were read, so that the next reader reads them again: a change is in the records and
+// the table could not be told, and the table is behind them until then.
+func (b *credentialBinds) unread(pluginID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.read, pluginID)
+	b.movedLocked(pluginID, false)
+}
+
+// drop forgets what the table holds of the plugin, and that it was read: its records were erased, and a plugin installed again
+// under the ID reads its own, and none of what the one before it bound.
+func (b *credentialBinds) drop(pluginID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.desired, pluginID)
+	delete(b.read, pluginID)
+	b.movedLocked(pluginID, true)
+}
+
+// readBindings reads the plugin's records of bindings into the table, all of them, unless that was done: the controller asks for it
+// before it registers the start of a connection of the plugin (LoadCredentialBindings), and a change of a binding makes it before it
+// writes, so that the table a start reads is complete before the first question is asked of it, and a start never makes the read.
+// It does not take the gate of the writes: a read that a change or an uninstall overtook is made again, and the table is never put
+// back to what the records held before it. It answers what the door or the store answered, and nothing is guessed at: a store that
+// cannot be read is an error, a record that cannot be read is remembered by its id (the start of its connection is refused), and a
+// plugin whose erasure is owed has nothing bound, because what the records hold is the previous installation's.
+func (pm *pluginManager) readBindings(ctx context.Context, stored *StoredCredentials, pluginID string) error {
+	b := &pm.credentialBinds
+	for range bindingReadAttempts {
+		if b.bindingsRead(pluginID) {
+			return nil
+		}
+		dropped, changed := b.marks(pluginID)
+		loaded, unreadable, err := pm.loadBindingRecords(ctx, stored, pluginID)
+		if err != nil {
+			return err
+		}
+		if b.install(pluginID, loaded, unreadable, dropped, changed) {
+			return nil
+		}
+	}
+	return errBindingsMoved
+}
+
+// loadBindingRecords is what the records hold of the plugin's bindings, by connection, and the ids of the records that could not be
+// read.
+func (pm *pluginManager) loadBindingRecords(
+	ctx context.Context, stored *StoredCredentials, pluginID string,
+) (map[string]map[string]credentialhost.CredentialID, map[string]struct{}, error) {
+	view, err := stored.records.OwnerView(ctx, pluginID)
+	if errors.Is(err, ErrErasureOwed) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	summaries, err := view.List(ctx, credentialstore.KindBinding)
+	if err != nil {
+		return nil, nil, err
+	}
+	loaded := make(map[string]map[string]credentialhost.CredentialID, len(summaries))
+	unreadable := make(map[string]struct{})
+	for _, summary := range summaries {
+		connection, slots, state, readErr := readBinding(ctx, view, pluginID, summary.ID)
+		if readErr != nil {
+			return nil, nil, readErr
+		}
+		switch state {
+		case bindingRecordUnreadable:
+			unreadable[summary.ID] = struct{}{}
+		case bindingRecordRead:
+			loaded[connection] = slots
+		case bindingRecordGone:
+			// The record was removed since it was listed: nothing is bound by it.
+		}
+	}
+	return loaded, unreadable, nil
+}
+
+// listBindings is the plugin's bindings as the records hold them, by connection and slot, or those of one connection: ids and
+// nothing else. A record that cannot be read is not listed.
+func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionID string) ([]CredentialBinding, error) {
+	ids := []string{bindingRecordID(pluginID, connectionID)}
+	if connectionID == "" {
+		summaries, err := view.List(ctx, credentialstore.KindBinding)
+		if err != nil {
+			return nil, err
+		}
+		ids = ids[:0]
+		for _, summary := range summaries {
+			ids = append(ids, summary.ID)
+		}
+	}
+	var listed []CredentialBinding
+	for _, id := range ids {
+		connection, slots, state, err := readBinding(ctx, view, pluginID, id)
+		if err != nil {
+			return nil, err
+		}
+		if state != bindingRecordRead {
+			continue
+		}
+		for slot, credentialID := range slots {
+			listed = append(listed, CredentialBinding{Plugin: pluginID, Connection: connection, Slot: slot, Credential: credentialID})
+		}
+	}
+	slices.SortFunc(listed, func(x, y CredentialBinding) int {
+		if byConnection := strings.Compare(x.Connection, y.Connection); byConnection != 0 {
+			return byConnection
+		}
+		return strings.Compare(x.Slot, y.Slot)
+	})
+	return listed, nil
+}
+
+// readBinding reads the record of the plugin under the id. A record that is not in the layout above, or whose id is not the one its
+// connection makes, is unreadable: it is neither taken for the connection's bindings nor taken for no bindings. A record that is not
+// there, or was removed since it was listed, is gone; one that the store could not read is the store's error.
+func readBinding(
+	ctx context.Context, view *OwnerRecords, pluginID, id string,
+) (string, map[string]credentialhost.CredentialID, bindingRecord, error) {
+	record, err := view.Get(ctx, id)
+	if errors.Is(err, credentialstore.ErrNotFound) {
+		return "", nil, bindingRecordGone, nil
+	}
+	if err != nil {
+		return "", nil, bindingRecordGone, err
+	}
+	defer record.Wipe()
+	if record.Kind != credentialstore.KindBinding || len(record.Meta) != 1 || record.Meta[bindingMetaFormat] != bindingFormat {
+		return "", nil, bindingRecordUnreadable, nil
+	}
+	connection, slots, ok := decodeBindingSecret(record.Secret())
+	if !ok || bindingRecordID(pluginID, connection) != id {
+		return "", nil, bindingRecordUnreadable, nil
+	}
+	return connection, slots, bindingRecordRead, nil
+}
+
+// bindingLocks orders the changes of the bindings of one connection: a change reads what the connection is bound to and writes the
+// whole of its record, so that two that overlapped would lose one of them, and a removal of the record is one of them. A lock is
+// taken before the gate of the writes and before the registration of the connection, and is held until the change is in the table; it
+// is no lock of the controller, and the starts and stops of the connection never take it.
+type bindingLocks struct {
+	mu   sync.Mutex
+	held map[string]*bindingLock
+}
+
+// bindingLock is the lock of one connection, with the number of those that hold it or wait for it.
+type bindingLock struct {
+	slot  chan struct{}
+	users int
+}
+
+// lock waits for the lock of the plugin's connection, and gives it up when the context ends first.
+func (l *bindingLocks) lock(ctx context.Context, pluginID, connectionID string) (func(), error) {
+	key := pluginID + "\x00" + connectionID
+	l.mu.Lock()
+	if l.held == nil {
+		l.held = make(map[string]*bindingLock)
+	}
+	entry := l.held[key]
+	if entry == nil {
+		entry = &bindingLock{slot: make(chan struct{}, 1), users: 0}
+		l.held[key] = entry
+	}
+	entry.users++
+	l.mu.Unlock()
+	select {
+	case entry.slot <- struct{}{}:
+		return func() {
+			<-entry.slot
+			l.release(key, entry)
+		}, nil
+	case <-ctx.Done():
+		l.release(key, entry)
+		return nil, ctx.Err()
+	}
+}
+
+func (l *bindingLocks) release(key string, entry *bindingLock) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry.users--
+	if entry.users == 0 {
+		delete(l.held, key)
+	}
+}
+
+// persistBinding makes the record of the plugin's connection hold slots, or removes it when there are none, and answers what
+// StoredCredentials.write answers: nil when the store has the change and owes nothing, ErrCredentialCommitIncomplete when it has
+// the change and owes its last steps, and the store's error when it does not. A change that failed with a failure that does not
+// say whether it was made (the store's ErrIO) is read back, and was made when the record is as asked. The caller holds the gate.
+func persistBinding(
+	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID,
+) error {
+	id := bindingRecordID(pluginID, connectionID)
+	var err error
+	if len(slots) == 0 {
+		if err = owesSteps(view.Delete(ctx, id)); errors.Is(err, credentialstore.ErrNotFound) {
+			return nil
+		}
+	} else {
+		record := credentialstore.Record{
+			ID: id, Owner: "", Kind: credentialstore.KindBinding, Meta: map[string]string{bindingMetaFormat: bindingFormat},
+			Updated: time.Time{},
+		}.WithSecret(encodeBindingSecret(connectionID, slots))
+		defer record.Wipe()
+		err = owesSteps(view.Put(ctx, record))
+	}
+	if errors.Is(err, credentialstore.ErrIO) && recordHolds(ctx, view, pluginID, connectionID, slots) {
+		return nil
+	}
+	return err
+}
+
+// recordHolds says whether the store has the plugin's record of the connection as it is asked to be: holding exactly slots, or,
+// for none, not there.
+func recordHolds(
+	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID,
+) bool {
+	record, err := view.Get(ctx, bindingRecordID(pluginID, connectionID))
+	if errors.Is(err, credentialstore.ErrNotFound) {
+		return len(slots) == 0
+	}
+	if err != nil {
+		return false
+	}
+	defer record.Wipe()
+	connection, held, ok := decodeBindingSecret(record.Secret())
+	return ok && connection == connectionID && maps.Equal(held, slots)
+}

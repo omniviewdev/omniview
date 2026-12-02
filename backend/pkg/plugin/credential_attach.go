@@ -44,12 +44,17 @@ var _ resource.CredentialSources = (*pluginManager)(nil)
 
 // configureCredentialSources gives the resource controller the manager's credential hook, as configureConnectionSharing
 // gives it the manager's retirement of shared routes. It is installed before any plugin is loaded, and a controller with
-// no such hook (a test's fake) is left alone.
+// no such hook (a test's fake) is left alone. The manager keeps what the controller can do for a change of a binding too: it is
+// ordered with the starts of its connection by the controller's registration of them, and a restart that the change asks for is a
+// start of the connection that the controller makes only if the connection still runs (credential_binding.go).
 func (pm *pluginManager) configureCredentialSources(resources resource.Controller) {
 	if source, ok := resources.(interface {
 		SetCredentialSources(resource.CredentialSources)
 	}); ok {
 		source.SetCredentialSources(pm)
+	}
+	if changes, ok := resources.(connectionCredentialChanges); ok {
+		pm.credentialBinds.changes = changes
 	}
 }
 
@@ -114,10 +119,17 @@ func (pm *pluginManager) attachWithoutBind(pluginID string) error {
 // nothing is attached and the start is as it was. A plugin that declares it and has no bind fails the start
 // (resource.ErrCredentialRequired): nothing can be attached to it, and the start must not reach the provider without.
 //
-// What is attached is what the connection is bound to (credentialBinds.desired), which is nothing yet: the plugin is
-// attached the empty set, its SourceFor answers that a credential is required, and the start of a connection that needs
-// one fails through its own unauthorized path. The set is checked against the declarations the bind pinned before the
-// registry is touched, so that a set the SDK would refuse never revokes the previous set or spends a revision.
+// What is attached is what the connection is bound to (credentialBinds.desired, which the binding API of credential_binding.go
+// writes): nothing for a connection that has no binding, which is every connection until one is made, so that the plugin is
+// attached the empty set, its SourceFor answers that a credential is required, and the start of a connection that needs one fails
+// through its own unauthorized path. With the host's credential records wired, the plugin's bindings were read before the start was
+// registered (LoadCredentialBindings), and this makes no call to the records, which the registration must not wait for: a connection
+// whose bindings the host does not know (the plugin's were not read, or its record cannot be read) is refused here too, whatever
+// asked, so that no start is attached the empty set because the host could not find out what its connection is bound to. The set is
+// checked against the declarations the bind pinned before the registry is touched, so that a set the SDK would refuse never revokes
+// the previous set or spends a revision. That the credentials which a connection is bound to are still the plugin's, and of the
+// types that their slots take, was checked against the records at the start's own load of its bindings, at every start, the start of a
+// running connection whose set is current included.
 //
 // A set that was attached under the epoch of this start, bound to the same credentials, is current and is left alone: a
 // replacement ends the sources of a client that is running, and a start of a running connection (the agents' relay makes
@@ -144,25 +156,27 @@ func (pm *pluginManager) attachWithoutBind(pluginID string) error {
 // has no bind, and the start of a connection of it is refused here, before its provider is asked: a plugin that declares
 // the capability is not started without its sources, whether or not it has a bind at the moment.
 func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, connectionID string, epoch uint64) error {
-	pm.credentialBinds.mu.Lock()
-	process, bound := pm.credentialBinds.processes[pluginID]
+	b := &pm.credentialBinds
+	b.mu.Lock()
+	process, bound := b.processes[pluginID]
 	if !bound {
-		pm.credentialBinds.mu.Unlock()
+		b.mu.Unlock()
 		return pm.attachWithoutBind(pluginID)
 	}
 	if len(process.slots) == 0 {
-		pm.credentialBinds.mu.Unlock()
+		b.mu.Unlock()
 		return nil
 	}
-	desired := maps.Clone(pm.credentialBinds.desired[pluginID][connectionID])
+	known := b.stored == nil || b.knownLocked(pluginID, connectionID)
+	desired := maps.Clone(b.desired[pluginID][connectionID])
 	held, attached := process.attached[connectionID]
-	pm.credentialBinds.mu.Unlock()
+	b.mu.Unlock()
 
+	if !known || !credentialSetValid(process.slots, desired) {
+		return resource.ErrCredentialRequired
+	}
 	if attached && held.current(epoch, desired) {
 		return nil
-	}
-	if !credentialSetValid(process.slots, desired) {
-		return resource.ErrCredentialRequired
 	}
 	return pm.attachCredentialSet(ctx, process, connectionID, epoch, desired)
 }

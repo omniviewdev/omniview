@@ -594,18 +594,38 @@ func (c *controller) getConnections(pluginID string) []types.Connection {
 	return c.connections[pluginID]
 }
 
-func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (_result types.ConnectionStatus, retErr error) {
+func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
+	return c.startConnection(ctx, pluginID, connectionID, nil)
+}
+
+// startConnection is StartConnection, and the restart that a change of a connection's bindings asks for (RestartRunningConnection:
+// restart is not nil, and the start is made only if the host still takes the connection to be running).
+//
+//nolint:funlen,gocognit,nonamedreturns // The start keeps the order of StartConnection, and its deferred completion observes the returned error.
+func (c *controller) startConnection(
+	ctx context.Context, pluginID, connectionID string, restart *restartGuard,
+) (_result types.ConnectionStatus, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.StartConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
 	if admissionErr != nil {
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	// The host's bindings of the connection are read before the call is registered, with no lock held: the credential records are
+	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
+	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).
+	bindingsErr := c.loadCredentialBindings(ctx, pluginID, connectionID)
 	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
 	if err != nil {
 		return types.ConnectionStatus{}, err
 	}
 	defer call.end()
+	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
+		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
+		// again, and the caller is told so.
+		restart.declined = true
+		return _result, nil
+	}
 	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
 		defer release()
 	}
@@ -643,7 +663,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 	if credentials != nil {
 		var attachErr error
 		if startEpoch, attachment, attachErr = c.attachCredentialSources(
-			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch,
+			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch, bindingsErr,
 		); attachErr != nil {
 			telemetryutil.RecordError(span, attachErr)
 			c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, attachErr)
@@ -657,6 +677,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, resource.ErrorCode(err))
 		telemetryutil.RecordError(span, err)
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
+		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, resource.ErrorCode(err))
 		return types.ConnectionStatus{}, err
 	}
 	// A start can end without an error and answer a status that is a failure (UNAUTHORIZED, FORBIDDEN,
@@ -668,6 +689,7 @@ func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID
 		if refusal := c.publishAnsweredFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, conn, code); refusal != nil {
 			return types.ConnectionStatus{}, refusal
 		}
+		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
 		return c.displayedStatus(pluginID, conn), nil
 	}
 	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {

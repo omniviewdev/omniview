@@ -50,6 +50,30 @@ type CredentialSources interface {
 	RevokeCredentialSources(pluginID string, connectionIDs []string)
 }
 
+// CredentialBinder is what a CredentialSources may also be, as the plugin manager's is: the controller asks it three things that
+// the interface above does not, and does not ask them of a CredentialSources that is not one (a test's fake).
+type CredentialBinder interface {
+	// BindsCredentialSources reports whether the host binds credentials to the connection of the plugin. A start of such a
+	// connection is attached whether or not the controller lists it, so that a binding that the host refuses fails the start
+	// at the attach and the start does not go on to a plugin that holds the set the connection had. It reads the host's own
+	// table, and makes no call to the plugin or to the controller.
+	BindsCredentialSources(pluginID, connectionID string) bool
+
+	// ForgetCredentialBindings removes the bindings of a connection that was removed. The controller calls it once the removal
+	// is made and the profile lock is let go, with no lock of the controller held, and with a context that does not end with
+	// the caller's. It answers nothing: a binding that could not be removed stays, and is ignored by everything but a start of
+	// the connection it names.
+	ForgetCredentialBindings(ctx context.Context, pluginID, connectionID string)
+
+	// LoadCredentialBindings makes the host's bindings of the connection known to the start that is about to be made of it, and
+	// says whether the start may go on: it reads the credential records, so the controller calls it before it registers the start,
+	// with no lock of its own held and no registration, and never from a path that holds either. A start that it refuses is a
+	// start whose connection the host could not find out the bindings of (or whose bindings it cannot serve), and fails as the
+	// attach that refuses it would, with the class of its error (ErrCredentialRequired, ErrCredentialDenied): nothing is
+	// attached or stopped for it and the provider is not asked. It answers the context's own error when the caller gave up.
+	LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error
+}
+
 // CredentialAttachment is what attaching the credential sources of a connection for a start would do to what its plugin
 // holds. The controller reads it to decide whether to stop the connection first, and which connections to attach.
 type CredentialAttachment uint8
@@ -106,8 +130,9 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // plugin that holds no credential sources, and for a connection that the controller does not list when the host holds no
 // sources for it and binds none (a start of a connection that nobody listed is the provider's to answer, as it always was,
 // and must not leave a trace in the manager). A connection that the controller does not list but the host holds sources
-// for, or binds some to, is attached all the same: the list can be empty because a load failed, and the plugin holds, and
-// the host serves, whatever was attached before.
+// for, or binds some to (CredentialBinder), is attached all the same: the list can be empty because a load failed, and the
+// plugin holds, and the host serves, whatever was attached before. A binding that the host refuses fails the start of such a
+// connection at the attach, and never lets it go on to the plugin that holds the set it had.
 //
 // When the attach would replace sources that a client of the connection may be running on, that client is stopped first
 // (stopRunningGeneration), which moves the lifecycle epoch: the epoch the start goes on under is returned, with an error
@@ -117,16 +142,23 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // Replaced: the attach sent a set, and the record of the set that it replaced is forgotten. What the plugin took the new one
 // under is not known until it answers the start, which records it (rememberCredentialAttachment). The error is nil, the
 // caller's own context error when the caller gave up, or the error of the class the refusal names (no text of the refusal
-// reaches it). Call it with no lock held and under the registration of the start.
+// reaches it). bindingsErr is what the start's own load of the host's bindings of the connection answered, before the call was
+// registered (loadCredentialBindings): a start that could not be told what its connection is bound to is refused here, before the
+// question and the attach, so that nothing is stopped or attached for it. Call it with no lock held and under the registration of
+// the start.
 func (c *controller) attachCredentialSources(
 	ctx context.Context, sources CredentialSources, generation *pluginState, provider resourcev2.ConnectionLifecycle,
-	pluginID, connectionID string, epoch uint64,
+	pluginID, connectionID string, epoch uint64, bindingsErr error,
 ) (uint64, CredentialAttachment, error) {
 	if !sources.HoldsCredentialSources(pluginID) {
 		return epoch, CredentialAttachmentNone, nil
 	}
+	if bindingsErr != nil {
+		return epoch, CredentialAttachmentNone, credentialRefusal(ctx, bindingsErr)
+	}
 	attachment := sources.CredentialSourcesAttachment(pluginID, connectionID, epoch)
-	if attachment == CredentialAttachmentNone && !c.connectionListed(pluginID, connectionID) {
+	if attachment == CredentialAttachmentNone && !c.connectionListed(pluginID, connectionID) &&
+		!bindsCredentials(sources, pluginID, connectionID) {
 		return epoch, attachment, nil
 	}
 	if attachment == CredentialAttachmentReplaced {
@@ -178,7 +210,9 @@ func (c *controller) connectionListed(pluginID, connectionID string) bool {
 // plugin, and with no lock of the controller held across the calls to the plugin. The stop moves the lifecycle epoch of the
 // connection before the plugin is asked, so the epoch the start goes on under is returned, with the stop's own error when
 // it failed. A stop that fails fails the start and nothing is attached or revoked: the plugin may still run the generation
-// on the set it holds, which is the set the host serves, and the next start stops it again before it attaches anything.
+// on the set it holds, which is the set the host serves, and the next start stops it again before it attaches anything. A start
+// whose generation was replaced meanwhile (its plugin was reloaded) stops nothing and fails as RESET_REQUIRED: the stop would
+// retire the routes of the generation that replaced its own, and fence its connection.
 func (c *controller) stopRunningGeneration(
 	ctx context.Context, generation *pluginState, provider resourcev2.ConnectionLifecycle,
 	pluginID, connectionID string, epoch uint64,
@@ -186,8 +220,11 @@ func (c *controller) stopRunningGeneration(
 	if !c.generationMayRun(ctx, provider, pluginID, connectionID) {
 		return epoch, nil
 	}
+	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, generation, epoch); err != nil {
+		return epoch, err
+	}
 	c.retireConnectionCalls(pluginID, connectionID)
-	stopErr := c.stopFromStart(ctx, provider, pluginID, connectionID)
+	stopErr := c.stopFromStart(ctx, generation, provider, pluginID, connectionID)
 	c.pluginsMu.RLock()
 	moved := generation.connectionLifecycleEpoch[connectionID]
 	c.pluginsMu.RUnlock()
@@ -198,11 +235,12 @@ func (c *controller) stopRunningGeneration(
 }
 
 // stopFromStart is the stop of a connection that runs inside its own start: the part of StopConnection after the call is
-// registered and the profile lock is let go.
+// registered and the profile lock is let go. It fences the route of the generation the start was admitted under, and of no
+// other (fenceStoppedRouteOf).
 func (c *controller) stopFromStart(
-	ctx context.Context, provider resourcev2.ConnectionLifecycle, pluginID, connectionID string,
+	ctx context.Context, generation *pluginState, provider resourcev2.ConnectionLifecycle, pluginID, connectionID string,
 ) error {
-	releaseObservation, err := c.fenceStoppedRoute(pluginID, connectionID)
+	releaseObservation, err := c.fenceStoppedRouteOf(generation, pluginID, connectionID)
 	if err != nil {
 		return err
 	}
@@ -379,11 +417,138 @@ func (c *controller) dropBelievedCredentialSources(
 }
 
 // revokeCredentialSources tells the manager which connections a profile change, or a configuration that the plugin changed
-// itself, turns away from their plugin, before the plugin sees the change where it can. Caller holds profilesMu, which
-// guards the hook field.
+// itself, turns away from their plugin, before the plugin sees the change where it can, and forgets what the sources were
+// attached under. Caller holds profilesMu, which guards the hook field.
 func (c *controller) revokeCredentialSources(pluginID string, connections []string) {
-	if sources := c.credentialSources; sources != nil && len(connections) != 0 {
-		sources.RevokeCredentialSources(pluginID, connections)
+	if c.revokeSources(pluginID, connections) {
 		c.forgetCredentialAttachments(pluginID, connections)
 	}
+}
+
+// revokeSources is revokeCredentialSources that keeps the records of what the sources were attached under, for a caller that
+// forgets them itself once what it began is done (a refresh that retires the routes of what the plugin changed: a refresh
+// that could not retire them must find the records again at the next one). It says whether the hook was told. Caller holds
+// profilesMu.
+func (c *controller) revokeSources(pluginID string, connections []string) bool {
+	sources := c.credentialSources
+	if sources == nil || len(connections) == 0 {
+		return false
+	}
+	sources.RevokeCredentialSources(pluginID, connections)
+	return true
+}
+
+// bindsCredentials asks the hook whether the host binds credentials to the connection, when it can be asked.
+func bindsCredentials(sources CredentialSources, pluginID, connectionID string) bool {
+	binder, ok := sources.(CredentialBinder)
+	return ok && binder.BindsCredentialSources(pluginID, connectionID)
+}
+
+// forgettingCredentialBindings is what the removal of a connection does about the credentials it was bound to, as a function
+// for the caller to run once the profile lock is let go: the hook is read here, under profilesMu, which guards it, and the
+// call is made with a context that does not end with the caller's, because the removal was made whatever the caller does. It
+// is nil for a hook that is not a CredentialBinder.
+func (c *controller) forgettingCredentialBindings(ctx context.Context, pluginID, connectionID string) func() {
+	binder, ok := c.credentialSources.(CredentialBinder)
+	if !ok {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	return func() { binder.ForgetCredentialBindings(ctx, pluginID, connectionID) }
+}
+
+// ChangeConnectionCredentials runs change, which alters what the connection is bound to, under the registration of the
+// connection: after every start, stop and profile transaction of its plugin that was in flight, and before any that waits
+// behind it, so that a start sees the bindings of its connection as they were when it began and as they are when it ends, and a
+// change is never made inside one. Nothing of the controller is locked while change runs, and change makes no call to the
+// plugin, to the controller or to the host's credential records, and waits for nothing: whatever the change needs of those is
+// done before the registration is asked for, because every start and stop of the connection, and every profile transaction of
+// its plugin, waits for it. It says whether the host takes the connection to be running when change is done, by its own
+// account (a start that was answered connected, which nothing has retired since) and not the plugin's. It is native
+// composition for the plugin manager's binding API, not a Wails method.
+func (c *controller) ChangeConnectionCredentials(
+	ctx context.Context, pluginID, connectionID string, change func(context.Context) error,
+) (bool, error) {
+	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
+	if err != nil {
+		return false, err
+	}
+	defer call.end()
+	call.releaseProfiles()
+	if err = change(ctx); err != nil {
+		return false, err
+	}
+	return c.connectionStarted(pluginID, connectionID), nil
+}
+
+// connectionStarted reports whether the host took the connection to be started: a start of it ended connected under the epoch
+// that its source routes are at now (what BorrowableConnections reads as Started).
+func (c *controller) connectionStarted(pluginID, connectionID string) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	state := c.plugins[pluginID]
+	if state == nil || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil {
+		return false
+	}
+	epoch, registered := state.borrowableStarts[connectionID]
+	return registered && epoch == state.sourceEpoch[connectionID]
+}
+
+// restartGuard turns a start into the restart that a change of a connection's bindings asks for: the start is made only if the
+// host still takes the connection to be running when the start is due, under the start's own registration. A user's stop that
+// was asked for meanwhile wins, and the guard says that it declined.
+type restartGuard struct {
+	declined bool
+}
+
+// RestartRunningConnection starts the connection again if the host still takes it to be running, as StartConnection does for any
+// other caller (the host's credential records are read first, the call is registered, the attach stops the client that the new set
+// replaces and the provider is asked to start the connection), and says whether it declined because the connection was stopped, or
+// its configuration retired, since the caller's change was applied. It is native composition for the plugin manager's binding API,
+// not a Wails method.
+func (c *controller) RestartRunningConnection(ctx context.Context, pluginID, connectionID string) (bool, error) {
+	guard := &restartGuard{declined: false}
+	_, err := c.startConnection(ctx, pluginID, connectionID, guard)
+	return guard.declined, err
+}
+
+// loadCredentialBindings is the first step of a start, before its call is registered: it asks the hook to make the host's bindings of
+// the connection known (CredentialBinder.LoadCredentialBindings), which calls the host's credential records. No lock of the controller
+// and no registration is held across it, so that a store that is slow stalls this start and nothing else; the hook is read under
+// profilesMu, which guards it, and the lock is let go before the call. What it answers is kept for the attach step, which refuses
+// the start with it: the failure is then kept and announced as every refused attach's is.
+func (c *controller) loadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
+	c.profilesMu.Lock()
+	sources := c.credentialSources
+	c.profilesMu.Unlock()
+	binder, ok := sources.(CredentialBinder)
+	if !ok {
+		return nil
+	}
+	return binder.LoadCredentialBindings(ctx, pluginID, connectionID)
+}
+
+// distrustAttachedCredentialSources is what a start does when the plugin fails it as unauthorized after the attach of this very
+// start sent it a set. The plugin acknowledged the set, and the host cannot tell a plugin that lost it between the acknowledgement
+// and the start (it changed the configuration of the connection inside the start, which retires the connection's sources) from one
+// whose target rejected the credentials, so it does not revoke the set (dropBelievedCredentialSources is for a set that the start
+// found and left alone). It moves the lifecycle epoch of the connection, as a stop does, so that the next start finds the set
+// attached under another epoch and attaches a fresh one: a plugin that lost the set is attached another and goes through, one failed
+// start and one retry, and one that did not lose it is attached the same credentials under a greater revision. It runs after the
+// failure was announced, which is admitted under the epoch the start ran under.
+func (c *controller) distrustAttachedCredentialSources(
+	attachment CredentialAttachment, generation *pluginState, pluginID, connectionID, code string,
+) {
+	if attachment != CredentialAttachmentReplaced || code != unauthorizedCode {
+		return
+	}
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	if c.plugins[pluginID] != generation {
+		return
+	}
+	if generation.connectionLifecycleEpoch == nil {
+		generation.connectionLifecycleEpoch = make(map[string]uint64)
+	}
+	generation.connectionLifecycleEpoch[connectionID]++
 }

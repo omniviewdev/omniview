@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -123,6 +124,13 @@ type Manager interface {
 	// these records; StoredCredentials is the host-internal API of them, nil before.
 	SetCredentialRecords(records *CredentialRecords)
 	StoredCredentials() *StoredCredentials
+	// SetCredentialBinding, ClearCredentialBinding and CredentialBindings are the host-internal API of the bindings of a plugin's
+	// connections to the credentials that its slots take (credential_binding.go): none of them is a Wails method.
+	SetCredentialBinding(
+		ctx context.Context, pluginID, connectionID, slot string, id credentialhost.CredentialID, apply BindingApply,
+	) (BindingOutcome, error)
+	ClearCredentialBinding(ctx context.Context, pluginID, connectionID, slot string, apply BindingApply) (BindingOutcome, error)
+	CredentialBindings(ctx context.Context, pluginID, connectionID string) ([]CredentialBinding, error)
 }
 
 // NewManager returns a new plugin manager.
