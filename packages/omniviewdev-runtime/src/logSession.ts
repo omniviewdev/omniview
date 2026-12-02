@@ -120,6 +120,9 @@ type SourceRecord = {
   view: LogSessionSource | undefined;
 };
 
+/** Lines that the host dropped, which stood between lines that are held: before the line numbered `before`, the first that follows them, and how many of each source's. */
+type Gap = { readonly before: number; readonly bySource: ReadonlyArray<readonly [source: string, lost: number]> };
+
 /** A source that holds a slot or is about to: it is opening, streaming, or reconnecting. */
 const isOpening = (state: LogSessionSourceState): boolean => state === 'connecting' || state === 'streaming' || state === 'reconnecting';
 
@@ -187,6 +190,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let dropped = 0;
   let droppedSinceRead = 0;
   const droppedBySource = new Map<string, number>();
+  // What the host dropped between lines that are held, oldest first from `gapHead`: a read ends before the lines that follow a drop, and the batch that gives those says it, so the row that says it stands where the lines were lost. What stands before the first line held is
+  // in `droppedSinceRead` and `droppedBySource`, with what the buffer dropped, which was the oldest.
+  let gaps: Gap[] = [];
+  let gapHead = 0;
 
   // The table of sources: which source each `n` is. Whole, and outside the buffer and its bounds.
   const table = new Map<number, string>();
@@ -555,6 +562,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     heldChars = 0;
     droppedSinceRead = 0;
     droppedBySource.clear();
+    gaps = [];
+    gapHead = 0;
     table.clear();
     lastN = -1;
     lastRecord = undefined;
@@ -606,11 +615,54 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
   };
 
-  /** Counts lines of a source that the session or the host dropped, for the next batch to say. */
-  const countDropped = (source: string, lost: number): void => {
-    dropped += lost;
+  /** Says lines of a source that were lost before the first line held: the next batch says it before its first line. */
+  const lostBeforeHeld = (source: string, lost: number): void => {
     droppedSinceRead += lost;
     droppedBySource.set(source, (droppedBySource.get(source) ?? 0) + lost);
+  };
+
+  /** Counts lines of a source that the buffer dropped, which were the oldest. */
+  const countDropped = (source: string, lost: number): void => {
+    dropped += lost;
+    lostBeforeHeld(source, lost);
+  };
+
+  /** The drops of the host that now stand before the first line held (the lines before them were read, or let go of), or before lines that have not come, were lost before everything the next batch gives: it says them. */
+  const foldGaps = (): void => {
+    while (gapHead < gaps.length && (head === ring.length || (ring[head] as LogLine).seq >= (gaps[gapHead] as Gap).before)) {
+      for (const [source, lost] of (gaps[gapHead++] as Gap).bySource) {
+        lostBeforeHeld(source, lost);
+      }
+    }
+    if (gapHead === gaps.length) {
+      gaps = [];
+      gapHead = 0;
+    } else if (gapHead > COMPACT_AFTER && gapHead * 2 >= gaps.length) {
+      gaps = gaps.slice(gapHead);
+      gapHead = 0;
+    }
+  };
+
+  /**
+   * Lines the host dropped, counted for the `n` it names: they stood where its payload stood, after the lines held and before the lines of the payload (a jump in `seq` says where). With no line held they were lost before the next, as those the buffer drops are.
+   */
+  const dropByHost = (drops: ReadonlyArray<readonly [n: number, count: number]>): void => {
+    let total = 0;
+    const bySource = new Map<string, number>();
+    for (const [n, lost] of drops) {
+      total += lost;
+      const source = table.get(n) ?? '';
+      bySource.set(source, (bySource.get(source) ?? 0) + lost);
+    }
+    seq += total;
+    dropped += total;
+    if (head === ring.length) {
+      for (const [source, lost] of bySource) {
+        lostBeforeHeld(source, lost);
+      }
+    } else {
+      gaps.push({ before: seq + 1, bySource: [...bySource] });
+    }
   };
 
   /** Drops the oldest lines until the buffer is within both bounds. */
@@ -626,11 +678,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       held--;
       countDropped(oldest.source, 1);
     }
+    foldGaps();
     compact();
   };
 
+  /** Something is readable: a line, or the count of lines that were lost, which a batch with no line says. */
   const notifyReadable = (): void => {
-    if (!isReadableNotified && !paused && !closed && ring.length > head) {
+    if (!isReadableNotified && !paused && !closed && (ring.length > head || droppedSinceRead > 0 || gapHead < gaps.length)) {
       isReadableNotified = true;
       notify();
     }
@@ -672,10 +726,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         learnEntry(entry);
       }
     }
-    // What the host dropped sits before the lines of this payload: the numbers of the lines it counted are used, so that a jump in `seq` says where.
-    for (const [n, lost] of dropsOf(payload.dropped)) {
-      seq += lost;
-      countDropped(table.get(n) ?? '', lost);
+    // What the host dropped stands where its payload stood, after the lines held and before the lines of this payload: the numbers of the lines it counted are used, so that a jump in `seq` says where, and a read ends there.
+    const lost = dropsOf(payload.dropped);
+    if (lost.length > 0) {
+      dropByHost(lost);
     }
     let accepted = 0;
     // A line of a source whose change the snapshot does not say yet: the reader reads the listing with the lines it is told of, so the change is published before it is told.
@@ -802,7 +856,24 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (closed || paused || (count === 0 && held > 0)) {
       return { lines: [], dropped: 0, held };
     }
-    const lines = ring.slice(head, head + count);
+    // What was lost before the first line to give is this batch's to say. What the host dropped after it ends the batch, which does not pass the first line that follows the drop: the row that says it stands where the lines were lost, and the next batch says it.
+    foldGaps();
+    let end = head + count;
+    const next = gaps[gapHead];
+    if (next !== undefined) {
+      let low = head;
+      let high = end;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if ((ring[middle] as LogLine).seq >= next.before) {
+          high = middle;
+        } else {
+          low = middle + 1;
+        }
+      }
+      end = low;
+    }
+    const lines = ring.slice(head, end);
     for (const line of lines) {
       heldChars -= line.text.length;
       ring[head++] = undefined as never;
@@ -814,6 +885,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     droppedSinceRead = 0;
     droppedBySource.clear();
     isReadableNotified = false;
+    // A drop of the host's that stands after the last line there was is something to read, and no line holds it: the reader is told.
+    if (head === ring.length) {
+      notifyReadable();
+    }
     return batch;
   };
 
@@ -857,6 +932,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     lastN = -1;
     lastRecord = undefined;
     droppedBySource.clear();
+    gaps = [];
+    gapHead = 0;
     if (phase === 'starting' || phase === 'streaming') {
       phase = 'ended';
       endSources();
