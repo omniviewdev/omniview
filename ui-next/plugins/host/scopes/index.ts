@@ -4,7 +4,7 @@ export { loadScopes, restoreScopes, SCOPES_SLOT } from './persist';
 export type { AttachOptions, LoadedScopes, LoadOptions, RestoredScopes, ScopesStorage } from './persist';
 export { ALL_OPTION, NOT_FOUND, pickerOf } from './picker';
 export type { ScopePickerInput } from './picker';
-export { createScopeSelection, SCOPES_VERSION } from './selection';
+export { createScopeSelection, MAX_CHOICES, MAX_VALUES, SCOPES_VERSION } from './selection';
 export type { SavedChoice, ScopeSelectionStore, ScopesDocument } from './selection';
 export { createScopeValues } from './values';
 export type { ScopeValuesReader, ScopeValuesState, ScopeValuesStore, ScopeValuesWatcher } from './values';

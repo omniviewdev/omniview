@@ -62,8 +62,11 @@ export type ScopeSelectionStore = {
    * whichever array of dimensions asks; an entry is the same object until its choice changes. A dimension that takes one answers one value, whatever was saved for it.
    */
   readonly get: (plugin: string, connection: string, dimensions: readonly ScopeDimensionV1[]) => readonly ScopeSelectionV1[];
-  /** Chooses `ids` of a dimension of a connection. `[]` is every value. A dimension that takes one keeps the last id. A choice of more than 256 different values is refused: the choice held stays. Nothing changes, and nobody is told, for a choice that is the one held or refused. */
-  readonly set: (plugin: string, connection: string, dimension: ScopeDimensionV1, ids: readonly string[]) => void;
+  /**
+   * Chooses `ids` of a dimension of a connection. `[]` is every value. A dimension that takes one keeps the last id. Answers whether the choice stands as it was asked: `true` for one made, for the one held and for one taken away, `false` for one that is refused (more than 256
+   * different values, or a new choice when the window keeps 512): the choice held stays. The store's listeners are told of what changed and of nothing else, so the one who asked is the one who says a refusal.
+   */
+  readonly set: (plugin: string, connection: string, dimension: ScopeDimensionV1, ids: readonly string[]) => boolean;
   /** Lets go of what is cached for a connection that is gone (the answers `get` gave). The choice itself stays: it is saved, and the connection may come back. */
   readonly forget: (plugin: string, connection: string) => void;
   /** Called after every change of a choice. Answers the function that stops it. */
@@ -145,26 +148,26 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
       const key = keyOf(plugin, connection, dimension.dimension);
       const one = dimension.select === 'one';
       if (!one && new Set(validIn(ids)).size > MAX_VALUES) {
-        return;
+        return false;
       }
 
       const values = valuesOf(ids, one);
       const before = held.get(key);
       if (values.length === 0) {
         if (before === undefined) {
-          return;
+          return true;
         }
 
         held.delete(key);
       } else {
         if (before?.values.length === values.length && before.values.every((value, index) => value === values[index])) {
-          return;
+          return true;
         }
 
         // The cap is kept as the cap on values is: what does not fit is refused, and what is held stays. A window saves what it holds and reads back at most `MAX_CHOICES`, in the order they are saved in, so a choice held beyond the cap would be lost, and
         // it need not be the last one made. Changing a choice that is held, or taking it away, is never refused.
         if (before === undefined && held.size >= MAX_CHOICES) {
-          return;
+          return false;
         }
 
         held.set(key, { plugin, connection, dimension: dimension.dimension, values, selection: Object.freeze({ dimension: dimension.dimension, match: 'oneOf', values }) });
@@ -173,6 +176,8 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
       for (const listener of [...listeners]) {
         listener();
       }
+
+      return true;
     },
     subscribe: (listener) => {
       listeners.add(listener);

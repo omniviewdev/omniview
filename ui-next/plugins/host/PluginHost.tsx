@@ -1608,7 +1608,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const onScreenRoute = route === undefined || route.kind === 'extension-view' ? undefined : route;
   const readIn = usePanelConnection(hostConnections, onScreenRoute);
   const readsNone = onScreen?.phase === 'ready' && onScreenRoute !== undefined && readsNoConnection(onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]);
-  const controls = useScopeControls(host.scopes, onScreen?.id, readsNone ? undefined : readIn, onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined);
+  const controls = useScopeControls(host.scopes, onScreen?.id, readsNone ? undefined : readIn, onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined, host.notices.store);
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,

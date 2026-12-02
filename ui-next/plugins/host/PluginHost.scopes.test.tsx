@@ -549,7 +549,8 @@ describe('the face of a dimension, in the lane', () => {
     expect(selection.get('acme', 'north', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
 
     await user.click(screen.getByRole('option', { name: /^middle/ }));
-    expect(await screen.findAllByRole('alert', { name: 'Error: Couldn\'t keep the choice of Zones' })).toHaveLength(2);
+    // The notices fold a repeat of what they said into the one toast, with its count: two refused presses are two notices.
+    expect(await screen.findByRole('alert', { name: 'Error: Couldn\'t keep the choice of Zones 2 times' })).toBeInTheDocument();
     expect(control('All zones')).toBe(face);
   });
 

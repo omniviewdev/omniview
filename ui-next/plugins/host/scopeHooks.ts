@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { NoticesStore } from '../../shell/core/notices';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '../contract/v1';
 import type { ScopeControl, ScopeControls } from './connectionName';
-import { faceText, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from './scopes';
+import { faceText, MAX_CHOICES, MAX_VALUES, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from './scopes';
 
 // How the window's React tree reads what a person chose in a connection (SC1). The choice is the window's and the connection's: one store holds it (`scopes/selection.ts`), and every reader subscribes to what it is about, the plugin, the connection and the
 // dimensions that plugin declared. A store answers the same array until one of its entries changes, so a reader is drawn again for a change of its own choice and for no other: a page of another connection, another plugin's page and the sidebar of another
@@ -46,9 +47,9 @@ function useScopeValues(values: ScopeValuesStore | undefined, plugin: string | u
 /**
  * What the window makes of the faces that name a dimension of the plugin on screen, in the connection the tab on screen is read in (`laneFor`): the text each says and the picker it opens, made from what is chosen and what the backend listed. A picker's open reads
  * the values again, a choice made in it is the connection's, and a read it started ends with the connection the tab leaves. `undefined` when the window makes none: it keeps no choice, the route names no connection, or the plugin declares no dimension. The same function, so the same
- * texts and pickers, until what they are made from changes.
+ * texts and pickers, until what they are made from changes. A choice the window cannot keep (`ScopeSelectionStore.set` answered `false`: it keeps at most 512 choices) is told in `notices` as an error, once for each press, and the face stays as it was.
  */
-export function useScopeControls(scopes: HostScopes | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly ScopeDimensionV1[] | undefined): ScopeControls | undefined {
+export function useScopeControls(scopes: HostScopes | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly ScopeDimensionV1[] | undefined, notices: Pick<NoticesStore, 'notify'> | undefined): ScopeControls | undefined {
   const chosen = useScope(scopes?.selection, plugin, connection, dimensions);
   const listed = useScopeValues(scopes?.values, plugin, connection, dimensions);
   useEffect(() => {
@@ -80,7 +81,14 @@ export function useScopeControls(scopes: HostScopes | undefined, plugin: string 
             values,
             selection,
             onChange: (ids) => {
-              scopes.selection.set(plugin, connection, dimension, ids);
+              if (!scopes.selection.set(plugin, connection, dimension, ids)) {
+                notices?.notify({
+                  severity: 'error',
+                  title: `Couldn't keep the choice of ${dimension.label}`,
+                  detail: `A window keeps at most ${String(MAX_CHOICES)} choices, each of at most ${String(MAX_VALUES)} values.`,
+                  initiator: 'user',
+                });
+              }
             },
             onOpen: () => {
               void scopes.values.refresh(plugin, connection, dimension.dimension);
@@ -90,7 +98,7 @@ export function useScopeControls(scopes: HostScopes | undefined, plugin: string 
       }
     });
     return (name: string) => controls.get(name);
-  }, [scopes, plugin, connection, dimensions, chosen, listed]);
+  }, [scopes, plugin, connection, dimensions, chosen, listed, notices]);
 }
 
 /**
