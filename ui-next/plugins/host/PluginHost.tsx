@@ -1,8 +1,10 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
+import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { DetailPage, headingOf, ListPage, type PageMemory } from '../../page';
 import {
+  browserSave,
   createLogStreams,
   createTerminals,
   createPanelStore,
@@ -13,14 +15,17 @@ import {
   dispositionOf,
   completeLogCard,
   inspectorRoom,
+  isNativeWindow,
   logCardOf,
   LOGS_EMPTY,
   LOGS_TOOL,
   LOGS_TOOL_ID,
   LogsBody,
+  nativeSave,
   normaliseRoute,
   platformOf,
   pluginTarget,
+  summaryFact,
   PORTS_TOOL,
   PORTS_TOOL_ID,
   revealPortsTool,
@@ -40,6 +45,7 @@ import {
   type PortsDeps,
   type RailChoice,
   type Route,
+  type SaveRoute,
   type SettingsControl,
   type ShellInspector,
   type ShellLaneFace,
@@ -213,6 +219,8 @@ type Host = {
   readonly panel: PanelStore;
   /** The feeds of the Logs tool's sessions: the host owns each from the moment a plugin hands over a target until the session goes (`shell/panel/logs`). */
   readonly logs: LogStreams;
+  /** Where the Logs tool saves the log a person exports: the window decides (`logSaveOf`). */
+  readonly logSave: SaveRoute;
   /** The Terminal tool: the feeds of its sessions, the dialog of its close question and the panel's answers for it (`shell/panel/terminal`). */
   readonly terminals: Terminals;
   readonly terminalMenu: TerminalExtensionMenu | undefined;
@@ -424,6 +432,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     tabs,
     panel: store,
     logs,
+    logSave: logSaveOf(),
     terminals,
     terminalMenu,
     ports,
@@ -1385,13 +1394,30 @@ function panelBodyOf(entries: readonly PluginEntry[], session: PanelSession, vis
 }
 
 /**
+ * Where the window saves the log a person exports from the Logs tool (LOGS-MS 4.5). The native window has the host's save dialog and its write of a whole file (`AppService.SaveFileDialog`, `WriteFileContent`, bound by the runtime), and the web view of
+ * that window handles no download by itself, so an anchor that carries a name would save nothing there; a browser that serves the app (server mode) saves a download, and is denied the dialog and the write, which are the host's own authority
+ * (`main_audit_policy_test.go`). `shell/panel/logs/save.ts` says what each route does and why the native one is bounded.
+ */
+function logSaveOf(): SaveRoute {
+  if (!isNativeWindow()) {
+    return browserSave;
+  }
+
+  return nativeSave({
+    dialog: async ({ title, defaultFilename, filters }) =>
+      SaveFileDialog({ title, defaultFilename, filters: [...filters], defaultDirectory: '', showHiddenFiles: false, canCreateDirectories: true, resolvesAliases: false, treatPackagesAsDirectories: false }),
+    write: async (path, text) => WriteFileContent(path, text),
+  });
+}
+
+/**
  * The body of a session of the host's Logs tool: the host's own log view over the stream a plugin handed over (`shell/panel/logs`), in a boundary of its own so that a stream whose status throws while
  * it renders loses that session's body and no other. What the view does while the body is not on screen is `LogsBody`'s.
  */
-function logsBodyOf(streams: LogStreams, session: PanelSession, visible: boolean): ReactElement {
+function logsBodyOf(streams: LogStreams, session: PanelSession, visible: boolean, save: SaveRoute): ReactElement {
   return (
     <ContributionBoundary name={`${session.plugin} logs session`} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
-      <LogsBody streams={streams} session={session} visible={visible} />
+      <LogsBody streams={streams} session={session} visible={visible} save={save} />
     </ContributionBoundary>
   );
 }
@@ -1889,7 +1915,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           return terminalBodyOf(terminals, session, visible);
         }
 
-        return session.tool === LOGS_TOOL_ID ? logsBodyOf(logs, session, visible) : panelBodyOf(entries, session, visible);
+        return session.tool === LOGS_TOOL_ID ? logsBodyOf(logs, session, visible, host.logSave) : panelBodyOf(entries, session, visible);
       },
       // The Logs card is the host's, completed member by member by what the plugin says for the sessions it opens there (`panel.sessions.logs.card`): the plugin's words win over the host's.
       cardOf: (session) => {
@@ -1898,7 +1924,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         }
 
         const given = cardOfSession(entries, session);
-        return session.tool === LOGS_TOOL_ID ? completeLogCard(logCardOf(session, logs.recordOf(session.id)), given) : given;
+        if (session.tool !== LOGS_TOOL_ID) {
+          return given;
+        }
+
+        const record = logs.recordOf(session.id);
+        return completeLogCard(logCardOf(session, record), given, summaryFact(record?.snapshot.summary));
       },
       emptyOf: (toolId) => {
         if (toolId === TERMINAL_TOOL_ID) {

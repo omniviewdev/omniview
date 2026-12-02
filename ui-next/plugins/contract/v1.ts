@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, MenuItem, MenuSource, NoticeTone, PageHeaderState, StatusRole } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderState, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
@@ -258,6 +258,14 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // A plugin that ran in this session and has stopped answers from the host's store with `running: false`, and one that has not run in it is `notRunning`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` takes no key, for the events are the plugin's: it calls its listener in every window after a change of the plugin's settings, of either level, when the plugin starts, stops or falls out of or into step with its stored values, and when the window's connection to the host's events comes back (a change may have gone by while it was down), and tells nothing of what changed; a listener that throws does not stop the others. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
 //
 // Confirmed resource deletion adds optional members only. An older host leaves `context.deleteResources` absent and ignores list and detail answers about deletion. The host binds the action to the owner's current page and connection, asks before sending any mutation, and reports each outcome. Acceptance does not mean the resource disappeared.
+//
+// The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
+// `LogFeedSnapshotV1` gains `dimensions`, `summary`, `options`, `stalled` and `endMessage`; `LogFeedV1` gains `sources`, the calls that page the feed's catalog and change which of its sources stream (`list`, `facetValues`, `select`); and `LogTargetV1.open` takes an optional argument, the options the host reopens
+// the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a `LogStream`, a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
+// proves both with the compiler, beside the proof that `openLogSession`'s session is the widened feed as it is). (2) Every bundle written before them is admitted and drawn as before, but for the one thing the host now does with a member
+// that was always there: a feed that lists several sources and has no `sources` is drawn with the view-only filter in the log's filter row, where the reader hides sources in the log and the plugin is asked for nothing, which it was not
+// drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
+// wrote it and invents none: it has no vocabulary of what a source is.
 //
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -896,25 +904,239 @@ export type PanelV1 = {
   }) | undefined;
 };
 
-/** A source a feed has heard of, as far as the card names it: its id (what a line's `source` says; `orders-api/app`) and the labels the backend gave it. */
+/**
+ * A source a feed lists, as far as the host draws it: its id (what a line's `source` says; `orders-api/app`), the labels the backend gave it (its values of the feed's dimensions), what it is doing and the words behind it, and
+ * whether the selection takes it. Every member but the id is optional: a feed that says no more than the id and the labels (`openLogStream`'s, which lists the sources it has heard of) is still a feed.
+ */
 export type LogFeedSourceV1 = {
   readonly id: string;
+  /** The values of the source for the dimensions of its feed, by the dimension's key. */
   readonly labels?: Readonly<Record<string, string>> | undefined;
+  /** The full name of the source: its tooltip, its copy and its export. The id when the feed gives none. */
+  readonly label?: string | undefined;
+  /** What the source is doing now. Absent: the feed does not say, and the host takes a listed source to be followed. */
+  readonly state?: LogFeedSourceState | undefined;
+  /** The feed's last word about the source: why it waits, the attempt to reconnect, how it failed. */
+  readonly message?: string | undefined;
+  /** Where the source stands in the replay of the lines it already held when its stream opened. */
+  readonly replay?: LogFeedSourceReplay | undefined;
+  /** The selection takes the source: it streams, or waits for a slot. Absent: the feed does not say. */
+  readonly selected?: boolean | undefined;
+  /** The selection names the source: it stays selected whatever the rules say. */
+  readonly pinned?: boolean | undefined;
+  /** Why a waiting source waits (`limit`: the session's limit on the sources that stream at once). A reason the host does not know says nothing. */
+  readonly waitingReason?: string | undefined;
+  /** The class of the failure of a failed source (`FORBIDDEN`, `NOT_FOUND`, ...). */
+  readonly code?: string | undefined;
 };
 
-/** The status of a feed: the kit's, and the sources it lists when it can (`openLogStream`'s snapshot does; a feed that lists none says nothing of them). The same object until something in it changes. */
-export type LogFeedSnapshotV1 = LogFeedSnapshot & {
-  readonly sources?: readonly LogFeedSourceV1[] | undefined;
+/** A key the sources of a feed vary by, in the order that matters: the first that varies gives each value a hue, and the values of the keys that vary are what the log's Source column says. */
+export type LogFeedDimensionV1 = {
+  readonly key: string;
+  /** What a person calls it: a facet of the picker. */
+  readonly label: string;
+};
+
+/** The counts of a session, as the feed says them. A count it does not know is left out, never 0. */
+export type LogFeedSummaryV1 = {
+  /** How many sources the catalog holds. */
+  readonly total?: number | undefined;
+  /** How many of them are selected. */
+  readonly selected?: number | undefined;
+  /** How many hold a slot. */
+  readonly streaming: number;
+  readonly waiting?: number | undefined;
+  readonly pending?: number | undefined;
+  readonly failed?: number | undefined;
+  /** The class of the failure that holds promotions back, or of the latest failed source; empty or absent when there is none. */
+  readonly failureClass?: string | undefined;
+  /** How many sources may stream at once now, and the most the feed allows. */
+  readonly limit: number;
+  readonly ceiling: number;
+  /** Counts the changes of the selection, the limit and the catalog; a change of the state of a source does not count. A page of the catalog and the answer to a selection are told apart from a later one by it. */
+  readonly revision: number;
+  /** The feed has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
+  readonly catalogStopped?: boolean | undefined;
+};
+
+/** Which of the options a session may be opened with the feed's resource supports, each with the word a view shows for it. A view offers an option only when it is here. */
+export type LogFeedOptionsV1 = {
+  readonly since?: { readonly label: string } | undefined;
+  readonly previous?: { readonly label: string } | undefined;
+  readonly tail?: { readonly label: string } | undefined;
+};
+
+/** Why nothing streams while the session stays open: every selected source failed, and none waits for a slot or is not openable yet, so nothing starts by itself. */
+export type LogFeedStalledV1 = {
+  /** The class of the failure that holds promotions back, or else of the first source that failed. */
+  readonly failureClass?: string | undefined;
+  /** How many selected sources failed. */
+  readonly failed: number;
+  /** One sentence to show: the words of the first source that failed. */
+  readonly message: string;
 };
 
 /**
- * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogStream(...)` from `@omniviewdev/runtime/ui/v1` returns one as it is (a type test proves it:
- * `logFeed.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
+ * The status of a feed: the kit's, the sources it lists when it can (`openLogStream`'s snapshot does; a feed that lists none says nothing of them), and, for a feed of a SET of sources, the keys they vary by, the counts
+ * (`summary`), what the resource supports (`options`), why nothing streams (`stalled`) and how the session ended (`endMessage`). The host says them as they are: it has no word of what the sources are. The same object until
+ * something in it changes.
+ */
+export type LogFeedSnapshotV1 = LogFeedSnapshot & {
+  readonly sources?: readonly LogFeedSourceV1[] | undefined;
+  readonly dimensions?: readonly LogFeedDimensionV1[] | undefined;
+  readonly summary?: LogFeedSummaryV1 | undefined;
+  readonly options?: LogFeedOptionsV1 | undefined;
+  readonly stalled?: LogFeedStalledV1 | undefined;
+  /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
+  readonly endMessage?: string | undefined;
+};
+
+/** A narrowing by one dimension: the sources whose value for `key` is one of `values`, or, with `not`, is none of them. A source with no value for the key fails a positive filter and passes a negated one. */
+export type LogSourceFilterV1 = {
+  readonly key: string;
+  readonly values: readonly string[];
+  readonly not?: boolean | undefined;
+};
+
+/** What a search says, kept as a rule: a source matches it when it satisfies every part that is set. */
+export type LogSourceRuleV1 = {
+  /** Only the sources inside the feed's default rule. */
+  readonly defaultsOnly?: boolean | undefined;
+  /** A case-insensitive substring of the source's label, id or one of its values of a dimension. */
+  readonly text?: string | undefined;
+  readonly where?: readonly LogSourceFilterV1[] | undefined;
+};
+
+/**
+ * Which sources of a session stream: the sources any rule matches, and the ones named in `include` (pinned), and never the ones in `exclude`. A selection with no rule is fixed: sources that join the catalog later are not
+ * selected. The default selection is one rule, the default sources: `{ rules: [{ defaultsOnly: true }], include: [], exclude: [] }`, which a feed starts with unless it is opened with another.
+ */
+export type LogSourceSelectionV1 = {
+  readonly rules: readonly LogSourceRuleV1[];
+  readonly include: readonly string[];
+  readonly exclude: readonly string[];
+};
+
+/** What a page of the catalog is asked for: the sources that match the text, every filter and one of the states. */
+export type LogSourceQueryV1 = {
+  readonly text?: string | undefined;
+  readonly where?: readonly LogSourceFilterV1[] | undefined;
+  /** The states a source may be in; none: every state but `removed`. */
+  readonly states?: readonly LogFeedSourceState[] | undefined;
+  /** How many sources a page holds, from 1 to 200. */
+  readonly limit?: number | undefined;
+};
+
+/** A source of the catalog, as a page lists it. */
+export type LogSourceRowV1 = {
+  readonly id: string;
+  readonly label: string;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly state: LogFeedSourceState;
+  readonly message?: string | undefined;
+  readonly code?: string | undefined;
+  readonly waitingReason?: string | undefined;
+  readonly selected: boolean;
+  readonly pinned: boolean;
+  /** What kind of source it is, as the feed names it. Optional: the host does not read it. */
+  readonly kind?: string | undefined;
+  /** The source is inside the feed's default rule: a rule that selects the defaults covers it. */
+  readonly default: boolean;
+};
+
+/** A value of a dimension, with how many sources have it when the feed knows. */
+export type LogFacetValueV1 = {
+  readonly value: string;
+  readonly count?: number | undefined;
+};
+
+/** The values of one dimension among the sources that match every filter but its own: at most twenty, the most frequent first. */
+export type LogFacetV1 = {
+  readonly key: string;
+  readonly values: readonly LogFacetValueV1[];
+  /** The dimension has more values than listed: `facetValues` pages through all of them. */
+  readonly more: boolean;
+};
+
+/** A page of the catalog, in label order and then id. */
+export type LogSourcePageV1 = {
+  readonly sources: readonly LogSourceRowV1[];
+  /** The cursor of the next page, to give back with the same query; absent on the last. */
+  readonly next: string | undefined;
+  /** The revision of the catalog the page was read at. Optional: the host reads the summary's revision, and not this one. */
+  readonly revision?: number | undefined;
+  /** How many sources the catalog holds, and how many match the query; absent when the feed does not know. They come with the first page. */
+  readonly total?: number | undefined;
+  readonly matching?: number | undefined;
+  /** The values of each dimension, with counts. They come with the first page. */
+  readonly facets?: readonly LogFacetV1[] | undefined;
+};
+
+/** A page of the values of one dimension, in value order. */
+export type LogFacetValuePageV1 = {
+  readonly values: readonly LogFacetValueV1[];
+  /** The cursor of the next page; absent on the last. */
+  readonly next: string | undefined;
+};
+
+/** What a new selection did: the revision it produced (a summary with this revision or a later one reflects it) and the limit after the feed clamped it. */
+export type LogSelectionResultV1 = {
+  readonly revision: number;
+  readonly limit: number;
+};
+
+/**
+ * The calls that page the catalog of a session and change its selection: what the host's picker asks, and what its chips and its Apply tell. `openLogSession(...)`'s `sources` is this as it is. A call that takes a signal is
+ * cancelled when the signal aborts, and rejects with its reason.
+ */
+export type LogFeedSourcesV1 = {
+  /** One page of the catalog: the sources that match the query, from the cursor the previous page gave (undefined for the first). */
+  readonly list: (query: LogSourceQueryV1, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePageV1>;
+  /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
+  readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePageV1>;
+  /**
+   * Replaces the selection, and the limit unless it is left out. It answers the revision it produced and never waits for output; it rejects when the feed refuses, and the host puts the sources back as they were. What the host
+   * relies on a feed to honour:
+   * - A selection the feed holds already changes nothing, and a source that failed is tried again only when a pin on it changes. Pinning a failed source that was not pinned retries it, whether a rule selects it or not, and the
+   *   pin stays. A source that is pinned already is retried by taking its pin away and putting it back: two calls, which the host's Retry sends one after the other as one unit.
+   * - The listing (`getSnapshot().sources`) reflects the selection no later than the summary that carries the revision this call answers (a summary with that revision or a later one): until then the host shows what the reader
+   *   asked for, and from then on what the listing says.
+   * - A source that is selected and live (it streams, waits for a slot or is not openable yet) stays in the listing, whatever the size of the catalog. A feed that lists only some of its sources (`summary.total` is more) lists the
+   *   ones that are selected; the host takes a source it saw listed that is no longer listed to be selected still, and hides its lines only when the selection leaves it out.
+   */
+  readonly select: (selection: LogSourceSelectionV1, limit?: number) => Promise<LogSelectionResultV1>;
+};
+
+/**
+ * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogStream(...)` and `openLogSession(...)` from `@omniviewdev/runtime/ui/v1` return one as it is (a type test proves it for each:
+ * `logFeed.test.ts`, `logFeedSession.test.ts`, `logFeedSources.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
  * unloads: `close` releases every listener and what the feed holds in the backend. A `close` that rejects is logged; the feed is closed either way.
+ *
+ * A feed of a SET of sources lists them with their states (`getSnapshot().sources`), says its counts (`summary`) and has `sources`, the calls that page the catalog and change which sources stream: the host then draws a strip of
+ * sources with a picker over the catalog. A feed with no `sources` and several sources listed has the view-only filter: the reader hides sources in the log, and the feed is asked for nothing. So has a session that is over (it
+ * ended, failed, was stopped or kept by an unload), whatever its feed has: the reader hides sources in the lines the log still holds, and the feed is asked for nothing.
  */
 export type LogFeedV1 = Pick<LogFeed, 'subscribe' | 'read' | 'stats' | 'pause' | 'resume'> & {
   readonly getSnapshot: () => LogFeedSnapshotV1;
   readonly close: () => Promise<void> | void;
+  /**
+   * The calls that page the catalog and change which sources stream. A feed that has them honours what `select` says (a pin retries a failed source, the listing reflects a selection no later than the summary that carries its
+   * revision, a listed source that is selected and live stays listed), since the host's strip, picker and Retry are written against it.
+   */
+  readonly sources?: LogFeedSourcesV1 | undefined;
+};
+
+/**
+ * What the host opens a target with when it opens it again (the reader changed Since or Previous): the selection and the limit the session had, which the host keeps, and the options of the resource. A target that is opened for the
+ * first time is opened with none of them, and starts with the default selection.
+ */
+export type LogOpenOptionsV1 = {
+  readonly selection?: LogSourceSelectionV1 | undefined;
+  readonly limit?: number | undefined;
+  /** Start from this time. */
+  readonly since?: Date | undefined;
+  /** Read the previous instance of each source. */
+  readonly previous?: boolean | undefined;
 };
 
 /**
@@ -931,8 +1153,13 @@ export type LogTargetV1 = {
   readonly scope?: string | undefined;
   /** The resource the lines belong to: its whole display text ("Item orders-api"), the word of the card's button ("Item" makes "Open Item") and its page, a link in the card that opens through the tab model. */
   readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: IconName | undefined; readonly route?: RouteV1 | undefined } | undefined;
-  /** Starts the stream, once, when the host opens the session. A throw opens no session and is logged. For a real plugin: `() => openLogStream({ ... })`. */
-  readonly open: () => LogFeedV1;
+  /**
+   * Starts the stream, once, when the host opens the session, and again when it reopens the target (with the options it reopens it with). A throw opens no session and is logged. For a real plugin:
+   * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
+   * reopened the target with once more, through `sources.select`, when `open` returns (a feed that took them in `open` is not changed by it), so a feed that does not read them runs them all the same. `since` and `previous` are only
+   * the plugin's to honour: an `open` that does not read them opens the same session every time.
+   */
+  readonly open: (options?: LogOpenOptionsV1) => LogFeedV1;
 };
 
 /** A session the host opened for a plugin. */

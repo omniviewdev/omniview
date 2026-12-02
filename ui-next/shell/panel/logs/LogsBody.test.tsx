@@ -409,6 +409,8 @@ describe('the source of a line (L2)', () => {
     feed.push(2, 'item/worker');
     frames();
     expect(heads()).toEqual(['Time', 'Level', 'Source', 'Message']);
+    // The column is there in the first frame; the rows of several sources follow the 150 ms hold.
+    frames(10);
     expect(dataRows().map((row) => cells(row)[2])).toEqual(['item/app', 'item/app', 'item/worker', 'item/worker']);
   });
 
@@ -420,6 +422,7 @@ describe('the source of a line (L2)', () => {
     });
     frames();
     expect(heads()).toEqual(['Time', 'Level', 'Source', 'Message']);
+    frames(10);
     expect(dataRows().map((row) => cells(row)[2])).toEqual(['worker', 'worker']);
   });
 });

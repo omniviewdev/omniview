@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	pluginlogsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -110,7 +111,7 @@ func TestCapabilityConnectionAdmissionPreservesUIAndNativeOrigins(t *testing.T) 
 
 			var metrics pluginmetric.Controller
 			if tc.ui {
-				_, _, _, metrics = newUICapabilityControllers(logger, nil, resources, realm)
+				_, _, _, _, metrics = newUICapabilityControllers(logger, nil, resources, realm)
 			} else {
 				metrics = pluginmetric.NewController(logger, nil, resources)
 			}
@@ -157,7 +158,7 @@ func TestProductionHeadlessLogsPreserveExternalAuthority(t *testing.T) {
 		return nil
 	}))
 	resources := hostresource.NewController(logger, nil, state.PluginStore, boundary)
-	_, _, logs, _ := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
+	_, _, logs, _, _ := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
 	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
 	_, err := logs.ReadResourceLogs(ctx, "plugin", sdklogs.CreateSessionOptions{
 		ResourceKey: "pod", ResourceID: "pod",
@@ -185,10 +186,39 @@ func TestCapabilityHeadlessMetricsPreserveExternalAuthority(t *testing.T) {
 	}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(authorize))
 	resources := hostresource.NewController(logger, nil, state.PluginStore, boundary)
-	_, _, _, metrics := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
+	_, _, _, _, metrics := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
 	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
 	_, err := metrics.ReadResourceMetrics(ctx, "plugin", sdkmetric.QueryRequest{
 		ResourceKey: "pod", ResourceID: "pod", MetricIDs: []string{"cpu"},
+		Route: &sdkresource.AccessRoute{Connection: "route"},
+		Reference: &sdkresource.ResourceReference{Address: sdkresource.ResourceAddress{
+			Provider: "provider", Authority: "authority", Type: "pod", ID: "pod", Scope: []sdkresource.ScopeEntry{},
+		}},
+	})
+	require.Error(t, err)
+	require.Equal(t, invocation.ExternalAgent, observed, "production composition must not stamp the UI realm")
+}
+
+// A read of the host's own through log contract v2 is admitted as the caller it was made for, an agent for one, and never as the window: the production composition binds the native admission to the headless read and
+// the window's to the creation of a session.
+func TestProductionHeadlessLogsV2PreserveExternalAuthority(t *testing.T) {
+	logger := logging.NewNop()
+	state := appstate.NewTestService(t)
+	var observed invocation.Origin
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, operation string, _ invocation.Target) error {
+		if operation == "logs.CreateSession" {
+			observed = principal.Origin()
+			if observed == invocation.ExternalAgent {
+				return errors.New("external logs denied")
+			}
+		}
+		return nil
+	}))
+	resources := hostresource.NewController(logger, nil, state.PluginStore, boundary)
+	_, _, _, logsV2, _ := newUICapabilityControllers(logger, nil, resources, invocation.NewScope(invocation.TrustedUI))
+	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
+	_, err := logsV2.ReadResourceLogs(ctx, "plugin", pluginlogsv2.HeadlessRequest{
+		ResourceKey: "pod", ResourceID: "pod",
 		Route: &sdkresource.AccessRoute{Connection: "route"},
 		Reference: &sdkresource.ResourceReference{Address: sdkresource.ResourceAddress{
 			Provider: "provider", Authority: "authority", Type: "pod", ID: "pod", Scope: []sdkresource.ScopeEntry{},

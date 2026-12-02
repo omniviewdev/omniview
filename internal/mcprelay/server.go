@@ -67,6 +67,7 @@ type Options struct {
 	Boundary            *invocation.Boundary
 	ShowConfirmation    func() error
 	Logs                ResourceLogsReader
+	LogsV2              ResourceLogsV2Reader
 	Metrics             ResourceMetricsReader
 	Graph               ResourceGraphReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -84,6 +85,7 @@ type Relay struct {
 	showConfirmation     func() error
 	clipboard            func(text string) bool // nil: the Wails clipboard; tests replace it
 	logs                 ResourceLogsReader
+	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
 	graph                ResourceGraphReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -139,6 +141,7 @@ func New(o Options) *Relay {
 	}
 	r.showConfirmation = o.ShowConfirmation
 	r.logs = o.Logs
+	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
 	r.graph = o.Graph
 	r.borrowedConnections = o.BorrowedConnections
@@ -610,7 +613,7 @@ func (r *Relay) discover(revision uint64) {
 					}
 				}
 			}
-			readers := ResourceReaders{Logs: r.logs, Metrics: r.metrics, Graph: r.graph}
+			readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph}
 			generated, discoveryErr := BuildResourceCatalogWithReaders(discoveryCtx, r.connections, routes, readers)
 			catalog = append(catalog, generated...)
 			if discoveryErr != nil {

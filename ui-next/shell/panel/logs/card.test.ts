@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { UNLOADED_CAUSE, type Session } from '../../core/panel';
 import { cardOf } from '../card';
-import { completeLogCard, logCardOf } from './card';
+import { completeLogCard, logCardOf, summaryFact } from './card';
+import { DEFAULT_SELECTION } from './catalog';
 import type { LogSessionRecord } from './LogStreams';
 
 // What the hover card of a Logs session says (ch16 SCD1; the mock's `cardFor`): the kind, the resource as a link, the facts between the resource and the state (the sources, and that the reader paused),
@@ -15,6 +16,11 @@ const record = (patch: Partial<LogSessionRecord> = {}): LogSessionRecord => ({
   plugin: 'acme',
   resource: { label: 'Item orders-api', kind: 'Item', icon: 'layers', route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } } },
   snapshot: { state: 'streaming', paused: false, cause: undefined },
+  selection: DEFAULT_SELECTION,
+  limit: undefined,
+  since: undefined,
+  previous: false,
+  options: undefined,
   ...patch,
 });
 
@@ -64,6 +70,31 @@ describe('the card of a Logs session', () => {
     expect(logCardOf(session(), record({ snapshot: { state: 'streaming', paused: false, cause: undefined, sources: [] } })).facts).toEqual([]);
   });
 
+  it('says how many of the sources stream when the feed counts a set of them, in place of naming a few: the card of a log of hundreds of sources is not a list of three', () => {
+    const summary = { total: 340, selected: 340, streaming: 20, waiting: 318, pending: 0, failed: 2, failureClass: 'forbidden', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    const snapshot = { state: 'streaming' as const, paused: false, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }], summary };
+    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 340 streaming · 2 failed']]);
+    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, failed: 0 } } })).facts).toEqual([['Sources', '20 of 340 streaming']]);
+    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, total: 1, selected: 1, streaming: 1, failed: 0 }, sources: [{ id: 'a' }] } })).facts).toEqual([['Source', 'a']]);
+  });
+
+  it('counts the sources that stream out of the ones the selection takes, as the summary button does, and not out of the whole catalog', () => {
+    const summary = { total: 60, selected: 30, streaming: 20, waiting: 10, pending: 0, failed: 2, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    const snapshot = { state: 'streaming' as const, paused: false, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }], summary };
+    expect(summaryFact(summary)).toEqual(['Sources', '20 of 30 streaming · 2 failed']);
+    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 30 streaming · 2 failed']]);
+    // One source selected of sixty: the card names it instead.
+    expect(summaryFact({ ...summary, selected: 1, streaming: 1, failed: 0 })).toBeUndefined();
+  });
+
+  it('counts out of the catalog when the feed does not say how many are selected, and says only how many stream when it knows neither', () => {
+    const summary = { total: 340, streaming: 20, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    expect(summaryFact(summary)).toEqual(['Sources', '20 of 340 streaming']);
+    expect(summaryFact({ ...summary, total: undefined })).toEqual(['Sources', '20 streaming']);
+    expect(summaryFact({ ...summary, total: undefined, failed: 2 })).toEqual(['Sources', '20 streaming · 2 failed']);
+    expect(summaryFact({ ...summary, total: undefined, streaming: 1 })).toBeUndefined();
+  });
+
   it('says that the reader paused it, as a fact: the session is still running', () => {
     const card = logCardOf(session(), record({ snapshot: { state: 'paused', paused: true, cause: undefined, sources: [{ id: 'orders-api/app' }] } }));
     expect(card.facts).toEqual([['Source', 'orders-api/app'], ['Paused', 'Yes']]);
@@ -75,6 +106,37 @@ describe('the card of a Logs session', () => {
     expect(ended.facts).toEqual([]);
     const failed = logCardOf(session({ state: 'failed', cause: 'The log stream stopped. x.' }), record({ snapshot: { state: 'failed', paused: true, cause: { stage: 'source', message: 'x' } } }));
     expect(failed.facts).toEqual([]);
+  });
+
+  it('says how far back the session is read from when the reader chose a range, as a fact named with the plugin\'s own label for it, and the choice in words: a card is made when it opens, and says what is in force', () => {
+    const options = { since: { label: 'Since' } };
+    const range = { id: '15m', from: new Date('2026-12-02T09:45:00Z') } as const;
+    expect(logCardOf(session(), record({ since: range, options })).facts).toEqual([['Since', 'Last 15 minutes']]);
+    expect(logCardOf(session(), record({ since: { id: '1h', from: new Date('2026-12-02T09:00:00Z') }, options: { since: { label: 'From' } } })).facts).toEqual([['From', 'Last hour']]);
+  });
+
+  it('says nothing of a range the session was not read from, and of one the feed does not say it supports: there is no word for it', () => {
+    expect(logCardOf(session(), record({ options: { since: { label: 'Since' } } })).facts).toEqual([]);
+    expect(logCardOf(session(), record({ since: { id: '5m', from: new Date('2026-12-02T09:55:00Z') } })).facts).toEqual([]);
+  });
+
+  it('says the previous reading is on with the plugin\'s own label for it, as it says that the reader paused: the host has no word of its own for it', () => {
+    const options = { previous: { label: 'Previous instance' } };
+    expect(logCardOf(session(), record({ previous: true, options })).facts).toEqual([['Previous instance', 'Yes']]);
+    expect(logCardOf(session(), record({ previous: false, options })).facts).toEqual([]);
+    expect(logCardOf(session(), record({ previous: true })).facts).toEqual([]);
+  });
+
+  it('puts the range and the previous reading after the sources and before the pause, in that order', () => {
+    const snapshot = { state: 'paused' as const, paused: true, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }] };
+    const options = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
+    const range = { id: '5m', from: new Date('2026-12-02T09:55:00Z') } as const;
+    expect(logCardOf(session(), record({ snapshot, since: range, previous: true, options })).facts).toEqual([
+      ['Sources', 'a, b'],
+      ['Since', 'Last 5 minutes'],
+      ['Previous instance', 'Yes'],
+      ['Paused', 'Yes'],
+    ]);
   });
 
   it('words the state as the mock does for a log, and a creation that failed as one that never started', () => {
@@ -122,6 +184,14 @@ describe('the host\'s card completed by the plugin\'s', () => {
     const completed = completeLogCard(host, { kind: undefined, icon: undefined, resource: undefined, facts: undefined, state: undefined, actions: [{ label: 'Copy name', icon: undefined, onSelect: () => undefined, disabledReason: undefined }] });
     expect(completed).toMatchObject({ kind: 'Logs', icon: 'scroll-text', resource: { label: 'Item orders-api' }, facts: [['Source', 'orders-api/app']], state: { label: 'Streaming' } });
     expect(completed.actions).toHaveLength(1);
+  });
+
+  it('appends the sources the summary counts after the facts the plugin gives, and lets a fact of the plugin with the same label replace it', () => {
+    const host = logCardOf(session(), record());
+    const sources = ['Sources', '20 of 340 streaming'] as const;
+    expect(completeLogCard(host, { facts: [['Region', 'north']] }, sources).facts).toEqual([['Region', 'north'], sources]);
+    expect(completeLogCard(host, { facts: [['Sources', 'every worker']] }, sources).facts).toEqual([['Sources', 'every worker']]);
+    expect(completeLogCard(host, { kind: 'Stream' }, sources).facts).toBe(host.facts);
   });
 
   it('lets the plugin\'s words win where it gives them, and is the host\'s card when the plugin gives none', () => {

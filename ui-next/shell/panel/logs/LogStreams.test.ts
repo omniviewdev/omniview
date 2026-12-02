@@ -812,6 +812,50 @@ describe('the registry\'s own end', () => {
   });
 });
 
+describe('what runs for a session besides its stream (an export), which ends when the registry lets the session go', () => {
+  it('is told by a signal that is aborted when the session\'s tab closes, and that the registry no longer gives out once the session is gone', () => {
+    const { store, streams, target } = harness();
+    const id = streams.open(target().target)?.id ?? '';
+    const signal = streams.releasedOf(id);
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
+    expect(streams.releasedOf(id)).toBe(signal);
+    store.closeSession(id);
+    expect(signal?.aborted).toBe(true);
+    expect(streams.releasedOf(id)).toBeUndefined();
+  });
+
+  it('is not told when the stream only stops, or its plugin\'s unload ends it: the session stays, with the lines it had, and what is written from them may be whole', () => {
+    const { store, streams, target } = harness();
+    const stopped = streams.open(target().target)?.id ?? '';
+    const held = streams.open(target({ id: 'second', title: 'second-stream' }).target)?.id ?? '';
+    const signals = [streams.releasedOf(stopped), streams.releasedOf(held)];
+    streams.stopOf(stopped)?.();
+    store.syncPlugins([]);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false, false]);
+    // The tab of each closes: now the session is gone.
+    store.closeSession(stopped);
+    store.closeSession(held);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('is told when the registry itself ends (the window is going), whichever sessions it held', () => {
+    const { store, streams, detach, target } = harness();
+    const id = streams.open(target().target)?.id ?? '';
+    const stays = streams.open(target({ id: 'second', title: 'second-stream' }).target)?.id ?? '';
+    const signals = [streams.releasedOf(id), streams.releasedOf(stays)];
+    store.syncPlugins([]);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false, false]);
+    detach();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('gives no signal for a session it never held', () => {
+    const { streams } = harness();
+    expect(streams.releasedOf('nobody')).toBeUndefined();
+  });
+});
+
 describe('a feed that a plugin wrote badly', () => {
   it('is closed even when the plugin\'s unsubscribe throws: the stream must not outlive its session', () => {
     const { store, streams, warn } = harness();

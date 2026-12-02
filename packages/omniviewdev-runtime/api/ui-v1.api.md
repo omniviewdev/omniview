@@ -370,6 +370,30 @@ export interface LogBatch {
 }
 
 // @public
+export interface LogFacet {
+    // (undocumented)
+    readonly key: string;
+    readonly more: boolean;
+    // (undocumented)
+    readonly values: readonly LogFacetValue[];
+}
+
+// @public
+export interface LogFacetValue {
+    // (undocumented)
+    readonly count?: number | undefined;
+    // (undocumented)
+    readonly value: string;
+}
+
+// @public
+export interface LogFacetValuePage {
+    readonly next: string | undefined;
+    // (undocumented)
+    readonly values: readonly LogFacetValue[];
+}
+
+// @public
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 // @public
@@ -387,6 +411,167 @@ export interface LogLine {
 export type LogLineOrigin = 'current' | 'previous' | 'system';
 
 // @public
+export interface LogSelectionResult {
+    // (undocumented)
+    readonly limit: number;
+    // (undocumented)
+    readonly revision: number;
+}
+
+// @public
+export interface LogSession {
+    readonly close: () => Promise<void>;
+    readonly getSnapshot: () => LogSessionSnapshot;
+    readonly id: string;
+    readonly pause: () => void;
+    readonly read: (maxLines: number) => LogSessionBatch;
+    readonly resume: () => void;
+    readonly sources: LogSessionCatalog;
+    readonly stats: () => LogStreamStats;
+    readonly subscribe: (listener: () => void) => () => void;
+}
+
+// @public
+export interface LogSessionBatch extends LogBatch {
+    readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
+}
+
+// @public
+export interface LogSessionCatalog {
+    readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePage>;
+    readonly list: (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePage>;
+    readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
+}
+
+// @public
+export interface LogSessionCause {
+    readonly error?: AppError | undefined;
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+    readonly stage: 'create' | 'session';
+}
+
+// @public
+export interface LogSessionDimension {
+    // (undocumented)
+    readonly key: string;
+    readonly label: string;
+}
+
+// @public
+export interface LogSessionOpenOptions {
+    readonly maxBufferedChars?: number | undefined;
+    readonly maxBufferedLines?: number | undefined;
+}
+
+// @public
+export interface LogSessionOpenRequest {
+    readonly connection: string;
+    readonly follow?: boolean | undefined;
+    readonly limit?: number | undefined;
+    readonly origins: readonly LogSessionOrigin[];
+    readonly plugin: string;
+    readonly previous?: boolean | undefined;
+    readonly selection?: LogSourceSelection | undefined;
+    readonly sinceSeconds?: number | undefined;
+    readonly sinceTime?: Date | undefined;
+    readonly tailBudget?: number | undefined;
+}
+
+// @public
+export interface LogSessionOption {
+    // (undocumented)
+    readonly label: string;
+}
+
+// @public
+export interface LogSessionOrigin {
+    readonly reference?: ResourceReference | undefined;
+    readonly resourceData?: Value | undefined;
+    readonly resourceId: string;
+    readonly resourceKey: string;
+    readonly route?: AccessRoute | undefined;
+}
+
+// @public
+export interface LogSessionSnapshot {
+    readonly cause: LogSessionCause | undefined;
+    readonly dimensions: readonly LogSessionDimension[] | undefined;
+    readonly endMessage?: string | undefined;
+    readonly id: string;
+    readonly options: LogSessionSupportedOptions;
+    readonly paused: boolean;
+    readonly sources: readonly LogSessionSource[];
+    readonly stalled?: LogSessionStalled | undefined;
+    readonly state: LogStreamState;
+    readonly summary: LogSessionSummary | undefined;
+}
+
+// @public
+export interface LogSessionSource {
+    readonly code?: string | undefined;
+    readonly id: string;
+    readonly label: string;
+    readonly labels: Readonly<Record<string, string>>;
+    readonly message?: string | undefined;
+    readonly pinned: boolean;
+    readonly replay: LogSourceReplay;
+    readonly selected: boolean;
+    // (undocumented)
+    readonly state: LogSessionSourceState;
+    readonly waitingReason?: LogSessionWaitingReason | undefined;
+}
+
+// @public
+export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+
+// @public
+export interface LogSessionStalled {
+    readonly failed: number;
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+}
+
+// @public
+export interface LogSessionSummary {
+    readonly catalogStopped: boolean;
+    // (undocumented)
+    readonly ceiling: number;
+    // (undocumented)
+    readonly failed?: number | undefined;
+    readonly failureClass: string;
+    readonly limit: number;
+    // (undocumented)
+    readonly pending?: number | undefined;
+    readonly revision: number;
+    readonly selected?: number | undefined;
+    readonly streaming: number;
+    readonly total?: number | undefined;
+    // (undocumented)
+    readonly waiting?: number | undefined;
+}
+
+// @public
+export interface LogSessionSupportedOptions {
+    readonly previous?: LogSessionOption | undefined;
+    readonly since?: LogSessionOption | undefined;
+    readonly tail?: LogSessionOption | undefined;
+}
+
+// @public
+export type LogSessionWaitingReason = 'limit' | 'breaker';
+
+// @public
+export interface LogSourceFilter {
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly not?: boolean | undefined;
+    // (undocumented)
+    readonly values: readonly string[];
+}
+
+// @public
 export interface LogSourceInfo {
     readonly id: string;
     readonly labels: Readonly<Record<string, string>>;
@@ -396,7 +581,51 @@ export interface LogSourceInfo {
 }
 
 // @public
+export interface LogSourcePage {
+    readonly facets?: readonly LogFacet[] | undefined;
+    // (undocumented)
+    readonly matching?: number | undefined;
+    readonly next: string | undefined;
+    readonly revision: number;
+    readonly sources: readonly LogSourceRow[];
+    readonly total?: number | undefined;
+}
+
+// @public
+export interface LogSourceQuery {
+    readonly limit?: number | undefined;
+    readonly states?: readonly LogSessionSourceState[] | undefined;
+    readonly text?: string | undefined;
+    // (undocumented)
+    readonly where?: readonly LogSourceFilter[] | undefined;
+}
+
+// @public
 export type LogSourceReplay = 'replaying' | 'live' | 'unknown';
+
+// @public
+export interface LogSourceRow extends Omit<LogSessionSource, 'replay'> {
+    readonly default: boolean;
+    readonly kind: string;
+}
+
+// @public
+export interface LogSourceRule {
+    readonly defaultsOnly?: boolean | undefined;
+    readonly text?: string | undefined;
+    // (undocumented)
+    readonly where?: readonly LogSourceFilter[] | undefined;
+}
+
+// @public
+export interface LogSourceSelection {
+    // (undocumented)
+    readonly exclude: readonly string[];
+    // (undocumented)
+    readonly include: readonly string[];
+    // (undocumented)
+    readonly rules: readonly LogSourceRule[];
+}
 
 // @public
 export type LogSourceState = 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
@@ -487,6 +716,9 @@ export interface NativeQueryDescriptor {
     // (undocumented)
     language: string;
 }
+
+// @public
+export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public
 export function openLogStream(request: LogStreamRequest, options?: LogStreamOptions): LogStream;

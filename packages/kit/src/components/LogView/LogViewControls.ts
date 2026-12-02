@@ -1,12 +1,14 @@
-import type { LogViewCopy, LogViewModel, LogViewState } from '../../log/logViewModel';
+import type { LogViewCopy, LogViewModel, LogViewRow, LogViewRows, LogViewState } from '../../log/logViewModel';
+import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
 
-export type { LogViewCopy, LogViewState };
+export type { LogSourceCounts, LogViewCopy, LogViewRow, LogViewRows, LogViewState };
 
 /**
  * The hands of a log view, for a toolbar that stands beside it (the mock's vertical toolbar: Follow, Pause, Clear, Copy). The toolbar makes one with `createLogViewControls`, gives it to the view
  * (`LogView`'s `controls`) and reads it as a store (`subscribe` and `getSnapshot`, the two functions `useSyncExternalStore` takes). It says little and says it rarely: the five facts of `LogViewState`, told
- * when one changes, never once a frame, so a toolbar is not drawn again for a line. Until a view is bound, and once it has gone, it says what it said last and does nothing when asked.
+ * when one changes, never once a frame, so a toolbar is not drawn again for a line. Until a view is bound, and once it has gone, it says what it said last and does nothing when asked. The counts of the lines of each
+ * source (`sourceCounts`, for the picker and the strip of sources) are their own read, at the pace of the strip, and no part of that store.
  */
 export type LogViewControls = {
   readonly subscribe: (listener: () => void) => () => void;
@@ -19,6 +21,19 @@ export type LogViewControls = {
   readonly clear: () => void;
   /** What a Copy control writes: every line the list draws (the mock's Copy writes the lines of its view; the keyboard's copy is the selection's), the source of each included, in the clock `timestamps` names (the one the rows show). Undefined when the list draws no line. */
   readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
+  /**
+   * The rows of the list for a file (an export): the rows Copy writes, kept as they are when this is called and read a slice at a time (`LogViewRows`), so the write can take as many turns of the event loop as it needs while the log goes on, and let go of
+   * a slice once it is written (`LogViewRows.release`), so that the rows pin neither the lines the view evicted since nor the view. The lines the view holds back to put them in the order of their clocks go in first. Undefined when the list draws no line, and while no view is bound.
+   */
+  readonly rows: () => LogViewRows | undefined;
+  /**
+   * What the view says of the lines of the source `id` (the id its lines carry; '' is the lines that name no source): how many it holds, how many it gave up to make room for newer ones, and how many the feed dropped
+   * before the view read them, and whether that last is the feed's own word (`LogFeedBatch.droppedBySource`) or an estimate (`exact`). The one way the picker and the strip of sources read them. They move at the pace of
+   * the strip, at most every 250 ms, and the same object is given until one of them moves, so a store can read it. Undefined for a source the view has not heard of, and while no view is bound.
+   */
+  readonly sourceCounts: (id: string) => LogSourceCounts | undefined;
+  /** Told when the counts of any source moved: at most every 250 ms, in the frame that tells the strip, and only when one moved; and when a view is bound or lets go, since what `sourceCounts` says is then another view's. */
+  readonly subscribeCounts: (listener: () => void) => () => void;
 };
 
 const NOT_BOUND: LogViewState = { following: true, drawn: false, held: false, paused: false, feed: 'starting' };
@@ -31,6 +46,13 @@ export function createLogViewControls(): LogViewControls {
   let model: LogViewModel | undefined;
   let state = NOT_BOUND;
   const listeners = new Set<() => void>();
+  const countsListeners = new Set<() => void>();
+  const tellCounts = () => {
+    for (const listener of [...countsListeners]) {
+      listener();
+    }
+  };
+
   const controls: LogViewControls = {
     subscribe: (listener) => {
       listeners.add(listener);
@@ -53,6 +75,14 @@ export function createLogViewControls(): LogViewControls {
       model?.clear();
     },
     copy: (timestamps) => model?.copyLines(timestamps),
+    rows: () => model?.rows(),
+    sourceCounts: (id) => model?.sourceCounts(id),
+    subscribeCounts: (listener) => {
+      countsListeners.add(listener);
+      return () => {
+        countsListeners.delete(listener);
+      };
+    },
   };
 
   bindings.set(controls, (next) => {
@@ -69,11 +99,16 @@ export function createLogViewControls(): LogViewControls {
     model = next;
     read();
     const stop = next.subscribeControls(read);
+    const stopCounts = next.subscribeCounts(tellCounts);
+    tellCounts();
     return () => {
       stop();
+      stopCounts();
       if (model === next) {
         model = undefined;
       }
+
+      tellCounts();
     };
   });
   return controls;

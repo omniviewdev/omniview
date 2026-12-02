@@ -126,6 +126,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"TypeAction":        func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
 		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
 		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
+		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
 		"QuerySchema":       func(b *ResourceBinding) { b.QuerySchema = &resourcev2.Schema{} },
 		"ActionDescriptor":  func(b *ResourceBinding) { b.ActionDescriptor = &resourcev2.ActionDescriptor{} },
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
@@ -142,6 +143,20 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		mutate(changed.Resource)
 		require.False(t, sameTool(resourceTool(reader), changed), "ResourceBinding.%s must make a tool different", name)
 	}
+}
+
+// The v2 read lane is a lane like the others: the handler calls the very reader the tool was bound to, so a tool bound to another reader is another tool.
+func TestSameToolComparesTheV2ReadLaneByIdentity(t *testing.T) {
+	toolOf := func(reader ResourceLogsV2Reader) ToolInfo {
+		tool := resourceTool(nil)
+		tool.Resource.LogsV2 = reader
+		return tool
+	}
+	reader := &fakeLogsV2{}
+
+	require.True(t, sameTool(toolOf(reader), toolOf(reader)), "a rebuilt copy of the same tool is the same tool")
+	require.False(t, sameTool(toolOf(reader), toolOf(&fakeLogsV2{})))
+	require.False(t, sameTool(toolOf(reader), toolOf(nil)))
 }
 
 // assertCoversEveryField fails when the compared type grows a field that the

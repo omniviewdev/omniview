@@ -82,3 +82,44 @@ describe('failureWords', () => {
     expect(failureWords({ stage: 'session', message: '   ' }, true).message).toBe('The source gave no reason.');
   });
 });
+
+describe('emptyText of a log of several sources', () => {
+  it('says how far the first screen is while it is held, whatever else is true', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, opening: { ready: 12, of: 20 } })).toEqual({ text: 'Loading the latest lines of 12 of 20 sources…', clear: false });
+    expect(emptyText({ state: 'starting', filtered: true, buffered: 5, opening: { ready: 0, of: 3 } }).text).toBe('Loading the latest lines of 0 of 3 sources…');
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, opening: { ready: 1_200, of: 3_000 } }).text).toBe('Loading the latest lines of 1,200 of 3,000 sources…');
+  });
+
+  it('says the shown sources have no line, and offers to choose them, when the sources hide every line the log holds', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 40, sourcesHidden: true })).toEqual({ text: 'No lines from the shown sources', clear: false, choose: true });
+  });
+
+  it('blames the sources before the level when both are on: the way back from the level would show nothing', () => {
+    expect(emptyText({ state: 'streaming', filtered: true, buffered: 40, sourcesHidden: true })).toEqual({ text: 'No lines from the shown sources', clear: false, choose: true });
+  });
+
+  it('does not blame the sources when the log holds no line, and leaves a message that offers nothing without the choice', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, sourcesHidden: true })).toEqual({ text: 'Waiting for lines…', clear: false });
+    expect(emptyText({ state: 'streaming', filtered: true, buffered: 40 }).choose).toBeUndefined();
+  });
+
+  // LOGS-MS S4b: the host knows why nothing streams and the view cannot, so the host says it (`LogView`'s `emptyNotice`).
+  it('says the host\'s notice, and offers to choose the sources, when the log holds no line and nothing else explains the empty list', () => {
+    const notice = 'No source is streaming · 2 failed: Forbidden';
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, notice })).toEqual({ text: notice, clear: false, choose: true });
+    expect(emptyText({ state: 'starting', filtered: false, buffered: 0, notice }).text).toBe(notice);
+    expect(emptyText({ state: 'ended', filtered: true, buffered: 0, notice }).text).toBe(notice);
+  });
+
+  it('says what the view knows before the host\'s notice: how far the first screen is, the sources that are hidden, and the level that hides every line', () => {
+    const notice = 'No source is streaming';
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, opening: { ready: 1, of: 3 }, notice }).text).toBe('Loading the latest lines of 1 of 3 sources…');
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 40, sourcesHidden: true, notice }).text).toBe('No lines from the shown sources');
+    expect(emptyText({ state: 'streaming', filtered: true, buffered: 40, notice })).toEqual({ text: 'No lines match the filters.', clear: true });
+  });
+
+  it('says nothing of a notice that is empty or only white space: the list\'s own words stand', () => {
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, notice: '' }).text).toBe('Waiting for lines…');
+    expect(emptyText({ state: 'streaming', filtered: false, buffered: 0, notice: '  ' }).text).toBe('Waiting for lines…');
+  });
+});

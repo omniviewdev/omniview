@@ -541,7 +541,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -742,6 +742,7 @@ export type LogFeed = {
 export type LogFeedBatch = {
     readonly lines: readonly LogFeedLine[];
     readonly dropped: number;
+    readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
     readonly held: number;
 };
 
@@ -750,6 +751,12 @@ export type LogFeedCause = {
     readonly stage: 'create' | 'session' | 'source';
     readonly source?: string | undefined;
     readonly message: string;
+};
+
+// @public
+export type LogFeedDimension = {
+    readonly key: string;
+    readonly label: string;
 };
 
 // @public
@@ -762,7 +769,12 @@ export type LogFeedLine = {
     readonly timestamp: string;
     readonly text: string;
     readonly level: LogFeedLevel | undefined;
+    readonly replay?: boolean | undefined;
+    readonly origin?: LogFeedOrigin | undefined;
 };
+
+// @public
+export type LogFeedOrigin = 'current' | 'previous' | 'system';
 
 // @public
 export type LogFeedSnapshot = {
@@ -770,13 +782,24 @@ export type LogFeedSnapshot = {
     readonly paused: boolean;
     readonly cause: LogFeedCause | undefined;
     readonly sources?: readonly LogFeedSource[] | undefined;
+    readonly dimensions?: readonly LogFeedDimension[] | undefined;
 };
 
 // @public
 export type LogFeedSource = {
     readonly id: string;
     readonly label?: string | undefined;
+    readonly state?: LogFeedSourceState | undefined;
+    readonly message?: string | undefined;
+    readonly labels?: Readonly<Record<string, string>> | undefined;
+    readonly replay?: LogFeedSourceReplay | undefined;
 };
+
+// @public
+export type LogFeedSourceReplay = 'replaying' | 'live' | 'unknown';
+
+// @public
+export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
 
 // @public
 export type LogFeedState = 'starting' | 'streaming' | 'paused' | 'ended' | 'failed';
@@ -787,6 +810,17 @@ export type LogFeedStats = {
     readonly dropped: number;
     readonly held: number;
     readonly live?: number | undefined;
+};
+
+// @public
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+
+// @public
+export type LogSourceCounts = {
+    readonly retained: number;
+    readonly evicted: number;
+    readonly dropped: number;
+    readonly exact: boolean;
 };
 
 // @public
@@ -803,6 +837,9 @@ export type LogViewControls = {
     readonly pause: (on: boolean) => void;
     readonly clear: () => void;
     readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
+    readonly rows: () => LogViewRows | undefined;
+    readonly sourceCounts: (id: string) => LogSourceCounts | undefined;
+    readonly subscribeCounts: (listener: () => void) => () => void;
 };
 
 // @public
@@ -819,7 +856,34 @@ export type LogViewProps = {
     readonly defaultQuery?: string | undefined;
     readonly timestamps?: LogTimestamps | undefined;
     readonly controls?: LogViewControls | undefined;
+    readonly hiddenSources?: ReadonlySet<string> | undefined;
+    readonly onSourcesChange?: (() => void) | undefined;
+    readonly readOptions?: ReactNode | undefined;
+    readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
+    readonly emptyNotice?: string | undefined;
+    readonly statusNote?: string | undefined;
+    readonly wrap?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export type LogViewRow = {
+    readonly time: string;
+    readonly level: LogLevel | undefined;
+    readonly source: string;
+    readonly label: string;
+    readonly labels: Readonly<Record<string, string>>;
+    readonly text: string;
+    readonly system: boolean;
+};
+
+// @public
+export type LogViewRows = {
+    readonly length: number;
+    readonly lines: number;
+    readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
+    readonly read: (from: number, to: number) => readonly LogViewRow[];
+    readonly release: (to: number) => void;
+};
 
 // @public
 export type LogViewState = {
@@ -992,6 +1056,141 @@ export type NumberInputProps = {
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export function PagedPicker(props: PagedPickerProps): JSX.Element;
+
+// @public
+export type PagedPickerDimension = {
+    readonly key: string;
+    readonly label: string;
+};
+
+// @public
+export type PagedPickerFacet = {
+    readonly key: string;
+    readonly values: readonly PagedPickerFacetValue[];
+    readonly more: boolean;
+};
+
+// @public (undocumented)
+export type PagedPickerFacetPage = {
+    readonly values: readonly PagedPickerFacetValue[];
+    readonly next?: string | undefined;
+};
+
+// @public
+export type PagedPickerFacetRequest = {
+    readonly key: string;
+    readonly text: string;
+    readonly cursor: string | undefined;
+};
+
+// @public
+export type PagedPickerFacetValue = {
+    readonly value: string;
+    readonly count?: number | undefined;
+};
+
+// @public
+export type PagedPickerFilter = {
+    readonly key: string;
+    readonly values: readonly string[];
+    readonly not?: boolean | undefined;
+};
+
+// @public
+export type PagedPickerLimit = {
+    readonly label: string;
+    readonly value: number;
+    readonly min: number;
+    readonly max: number;
+};
+
+// @public (undocumented)
+export type PagedPickerPage = {
+    readonly rows: readonly PagedPickerRow[];
+    readonly next?: string | undefined;
+    readonly total?: number | undefined;
+    readonly matching?: number | undefined;
+    readonly facets?: readonly PagedPickerFacet[] | undefined;
+};
+
+// @public (undocumented)
+export type PagedPickerProps = {
+    readonly label: string;
+    readonly trigger: string;
+    readonly selection: PagedPickerSelection;
+    readonly onApply: (result: PagedPickerResult) => void;
+    readonly loadPage: (request: PagedPickerRequest, signal: AbortSignal) => Promise<PagedPickerPage>;
+    readonly loadFacetValues?: ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>) | undefined;
+    readonly dimensions?: readonly PagedPickerDimension[] | undefined;
+    readonly states?: readonly PagedPickerState[] | undefined;
+    readonly revision?: number | undefined;
+    readonly footer?: string | undefined;
+    readonly limit?: PagedPickerLimit | undefined;
+    readonly raiseLimit?: PagedPickerRaise | undefined;
+    readonly rowActions?: ((row: PagedPickerRow) => readonly MenuItem[]) | undefined;
+    readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
+    readonly onOpenChange?: ((open: boolean) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type PagedPickerQuery = {
+    readonly text: string;
+    readonly where: readonly PagedPickerFilter[];
+    readonly states: readonly string[];
+};
+
+// @public
+export type PagedPickerRaise = {
+    readonly label: string;
+    readonly value: number;
+};
+
+// @public
+export type PagedPickerRequest = PagedPickerQuery & {
+    readonly cursor: string | undefined;
+};
+
+// @public
+export type PagedPickerResult = {
+    readonly selection: PagedPickerSelection;
+    readonly limit: number | undefined;
+};
+
+// @public
+export type PagedPickerRow = {
+    readonly id: string;
+    readonly label: string;
+    readonly values?: Readonly<Record<string, string>> | undefined;
+    readonly default?: boolean | undefined;
+    readonly state?: string | undefined;
+    readonly note?: string | undefined;
+    readonly figure?: string | undefined;
+};
+
+// @public
+export type PagedPickerRule = {
+    readonly defaultsOnly?: boolean | undefined;
+    readonly text?: string | undefined;
+    readonly where?: readonly PagedPickerFilter[] | undefined;
+};
+
+// @public
+export type PagedPickerSelection = {
+    readonly rules: readonly PagedPickerRule[];
+    readonly include: readonly string[];
+    readonly exclude: readonly string[];
+};
+
+// @public
+export type PagedPickerState = {
+    readonly id: string;
+    readonly label: string;
+    readonly role: StatusRole;
+    readonly queued?: boolean | undefined;
+};
 
 // @public
 export function PageHeader(input: PageHeaderProps): JSX.Element;
@@ -1241,6 +1440,9 @@ export type SegmentedOption<Value extends string = string> = TextOption<Value> |
 // @public
 export function Select(input: SelectProps): JSX.Element;
 
+// @public
+export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedPickerRow): boolean;
+
 // @public (undocumented)
 export type SelectOption = {
     readonly value: string;
@@ -1301,6 +1503,29 @@ export type SliderProps = {
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
+} & DataAttributes;
+
+// @public
+export function SourceChips(input: SourceChipsProps): JSX.Element | null;
+
+// @public
+export type SourceChipsChange = {
+    readonly on: readonly string[];
+    readonly off: readonly string[];
+    readonly action?: 'only' | 'all' | undefined;
+};
+
+// @public (undocumented)
+export type SourceChipsProps = {
+    readonly label: string;
+    readonly sources: readonly LogFeedSource[];
+    readonly dimensions?: readonly LogFeedDimension[] | undefined;
+    readonly shown: ReadonlySet<string>;
+    readonly onShownChange: (change: SourceChipsChange) => void;
+    readonly picker: ReactElement<PagedPickerProps, typeof PagedPicker>;
+    readonly menuItems?: ((source: LogFeedSource) => readonly MenuItem[]) | undefined;
+    readonly total?: number | undefined;
+    readonly partial?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)

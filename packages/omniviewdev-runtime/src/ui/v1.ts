@@ -12,11 +12,11 @@
 //      the same way (`scripts/ui-flavour.test.mjs`).
 //   3. A later contract is `./v2` beside this file; this one keeps its meaning (the export name is the version).
 //   4. An addition is MINOR: a new name with the types its signature mentions, and nothing that exists is removed, renamed or given another
-//      meaning (P1b-1 added `openLogStream` on these terms). It lands in this file, the report and the list of names in `v1.test.ts` together. An
+//      meaning (P1b-1 added `openLogStream` on these terms, and LOGS-MS S2b `openLogSession`). It lands in this file, the report and the list of names in `v1.test.ts` together. An
 //      older host's entry lacks the name and a plugin that imports it gets `undefined`, so a plugin that needs a newer name says which host
 //      version has it. Anything else is `./v2`.
 //
-// The values are the owner's data accessors and helpers, the log stream, a plugin's own saved data and the opaque native-root accessor. No component, no router, no raw RPC.
+// The values are the owner's data accessors and helpers, the two log stores, a plugin's own saved data and the opaque native-root accessor. No component, no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
@@ -113,7 +113,7 @@ export { pluginData } from './pluginData';
 export type { PluginData, PluginDataOptions, PluginDataPhase, PluginDataSnapshot, PluginDataSwap } from './pluginData';
 
 // The log viewer's data contract (P1b-1): opens a log session for a target and returns a framework-free store of its lines and its status, with the
-// bounds, the pause and the drop counts a viewer needs (src/logStream.ts says how it works).
+// bounds, the pause and the drop counts a viewer needs (src/logStream.ts says how it works). It serves log contract v1: the old shell and the plugins built for it.
 export { openLogStream } from '../logStream';
 export type {
   LogBatch,
@@ -132,3 +132,37 @@ export type {
   LogStreamState,
   LogStreamStats,
 } from '../logStream';
+
+// The log viewer's data contract for a SET of sources (LOGS-MS S2b, log contract v2): opens a session on a resource and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
+// drop counts of `openLogStream` and the calls that page the catalog of the sources and change which of them stream (src/logSession.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`. A MINOR addition, on the terms of rule 4:
+// a host that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry has it, bound to the contributor's own plugin and closed when its load ends (`ui-next/plugins/host/extensionRuntime.ts`). `LogLine`,
+// `LogBatch` and the words of the replay and of the state of a stream are the ones above: the two stores read lines of the same shape.
+export { openLogSession } from '../logSession';
+export type {
+  LogFacet,
+  LogFacetValue,
+  LogFacetValuePage,
+  LogSelectionResult,
+  LogSession,
+  LogSessionBatch,
+  LogSessionCatalog,
+  LogSessionCause,
+  LogSessionDimension,
+  LogSessionOpenOptions,
+  LogSessionOpenRequest,
+  LogSessionOption,
+  LogSessionOrigin,
+  LogSessionSnapshot,
+  LogSessionSource,
+  LogSessionSourceState,
+  LogSessionStalled,
+  LogSessionSummary,
+  LogSessionSupportedOptions,
+  LogSessionWaitingReason,
+  LogSourceFilter,
+  LogSourcePage,
+  LogSourceQuery,
+  LogSourceRow,
+  LogSourceRule,
+  LogSourceSelection,
+} from '../logSessionTypes';

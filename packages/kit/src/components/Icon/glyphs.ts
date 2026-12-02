@@ -55,6 +55,7 @@ export type IconName =
   | 'copy'
   | 'cpu'
   | 'database'
+  | 'download'
   | 'ellipsis'
   | 'eraser'
   | 'external-link'
@@ -135,6 +136,7 @@ export type IconName =
   | 'unplug'
   | 'waypoints'
   | 'whole-word'
+  | 'wrap-text'
   | 'wrench';
 
 /** What a layer is painted with: `ink` (the text colour of the context), a role the artwork pins to a theme token, or a literal colour of the artwork. */
@@ -433,6 +435,10 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'whole-word': { box: 24, layers: [{ d: 'M4 12A3 3 0 1 0 10 12A3 3 0 1 0 4 12ZM10 9v6M14 12A3 3 0 1 0 20 12A3 3 0 1 0 14 12ZM14 7v8M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide wrench (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuWrench. */
   wrench: { box: 24, layers: [{ d: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Int UI general/download_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuDownload. Drawn as the strokes the artwork was cut from, as `undo` is: the arrow (a shaft and a head that meets it in a round join) over a tray (two sides and a bottom), each 1 wide with round caps and joins. */
+  download: { box: 16, layers: [{ d: 'M8 2.5V10M5.5 8L8 10.5L10.5 8M2.5 10.5V13.5H13.5V10.5', stroke: 'ink', cap: 'round', join: 'round' }] },
+  /* Int UI general/softWrap_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuWrapText. Drawn as the strokes the artwork was cut from, as `undo` is: three lines, the second of which turns back on itself in two quarter circles of 2.25 and ends in an arrowhead with a mitered point, each 1 wide with round caps. The strokes sit one pixel higher than the artwork's, which is one pixel low on the 16 artboard, so that the ink is centred as the parts probe asks of every glyph. */
+  'wrap-text': { box: 16, layers: [{ d: 'M1.5 2.5H14.5M1.5 7H12.25A2.25 2.25 0 0 1 14.5 9.25A2.25 2.25 0 0 1 12.25 11.5H8.5M10.5 9.5L8.5 11.5L10.5 13.5M1.5 11.5H5.5', stroke: 'ink', cap: 'round' }] },
 };
 
 /** Whether a string is a glyph of the registry: a name that came from outside (a plugin's contribution) is checked with it before it is drawn. */

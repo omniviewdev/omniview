@@ -9,16 +9,19 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
+	sdklogsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
 type ResourceRoute struct {
@@ -41,6 +44,7 @@ type ResourceBinding struct {
 	TypeAction        bool
 	Dimensions        []string
 	Logs              ResourceLogsReader
+	LogsV2            ResourceLogsV2Reader
 	QuerySchema       *resourcev2.Schema
 	ActionDescriptor  *resourcev2.ActionDescriptor
 	Metrics           ResourceMetricsReader
@@ -63,6 +67,7 @@ const (
 	opGetHealth         = "resource.GetHealth"
 	opGraphRelated      = "graph.GetRelated"
 	opMetricQuery       = "metric.Query"
+	opLogsCreateSession = "logs.CreateSession"
 
 	eventLimitDefault     = 50
 	eventLimitMax         = 256
@@ -162,17 +167,8 @@ func BuildResourceCatalogWithReaders(
 			if info, advertised := metricToolInfo(route, readers.Metrics, descriptor, observation, target); advertised {
 				out = append(out, info)
 			}
-			logs := readers.Logs
-			if handlers, ok := logs.(interface {
-				GetSupportedResources(string) []sdklogs.Handler
-			}); ok {
-				for _, handler := range handlers.GetSupportedResources(route.PluginID) {
-					if handler.Resource == descriptor.Type {
-						binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target, Operation: "logs.CreateSession", Logs: logs}
-						out = append(out, resourceToolInfo(route, binding, "logs"))
-						break
-					}
-				}
+			if info, advertised := logsToolInfo(route, readers, descriptor, observation, target); advertised {
+				out = append(out, info)
 			}
 			if features.Has(resourcev2.FeatureScopeValues) {
 				for _, dimension := range descriptor.QueryDimensions {
@@ -349,6 +345,45 @@ func metricToolInfo(
 	info := resourceToolInfo(route, binding, "metrics")
 	_, _, info.Description = metricSchema(binding)
 	return info, true
+}
+
+// logsToolInfo advertises a logs tool when the route plugin has logs for the type, through the contract that serves them.
+func logsToolInfo(
+	route ResourceRoute,
+	readers ResourceReaders,
+	descriptor resourcev2.ResourceType,
+	observation resource.Observation,
+	target resourcev2.ReadTarget,
+) (ToolInfo, bool) {
+	var none ToolInfo
+	var binding ResourceBinding
+	binding.PluginID, binding.Route = route.PluginID, route.Route
+	binding.Type, binding.Descriptor = descriptor.Type, descriptor
+	binding.Observation, binding.Target, binding.Operation = observation, target, opLogsCreateSession
+	if !binding.bindLogs(readers) {
+		return none, false
+	}
+	return resourceToolInfo(route, binding, "logs"), true
+}
+
+// bindLogs binds the reader of the contract that serves the logs of the binding's type for its plugin, and says whether the type has logs at all. A plugin that the v2 controller holds is read through it and never through
+// v1, so a type it does not support has no logs tool, as the new UI reports "logs unsupported" for it; every other plugin is read through v1.
+func (binding *ResourceBinding) bindLogs(readers ResourceReaders) bool {
+	if v2 := readers.LogsV2; v2 != nil && v2.HasPlugin(binding.PluginID) {
+		supported := slices.ContainsFunc(v2.GetSupportedResources(binding.PluginID), func(r sdklogsv2.ResourceInfo) bool { return r.Resource == binding.Type })
+		if supported {
+			binding.LogsV2 = v2
+		}
+		return supported
+	}
+	handlers, ok := readers.Logs.(interface {
+		GetSupportedResources(string) []sdklogs.Handler
+	})
+	if !ok || !slices.ContainsFunc(handlers.GetSupportedResources(binding.PluginID), func(h sdklogs.Handler) bool { return h.Resource == binding.Type }) {
+		return false
+	}
+	binding.Logs = readers.Logs
+	return true
 }
 
 // actionToolInfo carries provider action metadata to the model.
@@ -768,7 +803,13 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 		}
 		return ResourceScopeValuesResult{Route: binding.Route, Dimension: args.Dimension, Values: values}, nil
 	case "logs.CreateSession":
-		if binding.Logs == nil || args.Reference == nil {
+		if args.Reference == nil {
+			return nil, errors.New("resource logs unavailable")
+		}
+		if binding.LogsV2 != nil {
+			return dispatchLogsV2(ctx, binding, args)
+		}
+		if binding.Logs == nil {
 			return nil, errors.New("resource logs unavailable")
 		}
 		logs, err := binding.Logs.ReadResourceLogs(ctx, binding.PluginID, sdklogs.CreateSessionOptions{ResourceKey: binding.Type, ResourceID: args.Reference.Address.ID, Reference: args.Reference, Route: &binding.Route, ResourceData: args.ResourceData, Options: sdklogs.LogSessionOptions{Follow: false, TailLines: args.TailLines, Target: args.Target}})
@@ -872,6 +913,18 @@ func dispatchRouteLane(
 		}, nil
 	}
 	return nil, errors.New("unsupported resource tool lane")
+}
+
+// dispatchLogsV2 reads the logs of the reference through log contract v2, and answers as the read through contract v1 does.
+func dispatchLogsV2(ctx context.Context, binding *ResourceBinding, args resourceArguments) (any, error) {
+	logs, err := binding.LogsV2.ReadResourceLogs(ctx, binding.PluginID, logsv2.HeadlessRequest{
+		ResourceKey: binding.Type, ResourceID: args.Reference.Address.ID, ResourceData: args.ResourceData,
+		Reference: args.Reference, Route: &binding.Route, Target: args.Target, TailLines: args.TailLines,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ResourceLogsResult{Route: binding.Route, Reference: *args.Reference, Logs: logs}, nil
 }
 
 func dispatchMetrics(ctx context.Context, binding *ResourceBinding, args resourceArguments) (any, error) {

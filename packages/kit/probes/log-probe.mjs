@@ -288,7 +288,9 @@ function installLib() {
       const b = row.getBoundingClientRect();
       return b.bottom > headBottom && b.top < scrollBox.bottom;
     });
-    const stat = p.strip.querySelector('span:not([class*="state"])');
+    // The count lane is the first span of the strip that is neither its state ("Stream ended") nor the host's note: the note is always in the strip, empty at rest and out of the flow, a live region put there before the count so that the
+    // sentence a host puts into it is announced (the kit's StatusStrip, LOGS-MS S4b).
+    const stat = p.strip.querySelector('span:not([class*="state"]):not([class*="note"])');
     const stripText = stat?.textContent ?? p.strip.textContent;
     const stripStyle = style(p.strip, [...STYLE, 'height']);
     // The strip shares the viewer's background; compare the visible paint to the mock, including any paint on the strip itself.
@@ -956,6 +958,23 @@ async function sectionAxe(page, where, size) {
 
     await sleep(300);
     found[`example ${name}`] = await run([[`[data-example="${name}"]`]]);
+
+    // A wrapped row is as tall as its text (LOGS-MS D11): a line whose characters are not one cell wide is drawn by the browser in more rows than its count says, and the block of its text, which the stylesheet clips to the rows that
+    // were estimated, must not hold more than it shows (the list reads its scroll height). jsdom has no max-height and cannot show it: no block of a line that is not cut is taller in its text than in its box. The figure of the parts
+    // page is too narrow for a message cell that has a column (the clock and the level take 208 px), so the example is staged at the size of the mock's tool for the reading and put back.
+    if (name === 'LogView/WrappedWideCharacters') {
+      const pin = (on) => page.evaluate(([n, w, h, pinned]) => {
+        const figure = document.querySelector(`[data-example="${n}"]`);
+        if (pinned) figure.setAttribute('data-probe-stage', ''); else figure.removeAttribute('data-probe-stage');
+        figure.style.setProperty('--probe-w', `${w}px`);
+        figure.style.setProperty('--probe-h', `${h}px`);
+      }, [name, size[0], size[1], on]);
+      await pin(true);
+      await sleep(700);
+      const clipped = await page.evaluate((n) => [...document.querySelectorAll(`[data-example="${n}"] [data-ov-body]`)].filter((body) => body.closest('[role="row"]')?.querySelector('[data-ov-more]') === null && body.scrollHeight > body.clientHeight + 1).map((body) => body.textContent.slice(0, 24)), name);
+      await pin(false);
+      checks.push(equal('wrap.wide.unclipped', [], clipped));
+    }
   }
 
   // One check a state: the serious and critical violations it has, as words (none is the pass).
@@ -1007,7 +1026,9 @@ async function sectionSources(page, where, size) {
     equal('sources.colcount', '4', read.colcount),
     equal('sources.head.widths', MOCK_SOURCE.heads, read.widths.slice(0, 3)),
     equal('sources.names', wantNames, read.sources.map((s) => s.full)),
-    equal('sources.hues', ['blue', 'green', 'amber'], read.sources.map((s) => s.hue)),
+    // Owner decision D9 (LOGS-MS) changed the series on purpose, a mock erratum: the hues that double as status roles come last (blue, purple, cyan, green, amber, red, gray). The fixture's three sources carry no labels, so each
+    // has a hue of its own in that order: blue, purple, cyan, where the mock's own order (SRC_COLORS: blue, green, amber, purple, cyan, red, gray) gave blue, green, amber.
+    equal('sources.hues', ['blue', 'purple', 'cyan'], read.sources.map((s) => s.hue)),
     equal('sources.cut', [false, false, true], read.sources.map((s) => s.cut)),
   ];
   for (const s of read.sources) {

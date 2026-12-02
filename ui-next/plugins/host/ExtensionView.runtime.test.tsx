@@ -20,7 +20,7 @@ const wire = await vi.hoisted(async () => {
   const path = await import('node:path');
   // The generated bindings call by id: the names of the methods the page can ask are read from them.
   const ids = new Map<number, string>();
-  for (const service of ['resource', 'logs']) {
+  for (const service of ['resource', 'logs', 'logsv2']) {
     const text = readFileSync(path.resolve(process.cwd(), `packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/${service}/servicewrapper.ts`), 'utf8');
     for (const [, name, id] of text.matchAll(/export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g)) {
       ids.set(Number(id), String(name));
@@ -35,6 +35,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
     case 'GetConnectionMetadata': case 'RefreshConnectionMetadata': return { pluginID: args[0], connectionID: args[1], supported: false, transportAvailable: true, registrationID: 'r', revision: '1' };
     case 'Catalog': return { types: [] };
+    case 'GetSupportedResources': return [];
     case 'CreateSession': return { id: /session_id\\*":\\*"([^"\\]+)/.exec(JSON.stringify(args))?.[1], active_sources: [] };
     default: return {};
   }
@@ -167,13 +168,13 @@ describe('the runtime entry a contributor’s view imports', () => {
       rt.useResourceTypes({ ...named, route: route });
       rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
       rt.useResources({ ...named, request: { targetId: 't', request: { target: { route: route, type: 'thing' } } } });
-      if (__seen.length === 0) __seen.push(rt.openLogStream({ ...named, connection: 'owner-connection', resourceKey: 'k', resourceId: 'i' }));
+      if (__seen.length === 0) __seen.push(rt.openLogStream({ ...named, connection: 'owner-connection', resourceKey: 'k', resourceId: 'i' }), rt.openLogSession({ ...named, connection: 'owner-connection', origins: [{ resourceKey: 'k', resourceId: 'i' }] }));
       return jsx('p', { children: 'matrix' });`)));
     const h = await host();
     render(h.frame(children => withProviders(new QueryClient())(<PluginContext.Provider value={ownerContext}>{children}</PluginContext.Provider>)));
     expect(await screen.findByText('matrix')).toBeVisible();
     await waitFor(() => {
-      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'GetConnectionMetadata', 'CreateSession']));
+      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources']));
     });
     expect(addressed()).toEqual([PEER]);
     expect(mentions(OWNER)).toEqual([]);
@@ -228,10 +229,10 @@ describe('the runtime entry a contributor’s view imports', () => {
     expect([counts.failed - refused, counts.last?.call]).toEqual([4, 'useConnections']);
   });
 
-  it('closes every log stream with its load and gives each load a copy of its own, across eight reloads', async () => {
+  it('closes every log stream and every log session with its load and gives each load a copy of its own, across eight reloads', async () => {
     wire.read.mockReturnValue(cancellable(draw(`
       __seen.push(rt);
-      if (!__opened[__generation]) __opened[__generation] = rt.openLogStream({ plugin: '${OWNER}', connection: 'tarn', resourceKey: 'k', resourceId: 'i' });
+      if (!__opened[__generation]) __opened[__generation] = [rt.openLogStream({ plugin: '${OWNER}', connection: 'tarn', resourceKey: 'k', resourceId: 'i' }), rt.openLogSession({ plugin: '${OWNER}', connection: 'tarn', origins: [{ resourceKey: 'k', resourceId: 'i' }] })];
       return jsx('p', { children: 'cycle ' + __generation });`)));
     vi.stubGlobal('__opened', {});
     const client = new QueryClient();
@@ -255,9 +256,9 @@ describe('the runtime entry a contributor’s view imports', () => {
       await h.authority.replaceSources([ownerSource]);
     });
     await waitFor(() => {
-      expect(wire.calls.filter(call => call.method === 'CloseSession')).toHaveLength(cycles);
+      expect(wire.calls.filter(call => call.method === 'CloseSession')).toHaveLength(cycles * 2);
     });
-    expect(wire.calls.filter(call => call.method === 'CreateSession')).toHaveLength(cycles);
+    expect(wire.calls.filter(call => call.method === 'CreateSession')).toHaveLength(cycles * 2);
     expect(new Set(seen).size).toBe(cycles);
     expect(addressed()).toEqual([PEER]);
   });
@@ -278,13 +279,14 @@ describe('the runtime entry a contributor’s view imports', () => {
   });
 
   it('is never the entry the owners’ pages share, by any name its module gives it', async () => {
-    wire.read.mockReturnValue(cancellable(draw('return jsx("p", { children: "seen" });', '__seen.push(rt, rt.useConnections, rt.openLogStream, rt.extensionRootOf);')));
+    wire.read.mockReturnValue(cancellable(draw('return jsx("p", { children: "seen" });', '__seen.push(rt, rt.useConnections, rt.openLogStream, rt.openLogSession, rt.extensionRootOf);')));
     render((await host()).frame());
     await screen.findByText('seen');
-    const [copy, useConnections, openLogStream, extensionRootOf] = seen;
+    const [copy, useConnections, openLogStream, openLogSession, extensionRootOf] = seen;
     expect(copy).not.toBe(shared);
     expect(useConnections).not.toBe(shared.useConnections);
     expect(openLogStream).not.toBe(shared.openLogStream);
+    expect(openLogSession).not.toBe(shared.openLogSession);
     expect(extensionRootOf).toBeUndefined();
   });
 
@@ -345,7 +347,7 @@ describe('the runtime entry a contributor’s feature imports', () => {
   it('is the contributor’s copy too, and a feature may import that and nothing else', async () => {
     wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [Object.keys(m0).length, typeof m0.extensionRootOf, typeof m0.parseAppError].join(",") };')));
     const h = await describing();
-    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '13,undefined,function' });
+    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '14,undefined,function' });
     for (const imports of [['react'], ['@omniviewdev/kit'], ['react/jsx-runtime', RUNTIME]]) {
       wire.read.mockReturnValueOnce(cancellable(features(imports, 'return { text: "ran" };')));
       const other = await describing();

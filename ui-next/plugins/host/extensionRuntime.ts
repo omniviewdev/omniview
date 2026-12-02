@@ -5,7 +5,7 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 
 /** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */
 export type RuntimeCalls = {
-  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogStream`, once for each call. The pure helpers are not calls. */
+  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogStream` or `openLogSession`, once for each call. The pure helpers are not calls. */
   calls: number;
   /** The calls the copy refused (its load was withdrawn, or the plugin has no backend) and the failures that the runtime told the window's activity centre of for the contributor's views. A failure that a hook hands back as state (`error`, a `phase` of `error`) is the view's to show, and is not counted. */
   failed: number;
@@ -32,8 +32,8 @@ type Withheld = 'extensionRootOf' | 'pluginData';
 type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
 
 /**
- * The curated entry as one contributor sees it: every plugin-ID parameter is the contributor's, whatever the caller passes or omits, and a call made after its load was withdrawn, or for a plugin with no process, is refused with a sentence. A log stream that it opens is closed
- * when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
+ * The curated entry as one contributor sees it: every plugin-ID parameter is the contributor's, whatever the caller passes or omits, and a call made after its load was withdrawn, or for a plugin with no process, is refused with a sentence. A log stream or a log session that it opens
+ * is closed when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
  */
 export function contributorRuntime(contributor: string, runtime: typeof Runtime, scope: RuntimeScope): Readonly<Record<string, unknown>> {
   const ready = (call: string): void => {
@@ -47,16 +47,28 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     }
   };
 
-  const streams = new Set<WeakRef<Runtime.LogStream>>();
+  // The log stores that the copy opened (a stream of log contract v1, a session of v2): the end of the load closes them, and so does the close of the store, which lets it go. They are held strongly. Nothing in a store refers to the object that the copy hands back, so a weak
+  // reference would be collected with the contributor's last use of it, and the topics of its session would stay subscribed while the host's session went on streaming for a view that nobody shows.
+  const stores = new Set<{ readonly close: () => Promise<void> }>();
   scope.signal.addEventListener('abort', () => {
-    for (const stream of streams) {
+    for (const store of stores) {
       try {
-        void stream.deref()?.close().catch(() => undefined);
-      } catch { /* A stream that cannot be closed costs no other its close. */ }
+        void store.close().catch(() => undefined);
+      } catch { /* A store that cannot be closed costs no other its close. */ }
     }
 
-    streams.clear();
+    stores.clear();
   }, { once: true });
+
+  /** Keeps a store that the copy opened until it is closed or the load ends, and hands back its members with a close that lets it go. */
+  const track = <Store extends { readonly close: () => Promise<void> }>(store: Store): Store => {
+    stores.add(store);
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it
+    return Object.freeze({ ...store, close: () => {
+      stores.delete(store);
+      return store.close();
+    } });
+  };
 
   // A function that a hook hands back (`connect`, `retry`, `refresh`, `refetch`) is the runtime's own and outlives the call, so what fences the call fences it: a result is wrapped as far as its members' members, and each function in it has a twin that is counted and refused once
   // the load is withdrawn. The twin of a function, and the wrapper of an object, is the same for as long as the original is.
@@ -125,15 +137,11 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     },
     openLogStream: (request, options) => {
       ready('openLogStream');
-      const stream = runtime.openLogStream({ ...request, plugin: contributor }, options);
-      for (const open of streams) {
-        if (open.deref() === undefined) {
-          streams.delete(open);
-        }
-      }
-
-      streams.add(new WeakRef(stream));
-      return stream;
+      return track(runtime.openLogStream({ ...request, plugin: contributor }, options));
+    },
+    openLogSession: (request, options) => {
+      ready('openLogSession');
+      return track(runtime.openLogSession({ ...request, plugin: contributor }, options));
     },
   } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
 

@@ -29,6 +29,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	pluginlogsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
@@ -102,23 +103,26 @@ func newUICapabilityControllers(
 	settingsProvider pkgsettings.Provider,
 	resourceController resource.Controller,
 	resourceUIRealm invocation.ContextScope,
-) (exec.Controller, networker.Controller, pluginlogs.Controller, pluginmetric.Controller) {
+) (exec.Controller, networker.Controller, pluginlogs.Controller, pluginlogsv2.Controller, pluginmetric.Controller) {
 	admitReference := func(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
 		return resourceController.AdmitReference(resourceUIRealm.Context(ctx), operation, pluginID, route, ref)
 	}
 	execController := exec.NewController(log, settingsProvider, resourceController)
 	networkerController := networker.NewController(log, settingsProvider, resourceController)
 	logsController := pluginlogs.NewController(log, settingsProvider, resourceController)
+	logsV2Controller := pluginlogsv2.NewController(log, resourceController)
 	metricController := pluginmetric.NewController(log, settingsProvider, resourceController)
 	execController.SetReferenceAdmitter(admitReference)
 	networkerController.SetReferenceAdmitter(admitReference)
 	logsController.SetReferenceAdmitter(resourceController.AdmitReference)
 	logsController.SetUIReferenceAdmitter(admitReference)
+	logsV2Controller.SetReferenceAdmitter(resourceController.AdmitReference)
+	logsV2Controller.SetUIReferenceAdmitter(admitReference)
 	metricController.SetUIReferenceAdmitter(admitReference)
 	metricController.SetReferenceAdmitter(resourceController.AdmitReference)
 	metricController.SetMetricResourceReader(resourceController.ReadObservedResource)
 	metricController.SetResourceIdentityGuard(resourceController.GuardObservedReference)
-	return execController, networkerController, logsController, metricController
+	return execController, networkerController, logsController, logsV2Controller, metricController
 }
 
 // boundServiceTypes lists, as typed nil pointers, the type of every service
@@ -136,6 +140,7 @@ func boundServiceTypes() []any {
 		(*exec.ServiceWrapper)(nil),
 		(*networker.ServiceWrapper)(nil),
 		(*pluginlogs.ServiceWrapper)(nil),
+		(*pluginlogsv2.ServiceWrapper)(nil),
 		(*pluginmetric.ServiceWrapper)(nil),
 		(*data.ServiceWrapper)(nil),
 		(*ui.ServiceWrapper)(nil),
@@ -568,7 +573,7 @@ func main() {
 	coreSettings.AttachPlugins(settingsController)
 	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
 
-	execController, networkerController, logsController, metricController := newUICapabilityControllers(
+	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
 	resourceController.SetConnectionChangeHook(metricController.BeginConnectionChange)
@@ -624,6 +629,7 @@ func main() {
 		execController,
 		networkerController,
 		logsController,
+		logsV2Controller,
 		metricController,
 		toolsController,
 		managers,
@@ -778,6 +784,7 @@ func main() {
 		Authority:           mcpAuthority,
 		Boundary:            resourceBoundary,
 		Logs:                logsController,
+		LogsV2:              logsV2Controller,
 		Metrics:             metricController,
 		Graph:               relayGraph,
 		ShowConfirmation: func() error {
@@ -815,6 +822,7 @@ func main() {
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),
 		application.NewService(&pluginlogs.ServiceWrapper{Ctrl: logsController, Realm: resourceUIRealm}),
+		application.NewService(&pluginlogsv2.ServiceWrapper{Ctrl: logsV2Controller, Realm: resourceUIRealm}),
 		application.NewService(&pluginmetric.ServiceWrapper{Ctrl: metricController, Realm: resourceUIRealm}),
 		application.NewService(&data.ServiceWrapper{Ctrl: dataController}),
 		application.NewService(ui.NewServiceWrapper(uiManager)),

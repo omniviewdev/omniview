@@ -520,7 +520,7 @@ func hostOver(t *testing.T, profile instance.Profile) (plugin.Manager, *appstate
 	service, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot), appstate.WithFlock(false))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = service.Close() })
-	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
 	return manager, service, wireCredentialStore(context.Background(), manager, profile.Descriptor, service.RootDir(), logger)
 }

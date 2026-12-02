@@ -19,10 +19,32 @@ beforeAll(() => {
     return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
   } });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
-    const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    let width = 0;
+    let height = isProbe(this) ? LIST.row : 0;
+    // A list that wraps measures its message cell, and draws no row until it has: here the cell is as wide as 100,000 characters of 8 px, so that no line is broken or cut and the rows say the lines the examples hold, which is what these tests read.
+    const probe = this.getAttribute('data-ov-probe');
+    if (probe === 'width') {
+      width = 800_000;
+    } else if (probe === 'char') {
+      width = 800;
+    } else if (probe === 'line') {
+      height = 18;
+    }
+
+    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
   };
 });
+
+/** The statuses the list says (its empty and opening words). The strip's note is a status too, and is always in the strip, empty at rest. */
+const listStatuses = (view: RenderResult): HTMLElement[] => view.queryAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
+const listStatus = (view: RenderResult): HTMLElement => {
+  const [only, ...more] = listStatuses(view);
+  if (only === undefined || more.length > 0) {
+    throw new Error(`The list has ${String(more.length + (only === undefined ? 0 : 1))} statuses, not one`);
+  }
+
+  return only;
+};
 
 /** The observers the stage made, each with the callback it was given: the page decides when one intersects. */
 const observers: Array<{ readonly callback: IntersectionObserverCallback; readonly observer: IntersectionObserver }> = [];
@@ -139,6 +161,34 @@ describe('what an example shows does not depend on how long it waited offscreen'
   });
 });
 
+describe('the examples of a list that wraps (LOGS-MS D11)', () => {
+  const messages = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:last-child')].map((cell) => cell.textContent ?? '');
+
+  it('mount nothing until they come near the screen, and then a list that wraps, with the lines it is shown for', () => {
+    const views = [render(<examples.WrappedLines />), render(<examples.WrappedCappedLine />), render(<examples.WrappedWideCharacters />)];
+    wait(2000);
+    for (const view of views) {
+      expect(view.container.querySelector('[role="grid"]')).toBeNull();
+    }
+
+    scrollToIt();
+    wait(1000);
+    expect(views.map((view) => view.container.querySelector('[role="grid"]')?.getAttribute('data-ov-wrap'))).toEqual(['true', 'true', 'true']);
+  });
+
+  it('hold what each is for: lines wider than the stage, a line of more than 50 rows at the width of any stage (240 columns), and a tab, a wide and a combining character', () => {
+    const [lines, capped, wide] = [render(<examples.WrappedLines />), render(<examples.WrappedCappedLine />), render(<examples.WrappedWideCharacters />)];
+    scrollToIt();
+    wait(1000);
+    expect(messages(lines).filter((text) => text.length > 400).length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...messages(capped).map((text) => text.length))).toBeGreaterThan(50 * 240);
+    const texts = messages(wide);
+    expect(texts.some((text) => text.includes('\t'))).toBe(true);
+    expect(texts.some((text) => /[\u3040-\u30ff]/.test(text))).toBe(true);
+    expect(texts.some((text) => text.includes('e\u0301'))).toBe(true);
+  });
+});
+
 describe('the Sources example', () => {
   it('mounts nothing until it comes near the screen, and then shows a Source column for the three sources it follows: their names as text, a hue each in the series\' order', () => {
     const view = render(<examples.Sources />);
@@ -152,9 +202,89 @@ describe('the Sources example', () => {
     const chips = [...grid.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:nth-child(3) [data-ov-hue]')];
     const names = (hue: string) => new Set(chips.filter((chip) => chip.getAttribute('data-ov-hue') === hue).map((chip) => chip.textContent));
     expect(names('blue')).toEqual(new Set(['app']));
-    expect(names('green')).toEqual(new Set(['sidecar']));
+    expect(names('purple')).toEqual(new Set(['sidecar']));
     // The third has no label: its id is its name, whole for a reader of the screen, and cut from its start on screen.
-    expect(names('amber')).toEqual(new Set(['orders-7d8c6f49b-f8q4m/init-migrations']));
+    expect(names('cyan')).toEqual(new Set(['orders-7d8c6f49b-f8q4m/init-migrations']));
+  });
+});
+
+describe('the examples of a log of several sources (LOGS-MS)', () => {
+  /** The text of one column of the rows that are mounted, from the first row to the last: 1 is the clock, 3 the Source column. */
+  const column = (view: RenderResult, index: number) => [...view.container.querySelectorAll('[role="row"][data-n]')].map((row) => row.querySelector(`[role="gridcell"]:nth-child(${String(index)})`)?.textContent ?? '');
+
+  it('SourcesInOrder: the lines reached the feed out of order, and the view shows them in the order of their clocks, with the values of the dimensions that vary and one hue for each group', () => {
+    const accepted = vi.spyOn(SyntheticFeed.prototype, 'push');
+    const view = render(<examples.SourcesInOrder />);
+    scrollToIt();
+    wait(1000);
+    const arrived = accepted.mock.calls.flatMap(([lines]) => [...lines]);
+    expect(arrived).toHaveLength(300);
+    expect(arrived.some((line, index) => index > 0 && Date.parse(line.timestamp) < Date.parse(arrived[index - 1]?.timestamp ?? ''))).toBe(true);
+    const clocks = column(view, 1);
+    expect(clocks.length).toBeGreaterThan(20);
+    expect(clocks).toEqual([...clocks].sort());
+    const chips = [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:nth-child(3) [data-ov-hue]')];
+    const hues = new Map<string, Set<string | null>>();
+    for (const chip of chips) {
+      // Rewritten for the first real run of LOGS-MS (evidence 24): the three groups start `orders-7d8c6f49b-`, which the column leaves out, so it says the word that tells them apart.
+      expect(chip.textContent).toMatch(/^(?:f8q4m|x2k9z|t5w8c) · (?:app|sidecar)$/);
+      const group = (chip.textContent ?? '').split(' · ')[0] ?? '';
+      hues.set(group, (hues.get(group) ?? new Set()).add(chip.getAttribute('data-ov-hue')));
+    }
+
+    expect(hues.size).toBe(3);
+    expect([...hues.values()].every((set) => set.size === 1)).toBe(true);
+    expect(new Set([...hues.values()].map((set) => [...set][0])).size).toBe(3);
+  });
+
+  it('OpeningHold: says how far the first screen is while it waits for the sources it started, and shows the lines when they have caught up or 3 s have gone', () => {
+    const view = render(<examples.OpeningHold />);
+    scrollToIt();
+    wait(200);
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 0 of 3 sources…')).toBeTruthy();
+    expect(rowKinds(view)).toEqual([]);
+    wait(1000);
+    // The words of the list change at most once a second: the change is said when the second is over.
+    wait(100);
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 1 of 3 sources…')).toBeTruthy();
+    wait(1000);
+    wait(100);
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 2 of 3 sources…')).toBeTruthy();
+    expect(rowKinds(view)).toEqual([]);
+    // The third source never says its replay is over: the first screen is shown as it stands, at 3 s.
+    wait(1500);
+    expect(listStatuses(view)).toHaveLength(0);
+    expect(rowKinds(view).length).toBeGreaterThan(20);
+  });
+
+  it('SourceJoinsLate: a source that joined after the log began has a marker row, and its latest lines follow as one block', () => {
+    const view = render(<examples.SourceJoinsLate />);
+    scrollToIt();
+    wait(2000);
+    const rows = [...view.container.querySelectorAll('[role="row"][data-n]')];
+    const kinds = rows.map((row) => row.getAttribute('data-ov-kind') ?? 'line');
+    const marker = kinds.indexOf('marker');
+    expect(marker).toBeGreaterThan(0);
+    expect(rows[marker]?.textContent).toContain('joined: its latest 4 lines follow');
+    expect(kinds.slice(marker + 1)).toEqual(['line', 'line', 'line', 'line']);
+    const names = column(view, 3);
+    expect(new Set(names.slice(marker + 1)).size).toBe(1);
+    expect(names.slice(0, marker)).not.toContain(names[marker + 1]);
+  });
+
+  it('HiddenSources: every source is hidden, the list says so and offers Choose sources, and the host answers by showing them', () => {
+    const view = render(<examples.HiddenSources />);
+    scrollToIt();
+    wait(1000);
+    expect(rowKinds(view)).toEqual([]);
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
+    // The host's answer is a state change that React renders when the act ends, and the view applies it in the frame that follows.
+    act(() => {
+      view.getByRole('button', { name: 'Choose sources' }).click();
+    });
+    wait(100);
+    expect(listStatuses(view)).toHaveLength(0);
+    expect(rowKinds(view).length).toBeGreaterThan(20);
   });
 });
 

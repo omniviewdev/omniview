@@ -5,7 +5,7 @@
 import { act, fireEvent, render, within, type RenderResult } from '@testing-library/react';
 import { Profiler, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LogTimestamps } from '../../log/types';
+import type { LogFeedDimension, LogFeedSource, LogTimestamps } from '../../log/types';
 import { LogView } from './LogView';
 import { SyntheticFeed } from './syntheticFeed';
 
@@ -35,6 +35,17 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+/** The statuses the list says (its empty and opening words). The strip's note is a status too, and is always in the strip, empty at rest. */
+const listStatuses = (view: RenderResult): HTMLElement[] => view.queryAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
+const listStatus = (view: RenderResult): HTMLElement => {
+  const [only, ...more] = listStatuses(view);
+  if (only === undefined || more.length > 0) {
+    throw new Error(`The list has ${String(more.length + (only === undefined ? 0 : 1))} statuses, not one`);
+  }
+
+  return only;
+};
 
 const frame = (count = 1) => {
   act(() => {
@@ -909,12 +920,12 @@ describe('the states (design 16 S116, S120)', () => {
   it('says it is connecting while it starts', () => {
     const feed = new SyntheticFeed({ rate: 0, state: 'starting' });
     const { view } = mount({ feed });
-    expect(view.getByRole('status').textContent).toBe('Connecting…');
+    expect(listStatus(view).textContent).toBe('Connecting…');
   });
 
   it('says it waits for lines while it streams with none', () => {
     const { view } = mount();
-    expect(view.getByRole('status').textContent).toBe('Waiting for lines…');
+    expect(listStatus(view).textContent).toBe('Waiting for lines…');
   });
 
   it('says it is paused and offers the way back, which lets the feed through; the list is frozen and renders nothing while lines wait (HLT-6)', () => {
@@ -1049,7 +1060,7 @@ describe('the states (design 16 S116, S120)', () => {
     run(() => {
       feed.setState('ended'); 
     });
-    expect(view.getByRole('status').textContent).toBe('There are no lines.');
+    expect(listStatus(view).textContent).toBe('There are no lines.');
   });
 
   it('tells a failure with its cause in one notice at the foot of the lines it had', () => {
@@ -1070,7 +1081,7 @@ describe('the states (design 16 S116, S120)', () => {
       feed.setState('failed', { stage: 'create', message: 'The plugin is not running' }); 
     });
     expect(view.getByRole('alert').textContent).toBe('Couldn\'t start the log stream. The plugin is not running.');
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
   });
 
   // The feed's lifecycle, not the lines it brought, says whether a stream started: a stream that was created, streamed nothing and then failed at its source has stopped, and only a
@@ -1096,7 +1107,7 @@ describe('the states (design 16 S116, S120)', () => {
 
     // The filter hides all three lines, which the model still holds: the empty message and its button are there, and so is the cause, once.
     expect(rowsOf(view).length).toBe(0);
-    expect(view.getByRole('status').textContent).toContain('No lines match the filters.');
+    expect(listStatus(view).textContent).toContain('No lines match the filters.');
     expect(view.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
     expect(view.getByRole('alert').textContent).toBe('The log stream stopped. connection reset by peer.');
     expect(view.getByRole('group', { name: 'Session status' }).textContent).toContain('Session failed');
@@ -1105,7 +1116,7 @@ describe('the states (design 16 S116, S120)', () => {
     run(() => fireEvent.click(view.getByRole('button', { name: 'Clear filters' })), 2);
     expect(rowsOf(view).length).toBe(3);
     expect(view.getByRole('alert').textContent).toBe('The log stream stopped. connection reset by peer.');
-    expect(view.queryByRole('status')).toBeNull();
+    expect(listStatuses(view)).toHaveLength(0);
   });
 
   it('puts the focus in the list when Clear filters takes its own button away, so the keys of the list work on the lines that come back', () => {
@@ -1225,6 +1236,10 @@ describe('the source of a line (L2)', () => {
     { id: 'item/orders-api/worker', label: 'worker' },
   ] as const;
   const pair = () => new SyntheticFeed({ rate: 0, sources: PAIR });
+  /** A view of several sources shows a line 150 ms after the frame that read it (LOGS-MS 4.2): lets that time go by. */
+  const lapse = () => {
+    frame(12);
+  };
 
   it('draws nothing for one source: three column heads, three cells in a row, no chip, the same elements a row had before the column existed', () => {
     const { view } = mount({ lines: 30 });
@@ -1243,6 +1258,7 @@ describe('the source of a line (L2)', () => {
   it('draws a Source column for two sources: a head, four columns in the grid, a cell in every row that says the source by name', () => {
     const feed = pair();
     const { view } = mount({ feed, lines: 30 });
+    lapse();
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
     expect(view.getByRole('grid').getAttribute('aria-colcount')).toBe('4');
     const rows = rowsOf(view);
@@ -1261,6 +1277,7 @@ describe('the source of a line (L2)', () => {
 
   it('gives each source the hue of its place in the series, the same on every row of it, and two sources two hues; the hue is never all the cell says', () => {
     const { view } = mount({ feed: pair(), lines: 30 });
+    lapse();
     const hues = new Map<string, Set<string | null>>();
     for (const row of rowsOf(view)) {
       const cell = sourceOf(row);
@@ -1270,13 +1287,14 @@ describe('the source of a line (L2)', () => {
 
     expect([...hues.keys()].sort()).toEqual(['app', 'worker']);
     expect(hues.get('app')).toEqual(new Set(['blue']));
-    expect(hues.get('worker')).toEqual(new Set(['green']));
+    expect(hues.get('worker')).toEqual(new Set(['purple']));
   });
 
   it('cuts a long name from its start and keeps its end whole, with the whole name as the tip while it is cut (the kit\'s tooltip rule), and puts no title on the cell', () => {
     const long = 'checkout-7d8c6f49b-f8q4m/sidecar';
     const feed = new SyntheticFeed({ rate: 0, sources: [{ id: 'one', label: long }, { id: 'two' }] });
     const { view } = mount({ feed, lines: 4 });
+    lapse();
     const clipped = view.container.querySelector(`[role="gridcell"] [data-ov-clip][data-ov-full="${long}"]`);
     expect(clipped).not.toBeNull();
     // The name is real text once, whole: what a reader of the screen and a copy of the page meet.
@@ -1290,6 +1308,7 @@ describe('the source of a line (L2)', () => {
     const feed = new SyntheticFeed({ rate: 0 });
     feed.push([feed.line('from a', 'info', 'a'), feed.line('from b', 'info', 'b'), feed.line('from nobody', 'info', '')]);
     const { view } = mount({ feed });
+    lapse();
     const rows = rowsOf(view);
     expect(rows.map((row) => cellsOf(row).length)).toEqual([4, 4, 4]);
     expect(rows.map((row) => sourceOf(row)?.textContent)).toEqual(['a', 'b', '']);
@@ -1309,8 +1328,12 @@ describe('the source of a line (L2)', () => {
     run(() => {
       feed.push([feed.line('the sidecar speaks', 'info', 'item/sidecar')]);
     });
+    // The column is in the commit that carries the second source's first line, on every row that is on screen; the line itself is held for the stage's 150 ms and follows it.
     expect(commits).toBe(1);
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    expect(rowsOf(view)).toHaveLength(30);
+    expect(rowsOf(view).every((row) => cellsOf(row).length === 4)).toBe(true);
+    lapse();
     const rows = rowsOf(view);
     expect(rows).toHaveLength(31);
     expect(rows.every((row) => cellsOf(row).length === 4)).toBe(true);
@@ -1372,6 +1395,7 @@ describe('the source of a line (L2)', () => {
       feed.push([feed.line('the sidecar speaks', 'info', 'item/sidecar')]);
     });
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    lapse();
     expect(rowsOf(view).at(-1)?.getAttribute('data-n')).toBe('201');
     expect(list.scrollTop).toBeGreaterThan(0);
   });
@@ -1406,6 +1430,7 @@ describe('the source of a line (L2)', () => {
   it('copies the selected lines with their source named after the level, a log of one source included (the mock copies the label of any line that has one)', () => {
     const feed = pair();
     const { view, list } = mount({ feed, lines: 6 });
+    lapse();
     fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
     const setData = vi.fn();
     fireEvent.copy(list, { clipboardData: { setData } });
@@ -1528,5 +1553,278 @@ describe('the zone of the clock (L3)', () => {
     for (const row of rowsOf(view)) {
       expect(row.querySelectorAll('[data-ov-tip]')).toHaveLength(1);
     }
+  });
+});
+
+describe('a log of several sources (LOGS-MS)', () => {
+  // The view tells the first screen of a log that opens with many sources, hides the sources a host says to hide, and says so when that is every line. The host owns which sources are hidden: the view takes the set
+  // and asks the host, through `onSourcesChange`, when the reader wants to choose them.
+  const PAIR = [
+    { id: 'item/orders-api/app', label: 'app' },
+    { id: 'item/orders-api/worker', label: 'worker' },
+  ] as const;
+  const sourceCells = (view: RenderResult) => rowsOf(view).map((current) => current.querySelectorAll('[role="gridcell"]')[2]?.textContent);
+  const headsOf = (view: RenderResult) => within(view.getByRole('grid')).getAllByRole('columnheader').map((head) => head.textContent);
+  /** The lines of the feed are held for 150 ms by the stage: lets that time go by. */
+  const lapse = () => {
+    frame(12);
+  };
+
+  const draw = (feed: SyntheticFeed, extra: { readonly hiddenSources?: ReadonlySet<string>; readonly onSourcesChange?: () => void } = {}) => {
+    const ui = (props: typeof extra = extra): ReactElement => <LogView label="worker-0 · app" feed={feed} {...props} />;
+    const view = render(ui());
+    lapse();
+    return { view, ui };
+  };
+
+  it('draws the rows of the sources that are not hidden, keeps the column, and draws the rest again when the set changes', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const { view, ui } = draw(feed, { hiddenSources: new Set([PAIR[1].id]) });
+    expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
+    expect(sourceCells(view)).toEqual(Array.from({ length: 10 }, () => 'app'));
+    view.rerender(ui({ hiddenSources: new Set() }));
+    lapse();
+    expect(rowsOf(view)).toHaveLength(20);
+  });
+
+  it('says no line is from the shown sources, with a way to choose them, when the hidden sources hold every line; the button asks the host', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const onSourcesChange = vi.fn();
+    const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)), onSourcesChange });
+    expect(rowsOf(view)).toHaveLength(0);
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Choose sources' }));
+    expect(onSourcesChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no way to choose sources when the host gave none to ask', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const { view } = draw(feed, { hiddenSources: new Set(PAIR.map((source) => source.id)) });
+    expect(within(listStatus(view)).getByText('No lines from the shown sources')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Choose sources' })).toBeNull();
+  });
+
+  it('says how far the first screen is while it is held, and draws the lines when the sources have caught up', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    expect(rowsOf(view)).toHaveLength(0);
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 0 of 2 sources…')).toBeTruthy();
+    act(() => {
+      feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
+      vi.advanceTimersByTime(32);
+    });
+    // The words of the list change at most once a second: the change is said when the second is over.
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(within(listStatus(view)).getByText('Loading the latest lines of 1 of 2 sources…')).toBeTruthy();
+    act(() => {
+      feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, { id: 'b', state: 'streaming', replay: 'live' }]);
+      vi.advanceTimersByTime(32);
+    });
+    expect(rowsOf(view)).toHaveLength(6);
+    expect(listStatuses(view)).toHaveLength(0);
+  });
+
+  it('says how far the first screen is at most once a second, whatever the number of sources that catch up: a screen reader hears one sentence a second, and the last of them', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b'), connecting('c')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    const said = () => listStatus(view).textContent;
+    // The first thing it says is said at once.
+    expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
+    act(() => {
+      feed.setSources([caught('a'), connecting('b'), connecting('c')]);
+      vi.advanceTimersByTime(32);
+    });
+    act(() => {
+      feed.setSources([caught('a'), caught('b'), connecting('c')]);
+      vi.advanceTimersByTime(32);
+    });
+    // Two sources have caught up inside the second: what the list says has not changed for either.
+    expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(said()).toBe('Loading the latest lines of 2 of 3 sources…');
+  });
+
+  it('stops saying how far it is at once when the first screen is shown, whatever the second has not gone', () => {
+    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
+    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
+    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
+    feed.emit(6);
+    const { view } = draw(feed);
+    expect(listStatus(view).textContent).toBe('Loading the latest lines of 0 of 2 sources…');
+    act(() => {
+      feed.setSources([caught('a'), caught('b')]);
+      vi.advanceTimersByTime(32);
+    });
+    expect(listStatuses(view)).toHaveLength(0);
+    expect(rowsOf(view)).toHaveLength(6);
+  });
+
+  it('draws the marker of a source that joined after the log began as a row of its own, across the columns, before the block of its replay', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(4);
+    const { view } = draw(feed);
+    act(() => {
+      feed.setSources([...PAIR, { id: 'item/late', label: 'late', state: 'connecting', replay: 'replaying' }]);
+      feed.push([{ ...feed.line('replayed one', 'info', 'item/late'), replay: true }, { ...feed.line('replayed two', 'info', 'item/late'), replay: true }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(rowsOf(view)).toHaveLength(4);
+    act(() => {
+      feed.setSources([...PAIR, { id: 'item/late', label: 'late', state: 'streaming', replay: 'live' }]);
+      vi.advanceTimersByTime(32);
+    });
+    const rows = rowsOf(view);
+    expect(rows).toHaveLength(7);
+    const marker = row(rows, 4);
+    expect(marker.getAttribute('data-ov-kind')).toBe('marker');
+    expect(marker.textContent).toContain('late joined: its latest 2 lines follow');
+    expect(marker.querySelector('[role="gridcell"]')?.getAttribute('aria-colspan')).toBe('4');
+    expect(rows.slice(5).map((current) => current.querySelector('[role="gridcell"]:last-child')?.textContent)).toEqual(['replayed one', 'replayed two']);
+  });
+});
+
+describe('the words and the hue of a source (LOGS-MS D9)', () => {
+  // A feed that says which keys its sources vary by gives the Source column the values of the keys that vary, in one chip whose hue goes by the first of them; the whole label is the tip of the name, and a copy says it
+  // too. The groups are named as a plugin might name them: they start alike (`orders-7d8c6f49b-`), and the column leaves that start out, so that what it says is what tells the groups apart (the first real run of LOGS-MS,
+  // evidence 24). The keys of the labels are in the order part, group; the feed declares group first.
+  const cellsOf = (element: Element) => [...element.querySelectorAll('[role="gridcell"]')] as HTMLElement[];
+  const sourceOf = (element: Element) => cellsOf(element)[2];
+  const GROUPS = ['orders-7d8c6f49b-f8q4m', 'orders-7d8c6f49b-x2k9z'] as const;
+  /** What the groups have in common, which the column leaves out, and what a group says without it. */
+  const SHARED = 'orders-7d8c6f49b-';
+  const said = (group: string | undefined) => String(group).slice(SHARED.length);
+  const PARTS = ['app', 'sidecar'] as const;
+  const SOURCES: readonly LogFeedSource[] = GROUPS.flatMap((group) => PARTS.map((part) => ({ id: `${group}/${part}`, label: `${group}/${part}`, labels: { part, group } })));
+  const DIMENSIONS: readonly LogFeedDimension[] = [{ key: 'group', label: 'Group' }, { key: 'part', label: 'Part' }];
+  /** The lines take the sources in turn, from the first: line `n` is of source `n - 1` modulo their number. */
+  const sourceOfLine = (line: Element) => SOURCES[(Number(line.getAttribute('data-n')) - 1) % SOURCES.length];
+  const lapse = () => {
+    frame(12);
+  };
+
+  it('says the values of the dimensions that vary in each row, a hue for each value of the first, and the whole label as the tip of the name', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
+    const { view } = mount({ feed, lines: 30 });
+    lapse();
+    const rows = rowsOf(view);
+    expect(rows.length).toBeGreaterThan(20);
+    for (const line of rows) {
+      const source = sourceOfLine(line);
+      const chip = sourceOf(line)?.querySelector('[data-ov-hue]');
+      const [group, part] = [source?.labels?.group, source?.labels?.part];
+      // Rewritten for the first real run of LOGS-MS: the group was said whole before, and a cell that was cut in the middle lost the word that tells the groups apart.
+      expect(chip?.textContent).toBe(`${said(group)} · ${String(part)}`);
+      // One hue for each group, the first dimension the feed declares, and not for each part, the first key of the labels.
+      expect(chip?.getAttribute('data-ov-hue')).toBe(group === GROUPS[0] ? 'blue' : 'purple');
+      expect(chip?.querySelector('[data-ov-clip]')?.getAttribute('data-ov-tip')).toBe(source?.label);
+    }
+  });
+
+  it('has no tip of its own for a name that says the whole label: it is the tip only while it is cut, as the kit\'s rule has it', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: [{ id: 'one', label: 'the first one' }, { id: 'two', label: 'the second one' }] });
+    const { view } = mount({ feed, lines: 6 });
+    lapse();
+    const names = rowsOf(view).map((line) => sourceOf(line)?.querySelector('[data-ov-clip]'));
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(name).not.toBeNull();
+      expect(name?.hasAttribute('data-ov-tip')).toBe(false);
+    }
+  });
+
+  it('copies the whole label of a source and not what its column says', () => {
+    const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
+    const { view, list } = mount({ feed, lines: 8 });
+    lapse();
+    // The column says `group · part` without what the groups start with, so the copy saying the whole label is a choice and not what the row had.
+    expect(sourceOf(row(rowsOf(view), 0))?.textContent).toBe(`${said(GROUPS[0])} · ${PARTS[0]}`);
+    fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
+    const setData = vi.fn();
+    fireEvent.copy(list, { clipboardData: { setData } });
+    const lines = String(setData.mock.calls[0]?.[1]).split('\n');
+    expect(lines).toHaveLength(8);
+    lines.forEach((line, index) => {
+      expect(line).toContain(` ${String(SOURCES[index % SOURCES.length]?.label)}  `);
+      expect(line).not.toContain(' · ');
+    });
+  });
+
+  // The first real run (evidence 24): a source that joins with a name that does not start as the others' do takes away part of the start the column leaves out. The rows that are drawn say the longer words on the next frame,
+  // each once, and no row whose words did not change is drawn again, then or later (HLT-2).
+  describe('when a source joins with a group that shortens the start the groups share', () => {
+    const LONE: LogFeedSource = { id: 'batch', label: 'the nightly batch' };
+    const JOINER: LogFeedSource = { id: 'orders-5c4d8f9b7-qrstu/app', label: 'orders-5c4d8f9b7-qrstu/app', labels: { part: 'app', group: 'orders-5c4d8f9b7-qrstu' } };
+    /** A log that holds one line of each of the sources, the lone source last, so that rows 1 to 4 say a group and row 5 says its name. */
+    const drawn = () => {
+      const feed = new SyntheticFeed({ rate: 0, sources: [...SOURCES, LONE], dimensions: DIMENSIONS });
+      feed.push([...SOURCES, LONE].map((source) => feed.line(`from ${source.id}`, 'info', source.id)));
+      const mounted = mount({ feed });
+      lapse();
+
+      return mounted;
+    };
+
+    const words = (view: RenderResult) => rowsOf(view).map((line) => sourceOf(line)?.textContent);
+
+    it('says the longer words in the rows of the groups it shortens on the next frame, and touches no other row', () => {
+      const { feed, view } = drawn();
+      expect(words(view)).toEqual(['f8q4m · app', 'f8q4m · sidecar', 'x2k9z · app', 'x2k9z · sidecar', 'the nightly batch']);
+      const touched = mutatedRows(view, () => {
+        run(() => {
+          feed.setSources([...SOURCES, LONE, JOINER]);
+        });
+      });
+      // The three groups start `orders-` now, and no more.
+      expect(words(view)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
+      expect(touched).toEqual(new Set(['1', '2', '3', '4']));
+    });
+
+    it('draws no row of the sources that were there again when the joiner speaks, and none after it: each of them was drawn once for its new words', () => {
+      const { feed, view } = drawn();
+      run(() => {
+        feed.setSources([...SOURCES, LONE, JOINER]);
+      });
+      const touched = mutatedRows(view, () => {
+        run(() => {
+          feed.push([feed.line('the joiner speaks', 'info', JOINER.id)]);
+        });
+        lapse();
+        frame(20);
+      });
+      // Only the rows that did not exist before are in what was touched: the marker of the source that joined, and its line.
+      expect(touched.size).toBeGreaterThan(0);
+      for (const n of touched) {
+        expect(Number(n)).toBeGreaterThan(5);
+      }
+
+      expect(words(view).slice(0, 5)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
+      expect(words(view).at(-1)).toBe('5c4d8f9b7-qrstu · app');
+    });
+
+    it('says the longer words on the next frame when the joiner is first heard of from its line: the feed listed it as available, and its state has not moved on', () => {
+      const { feed, view } = drawn();
+      run(() => {
+        feed.setSources([...SOURCES, LONE, { ...JOINER, state: 'available' }]);
+      });
+      // A source that is only available is not heard of: it has no say in what the column leaves out.
+      expect(words(view)).toEqual(['f8q4m · app', 'f8q4m · sidecar', 'x2k9z · app', 'x2k9z · sidecar', 'the nightly batch']);
+      run(() => {
+        feed.push([feed.line('the joiner speaks', 'info', JOINER.id)]);
+      });
+      // The line is held for its order (150 ms), but what its group means for the other rows is known when the line is read, and the rows say it in that frame.
+      expect(words(view)).toEqual(['7d8c6f49b-f8q4m · app', '7d8c6f49b-f8q4m · sidecar', '7d8c6f49b-x2k9z · app', '7d8c6f49b-x2k9z · sidecar', 'the nightly batch']);
+    });
   });
 });

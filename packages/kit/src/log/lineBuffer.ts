@@ -68,7 +68,7 @@ export class LineBuffer {
     }
 
     this.upcoming += 1;
-    if (entry.kind === 'gap') {
+    if (entry.kind !== 'line') {
       this.markers += 1;
     }
 

@@ -85,6 +85,25 @@ export function rowRuns(text: string, painted: readonly PaintedRun[] | undefined
   return out;
 }
 
+/**
+ * The painted runs of a line that is cut after `length` characters: the runs up to them, the last of them cut, each with its paint. A wrapped list draws only the first rows of a line of more than 50, and the colours of what it draws are those of
+ * the line. A run that is not cut is the line's own object.
+ */
+export function cutRuns(painted: readonly PaintedRun[], length: number): readonly PaintedRun[] {
+  const out: PaintedRun[] = [];
+  let drawn = 0;
+  for (const run of painted) {
+    if (drawn >= length) {
+      break;
+    }
+
+    out.push(drawn + run.text.length <= length ? run : { ...run, text: run.text.slice(0, length - drawn) });
+    drawn += run.text.length;
+  }
+
+  return out;
+}
+
 /** A piece of `run`'s text with the run's paint, and a mark when it is a match. */
 function piece(run: PaintedRun, text: string, mark: 'found' | 'current' | undefined): RowRun {
   return {

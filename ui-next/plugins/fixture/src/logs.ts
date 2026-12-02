@@ -1,12 +1,16 @@
 import type { LogFeedCause, LogFeedSource } from '@omniviewdev/kit';
-import type { LogFeedV1, LogTargetV1, PanelHostV1 } from '../../contract/v1';
+import type { LogFeedSummaryV1, LogFeedV1, LogOpenOptionsV1, LogTargetV1, PanelHostV1 } from '../../contract/v1';
 // eslint-disable-next-line no-restricted-imports -- the lines come from the kit's synthetic feed, which no entry of the kit exports (it is development and documentation only); build.mjs lets this one file into the bundle (docs/ui-next/status/P1b-3a.md, "Fixture plugin")
 import { SyntheticFeed } from '../../../../packages/kit/src/components/LogView/syntheticFeed';
+import { SourcesFeed, type FixtureCatalogCall, type FixtureLine, type SourcesSpec } from './sourcesFeed';
 
-// The fixture's Logs sessions: the proof of `ctx.panel.logs.open` from outside the host's bundle. Eight targets of one item, each over a synthetic feed (neutral lines, the same run every time), one for
+export type { FixtureCatalogCall, FixtureLine } from './sourcesFeed';
+
+// The fixture's Logs sessions: the proof of `ctx.panel.logs.open` from outside the host's bundle. Eleven targets of one item, the first eight each over a synthetic feed (neutral lines, the same run every time), one for
 // every state of a log the host draws: one that streams and goes on, one that ends, one that fails with a cause, one at 10,000 lines a second (what a hidden session must cost nothing for), one that follows
 // TWO sources (the log's Source column, L2: its lines take the two in turn, odd lines the first), one that follows ONE until a check says its second source speaks (`speak()`: the column appears while
-// the session is open), a TWIN of the first (its title, another id and another yard as its scope: two tabs of one title, which the strip tells apart by their scope, P1b-3d), and one that makes no line at all (the toolbar's Clear and Copy with nothing to act on, P1b-4a). The item's detail page lists
+// the session is open), a TWIN of the first (its title, another id and another yard as its scope: two tabs of one title, which the strip tells apart by their scope, P1b-3d), and one that makes no line at all (the toolbar's Clear and Copy with nothing to act on, P1b-4a); and the last
+// three over a fake feed of a SET of sources (`sourcesFeed.ts`, LOGS-MS): `many`, a catalog of 340 sources over two dimensions with a limit of 20 (the strip is its summary and the picker is the way to the rest), `few`, a catalog of six that the strip can draw as chips, and `reads`, a catalog of three whose feed declares Since and Previous and is read again when the host opens it with other options (S6). The item's detail page lists
 // them as commands in its menu, so opening one is what a plugin's resource view does and no header moves. Pressing a command again is a press for the session it opened: the host shows it (P1b-3d). The two that end or fail
 // by themselves (1.5 s after they open) can be held live by a check while they open (`hold` and `endHeld`, below), so that a check that presses one again does not race the frames of its page against that second and a half.
 
@@ -30,6 +34,15 @@ export type FixtureLogStats = { readonly emitted: number; readonly held: number;
  * `closeCalls`, how many times the host called `close()` on each feed it opened, in the order it opened them, repeats included (`closed` counts a feed once, so a stream closed twice is invisible to it), and
  * `hold(on)` and `endHeld()`: while a hold is on, a feed that opens and would end or fail by itself (`migrate` and `sync`, 1.5 s after they open) stays live instead, until `endHeld()` ends or fails it as its own timer would
  * have, or it is closed. A check that presses a command again needs the stream its second press opened to be live at its third, however slow its page, and the stream of its first press is the one that comes to its state by itself.
+ *
+ * What a check does to the two sets of sources (`many` and `few`, sourcesFeed.ts): `catalogCalls`, the calls the host made to their catalogs, in order, as plain data (a live list: a control of a probe may add to it and take it away),
+ * `refuseSelect(message)`, which makes every selection reject with the words it is given until it is called with none (a hook of the page, so it holds for the sets opened later too), `failSource(id, failure?)`, `removeSource(id)`,
+ * `stall(on?)`, which makes every source that is selected fail (also a hook of the page: a set opened while it is on has nothing that streams), `slowNext(ms, deaf?)`, which makes the next page of a catalog answer that late (the signal cuts it
+ * short, unless the feed is told it is `deaf` to it: it answers whatever the host did meanwhile, as a feed that does not look at its signal does), `write(lines)`, which writes lines at once, each from a source and at a time of its own (milliseconds from now), and `summary()`, the counts of the set that was opened last and is still open.
+ *
+ * What a check does to the set that is read again (`reads`, the only one whose feed declares Since and Previous): `opens`, the options each open of it received, in order (a live list, the open that was refused included), `failNextOpen(reason)`, which makes the next open of it throw
+ * that reason, once, and `noPrevious(on?)`, which makes every source of the sets opened with the previous reading on end at once with the words that it has no previous instance (a hook of the page, as `stall`),
+ * and `failNextStart(reason)`, which makes the next open of it return a feed that is `starting` (it lists no source and writes no line) and fails, once, with that reason as its cause: 50 ms after it was opened, or when `endHeld()` says so while `hold(true)` is on.
  */
 export type FixtureLogHooks = {
   readonly stats: () => FixtureLogStats;
@@ -38,6 +51,18 @@ export type FixtureLogHooks = {
   readonly hold: (on: boolean) => void;
   readonly endHeld: () => void;
   readonly closeCalls: readonly number[];
+  readonly catalogCalls: FixtureCatalogCall[];
+  readonly refuseSelect: (message: string | undefined) => void;
+  readonly failSource: (id: string, failure?: { readonly code?: string; readonly message?: string }) => void;
+  readonly removeSource: (id: string) => void;
+  readonly stall: (on?: boolean) => void;
+  readonly slowNext: (ms: number, deaf?: boolean) => void;
+  readonly write: (lines: readonly FixtureLine[]) => void;
+  readonly summary: () => LogFeedSummaryV1 | undefined;
+  readonly opens: LogOpenOptionsV1[];
+  readonly failNextOpen: (reason: string) => void;
+  readonly noPrevious: (on?: boolean) => void;
+  readonly failNextStart: (reason: string) => void;
 };
 
 const KEY = '__fixtureLogs';
@@ -46,11 +71,14 @@ const KEY = '__fixtureLogs';
 type Shared = FixtureLogCounters &
   Omit<FixtureLogHooks, 'closeCalls'> & {
     readonly closeCalls: number[];
-    readonly sources: Set<SyntheticFeed>;
+    readonly sources: Set<Pick<SyntheticFeed, 'stats' | 'stop'>>;
     readonly speakers: Set<() => void>;
     readonly retired: { emitted: number; dropped: number };
     /** `on`: the feeds that open now are held; `pending`: what ends or fails each held feed that is still open, until `endHeld()` runs it or the feed is closed. */
     readonly holds: { on: boolean; readonly pending: Set<() => void> };
+    /** The sets of sources that are open, in the order they were opened, and what a check set for them and for the ones opened later. */
+    readonly sets: Set<SourcesFeed>;
+    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean }; noPrevious: boolean; failure: string | undefined; startFailure: string | undefined; reads: number };
   };
 
 /** The counters, made on first use: the plugin and its copy share one window, and so one set. */
@@ -60,11 +88,15 @@ function counters(): Shared {
     return found as Shared;
   }
 
-  const sources = new Set<SyntheticFeed>();
+  const sources = new Set<Pick<SyntheticFeed, 'stats' | 'stop'>>();
   const speakers = new Set<() => void>();
   const retired = { emitted: 0, dropped: 0 };
   const holds = { on: false, pending: new Set<() => void>() };
   const closeCalls: number[] = [];
+  const catalogCalls: FixtureCatalogCall[] = [];
+  const sets = new Set<SourcesFeed>();
+  const opens: LogOpenOptionsV1[] = [];
+  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false }, noPrevious: false, failure: undefined as string | undefined, startFailure: undefined as string | undefined, reads: 0 };
   const made: FixtureLogCounters = { opened: 0, closed: 0, listeners: 0 };
   Object.defineProperties(made, {
     sources: { value: sources },
@@ -72,6 +104,10 @@ function counters(): Shared {
     retired: { value: retired },
     holds: { value: holds },
     closeCalls: { value: closeCalls },
+    catalogCalls: { value: catalogCalls },
+    opens: { value: opens },
+    sets: { value: sets },
+    setting: { value: setting },
     stats: {
       value: (): FixtureLogStats => {
         let { emitted, dropped } = retired;
@@ -113,6 +149,63 @@ function counters(): Shared {
         }
       },
     },
+    refuseSelect: {
+      value: (message: string | undefined): void => {
+        setting.refusal = message;
+      },
+    },
+    failSource: {
+      value: (id: string, failure?: { readonly code?: string; readonly message?: string }): void => {
+        for (const set of [...sets]) {
+          set.failSource(id, failure);
+        }
+      },
+    },
+    removeSource: {
+      value: (id: string): void => {
+        for (const set of [...sets]) {
+          set.removeSource(id);
+        }
+      },
+    },
+    stall: {
+      value: (on = true): void => {
+        setting.stalled = on;
+        for (const set of [...sets]) {
+          set.refresh();
+        }
+      },
+    },
+    slowNext: {
+      value: (ms: number, deaf = false): void => {
+        setting.slow = { ms, deaf };
+      },
+    },
+    write: {
+      value: (lines: readonly FixtureLine[]): void => {
+        for (const set of [...sets]) {
+          set.write(lines);
+        }
+      },
+    },
+    summary: {
+      value: (): LogFeedSummaryV1 | undefined => [...sets].at(-1)?.current(),
+    },
+    failNextOpen: {
+      value: (reason: string): void => {
+        setting.failure = reason;
+      },
+    },
+    noPrevious: {
+      value: (on = true): void => {
+        setting.noPrevious = on;
+      },
+    },
+    failNextStart: {
+      value: (reason: string): void => {
+        setting.startFailure = reason;
+      },
+    },
   });
   Reflect.set(window, KEY, made);
   return made as Shared;
@@ -138,6 +231,8 @@ type Spec = {
   readonly idSuffix?: string | undefined;
 };
 
+/** How long a feed that a check made fail while it starts (`failNextStart`) is `starting`, in ms, when nothing holds it. */
+const START_FAILURE_MS = 50;
 const CAUSE: LogFeedCause = { stage: 'source', message: 'The source did not answer' };
 
 const SPECS: readonly Spec[] = [
@@ -154,6 +249,57 @@ const SPECS: readonly Spec[] = [
   { source: 'app', command: 'Logs: its twin in the south yard', rate: 20, seed: 17, scope: 'south-yard', idSuffix: '@south-yard' },
   // A session that is connected and makes no line at all (P1b-4a): the toolbar's Clear and Copy have nothing to act on, and say so; Follow and Pause are what they are. After the twin, so the indexes before it are what they were.
   { source: 'quiet', command: 'Logs: no lines yet (quiet)', rate: 0, seed: 18 },
+];
+
+/**
+ * The sets of sources, after the eight above so that their indexes are what they were (`window.__logs.open(8)` and `open(9)` of the probes). Their command labels contain neither `Logs: app` nor any other label the seam presses by
+ * name. `many`: a catalog of 340 sources, units 01 to 34 times parts a to j, the last two parts outside the default rule; the default rule takes 272, of which 20 stream, three fail when they are opened, two end as they are opened, two are
+ * not openable yet and 245 wait for a slot. `few`: a catalog of six that is small enough to be listed whole, so that the strip draws a chip for each while they fit: a source in each state but removed (a check removes one). Neither declares Since or Previous: the host draws those controls only for a feed that does,
+ * and the strip's sweeps measure a filter row with only the strip in it. `reads`: a catalog of three (one unit, u1, and parts a to c) that streams at once, declares both options, writes lines tagged with the number of the read that made them, and ends `u1/c` with no previous instance when it is opened with the previous reading on.
+ */
+type SetSpec = { readonly source: string; readonly command: string; readonly sources: SourcesSpec };
+
+const SETS: readonly SetSpec[] = [
+  {
+    source: 'many',
+    command: 'Logs: many sources (340)',
+    sources: {
+      units: Array.from({ length: 34 }, (_, index) => `unit-${String(index + 1).padStart(2, '0')}`),
+      parts: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((letter) => `part-${letter}`),
+      optional: ['part-i', 'part-j'],
+      failed: ['unit-01/part-c', 'unit-02/part-b', 'unit-03/part-d'],
+      ended: ['unit-01/part-e', 'unit-02/part-f'],
+      pending: ['unit-02/part-g', 'unit-04/part-a'],
+      limit: 20,
+      ceiling: 100,
+      page: 50,
+      seed: 31,
+    },
+  },
+  {
+    source: 'few',
+    command: 'Logs: a few sources (six)',
+    sources: { units: ['u1', 'u2'], parts: ['a', 'b', 'c'], optional: [], failed: ['u1/b'], ended: ['u1/c'], pending: ['u2/b'], limit: 2, ceiling: 10, page: 50, seed: 32 },
+  },
+  // Three sources that all stream (few enough for the strip to keep its chips beside the two controls at the narrowest window), whose feed declares Since and Previous in words that name no plugin's: the host draws the two controls and reads the log again, in the same session, when the reader changes one. One source has no previous instance.
+  {
+    source: 'reads',
+    command: 'Logs: read again (Since and Previous)',
+    sources: {
+      units: ['u1'],
+      parts: ['a', 'b', 'c'],
+      optional: [],
+      failed: [],
+      ended: [],
+      pending: [],
+      withoutPrevious: ['u1/c'],
+      options: { since: { label: 'Since' }, previous: { label: 'Previous run' } },
+      limit: 3,
+      ceiling: 10,
+      page: 50,
+      seed: 33,
+    },
+  },
 ];
 
 /** A stream over a synthetic feed: what the host reads (`subscribe`, `read` and the rest are the feed's own) and what it closes. */
@@ -207,18 +353,7 @@ function feedOf(spec: Spec): LogFeedV1 {
   }
 
   return {
-    subscribe: (listener) => {
-      const stop = synthetic.subscribe(listener);
-      live.listeners += 1;
-      let counted = true;
-      return () => {
-        if (counted) {
-          counted = false;
-          live.listeners -= 1;
-          stop();
-        }
-      };
-    },
+    subscribe: listening(live, synthetic.subscribe),
     getSnapshot: synthetic.getSnapshot,
     read: synthetic.read,
     stats: synthetic.stats,
@@ -250,10 +385,127 @@ function feedOf(spec: Spec): LogFeedV1 {
       synthetic.read(Number.MAX_SAFE_INTEGER);
 
       // The lines it made and dropped stay in the totals; what it still held goes with it.
-      const { received, dropped } = synthetic.stats();
-      live.retired.emitted += received;
-      live.retired.dropped += dropped;
+      retire(live, synthetic);
       live.sources.delete(synthetic);
+      live.closed += 1;
+    },
+  };
+}
+
+/** A subscription that counts its listener for as long as it is held: a listener the host or its view does not let go of is a leak the feed itself can see. */
+function listening(live: Shared, subscribe: LogFeedV1['subscribe']): LogFeedV1['subscribe'] {
+  return (listener) => {
+    const stop = subscribe(listener);
+    live.listeners += 1;
+    let counted = true;
+    return () => {
+      if (counted) {
+        counted = false;
+        live.listeners -= 1;
+        stop();
+      }
+    };
+  };
+}
+
+/** What a feed made and dropped stays in the totals when it closes; what it still held goes with it. */
+function retire(live: Shared, feed: Pick<SyntheticFeed, 'stats'>): void {
+  const { received, dropped } = feed.stats();
+  live.retired.emitted += received;
+  live.retired.dropped += dropped;
+}
+
+/**
+ * A stream over a fake feed of a set of sources: what the host reads (`subscribe`, `read`, the status and the three calls of the catalog are the feed's own) and what it closes, counted as the other streams are. The feed is
+ * known to the page's counters while it is open (the hooks of a check reach it there), and reads from them what a check set for the next call and for the sets opened later.
+ */
+function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): LogFeedV1 {
+  const live = counters();
+  // A set that can be read again is opened for each read: the options are listed whatever becomes of the open, and a check can make the open refuse (the plugin that cannot make the feed).
+  let read: number | undefined;
+  let startFailure: string | undefined;
+  if (spec.options !== undefined) {
+    live.opens.push({ ...options });
+    live.setting.reads += 1;
+    read = live.setting.reads;
+    const { failure } = live.setting;
+    if (failure !== undefined) {
+      live.setting.failure = undefined;
+      throw new Error(failure);
+    }
+
+    startFailure = live.setting.startFailure;
+    live.setting.startFailure = undefined;
+  }
+
+  live.opened += 1;
+  const place = live.closeCalls.length;
+  live.closeCalls.push(0);
+  const set = new SourcesFeed(
+    spec,
+    {
+      calls: live.catalogCalls,
+      refusal: () => live.setting.refusal,
+      stalled: () => live.setting.stalled,
+      noPrevious: () => live.setting.noPrevious,
+      takeSlow: () => {
+        const { slow } = live.setting;
+        live.setting.slow = { ms: 0, deaf: false };
+        return slow;
+      },
+    },
+    { selection: options?.selection, limit: options?.limit, previous: options?.previous, read, starting: startFailure !== undefined },
+  );
+  live.sources.add(set);
+  live.sets.add(set);
+  // What stops the moment the feed fails while it starts, when a check made it (`failNextStart`): the feed is `starting` until then and does not begin, so it lists no source and writes no line.
+  let cancel: (() => void) | undefined;
+  if (startFailure === undefined) {
+    set.start();
+  } else {
+    const reason = startFailure;
+    const fail = (): void => {
+      cancel = undefined;
+      set.fail(reason);
+    };
+
+    if (live.holds.on) {
+      live.holds.pending.add(fail);
+      cancel = () => {
+        live.holds.pending.delete(fail);
+      };
+    } else {
+      const timer = setTimeout(fail, START_FAILURE_MS);
+      cancel = () => {
+        clearTimeout(timer);
+      };
+    }
+  }
+
+  let closed = false;
+  return {
+    subscribe: listening(live, set.subscribe),
+    getSnapshot: set.getSnapshot,
+    read: set.read,
+    stats: set.stats,
+    pause: set.pause,
+    resume: set.resume,
+    sources: set.sources,
+    close: () => {
+      live.closeCalls[place] = (live.closeCalls[place] ?? 0) + 1;
+      if (closed) {
+        return;
+      }
+
+      closed = true;
+      cancel?.();
+      // A closed session is over and says so; the buffer is emptied as the runtime's stream empties its own (see `feedOf`).
+      set.end();
+      set.resume();
+      set.read(Number.MAX_SAFE_INTEGER);
+      retire(live, set);
+      live.sources.delete(set);
+      live.sets.delete(set);
       live.closed += 1;
     },
   };
@@ -264,13 +516,23 @@ export type LogItem = { readonly name: string; readonly group: string };
 
 /** The sessions of an item, as the targets the host opens: the tab says `<item>/<source>`, the card links to the item. */
 export function logTargetsOf(item: LogItem): readonly LogTargetV1[] {
-  return SPECS.map((spec) => ({
-    id: `item/${item.name}/${spec.source}${spec.idSuffix ?? ''}`,
-    title: `${item.name}/${spec.source}`,
-    scope: spec.scope ?? item.group,
-    resource: { label: `Item ${item.name}`, kind: 'Item', route: { page: 'item', params: { name: item.name, group: item.group } } },
-    open: () => feedOf(spec),
-  }));
+  const resource = { label: `Item ${item.name}`, kind: 'Item', route: { page: 'item', params: { name: item.name, group: item.group } } };
+  return [
+    ...SPECS.map((spec) => ({
+      id: `item/${item.name}/${spec.source}${spec.idSuffix ?? ''}`,
+      title: `${item.name}/${spec.source}`,
+      scope: spec.scope ?? item.group,
+      resource,
+      open: () => feedOf(spec),
+    })),
+    ...SETS.map((set) => ({
+      id: `item/${item.name}/${set.source}`,
+      title: `${item.name}/${set.source}`,
+      scope: item.group,
+      resource,
+      open: (options?: LogOpenOptionsV1) => sourcesOf(set.sources, options),
+    })),
+  ];
 }
 
 /** The stream a row of the connections fixture's list opens (`connection-pages.tsx`): it goes on and never ends, the same lines every run. */
@@ -295,9 +557,12 @@ export function connectionLogTargetOf(connection: string, name: string): LogTarg
  */
 export function logCommandsOf(item: LogItem, panel: PanelHostV1 | undefined): ReadonlyArray<{ readonly id: string; readonly label: string; readonly onSelect: () => void; readonly disabledReason: string | undefined }> {
   const targets = logTargetsOf(item);
-  return SPECS.map((spec, index) => ({
-    id: `logs-${spec.source}${spec.idSuffix ?? ''}`,
-    label: spec.command,
+  return [
+    ...SPECS.map((spec) => ({ id: `logs-${spec.source}${spec.idSuffix ?? ''}`, label: spec.command })),
+    ...SETS.map((set) => ({ id: `logs-${set.source}`, label: set.command })),
+  ].map(({ id, label }, index) => ({
+    id,
+    label,
     onSelect: () => {
       const target = targets[index];
       if (target !== undefined) {

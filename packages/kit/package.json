@@ -16,6 +16,10 @@
     "!dist/components/**/*.examples.d.ts",
     "!dist/components/LogView/ExampleStage.d.ts",
     "!dist/components/LogView/syntheticFeed.d.ts",
+    "!dist/components/PagedPicker/exampleCatalog.d.ts",
+    "!dist/components/SourceChips/ExampleStage.d.ts",
+    "!dist/components/SourceChips/fixedFeed.d.ts",
+    "!dist/components/SourceChips/sourceCatalog.d.ts",
     "LICENSE",
     "NOTICE"
   ],

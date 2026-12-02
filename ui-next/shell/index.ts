@@ -29,8 +29,21 @@ export { isNativeWindow } from './core/native';
 export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PANEL_HOST } from './core/panel';
 export type { PanelStore, PanelState, PluginTools, Session as PanelSession, SessionInput as PanelSessionInput, SessionState as PanelSessionState, ToolInput as PanelToolInput } from './core/panel';
 export type { PanelBindings, PanelCard, PanelCardAction, PanelEmpty, PanelLink, PanelNewSession } from './panel/host';
-export { completeLogCard, createLogStreams, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID } from './panel/logs';
-export type { LogFeedHandle, LogOpened, LogStreams, LogTarget } from './panel/logs';
+export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, summaryFact } from './panel/logs';
+export type {
+  LogFeedHandle,
+  LogFeedStatus,
+  LogFeedStatusStore,
+  LogOpened,
+  LogOpenOptions,
+  LogSelectionResult,
+  LogSessionRecord,
+  LogSourceCatalog,
+  LogSourceSelection,
+  LogStreams,
+  LogTarget,
+  SaveRoute,
+} from './panel/logs';
 export { copyToClipboard } from './panel/logs/clipboard';
 export { createRailChoice, loadSession, resolveWindowName, windowStorage } from './session';
 export type { LoadedSession, RailChoice, WindowState } from './session';

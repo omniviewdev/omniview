@@ -1,0 +1,321 @@
+/* The paged picker: a button that opens a dialog in the top layer with a search field, a button for each dimension and the state filter, a list of rows that is windowed (every row is one height, so the
+   window is arithmetic), and a footer with the selection's actions, the limit and Apply and Cancel. The dialog is placed against its button with the menus' placement: its place is a data parameter
+   (`--_x`, `--_y`, `--_width`, and `--_max` when the room its button leaves is less than the dialog is high: the list is what shrinks) that the part computes. A row is 24 px high, or 40 px when the picker has dimensions to say under the label (the density's own values, read from the probe): one height for
+   every row, so that the list can be windowed. The list is as high as its rows, to the most that the window leaves it, and the line that says what it waits for (or why it holds no more) stands after it, outside the listbox. */
+@layer ov.components {
+  .root {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The button that opens the dialog, and the button of a dimension: the face of a command (shared/command.module.css), the text at the start and the arrow at the end. */
+  .trigger,
+  .facetButton {
+    display: flex;
+    justify-content: flex-start;
+    gap: var(--ov-spacing-8);
+    max-width: 100%;
+    text-align: start;
+  }
+
+  .facetButton {
+    max-width: 240px;
+  }
+
+  .triggerText,
+  .facetText {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chevron {
+    display: inline-flex;
+    flex: 0 0 16px;
+    margin-inline-start: auto;
+  }
+
+  .chevron > svg path[data-ov-stroke='chevron'] {
+    stroke: var(--ov-icon);
+  }
+
+  .facet {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The dialog: the menu's panel (a fixed box with the popup roles). It is drawn only once it is placed. */
+  .popup {
+    --_line: max(var(--ov-row-target), calc(var(--ov-lh-16) + var(--ov-spacing-8)));
+    --_row: var(--_line);
+
+    position: fixed;
+    inset: auto;
+    left: var(--_x, 0px);
+    top: var(--_y, 0px);
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    width: var(--_width, auto);
+    max-height: var(--_max, none);
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-menu);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: default;
+  }
+
+  /* The popover API hides a popover that is not open, and `display` here would show it again: the dialog is drawn only once it is in the top layer. */
+  .popup[popover]:not(:popover-open) {
+    display: none;
+  }
+
+  .popup[data-ov-lines='2'] {
+    --_row: max(var(--ov-table-metadata-height), calc(var(--ov-lh-16) * 2 + var(--ov-spacing-8)));
+  }
+
+  .popup:not([data-ov-side]) {
+    visibility: hidden;
+  }
+
+  .search {
+    flex: 0 0 auto;
+  }
+
+  /* The buttons that narrow the search. */
+  .filters {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The frame of the list: the list, and after it the line that says what it is waiting for or why it holds no more rows, which is no row and so stays outside the listbox. It is as high as the rows and the line, to the
+     most the window leaves it; the list is what shrinks. The ring of the focus is the frame's, so that a list with no row, which has no height, has one too. */
+  .frame {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 0;
+    max-height: max(calc(var(--_row) * 3), min(320px, calc(100vh - 340px)));
+    overflow: clip;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .frame:has(> .list:focus-visible) {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The list: as high as its rows. It scrolls itself, and the focus is on it: the active row is what the focus is on. */
+  .list {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+
+  .list:focus-visible {
+    outline: none;
+  }
+
+  /* The rows sit in normal flow in one block that is moved to the window's first row, inside a block as high as all the rows: the count and the first row are the two numbers React writes. */
+  .sizer {
+    position: relative;
+    height: calc(var(--_count, 0) * var(--_row));
+  }
+
+  .window {
+    position: relative;
+    inset-block-start: calc(var(--_start, 0) * var(--_row));
+  }
+
+  /* A row: the mark of its choice, its label with the values of the dimensions under it, its state and its figure. Hover, then the choice, then the active row paint over one another in that order. */
+  .option {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    height: var(--_row);
+    padding: 0 var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    cursor: pointer;
+  }
+
+  .option:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .option[aria-selected='true'] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .list:focus-visible .option[data-ov-active] {
+    background-color: var(--ov-selection-active);
+    outline: 1px solid var(--ov-accent);
+    outline-offset: -1px;
+  }
+
+  /* The mark of a choice (the mock's `.cb`): a 16 px box with the radius of a control, the island fill and the raised edge; the accent, edge and all, with the check when the row is chosen. */
+  .mark {
+    display: inline-flex;
+    flex: 0 0 16px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg-over-accent);
+  }
+
+  .option[aria-selected='true'] .mark {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-accent);
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .label,
+  .values {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The second line of a row: the code face, 12/16, muted. */
+  .values {
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .state {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+  }
+
+  .figure {
+    flex: 0 0 auto;
+    min-width: 48px;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    text-align: end;
+  }
+
+  /* The line after the list: it is loading, it did not load, there is no row, or there is more than the list holds. */
+  .tail {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    height: var(--_line);
+    padding: 0 var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .failure {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The footer: what the choice is, what can be done to it, the limit, and the two ways out. */
+  .footer {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* What the footer says of a change it refused: the words, in the plain text colour; never colour alone. */
+  .notice {
+    color: var(--ov-fg);
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8) var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  /* What the footer says of the choice: it takes what the buttons beside it leave, and what does not fit goes on the lines after it. Nothing of it is cut (the first real run of LOGS-MS read "10 more match (limi…"): a long word breaks. */
+  .summary {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .group {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .limit {
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .limitLabel {
+    color: var(--ov-fg-muted);
+    white-space: nowrap;
+  }
+
+  /* The probe: as tall as a row, so the part reads the row height of the density and the text size from the stylesheet and never assumes it. */
+  .probe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 0;
+    height: var(--_row);
+    visibility: hidden;
+    pointer-events: none;
+  }
+}

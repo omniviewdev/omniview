@@ -294,7 +294,7 @@ func (r *Relay) dispatchGenericKubernetes(ctx context.Context, t ToolInfo, conne
 		return nil, err
 	}
 	route := ResourceRoute{PluginID: "kubernetes", PluginName: "Kubernetes", Route: resourcev2.AccessRoute{Connection: connection.ID}}
-	catalog, err := BuildResourceCatalogWithReaders(ctx, r.connections, []ResourceRoute{route}, ResourceReaders{Logs: r.logs, Metrics: r.metrics, Graph: r.graph})
+	catalog, err := BuildResourceCatalogWithReaders(ctx, r.connections, []ResourceRoute{route}, ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph})
 	if err != nil {
 		return nil, err
 	}

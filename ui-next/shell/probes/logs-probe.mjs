@@ -22,12 +22,13 @@
 //                told    the user is told of every line that was dropped (L1): the sources go quiet once the view has caught up, and then the lines the feed made are EXACTLY the lines the strip shows plus the
 //                        lines it says were dropped (emitted = shown + told-dropped), and the note on the strip says that the lines the stream dropped (its own count) never reached the view
 //   sources    the source of a line (L2): the fixture's `pair` session follows two sources (`app` and `worker`, listed by the stream, its lines taking them in turn): every mounted row has a Source cell, the name in it is the label the
-//              feed gave the line's source, its hue is the source's place in the series (blue, then green), the column is the mock's 168 px in the head and in the rows, and the chip is the mock's (10 px into the cell, 3 px under
-//              the row's top, 18 px high, its name 19 px in, an 8 px swatch with a 2 px radius: MOCK_SOURCE); the `app` session follows one source: no Source head, three cells in a row, no chip
-//   appears    the column appears (L2): the fixture's `late` session follows one source and hears of a second while it is open (`__fixtureLogs.speak()`), once the feeds were quiet, following the end and scrolled back: the
+//              feed gave the line's source, its hue is the source's place in the series (blue, then purple: LOGS-MS D9 puts the hues that double as status roles last), the column is the mock's 168 px in the head and in the rows, and the chip is the mock's (10 px into the cell, 3 px under
+//              the row's top, 18 px high, its name 19 px in, an 8 px swatch with a 2 px radius: MOCK_SOURCE); the `app` session follows one source: no Source head, three cells in a row, no chip, and no strip of sources (there is nothing to choose among)
+//   appears    the column appears (L2): the fixture's `late` session follows one source (no strip of sources is mounted, and none has been observed) and hears of a second while it is open (`__fixtureLogs.speak()`), once the feeds were quiet, following the end and scrolled back: the
 //              rows that were drawn do not move (the same y and height, the clock and level cells where they were, the text 168 px on), the list does not scroll (scrolled back: the same scrollTop and the same rows; following:
-//              at the end, on the newest line, which is the second source's, cut with its whole name for its tip), the view measures nothing (no `getBoundingClientRect` of an element of it, no ResizeObserver callback for it) and,
-//              in Chromium, the page lays out at most once
+//              at the end, on the newest line, which is the second source's, cut with its whole name for its tip: that line is held 150 ms when it is read (LOGS-MS D6), so it comes into the list after the column, as an append, and the probe waits for it),
+//              the view measures nothing (no `getBoundingClientRect` of an element of it, no ResizeObserver callback for the list; the strip of sources that comes with the column has the one observer of LOGS-MS D7 (4.4), which reports the box it starts to
+//              watch once and nothing else) and, in Chromium, the page lays out at most once while the column appears (the strip reads nothing of the page in the commit that mounts it)
 // NEGATIVE_CONTROL=feed-stopped   the feed goes quiet once the view is hidden (Chromium at 1440 x 900, the `hidden` section only): the probe must fail its check that the feed went on, which a view that
 //                                 costs nothing because its feed is quiet would pass; the exit code is 0 when it did, 1 when it did not
 // NEGATIVE_CONTROL=source-label   the name in every Source cell of the `pair` session is the other source's (the text of the name element only: the chip, its hue, its clip marker and the cell stay; the `sources` section only): the probe must fail its check that each row names the feed's source for its line
@@ -57,11 +58,18 @@
 // `endHeld`); closing every tab closes each stream once)
 // and `a11y` (both engines: axe-core on the host fixture with the Logs tool open and the real log view under it, in three states: one session, two scoped twins, an ended session beside the new one its press opened; a serious or critical
 // finding fails, a moderate one is a note in the report).
+//
+// Sections added for LOGS-MS (the sources of a Logs session, in logs-sources.mjs, which has its own header and the table of its controls): `sources-strip` (the strip is a chip for each source while they fit and one summary button when they do not),
+// `sources-picker` (search, a dimension, pages on scroll, select all matching, Apply and the words of the footer), `source-states` (a state is never colour alone), `sources-filter` (turning a source off hides its lines, and every source off is a
+// list that says so), `ordering` (the lines of several sources come out in the order of their times) and `card` (the session's hover card says how many of its sources stream), on the fixture plugin's `many` (340 sources) and `few` (six).
+// PART=tool|set runs the sections of one of the two probes this file is, as the units of CI do (no unit may pass half a shard): the unit of this script is PART=tool and logs-sources-probe.mjs is PART=set. Every section is in one part and only one,
+// and the probe refuses to start when it is not. With no PART every section runs; SECTIONS (below) must name sections of the part.
 // SECTIONS=kept,memory runs only those sections (a draft run); a name that is no section, or a section that ran in no engine (`memory` measures in Chromium only), fails the run.
 // Exit code 1 when anything differs.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { SOURCES_CONTROLS, SOURCES_SECTIONS, createSourcesSections } from './logs-sources.mjs';
 
 // The negative control: one perturbation of what the page does after it loaded, which the probe must see. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
@@ -94,25 +102,44 @@ const PERTURBATIONS = {
   'state-lost': { sections: ['toolbar'], expected: /^toolbar .*: session: back on the first session/ },
   // `more-missing` reads the column's buttons without the More button at the panel's least height, which the check of the buttons that stay and the one behind it must see.
   'more-missing': { sections: ['toolbar'], expected: /^toolbar .*: short: at 120 px the column holds/ },
+  // LOGS-MS D11, Wrap lines: the list draws no wrap while the toolbar says Wrap lines is pressed (the list's attribute is taken off while it is read and put back right after).
+  'wrap-ignored': { sections: ['toolbar'], expected: /^toolbar .*: wrap: / },
   'pause-commits': { sections: ['hidden'], expected: /^hidden .*: toggling Pause at \d+ lines a second cost/ },
   'toolbar-timer': { sections: ['hidden'], expected: /^hidden .*: the panel closed: \d+ mutations/ },
+  // LOGS-MS (the sources of a Logs session): each is made in the page right before the check it is named for and undone right after, and each is for ONE check (logs-sources.mjs says what each does and which it is).
+  ...SOURCES_CONTROLS,
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-/** The controls of P1b-4a: each trips its own assertion and no other, and the run says so (see the end of this file). */
-const TOOLBAR_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'pause-commits', 'toolbar-timer']);
+/** The controls that trip their own assertion and no other, and the run says so (see the end of this file): those of P1b-4a, the toolbar, and those of the sources of a session. */
+const OWN_ASSERTION_CONTROLS = new Set(['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer', ...Object.keys(SOURCES_CONTROLS)]);
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+/** The two parts the probe is run in, by the units of CI: the sections of the Logs tool and the sections of the sources of a session (logs-sources.mjs). Every section is in one part and only one. */
+const PARTS = {
+  tool: ['fills', 'sources', 'appears', 'hidden', 'kept', 'identity', 'a11y', 'memory', 'toolbar'],
+  set: SOURCES_SECTIONS,
+};
+const SECTION_NAMES = Object.values(PARTS).flat();
+const PART = process.env.PART ?? '';
+{
+  const problems = [
+    ...SECTION_NAMES.filter((name, index) => SECTION_NAMES.indexOf(name) !== index).map((name) => `the section ${name} is in two parts`),
+    ...Object.entries(PERTURBATIONS).flatMap(([name, control]) => control.sections.filter((section) => !SECTION_NAMES.includes(section)).map((section) => `the control ${name} names the section ${section}, which no part has`)),
+  ];
+  if (problems.length > 0) throw new Error(`PARTS must hold every section once: ${problems.join('; ')}`);
+  if (PART !== '' && PARTS[PART] === undefined) throw new Error(`PART must be one of ${Object.keys(PARTS).join(', ')} or not set, it is ${JSON.stringify(PART)}`);
+}
 // SECTIONS=kept,memory runs only those sections (a draft run: the exit code says nothing of the others). A name that is no section is an error before a browser starts, and a section that ran in no engine (`memory`
 // measures the heap in Chromium only, so SECTIONS=memory ENGINES=webkit ran nothing) fails the run: a draft that proved nothing does not pass.
-const SECTION_NAMES = ['fills', 'sources', 'appears', 'hidden', 'kept', 'identity', 'a11y', 'memory', 'toolbar'];
 const ONLY = (process.env.SECTIONS ?? '').split(',').filter(Boolean);
 for (const name of ONLY) if (!SECTION_NAMES.includes(name)) throw new Error(`SECTIONS names ${name}, which is no section of this probe: ${SECTION_NAMES.join(', ')}`);
+for (const name of ONLY) if (PART !== '' && !PARTS[PART].includes(name)) throw new Error(`SECTIONS names ${name}, which is not a section of PART=${PART}: ${PARTS[PART].join(', ')}`);
 /** The sections that really ran, in at least one engine. */
 const ran = new Set();
-const wants = (section) => (CONTROL === '' ? ONLY.length === 0 || ONLY.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
+const wants = (section) => (CONTROL === '' ? (ONLY.length > 0 ? ONLY.includes(section) : PART === '' || PARTS[PART].includes(section)) : PERTURBATIONS[CONTROL].sections.includes(section));
 const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
 const failures = [];
-const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, notes: [] };
+const report = { fills: {}, shift: {}, keep: {}, listeners: {}, sources: {}, appears: {}, hidden: {}, kept: {}, identity: {}, a11y: {}, memory: {}, toolbar: {}, 'sources-strip': {}, 'sources-picker': {}, 'source-states': {}, 'sources-filter': {}, ordering: {}, card: {}, 'since-previous': {}, export: {}, notes: [] };
 // ASSERTION_OFF=<regex> drops the failures whose line matches, as if the assertion that says them were not there: a negative control is shown to depend on its assertion by running it with that assertion's source
 // (printed with the control's result) here, and it must then be NOT DETECTED with no other failure (rule 28: the same fault passes undetected when the assertion is removed).
 const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
@@ -867,6 +894,7 @@ const READ_SOURCES = () => {
     heads: [...grid.querySelectorAll('[role=columnheader]')].map((head) => head.textContent),
     headWidths: [...grid.querySelectorAll('[role=columnheader]')].map((head) => r2(head.getBoundingClientRect().width)),
     colcount: grid.getAttribute('aria-colcount'),
+    strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null,
     rows: [...grid.querySelectorAll('[role=row][data-n]')].map((row) => {
       const cells = row.querySelectorAll('[role=gridcell]').length;
       const cell = third(row);
@@ -918,7 +946,8 @@ async function sources(browser, engine, viewportName, viewport, origin) {
     return read;
   };
   const LABELS = ['app', 'worker'];
-  const HUES = ['blue', 'green'];
+  // LOGS-MS D9: a new value takes the hues of the series in the order blue, purple, cyan, green, amber, red, gray (green, amber and red double as status roles and come after the three that do not): the second source is purple. The mock's own order made it green.
+  const HUES = ['blue', 'purple'];
   const two = await readSession(4);
   const one = await readSession(0);
   if (JSON.stringify(two.heads) !== JSON.stringify(['Time', 'Level', 'Source', 'Message'])) fail(where, `two sources: the heads are ${JSON.stringify(two.heads)}, wanted Time, Level, Source, Message`);
@@ -939,21 +968,25 @@ async function sources(browser, engine, viewportName, viewport, origin) {
   if (one.rows.length < 8) fail(where, `one source: ${String(one.rows.length)} rows mounted, wanted at least 8`);
   const extra = one.rows.filter((row) => row.cells !== 3 || row.chips !== 0);
   if (extra.length > 0) fail(where, `one source: ${String(extra.length)} rows draw more than a clock, a level and a text; first: ${JSON.stringify(extra[0])}`);
+  if (one.strip) fail(where, 'one source: a strip of sources is drawn, wanted none: there is nothing to choose among');
   report.sources[`${engine} ${viewportName}`] = { twoHeads: two.heads, twoHeadWidths: two.headWidths, twoRows: two.rows.length, firstTwoRows: two.rows.slice(0, 2), oneHeads: one.heads, oneRows: one.rows.length };
 }
 
 /**
- * What the view measures, counted from the page's start (the probe resets it before the window it reads): the `getBoundingClientRect` calls on an element of a log view, and the ResizeObserver callbacks that told a log view
- * one of its boxes changed. The view reads its row height and its box once when it mounts and when either changes; a column that appears changes neither.
+ * What the view measures, counted from the page's start (the probe resets it before the window it reads): the `getBoundingClientRect` calls on an element of a log view, the ResizeObserver callbacks that told a log view one of its
+ * boxes changed (`observed`: the list's), and apart from them the callbacks that reported the box of the strip of sources (`stripObserved`: LOGS-MS D7, 4.4, gives the strip one observer of its own, which reports a box it starts to
+ * watch once). The view reads its row height and its box once when it mounts and when either changes; a column that appears changes neither.
  */
 const MEASURES = `(() => {
-  const measures = (window.__measures = { observed: 0, rects: 0 });
+  const measures = (window.__measures = { observed: 0, stripObserved: 0, rects: 0 });
   const inView = (element) => element instanceof Element && element.closest('[data-log-session]') !== null;
+  const inStrip = (element) => element instanceof Element && element.closest('[data-ov-part="source-chips"]') !== null;
   const Observer = window.ResizeObserver;
   window.ResizeObserver = class extends Observer {
     constructor(callback) {
       super((entries, observer) => {
-        if (entries.some((entry) => inView(entry.target))) measures.observed += 1;
+        if (entries.some((entry) => inView(entry.target) && !inStrip(entry.target))) measures.observed += 1;
+        if (entries.some((entry) => inStrip(entry.target))) measures.stripObserved += 1;
         callback(entries, observer);
       });
     }
@@ -964,6 +997,9 @@ const MEASURES = `(() => {
     return rect.call(this);
   };
 })();`;
+
+/** Two animation frames in the page: what a commit and the engine's layout and observers of one frame have done by the time it comes back. */
+const TWO_FRAMES = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 /** The list of the session on screen, read in one task: its heads, where it is scrolled, whether it follows, and for each mounted row where it is in the content (its y from the top of the rows' block) and where its cells are (x and width from the canvas). */
 const READ_APPEAR = () => {
@@ -999,8 +1035,10 @@ const READ_APPEAR = () => {
 
 /**
  * The column appears (L2). The fixture's `late` session (5) follows one source and, when `speak()` is called, hears of a second and writes its first line. The feeds are made quiet first and given the time the strip's rate
- * needs to settle (3 s), so what the page does in the window is the column's own. Read twice: following the end, and scrolled back 150 rows. Chromium counts the page's layouts (CDP); WebKit has no such counter, so the
- * rest of what is asserted, which both have, is what "one layout, no jump" means in a page: no row moved, the list did not scroll, the view measured nothing.
+ * needs to settle (3 s), so what the page does in the window is the column's own. The window is the two frames after the column is on the page: the second source's first line is held 150 ms when it is read (LOGS-MS D6), comes
+ * into the list after it as an append of its own, and is waited for after the window, so that the layouts and callbacks counted are the column's and the strip's that comes with it. Read twice: following the end, and scrolled
+ * back 150 rows. Chromium counts the page's layouts (CDP); WebKit has no such counter, so the rest of what is asserted, which both have, is what "one layout, no jump" means in a page: no row moved, the list did not scroll,
+ * the view measured nothing.
  */
 async function appears(browser, engine, viewportName, viewport, origin) {
   const SECOND = 'late/orders-7d8c6f49b-f8q4m/init-migrations';
@@ -1021,12 +1059,17 @@ async function appears(browser, engine, viewportName, viewport, origin) {
     await page.evaluate(() => window.__fixtureLogs.stopSources());
     await sleep(3800);
     const before = await page.evaluate(READ_APPEAR);
+    // One source: no strip of sources is mounted, and the box of none has been observed since the page began.
+    const alone = await page.evaluate(() => ({ strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null, told: window.__measures.stripObserved }));
     const layoutsBefore = await layouts();
-    await page.evaluate(() => { window.__measures.observed = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
+    await page.evaluate(() => { window.__measures.observed = 0; window.__measures.stripObserved = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-log-session] [role=columnheader]')].some((head) => head.textContent === 'Source'), null, { polling: 'raf', timeout: 5000 });
-    await sleep(120);
+    await page.evaluate(TWO_FRAMES);
     const layoutsAfter = await layouts();
-    const counted = await page.evaluate(() => ({ observed: window.__measures.observed, rects: window.__measures.rects, commits: window.__commits.length - window.__commitsAt }));
+    const counted = await page.evaluate(() => ({ observed: window.__measures.observed, stripObserved: window.__measures.stripObserved, rects: window.__measures.rects, commits: window.__commits.length - window.__commitsAt }));
+    // The second source's first line comes into the list 150 ms after it was read (LOGS-MS D6): it is waited for, and then is the newest line.
+    const arrived = await page.waitForFunction((rows) => Number(document.querySelector('[data-log-session] [role=grid]')?.getAttribute('aria-rowcount') ?? 0) > rows, before.rowcount, { polling: 'raf', timeout: 5000 }).then(() => true, () => false);
+    await page.evaluate(TWO_FRAMES);
     // The negative control: the list is moved when the column has appeared.
     if (CONTROL === 'column-moves' && mode === 'scrolled back') await page.evaluate(() => { document.querySelector('[data-log-session] [role=grid]').scrollTop += 48; });
     const after = await page.evaluate(READ_APPEAR);
@@ -1063,11 +1106,14 @@ async function appears(browser, engine, viewportName, viewport, origin) {
       else if (last.source !== SECOND || last.cut !== true || !near(last.chipWidth ?? 0, MOCK_SOURCE.chipWidthCut, 1)) fail(where, `the newest line's source is not the second source cut to the cell (its whole name for the tip): ${said(last)}`);
     }
 
-    if (counted.observed !== 0) fail(where, `the view was told its box changed ${String(counted.observed)} time(s) when the column appeared, wanted none`);
+    if (alone.strip || alone.told !== 0) fail(where, `with one source the strip of sources was ${alone.strip ? 'mounted' : 'not mounted'} and its box was reported ${String(alone.told)} time(s), wanted it neither mounted nor observed`);
+    if (!arrived) fail(where, 'the second source\'s first line did not come into the list in 5 s: it is held 150 ms when it is read (LOGS-MS D6), and is then an append like any other');
+    if (counted.observed !== 0) fail(where, `the view was told its box changed ${String(counted.observed)} time(s) when the column appeared, wanted none (the strip of sources is counted apart)`);
+    if (counted.stripObserved !== 1) fail(where, `the box of the strip of sources was reported ${String(counted.stripObserved)} time(s) when the column appeared, wanted once: its one observer reports the box it starts to watch (LOGS-MS D7, 4.4)`);
     if (counted.rects !== 0) fail(where, `the view measured ${String(counted.rects)} element(s) when the column appeared, wanted none`);
     const lays = layoutsBefore === null || layoutsAfter === null ? null : layoutsAfter - layoutsBefore;
     if (lays !== null && lays > 1) fail(where, `the page laid out ${String(lays)} times when the column appeared, wanted at most one`);
-    report.appears[`${engine} ${viewportName} ${mode}`] = { layouts: lays, commits: counted.commits, observed: counted.observed, rects: counted.rects, rowsDrawnBefore: before.rows.length, rowsKept: kept, rowsMoved: moved.length, scrollTop: [before.scrollTop, after.scrollTop], following: [before.following, after.following], rowCount: [before.rowcount, after.rowcount] };
+    report.appears[`${engine} ${viewportName} ${mode}`] = { layouts: lays, commits: counted.commits, observed: counted.observed, stripObserved: counted.stripObserved, rects: counted.rects, lineArrived: arrived, rowsDrawnBefore: before.rows.length, rowsKept: kept, rowsMoved: moved.length, scrollTop: [before.scrollTop, after.scrollTop], following: [before.following, after.following], rowCount: [before.rowcount, after.rowcount] };
     if (cdp === null) report.notes.push(`${where}: WebKit has no layout counter: no row moved, the list did not scroll and the view measured nothing is what it checks`);
     for (const error of errors) fail(`errors ${where}`, error);
     await context.close();
@@ -1152,6 +1198,8 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
   if (pauseCost.held !== 1 || pauseCost.lifted !== 1 || pauseCost.paused !== 'false') fail(where, `toggling Pause at ${String(RATE)} lines a second cost ${String(pauseCost.held)} commits to hold and ${String(pauseCost.lifted)} to let go (pressed ${String(pauseCost.paused)} at the end), wanted one each`);
   // A copy arms the Copy button's two seconds of confirmation: the timer must not outlive the view's being on screen (the zero windows below see a toolbar that keeps it: the glyph would change inside them).
   await page.evaluate(COPY_SPY);
+  // Copy is the sixth of seven buttons: the panel's own height at 1280 x 800 (six slots) keeps it behind More actions with Export, so the panel is raised for the press.
+  if (viewportName === '1280x800') await page.evaluate(() => window.__panel.resize({ size: 320 }));
   await page.locator('[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="copy"]').click();
   await sleep(250);
   // The copy must have happened and armed the confirmation (the check glyph): else the closed window below would see no timer to cancel, and `toolbar-timer` would be detected by its own mutation alone.
@@ -1274,11 +1322,11 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// P1b-4a: the toolbar of a Logs session (Follow, Pause log updates, Show timestamps in UTC, Clear, Copy), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
+// P1b-4a, LOGS-MS D11, D12: the toolbar of a Logs session (Follow, Pause log updates, Wrap lines, Show timestamps in UTC, Clear, Copy, Export: the mock's order, where Wrap lines is the third button, the timestamps toggle stands where its Display options does and Export is the last), in a real engine, on the host fixture. What it checks, per engine and viewport (everything but the waits, which run
 // at 1440 x 900 only):
 //   geometry   the toolbar's column and its buttons against the mock's own (`mock-logs-toolbar.json`, measured from the mock's Logs tool by mock-logs-toolbar-measure.mjs): the column's rectangle in the body, the first button, the
 //              pitch, the size, and the log view's rectangle (the body less the column), each within 1 px
-//   words      every button's name, glyph, state (`aria-pressed`) and tooltip; Clear and Copy of a session that has no line (the fixture's `quiet`) are unavailable, focusable, with the reason as their description and as
+//   words      every button's name, glyph, state (`aria-pressed`) and tooltip; Clear, Copy and Export of a session that has no line (the fixture's `quiet`) are unavailable, focusable, with the reason as their description and as
 //              the second line of their tooltip, and do nothing when pressed; a real pointer on a button shows its tooltip
 //   keys       real key presses: the Tab from the panel's Hide button lands on Follow, the toolbar is ONE stop, the next Tab leaves it for the find field, ArrowDown and ArrowUp move through it and stop at its ends,
 //              Home and End go to them, Enter and Space press
@@ -1286,7 +1334,8 @@ async function hidden(browser, engine, viewportName, viewport, origin) {
 //              off and on; Clear forgets everything made so far (the stream's unread lines too) and every line made after it is shown, exactly (made since = shown); Copy writes every line the list draws with
 //              its source label (a selection does not narrow it: the keyboard's copy is the selection's), only the lines a level filter lets through, and confirms itself for two seconds (and says how many in the polite region); UTC changes the rows' clock to its
 //              Z form and the copy with it
-//   session    what a session chose (UTC, a pause, Follow off) is its own and survives another tool being shown and another session being chosen
+//   wrap       Wrap lines (D11), the toolbar's third button: pressed it says so and the list draws wrapped (`data-ov-wrap`), pressed again it does not, with the keyboard too (Space and Enter), and no line is lost by either
+//   session    what a session chose (UTC, Wrap lines, a pause, Follow off) is its own and survives another tool being shown and another session being chosen
 //   short      a panel too short for every button (120 px, its least, and 200 px): the first buttons stay and the last stand behind a `⋯` More actions button that takes the last slot (the mock's rule and its geometry), the column
 //              does not scroll, the kit's menu lists what is behind it in the column's order and presses it (Pause becomes Resume), and the keys of the toolbar are the same with the More button last
 // The controls of this section perturb one thing in the page right before the check they are named for (see PERTURBATIONS).
@@ -1317,6 +1366,7 @@ const READ_TOOLBAR = () => {
     said: body?.querySelector(':scope > [role=status]')?.textContent ?? '',
     clocks,
     timestamps: body?.querySelector('[data-ov-timestamps]')?.getAttribute('data-ov-timestamps') ?? '',
+    wrapped: grid?.getAttribute('data-ov-wrap') === 'true',
     tools,
   };
 };
@@ -1326,8 +1376,9 @@ const MOCK_TOOLBAR = JSON.parse(readFileSync(new URL('./mock-logs-toolbar.json',
 const near = (a, b, within = 1) => a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= within);
 const PAINT_KEYS = ['backgroundColor', 'color', 'borderTopWidth', 'borderTopColor', 'borderTopLeftRadius'];
 
-const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy' };
-const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', timestamps: 'globe', clear: 'eraser', copy: 'copy' };
+// The pinned set of the toolbar's buttons, in the mock's order (LOGS-MS D11: Wrap lines is the third, where the mock draws it; the timestamps toggle stands where the mock's Display options does; D12: Export is the last, after Copy, and opens a menu of Text and JSON). Wrap lines draws the mock's soft wrap, `wrap-text`, and Export its download, `download`.
+const TOOL_LABELS = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear', copy: 'Copy', export: 'Export' };
+const TOOL_GLYPHS = { follow: 'arrow-down-to-line', pause: 'pause', wrap: 'wrap-text', timestamps: 'globe', clear: 'eraser', copy: 'copy', export: 'download' };
 const TOOL_ORDER = Object.keys(TOOL_LABELS);
 const NO_LINES = 'There are no lines yet';
 const tool = (id) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-tool="${id}"]`;
@@ -1346,10 +1397,24 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     await page.waitForSelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]');
     return id;
   };
+  // Seven buttons need a body of 229 px (seven slots): the panel's own height at 1440 x 900 holds them all; at 1280 x 800 (199 px, six slots) the last two, Copy and Export, stand behind More actions, as the mock's own do. The checks that press them raise the panel (`roomy`); the geometry is measured at the panel's own height (`own`).
+  const roomy = async () => {
+    if (viewportName === '1280x800') {
+      await page.evaluate(() => window.__panel.resize({ size: 320 }));
+      await sleep(300);
+    }
+  };
+  const own = async () => {
+    if (viewportName === '1280x800') {
+      await page.evaluate(() => window.__panel.resetHeight());
+      await sleep(300);
+    }
+  };
 
   // --- the session that has no line: the words of every button, and what cannot apply says why ---
   await make(7);
   await sleep(400);
+  await roomy();
   const quiet = await read();
   report.toolbar[`${engine} ${viewportName}`] = { quiet: quiet.tools };
   if (JSON.stringify(Object.keys(quiet.tools)) !== JSON.stringify(TOOL_ORDER)) fail(where, `the buttons are ${JSON.stringify(Object.keys(quiet.tools))}, wanted ${JSON.stringify(TOOL_ORDER)}`);
@@ -1360,14 +1425,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     if (one.glyph !== TOOL_GLYPHS[id]) fail(where, `words: the ${id} button draws "${String(one.glyph)}", wanted "${TOOL_GLYPHS[id]}"`);
   }
 
-  const want = { follow: 'true', pause: 'false', timestamps: 'false', clear: null, copy: null };
+  const want = { follow: 'true', pause: 'false', wrap: 'false', timestamps: 'false', clear: null, copy: null, export: null };
   for (const id of TOOL_ORDER) if (quiet.tools[id] !== undefined && quiet.tools[id].pressed !== want[id]) fail(where, `words: the ${id} button's aria-pressed is ${String(quiet.tools[id].pressed)}, wanted ${String(want[id])}`);
-  for (const id of ['clear', 'copy']) {
+  for (const id of ['clear', 'copy', 'export']) {
     const one = quiet.tools[id];
     if (one === undefined) continue;
     if (one.disabled !== 'true' || one.reason !== NO_LINES || one.tip !== `${TOOL_LABELS[id]}\n${NO_LINES}`) fail(where, `words: with no line ${id} is ${JSON.stringify({ disabled: one.disabled, reason: one.reason, tip: one.tip })}, wanted unavailable with "${NO_LINES}" as its description and the second line of its tip`);
   }
   for (const id of ['follow', 'pause', 'timestamps']) if (quiet.tools[id]?.disabled !== null) fail(where, `words: ${id} is unavailable with no line (${String(quiet.tools[id]?.disabled)})`);
+  await own();
   // --- the geometry and the paint against the mock's own: the column and the view beside it in the body, each button's place against the column, the glyph in its button, and the paint of a pressed, a resting and an unavailable button ---
   const mock = MOCK_TOOLBAR.data[engine]?.[viewportName]?.rest;
   const mockStates = MOCK_TOOLBAR.data[engine]?.['1440x900']?.states;
@@ -1425,7 +1491,12 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
       for (const key of PAINT_KEYS) if (paintOf(id)[key] !== wanted[key]) fail(where, `paint: the ${id} button's ${key} is ${String(paintOf(id)[key])}, the mock's ${String(wanted[key])}`);
     }
 
-    if (paintOf('copy').color !== mockStates.connectingDisabledHover.color) fail(where, `paint: the unavailable Copy's colour is ${String(paintOf('copy').color)}, the mock's ${mockStates.connectingDisabledHover.color}`);
+  }
+  // The unavailable Copy's paint, read where the button is in the column (at 1280 x 800 the panel's own height has it behind More actions).
+  await roomy();
+  if (mockStates !== undefined) {
+    const copyColor = await page.evaluate((selector) => getComputedStyle(document.querySelector(selector)).color, tool('copy'));
+    if (copyColor !== mockStates.connectingDisabledHover.color) fail(where, `paint: the unavailable Copy's colour is ${copyColor}, the mock's ${mockStates.connectingDisabledHover.color}`);
   }
 
   await press('copy', true);
@@ -1455,15 +1526,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Tab');
   walk.push(await at());
   await page.keyboard.press('Shift+Tab');
-  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Home']) {
     await page.keyboard.press(key);
     walk.push(await at());
   }
   if (walk[0] !== 'follow') fail(where, `keys: the Tab from Hide panel landed on ${walk[0]}, wanted the toolbar's Follow`);
   if (stops !== 1) fail(where, `keys: ${String(stops)} buttons of the toolbar are Tab stops, wanted one`);
   if (walk[1] !== 'INPUT:Search logs') fail(where, `keys: the Tab after the toolbar landed on ${String(walk[1])}, wanted the find field (the toolbar is one stop)`);
-  const wanted = ['pause', 'timestamps', 'clear', 'copy', 'copy', 'clear', 'follow', 'copy', 'follow'];
-  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x5, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
+  const wanted = ['pause', 'wrap', 'timestamps', 'clear', 'copy', 'export', 'export', 'copy', 'follow', 'export', 'follow'];
+  if (JSON.stringify(walk.slice(2)) !== JSON.stringify(wanted)) fail(where, `keys: ArrowDown x7, ArrowUp, Home, End, Home landed on ${JSON.stringify(walk.slice(2))}, wanted ${JSON.stringify(wanted)}`);
   // Enter and Space press a button: Space on Follow turns it off, Enter turns Pause on, and again.
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
@@ -1471,6 +1542,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await sleep(250);
   const keyed = await read();
   if (keyed.tools.follow?.pressed !== 'false' || keyed.tools.pause?.pressed !== 'true') fail(where, `keys: Space on Follow and Enter on Pause left them ${String(keyed.tools.follow?.pressed)} and ${String(keyed.tools.pause?.pressed)}, wanted false and true`);
+  // Space turns Wrap lines on and Enter turns it off: the list's `wrap` follows each, and the keys leave it off, as the rest of the section expects.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await sleep(250);
+  const keyedWrap = await read();
+  await page.keyboard.press('Enter');
+  await sleep(250);
+  const keyedUnwrap = await read();
+  if (keyedWrap.tools.wrap?.pressed !== 'true' || !keyedWrap.wrapped || keyedUnwrap.tools.wrap?.pressed !== 'false' || keyedUnwrap.wrapped) fail(where, `keys: Space on Wrap lines left it ${String(keyedWrap.tools.wrap?.pressed)} and the list wrapped ${String(keyedWrap.wrapped)}, Enter left it ${String(keyedUnwrap.tools.wrap?.pressed)} and the list wrapped ${String(keyedUnwrap.wrapped)}, wanted true and true, then false and false`);
   report.toolbar[`${engine} ${viewportName}`].keys = { walk, stops };
 
   // --- a panel too short for every button: the first ones stay and the last stand behind `⋯` More actions (the mock's rule, shell-regions.js 298-308), the column does not scroll, and the menu lists them and presses them ---
@@ -1501,8 +1581,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     };
   }, { perturb });
   // What the menu says: an item that cannot apply says why in its text (this session, `quiet`, has no line).
-  const words = { follow: 'Follow', pause: 'Pause log updates', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)' };
-  const order = ['follow', 'pause', 'timestamps', 'clear', 'copy'];
+  const words = { follow: 'Follow', pause: 'Pause log updates', wrap: 'Wrap lines', timestamps: 'Show timestamps in UTC', clear: 'Clear (There are no lines yet)', copy: 'Copy (There are no lines yet)', export: 'Export (There are no lines yet)' };
+  const order = ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy', 'export'];
   const shorts = {};
   // [the panel's height, the mock's data for that height]: 120 is the panel's least (a body of 79 px holds two slots), 200 a body of 159 px (four slots)
   for (const [size, mockAt] of [[120, mockShort?.min?.slots], [200, mockShort?.at200?.slots]]) {
@@ -1561,13 +1641,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('End');
   const shortEnd = (await shape(false)).active;
   if (shortStops.join() !== 'follow' || shortDown !== 'more' || shortStop !== 'more' || shortUp.active !== 'follow' || shortUp.menu !== null || shortEnd !== 'more') fail(where, `short: the keys: Tab stops ${shortStops.join()}, ArrowDown reached ${shortDown} and ${shortStop}, ArrowUp reached ${shortUp.active} (menu ${JSON.stringify(shortUp.menu)}), End reached ${shortEnd}; wanted follow, more and more, follow with no menu, more`);
-  await page.evaluate(() => window.__panel.resetHeight());
+  // The panel grows again: to its own height at 1440 x 900, where the seven buttons fit; at 1280 x 800 its own height has the last two behind More actions, so a taller panel stands for it.
+  if (viewportName === '1280x800') await roomy();
+  else await page.evaluate(() => window.__panel.resetHeight());
   await sleep(300);
   const grown = await shape(false);
   const regrown = await read();
   if (regrown.tools.pause?.pressed !== 'false') fail(where, `short: after Pause log updates and Resume log updates from the menu the toolbar's Pause is ${String(regrown.tools.pause?.pressed)}, wanted not pressed`);
   if (grown.active !== 'pause') fail(where, `short: the panel grew while the More button had the focus and the focus is on ${grown.active}, wanted the button that took its slot (pause): the arrows would stop reaching the toolbar`);
-  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with the panel's own height again the column holds ${grown.names.join(', ')}, wanted the five buttons and no More button`);
+  if (grown.names.join() !== order.join() || grown.more !== null) fail(where, `short: with a panel tall enough again the column holds ${grown.names.join(', ')}, wanted the seven buttons and no More button`);
   report.toolbar[`${engine} ${viewportName}`].short = { shorts, keys: { stops: shortStops, down: shortDown, stop: shortStop, up: shortUp.active, end: shortEnd }, back: grown.names };
 
   // --- the stream: the session `app` (20 lines a second) ---
@@ -1622,6 +1704,21 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   if (off.tools.follow?.pressed !== 'false' || countIn(off.strip, /Scrolled back, ([\d,]+) new lines?/) < 8) fail(where, `follow: Follow off at the end: pressed ${String(off.tools.follow?.pressed)}, the strip says "${off.strip}", wanted not pressed and Scrolled back, N new lines`);
   await press('follow');
   await sleep(500);
+
+  // Wrap lines (LOGS-MS D11): the toggle is the list's `wrap`. Pressed, it says so and the list draws wrapped; pressed again, it does not; no line is lost by either.
+  const unwrapped = await read();
+  await press('wrap');
+  await sleep(400);
+  // The control `wrap-ignored`: the list draws no wrap while the toolbar says it is pressed (the attribute is put back right after the reading, so no other check sees it).
+  if (CONTROL === 'wrap-ignored') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]').removeAttribute('data-ov-wrap'); });
+  const wrappedRead = await read();
+  if (CONTROL === 'wrap-ignored') await page.evaluate(() => { document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [role=grid]').setAttribute('data-ov-wrap', 'true'); });
+  if (unwrapped.wrapped || wrappedRead.tools.wrap?.pressed !== 'true' || !wrappedRead.wrapped || wrappedRead.rows < unwrapped.rows) fail(where, `wrap: before the press the list wrapped ${String(unwrapped.wrapped)}; after it Wrap lines is ${String(wrappedRead.tools.wrap?.pressed)}, the list wraps ${String(wrappedRead.wrapped)} and holds ${String(wrappedRead.rows)} rows (${String(unwrapped.rows)} before), wanted false, then pressed, wrapped and no fewer rows`);
+  await press('wrap');
+  await sleep(400);
+  const unwrappedAgain = await read();
+  if (unwrappedAgain.tools.wrap?.pressed !== 'false' || unwrappedAgain.wrapped || unwrappedAgain.rows < wrappedRead.rows) fail(where, `wrap: pressed again Wrap lines is ${String(unwrappedAgain.tools.wrap?.pressed)}, the list wraps ${String(unwrappedAgain.wrapped)} and holds ${String(unwrappedAgain.rows)} rows (${String(wrappedRead.rows)} before), wanted not pressed, not wrapped and no fewer rows`);
+  report.toolbar[`${engine} ${viewportName}`].wrap = { before: unwrapped.wrapped, pressed: wrappedRead.wrapped, after: unwrappedAgain.wrapped, rows: [unwrapped.rows, wrappedRead.rows, unwrappedAgain.rows] };
 
   // Copy: every line the list draws, with its source; the copy confirms itself for two seconds and says how many.
   await press('copy');
@@ -1713,14 +1810,16 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   if (/dropped/.test(done.strip)) fail(where, `clear: the strip says "${done.strip}": what was cleared is not dropped`);
   if (settled.counters.closed !== cleared.counters.closed || settled.counters.listeners !== cleared.counters.listeners) fail(where, `clear: the stream's counters moved (${JSON.stringify(cleared.counters)}, then ${JSON.stringify(settled.counters)}): Clear is the view's, not the stream's`);
 
-  // --- a session's choices are its own: UTC, Follow off and a pause in `app` survive another tool being shown and another session being chosen, and `pair` is as a new session is ---
+  // --- a session's choices are its own: UTC, Wrap lines, Follow off and a pause in `app` survive another tool being shown and another session being chosen, and `pair` is as a new session is ---
   const other = await make(4);
   await sleep(300);
   const fresh = await read();
   if (fresh.tools.timestamps?.pressed !== 'false' || fresh.tools.pause?.pressed !== 'false' || fresh.tools.follow?.pressed !== 'true') fail(where, `session: a new session starts with UTC ${String(fresh.tools.timestamps?.pressed)}, Pause ${String(fresh.tools.pause?.pressed)}, Follow ${String(fresh.tools.follow?.pressed)}, wanted false, false, true`);
+  if (fresh.tools.wrap?.pressed !== 'false' || fresh.wrapped) fail(where, `session: a new session starts with Wrap lines ${String(fresh.tools.wrap?.pressed)} and its list wrapped ${String(fresh.wrapped)}, wanted not pressed and not wrapped`);
   await page.locator(`[data-shell-part="sessionTab"][data-tab-id="${first}"] [role=tab]`).click();
   await sleep(300);
   await press('timestamps');
+  await press('wrap');
   await press('pause');
   await press('follow');
   await sleep(300);
@@ -1738,12 +1837,15 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   report.toolbar[`${engine} ${viewportName}`].session = { appBack: Object.fromEntries(Object.entries(back.tools).map(([id, one]) => [id, one.pressed])), pair: Object.fromEntries(Object.entries(pair.tools).map(([id, one]) => [id, one.pressed])) };
   if (back.tools.timestamps?.pressed !== 'true' || back.timestamps !== 'utc' || back.tools.pause?.pressed !== 'true' || back.tools.follow?.pressed !== 'false') fail(where, `session: back on the first session UTC is ${String(back.tools.timestamps?.pressed)}, Pause ${String(back.tools.pause?.pressed)}, Follow ${String(back.tools.follow?.pressed)}, wanted true, true, false`);
   if (pair.tools.timestamps?.pressed !== 'false' || pair.tools.pause?.pressed !== 'false' || pair.tools.follow?.pressed !== 'true') fail(where, `session: the other session shows UTC ${String(pair.tools.timestamps?.pressed)}, Pause ${String(pair.tools.pause?.pressed)}, Follow ${String(pair.tools.follow?.pressed)}: a choice of the first leaked into it`);
+  if (back.tools.wrap?.pressed !== 'true' || !back.wrapped) fail(where, `session: after another tool and another session Wrap lines of the first session is ${String(back.tools.wrap?.pressed)} and its list wrapped ${String(back.wrapped)}, wanted pressed and wrapped`);
+  if (pair.tools.wrap?.pressed !== 'false' || pair.wrapped) fail(where, `session: the other session shows Wrap lines ${String(pair.tools.wrap?.pressed)} and its list wrapped ${String(pair.wrapped)}: a choice of the first leaked into it`);
 
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
 }
 
-const production = wants('fills') || wants('sources') || wants('kept') || wants('identity') || wants('a11y') || wants('memory') || wants('toolbar') ? await serveFixtures(buildFixtures('production')) : null;
+const sourceSections = createSourcesSections({ fail, report, control: CONTROL, url, ready, until });
+const production = wants('fills') || wants('sources') || wants('kept') || wants('identity') || wants('a11y') || wants('memory') || wants('toolbar') || SOURCES_SECTIONS.some(wants) ? await serveFixtures(buildFixtures('production')) : null;
 const development = wants('hidden') || wants('appears') ? await serveFixtures(buildFixtures('development')) : null;
 const axe = wants('a11y') ? readFileSync(AXE, 'utf8') : '';
 for (const engineName of engineNames) {
@@ -1783,6 +1885,13 @@ for (const engineName of engineNames) {
       ran.add('toolbar');
     }
 
+    for (const name of SOURCES_SECTIONS) {
+      if (wants(name)) {
+        await sourceSections[name](browser, engineName, viewportName, viewport, production.origin);
+        ran.add(name);
+      }
+    }
+
     if (wants('memory') && (await memory(browser, engineName, viewportName, viewport, production.origin))) ran.add('memory');
     if (wants('appears')) {
       await appears(browser, engineName, viewportName, viewport, development.origin);
@@ -1801,17 +1910,20 @@ for (const engineName of engineNames) {
 
 production?.server.close();
 development?.server.close();
-if (CONTROL === '') for (const name of ONLY) if (!ran.has(name)) fail('sections', `${name} was asked for (SECTIONS) and ran in no engine of ${engineNames.join(', ')}`);
+// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass (`memory` measures the heap in Chromium only).
+const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART];
+if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections', `${name} was asked for (${ONLY.length > 0 ? 'SECTIONS' : `PART=${PART}`}) and ran in no engine of ${engineNames.join(', ')}`);
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
+if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, notes: report.notes }, null, 1));
+console.log(JSON.stringify({ hidden: report.hidden, shift: report.shift, sources: report.sources, appears: report.appears, identity: report.identity, a11y: report.a11y, memory: report.memory, toolbar: report.toolbar, 'sources-strip': report['sources-strip'], 'sources-picker': report['sources-picker'], 'source-states': report['source-states'], 'sources-filter': report['sources-filter'], ordering: report.ordering, card: report.card, 'since-previous': report['since-previous'], export: report.export, notes: report.notes }, null, 1));
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
   console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.map((line) => `  ${line}`).join('\n')}`);
   console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, e.g. ${detected[0]})` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`);
-  // The controls of P1b-4a trip their own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold, such as Copy arming its confirmation) fails the control.
+  // The controls of P1b-4a and of the sources of a session trip their own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold, such as Copy arming its confirmation) fails the control.
   const others = failures.filter((line) => !PERTURBATIONS[CONTROL].expected.test(line));
-  if (detected.length > 0 && others.length > 0 && TOOLBAR_CONTROLS.has(CONTROL)) {
+  if (detected.length > 0 && others.length > 0 && OWN_ASSERTION_CONTROLS.has(CONTROL)) {
     console.log(`NEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0]}`);
     process.exit(1);
   }

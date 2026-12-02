@@ -158,6 +158,27 @@ export const entries = {
       'Use Select to choose one value. Use disabledReason on the picker when it cannot change.',
     ],
   },
+  PagedPicker: {
+    category,
+    summary: 'Choose some of the rows of a catalog too big to hold, from a button that opens a dialog that asks for one page of rows at a time.',
+    guidance: [
+      'Name what is chosen from with label, and say the choice in trigger, such as “20 of 340 items”. Own selection, and replace it in onApply: the draft is reported on Apply, and when the dialog closes by a press or the focus leaving it, never on Escape or Cancel.',
+      'Answer loadPage with a page of rows, a next cursor, and on the first page the total, the matching count and the first values of each dimension. The picker never holds the catalog; every query and every page is a call, and the signal aborts a call that is no longer wanted.',
+      'A selection is small however many rows it chooses: rules (a text and filters), include for rows named, and exclude for rows left out. Evaluate the same rules in your catalog when you resolve it. A selection names at most 5,000 rows.',
+      'Give dimensions to filter by, with loadFacetValues for a dimension that has more values than come with the first page, and states for a state filter. Add limit, raiseLimit and footer when the choice is held to a number.',
+      'rowActions gives a row a menu on right press or Shift+F10; mount a MenuHost for it. Use ValuePicker for a short list held in memory.',
+    ],
+  },
+  SourceChips: {
+    category,
+    summary: 'A strip of toggle chips for the sources of a log, one for each while they fit the row, and one summary button that opens a picker when they do not.',
+    guidance: [
+      'Give sources and shown, the ids that are on, and answer onShownChange by changing shown at once. A press is reported 300 ms after the last as the net change, on and off; Show only this and Show all report at once, with an action that says which.',
+      'Pass a PagedPicker as picker: its trigger is the summary’s text and the strip is where it opens from. Give total when the listing is only part of the catalog, or partial when the producer cannot count it; the strip is then the summary at any width.',
+      'Inside LogView, give the strip as the sources slot: its chips say the same words in the same hue as the Source column. A state is never colour alone: a glyph and the producer’s reason say it.',
+      'Right press a chip, or press Shift+F10, for its menu, and add entries with menuItems; mount a MenuHost for it.',
+    ],
+  },
   FormActions: {
     category,
     summary: 'The lane of commands at the end of a dialog, drawer, or form.',

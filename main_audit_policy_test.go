@@ -363,6 +363,7 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 			Name: "windows/changed", Data: []any{1, "a"}, Sender: "main",
 		}, true},
 		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
+		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
 		{"plugin process log", &application.CustomEvent{Name: "plugin/process/log", Data: map[string]any{"line": "x"}}, true},
 		{"ui log tail", &application.CustomEvent{Name: "internal/log/update:ui", Data: "line"}, true},
 		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
@@ -403,6 +404,10 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		plugin + "/pluginlog.ServiceWrapper.Unsubscribe",
 		plugin + "/logs.ServiceWrapper.CreateSession",
 		plugin + "/logs.ServiceWrapper.SendCommand",
+		plugin + "/logsv2.ServiceWrapper.CreateSession",
+		plugin + "/logsv2.ServiceWrapper.UpdateSelection",
+		plugin + "/logsv2.ServiceWrapper.CloseSession",
+		plugin + "/logsv2.ServiceWrapper.AckLines",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
 	}
 	for _, fqn := range methods {
@@ -414,7 +419,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.True(t, verdict.Allowed, "%s: %s", fqn, verdict.Reason)
 	}
-	events := []string{"plugin/process/log", "internal/log/update:ui", "core/logs/lines/s1", "plugin/devserver/log"}
+	events := []string{"plugin/process/log", "internal/log/update:ui", "core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "plugin/devserver/log"}
 	for _, name := range events {
 		decision, _, matched := policy.ClassifyEvent(name)
 		require.Equal(t, auditgate.Allow, decision, name)

@@ -1,5 +1,7 @@
 // The words of the status strip (the mock's `statText`, S120): how many lines, how fast, where the list is, and what was dropped. A pure function of
 // numbers; the strip is its only reader.
+import { WRAP_MAX_ROWS } from './wrapRows';
+
 export type StatInput = {
   /** Lines the view shows (after the level filter). */
   readonly shown: number;
@@ -77,4 +79,12 @@ export function statText({ shown, total, rate, live, paused, held, following, un
   }
 
   return parts.join(' · ');
+}
+
+/**
+ * What the strip's note says when a list that wraps shows fewer rows of a line that is cut than it would (LOGS-MS D11): the log would be taller than an engine scrolls, so each line shows fewer than 50 rows, and the reader who sees a line stop short
+ * is told why. Undefined at 50 rows, which is what a line shows while the log fits, and for a list that does not wrap (`cap` undefined).
+ */
+export function wrapCapNote(cap: number | undefined): string | undefined {
+  return cap === undefined || cap >= WRAP_MAX_ROWS ? undefined : `Long lines show ${plural(cap, 'row')}: the log is too tall for more`;
 }

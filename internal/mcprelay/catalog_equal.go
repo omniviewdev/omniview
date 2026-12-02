@@ -66,6 +66,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		a.Observation.Same(b.Observation) &&
 		// Host read lanes are singletons: the handler calls this very lane.
 		sameLane(a.Logs, b.Logs) &&
+		sameLane(a.LogsV2, b.LogsV2) &&
 		sameLane(a.Metrics, b.Metrics) &&
 		sameLane(a.Graph, b.Graph) &&
 		// The rest is advertisement data copied from the plugin's catalog.

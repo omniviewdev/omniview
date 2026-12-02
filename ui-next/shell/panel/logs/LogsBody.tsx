@@ -1,8 +1,9 @@
-import { Activity } from 'react';
+import { Activity, useSyncExternalStore } from 'react';
 import type { Session } from '../../core/panel';
 import { PanelEmpty } from '../PanelEmpty';
 import { LogSession } from './LogSession';
 import type { LogStreams } from './LogStreams';
+import type { SaveRoute } from './save';
 import { LOGS_GONE, LOGS_ICON } from './tool';
 import styles from './LogsBody.module.css';
 
@@ -12,6 +13,8 @@ type LogsBodyProps = {
   readonly session: Session;
   /** The panel is open and this is the session on screen. */
   readonly visible: boolean;
+  /** Where an exported file goes. Absent: the browser's download. */
+  readonly save?: SaveRoute | undefined;
 };
 
 /**
@@ -27,17 +30,38 @@ type LogsBodyProps = {
  * effects.) A session of the host's tool that its plugin's unload left (A21, whatever its state) keeps its body: the registry closed its stream and kept the very feed object, so this is the same view over a
  * stream that ended, with the lines it had read. A session with no stream (restored from the last run) has nothing to read and nothing to search, so it is no view: it says that the earlier lines are gone and
  * how to get logs again (`LOGS_GONE`).
+ *
+ * The sources of a session that streams a set of them (LOGS-MS S4b) are read from the registry too, never from the feed: its status (`statusOf`), the selection it keeps (`recordOf`) and the call that changes it (`select`). So is how
+ * the session is read (LOGS-MS 4.5): the range and the previous reading it has (`recordOf`) and the call that reads it again (`reopen`), which gives the session another feed: the body is given it, and the session stays where it is.
  */
-export function LogsBody({ streams, session, visible }: LogsBodyProps) {
-  const feed = streams.feedOf(session.id);
-  if (feed === undefined) {
+export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
+  const feed = useSyncExternalStore(streams.subscribeFeeds, () => streams.feedOf(session.id));
+  // How the session is read changes with its feed (the registry tells the two together): each is a value of its own, so that a body drawn before the change is drawn again with it.
+  const since = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.since?.id);
+  const previous = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.previous === true);
+  const status = streams.statusOf(session.id);
+  const record = streams.recordOf(session.id);
+  if (feed === undefined || status === undefined || record === undefined) {
     return <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />;
   }
 
   return (
     <div className={styles.log} data-shell-part="logsBody">
       <Activity mode={visible ? 'visible' : 'hidden'}>
-        <LogSession label={session.scope === '' ? session.title : `${session.title} · ${session.scope}`} feed={feed} session={session.id} />
+        <LogSession
+          label={session.scope === '' ? session.title : `${session.title} · ${session.scope}`}
+          feed={feed}
+          session={session.id}
+          title={session.title}
+          status={status}
+          selection={record.selection}
+          select={async (selection, limit) => streams.select(session.id, selection, limit)}
+          since={since}
+          previous={previous}
+          reopen={(change) => streams.reopen(session.id, change)}
+          save={save}
+          released={streams.releasedOf(session.id)}
+        />
       </Activity>
     </div>
   );

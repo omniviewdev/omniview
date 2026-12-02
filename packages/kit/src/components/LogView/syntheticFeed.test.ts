@@ -1,7 +1,8 @@
 // The synthetic feed keeps the contract of the runtime's stream (packages/omniviewdev-runtime/src/logStream.ts), which the view is written against: the
 // listener runs for every change of the status, whether or not lines are held, and the feed never holds more than `maxHeld` lines, whatever the reader does.
 import { describe, expect, it, vi } from 'vitest';
-import { SyntheticFeed } from './syntheticFeed';
+import type { LogFeedLine } from '../../log/types';
+import { SyntheticFeed, type SyntheticFeedOptions } from './syntheticFeed';
 
 const cause = { stage: 'session', message: 'the source went away' } as const;
 
@@ -375,5 +376,128 @@ describe('sources (L2)', () => {
     // The lines it makes are what they were: the sources it lists are not the ones it writes for.
     feed.emit(2);
     expect(sourcesOf(feed)).toEqual(['source/main', 'source/main']);
+  });
+
+  it('declares the dimensions it is given in its status, beside the sources, and none when it is given none', () => {
+    const dimensions = [{ key: 'group', label: 'Group' }, { key: 'part', label: 'Part' }];
+    const feed = new SyntheticFeed({ sources: [{ id: 'a', labels: { group: 'g0', part: 'app' } }, { id: 'b', labels: { group: 'g0', part: 'sidecar' } }], dimensions });
+    expect(feed.getSnapshot().dimensions).toEqual(dimensions);
+    // The declaration stays through a change of state and a new listing, as the sources do.
+    feed.pause();
+    feed.setSources([{ id: 'c' }]);
+    expect(feed.getSnapshot().dimensions).toEqual(dimensions);
+    expect('dimensions' in new SyntheticFeed({ sources: ['a', 'b'] }).getSnapshot()).toBe(false);
+  });
+});
+
+describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
+  // A log of several sources reads lines out of order: each source's clock is a little off (skew), and each line reaches the feed a little late (jitter), a source's own lines in the order it wrote them. The feed makes
+  // that for the bench and for the examples of the ordering the view does. The draws come from a generator of their own, so the text and the levels of a seed are the same with and without them.
+  const BASE = Date.parse('2024-01-15T10:30:00.000Z');
+  const IDS = ['a', 'b', 'c'];
+  /** The lines of a feed that wrote `count` lines at the same instant, as the reader gets them: with a jitter, the ones still on their way are let land first. */
+  const accepted = (options: SyntheticFeedOptions, count: number) => {
+    const feed = new SyntheticFeed({ clock: () => BASE, sources: IDS, seed: 5, ...options });
+    feed.emit(count);
+    if (options.jitter !== undefined) {
+      feed.land();
+    }
+
+    return feed.read(count * 2).lines;
+  };
+
+  const bySeq = (lines: readonly LogFeedLine[]) => [...lines].sort((first, second) => first.seq - second.seq);
+
+  it('writes a line at the instant of the clock and one ms after the line before it, in the order it accepts them, when it has neither skew nor jitter', () => {
+    const lines = accepted({}, 12);
+    expect(lines.map((line) => line.seq)).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
+    expect(lines.map((line) => Date.parse(line.timestamp))).toEqual(Array.from({ length: 12 }, (_, index) => BASE + index));
+  });
+
+  it('gives each source a clock of its own with a skew: one offset within the skew that every line of the source carries, and the sources are not all alike', () => {
+    const plain = accepted({}, 30);
+    const skewed = accepted({ skew: 200 }, 30);
+    const offsets = new Map<string, Set<number>>();
+    skewed.forEach((line, index) => {
+      const was = plain[index];
+      expect(line.seq).toBe(was?.seq);
+      offsets.set(line.source, (offsets.get(line.source) ?? new Set()).add(Date.parse(line.timestamp) - Date.parse(was?.timestamp ?? '')));
+    });
+
+    expect([...offsets.keys()].sort()).toEqual(IDS);
+    for (const set of offsets.values()) {
+      expect(set.size).toBe(1);
+      const [offset] = [...set];
+      expect(Math.abs(offset ?? Number.NaN)).toBeLessThanOrEqual(200);
+    }
+
+    expect(new Set([...offsets.values()].map((set) => [...set][0])).size).toBeGreaterThan(1);
+  });
+
+  it('accepts the lines of several sources in an order the clocks do not have with a jitter, and the lines of one source in the order it wrote them', () => {
+    const lines = accepted({ jitter: 50 }, 300);
+    expect(lines).toHaveLength(300);
+    // Some line comes after a line that was written after it.
+    expect(lines.some((line, index) => index > 0 && line.seq < (lines[index - 1]?.seq ?? 0))).toBe(true);
+    for (const id of IDS) {
+      const mine = lines.filter((line) => line.source === id).map((line) => line.seq);
+      expect(mine).toEqual([...mine].sort((first, second) => first - second));
+    }
+  });
+
+  it('holds a line back by at most the jitter: no line comes after a line that was written more than the jitter after it', () => {
+    const lines = accepted({ jitter: 50 }, 300);
+    // A line is written one ms after the one before it, so the numbers are the instants.
+    for (let first = 0; first < lines.length; first += 1) {
+      for (let second = first + 1; second < lines.length; second += 1) {
+        expect((lines[first]?.seq ?? 0) - (lines[second]?.seq ?? 0)).toBeLessThanOrEqual(50);
+      }
+    }
+  });
+
+  it('makes the same disorder for the same seed, and the same text and levels with it as without it', () => {
+    const options = { jitter: 40, skew: 60 };
+    expect(accepted(options, 90).map((line) => line.seq)).toEqual(accepted(options, 90).map((line) => line.seq));
+    expect(bySeq(accepted(options, 90)).map((line) => [line.text, line.level])).toEqual(accepted({}, 90).map((line) => [line.text, line.level]));
+  });
+
+  it('keeps the lines that are still on their way when it stops making them, and accepts them in a later emit, or all at once when it lands', () => {
+    const feed = new SyntheticFeed({ clock: () => BASE, sources: IDS, jitter: 100 });
+    feed.emit(10);
+    expect(feed.stats().received).toBeLessThan(10);
+    feed.land();
+    expect(feed.stats().received).toBe(10);
+    expect(feed.stats().held).toBe(10);
+    // Nothing is on its way now: landing again, or an emit of nothing, changes nothing.
+    feed.land();
+    expect(feed.stats().received).toBe(10);
+  });
+
+  // Driven by `start()`, the lines are written when the clock says they were, a time apart that is 1,000 ms over the rate, so that the time of a source never goes back from one tick to the next: a source that
+  // writes in the order of its own clock is the premise of everything the view does with several (a line is never moved before the line before it in its source). That is also what makes a jitter of 100 ms mean 100 ms
+  // of the real clock, which the hold of the view is measured in.
+  it('writes the lines of a running source on the real clock when it has disorder: the time of each source only goes forward, and 4,000 lines a second span a second', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    try {
+      const feed = new SyntheticFeed({ rate: 4000, sources: IDS, jitter: 100, skew: 50, maxHeld: 100_000 });
+      feed.start();
+      vi.advanceTimersByTime(1000);
+      feed.stop();
+      const lines = feed.read(100_000).lines;
+      expect(lines.length).toBeGreaterThanOrEqual(3900);
+      expect(lines.length).toBeLessThanOrEqual(4000);
+      const instants = lines.map((line) => Date.parse(line.timestamp));
+      // The offsets of the clocks widen the span by at most 2 x 50 ms.
+      expect(Math.max(...instants) - Math.min(...instants)).toBeGreaterThanOrEqual(900);
+      expect(Math.max(...instants) - Math.min(...instants)).toBeLessThanOrEqual(1200);
+      for (const id of IDS) {
+        const mine = lines.filter((line) => line.source === id);
+        expect(mine.map((line) => line.seq)).toEqual(mine.map((line) => line.seq).sort((first, second) => first - second));
+        const clock = mine.map((line) => Date.parse(line.timestamp));
+        expect(clock).toEqual([...clock].sort((first, second) => first - second));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

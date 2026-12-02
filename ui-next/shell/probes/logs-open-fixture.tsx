@@ -150,7 +150,7 @@ createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <div data-fixture="body">
       <MenuHost>
-        <LogSession label="source · app" feed={feed} session="open" />
+        <LogSession label="source · app" feed={feed} session="open" title="app" />
       </MenuHost>
     </div>
   </ThemeProvider>,

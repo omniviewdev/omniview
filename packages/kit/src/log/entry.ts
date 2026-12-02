@@ -11,8 +11,8 @@ function levelOfFeed(level: LogFeedLevel): LogLevel {
   return level === 'fatal' ? 'error' : level;
 }
 
-/** The entry of a feed line, numbered `n` in its view. */
-export function makeLineEntry(line: LogFeedLine, n: number): LineEntry {
+/** The entry of a feed line, numbered `n` in its view; `sourceIndex` is the interned index of the line's source (undefined for a line that names none). */
+export function makeLineEntry(line: LogFeedLine, n: number, sourceIndex?: number): LineEntry {
   // The fast path of the parser returns the input and no segments for a line with no escape.
   const parsed = parseAnsi(line.text);
   const text = parsed.plain;
@@ -25,5 +25,7 @@ export function makeLineEntry(line: LogFeedLine, n: number): LineEntry {
     text,
     level: line.level === undefined ? detectLevel(text) : levelOfFeed(line.level),
     runs: parsed.hasAnsi ? paintedRuns(parsed.segments) : undefined,
+    sourceIndex,
+    system: line.origin === 'system' ? true : undefined,
   };
 }

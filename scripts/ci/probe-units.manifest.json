@@ -120,9 +120,24 @@
       "clear-miscount",
       "state-lost",
       "more-missing",
+      "wrap-ignored",
       "pause-commits",
-      "toolbar-timer"
+      "toolbar-timer",
+      "chips-thrash",
+      "picker-stale-response",
+      "picker-unbounded-pages",
+      "failed-hidden",
+      "empty-level-only",
+      "order-arrival",
+      "order-source-swap",
+      "reopen-loses-filters",
+      "previous-skipped",
+      "export-origin-lost"
     ]
+  },
+  "ui-next/shell/probes/logs-sources-probe.mjs": {
+    "probe": true,
+    "controls": []
   },
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,

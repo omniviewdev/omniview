@@ -26,22 +26,22 @@ export const series = (values, digits = 1) => summarizeSeries(values, digits);
 
 /**
  * Build the page with Vite. `react` is `normal` (the timing runs) or `profiling` (the cross-check of the commit counter). `overscan`, when given,
- * is patched into the page's copy of the built kit (vite.config.ts). The identity of what was built (the kit's dist, the commit, whether the sources
+ * is patched into the page's copy of the built kit (vite.config.ts), and so is `tap` (the order cells: the page learns of the model the kit makes). The identity of what was built (the kit's dist, the commit, whether the sources
  * were clean) is written beside the page, so a run made later from the same directory names what it measured.
  */
-export function buildPage({ react = 'normal', dist, overscan }) {
+export function buildPage({ react = 'normal', dist, overscan, tap = false }) {
   const identity = kitIdentity();
   try {
     execFileSync('pnpm', ['exec', 'vite', 'build', '--config', 'bench/log/vite.config.ts', '--logLevel', 'warn'], {
       cwd: repo,
-      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist, ...(overscan === undefined ? {} : { OV_BENCH_OVERSCAN: String(overscan) }) },
+      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist, OV_BENCH_TAP: tap ? '1' : '', ...(overscan === undefined ? {} : { OV_BENCH_OVERSCAN: String(overscan) }) },
       stdio: 'pipe',
     });
   } catch (error) {
     throw new Error(`the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`, { cause: error });
   }
 
-  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, overscan: overscan ?? null, builtAt: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, overscan: overscan ?? null, tap, builtAt: new Date().toISOString() }, null, 2)}\n`);
 }
 
 /** What a built page was made of: `identity.json` of its directory. */
