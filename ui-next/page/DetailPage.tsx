@@ -13,6 +13,7 @@ import {
   TabPanel,
   Tabs,
   TagList,
+  type FormAction,
   type PageHeaderCommands,
   type PageHeaderProps,
   type PageOperation,
@@ -47,6 +48,10 @@ export type DetailPageProps = {
   /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  /** Host-only return action after a confirmed deletion is observed. */
+  readonly notFoundAction?: FormAction | undefined;
+  /** Host progress follows the plugin's native operation and the detail's own read feedback. */
+  readonly operationFallback?: PageOperation | undefined;
 };
 
 /** The columns of a loading skeleton: a detail body has no table, so this is only how many bars each row of it holds. */
@@ -153,12 +158,12 @@ function Overview({ content, name, afterMainSections }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, name, afterMainSections }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode }) {
+function Body({ body, name, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
       return <LoadingBody label={body.label} columns={SKELETON_COLUMNS} />;
     case 'not-found':
-      return <EmptyBody title={body.title} hint={body.hint} />;
+      return <EmptyBody title={body.title} hint={body.hint} action={notFoundAction} />;
     case 'denied':
       return <ErrorBody title={body.title} message={body.message} />;
     case 'failed':
@@ -184,7 +189,7 @@ function Body({ body, name, afterMainSections }: { readonly body: DetailBody; re
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, notFoundAction, operationFallback }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read(), definition.tabs));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -241,17 +246,16 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
           facts={model.facts}
           commands={commands}
           extendMenu={extendMenu}
-          operation={model.operation ?? feedback.operation ?? reported}
+          operation={model.operation ?? feedback.operation ?? reported ?? operationFallback}
         />
       </div>
       {renderStrip ? renderStrip({
         ...strip, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} />,
+        panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
       }) : <>
         <Tabs {...strip} />
-        <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} /></TabPanel>
+        <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
       </>}
-      {/* Always in the page, empty at rest: a live region that appears together with its text is not announced. */}
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
