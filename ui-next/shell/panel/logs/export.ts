@@ -127,6 +127,8 @@ export type WriteRows = {
   readonly chunk?: number | undefined;
   /** About the most characters of a chunk. */
   readonly chars?: number | undefined;
+  /** Told when the file is no longer wanted (the session it is of went away): the write stops at the next chunk, saves nothing and lets go of what it took. */
+  readonly signal?: AbortSignal | undefined;
 };
 
 /** The text of each row of the file, one row at a time: a text row as Copy writes it, an object of the JSON file for a row. The rows of the kit are read a window at a time (a row of the JSON file is made from the row it reads, which holds the strings it has), and a text row is asked for alone, so that no string is ever of more rows than one. */
@@ -177,9 +179,10 @@ function* chunksOf(pieces: Iterable<string>, limit: number, chars: number): Gene
  * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers
  * the name the file was saved under, which the sink says (nothing when the person turned the file down at the end).
  */
-export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS, chars = EXPORT_CHUNK_CHARS }: WriteRows): Promise<string | undefined> {
+export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS, chars = EXPORT_CHUNK_CHARS, signal }: WriteRows): Promise<string | undefined> {
   try {
     for (const { part, to } of chunksOf(piecesOf(rows, format, timestamps), chunk, chars)) {
+      signal?.throwIfAborted();
       await sink.write(part);
       onProgress?.(to, rows.length);
       if (to < rows.length) {
@@ -187,6 +190,8 @@ export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onP
       }
     }
 
+    // The end of the file is where nothing is saved after the file was given up: the abort may have come while the last chunk was written, or while the turn was given up.
+    signal?.throwIfAborted();
     return await sink.finish();
   } catch (error) {
     sink.abort();

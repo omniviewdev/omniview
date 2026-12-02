@@ -60,6 +60,7 @@ export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
           previous={previous}
           reopen={(change) => streams.reopen(session.id, change)}
           save={save}
+          released={streams.releasedOf(session.id)}
         />
       </Activity>
     </div>

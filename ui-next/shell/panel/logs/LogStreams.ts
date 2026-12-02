@@ -98,6 +98,12 @@ export type LogStreams = {
    */
   readonly subscribeFeeds: (listener: () => void) => () => void;
   /**
+   * A signal for what runs for a session besides its stream and is not the view's (an export), aborted when the registry lets the session go: its tab closed, or the window is going. It is not aborted when the stream only stops (Stop session) or when
+   * its plugin's unload ends it and the panel keeps the session (A21): the view over such a session is still there, with the lines it had, and what is written from them may be whole. A hidden body is no release either: the stream goes on while it is
+   * hidden, and so does what is written. `undefined` for a session the registry does not hold; the signal that was given for a session it let go of is the aborted one.
+   */
+  readonly releasedOf: (session: SessionId) => AbortSignal | undefined;
+  /**
    * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out once, now, from the clock; a later change
    * of the other option reads from the same time) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
    * state follows the new feed. A feed that has calls to choose with is asked once for the selection and the limit, as when a target is opened with them. The reading is refused, and the session is as it was (nothing is closed, nothing is
@@ -145,6 +151,8 @@ type Entry = {
   /** The status the views of the session read, and who is waiting for it to change. */
   status: LogFeedStatusStore | undefined;
   readonly watchers: Set<() => void>;
+  /** Aborted when the registry releases the session (`releasedOf`). */
+  readonly released: AbortController;
 };
 
 const MEMBERS = ['subscribe', 'getSnapshot', 'read', 'stats', 'pause', 'resume', 'close'] as const;
@@ -286,7 +294,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     tell(entry);
   };
 
-  /** Lets a session's stream go: out of the registry first (a feed that publishes as it closes finds nobody), then its listener, then the feed, unless an unload already ended it. */
+  /** Lets a session's stream go: out of the registry first (a feed that publishes as it closes finds nobody), then its listener, then the feed, unless an unload already ended it. What runs for the session besides its stream is told the session is gone. */
   const release = (id: SessionId): void => {
     const entry = entries.get(id);
     if (entry === undefined) {
@@ -294,6 +302,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     entries.delete(id);
+    entry.released.abort();
     end(entry);
   };
 
@@ -486,6 +495,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         options: hasOptions(first.options) ? first.options : undefined,
         status: undefined,
         watchers,
+        released: new AbortController(),
       };
       entry.status = {
         subscribe: (listener) => {
@@ -529,6 +539,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     },
 
     feedOf: (session) => entries.get(session)?.feed,
+    releasedOf: (session) => entries.get(session)?.released.signal,
 
     stopOf: (session) => {
       const entry = entries.get(session);

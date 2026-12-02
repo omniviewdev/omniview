@@ -34,6 +34,8 @@ type LogSessionProps = {
   readonly reopen?: ((change: LogReadChange) => LogReopened) | undefined;
   /** Where an exported file goes. Absent: the browser's download. */
   readonly save?: SaveRoute | undefined;
+  /** Aborted when the registry lets the session go: an export that is under way is given up (`LogStreams.releasedOf`). Absent: nothing ends an export but its end (a body made over a bare feed). */
+  readonly released?: AbortSignal | undefined;
 };
 
 /** What a body made with no way to change the sources answers when it is asked to. */
@@ -50,7 +52,7 @@ const CONFIRM_MS = 2000;
  * effects are released, so the toolbar holds no subscription and no timer.
  * Export (LOGS-MS 4.5) writes the log to a file through `save` and says how far it is, and that it is whole or could not be saved, in the status strip (LogExport.ts).
  */
-export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save }: LogSessionProps) {
+export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save, released }: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
   const view = useRef<HTMLDivElement>(null);
   // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. The sources' hook says it in the place of a refusal of a change of the sources when there is none.
@@ -127,7 +129,7 @@ export function LogSession({ label, feed, session, title, status, selection, sel
   };
 
   // Export: the rows Copy would write, to a file, in chunks; the strip says how far it is.
-  const exporter = useLogExport({ controls, timestamps, title, save });
+  const exporter = useLogExport({ controls, timestamps, title, save, released });
 
   // A toggle flips what the view and the stream are when it is pressed, which is what the controls' snapshot says: the state this component drew with may be a press behind (a second press before React draws again).
   const press = (tool: LogToolId, choice?: LogToolChoice['id']) => {

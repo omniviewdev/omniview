@@ -24,6 +24,11 @@ type Input = {
   readonly title: string;
   /** Where files go. Default: the browser's download. */
   readonly save?: SaveRoute | undefined;
+  /**
+   * Aborted when the registry lets the session go (`LogStreams.releasedOf`): the export is given up at its next chunk, nothing is saved after that, and the strip says nothing of it (the session is gone). It is not what this component's effects
+   * are released by: a body that is hidden by the panel (React's `Activity`) runs no effect, and goes on exporting. Absent: the export ends when it ends (a body made over a bare feed).
+   */
+  readonly released?: AbortSignal | undefined;
 };
 
 export type LogExport = {
@@ -35,7 +40,7 @@ export type LogExport = {
   readonly start: (format: ExportFormat) => void;
 };
 
-export function useLogExport({ controls, timestamps, title, save = browserSave }: Input): LogExport {
+export function useLogExport({ controls, timestamps, title, save = browserSave, released }: Input): LogExport {
   const [state, setState] = useState<{ readonly running: boolean; readonly text: string } | undefined>(undefined);
   // The guard of the press itself: React draws the busy button after the press, and a second press in the same turn must find it taken.
   const busy = useRef(false);
@@ -78,6 +83,13 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
     void (async () => {
       try {
         const sink = await route(file, EXPORT_FORMATS[format].type, () => estimateChars(rows, format));
+        if (released?.aborted === true) {
+          // The session went while the dialog was open: nothing is written, whatever the person chose.
+          sink?.abort();
+          setState(undefined);
+          return;
+        }
+
         if (sink === undefined) {
           // The person closed the dialog: there is nothing to say of it.
           setState(undefined);
@@ -89,6 +101,7 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
           format,
           timestamps: clock,
           sink,
+          signal: released,
           yieldTurn: turns.turn,
           onProgress: (done, total) => {
             const percent = Math.floor((done * 100) / total);
@@ -101,7 +114,8 @@ export function useLogExport({ controls, timestamps, title, save = browserSave }
         // A sink that answers no name did not save the file (the person turned it down at the end): that is no export to report.
         setState(saved === undefined ? undefined : { running: false, text: exportedNote(rows.lines, saved) });
       } catch (error) {
-        setState({ running: false, text: exportFailedNote(error instanceof Error ? error.message : '') });
+        // An export that was given up has nobody to be told.
+        setState(released?.aborted === true ? undefined : { running: false, text: exportFailedNote(error instanceof Error ? error.message : '') });
       } finally {
         turns.close();
         busy.current = false;
