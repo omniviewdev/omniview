@@ -213,6 +213,11 @@ export function endOf(cause: unknown, message: unknown): SessionEnd {
   }
 }
 
+/** The number the host gave a payload of lines (`seq`, from 1), which the window acknowledges: a whole number above 0, and none for what is not one (a host that numbers no payload). */
+export function seqOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
 /** How many lines of which `n` the host dropped, from the `dropped` member of a payload of lines: the pairs that are a number of a line and a count above 0. */
 export function dropsOf(value: unknown): ReadonlyArray<readonly [n: number, count: number]> {
   if (!isRecord(value)) {

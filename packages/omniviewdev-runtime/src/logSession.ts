@@ -31,7 +31,7 @@
 
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { Session } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
-import { CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
+import { AckLines, CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import { parseAppError } from './errors/parseAppError';
 import { createCatalog } from './logSessionCatalog';
 import { decodePayload } from './logSessionEvents';
@@ -65,6 +65,7 @@ import {
   required,
   sameLabels,
   selectionWire,
+  seqOf,
   sourceIdOf,
   timestampOf,
   type ParsedSource,
@@ -82,6 +83,8 @@ const DEFAULT_TAIL_BUDGET = 1000;
 const PUBLISH_MS = 50;
 /** The call that opens a session is given up on after this long, as the call of the earlier contract is. */
 const CREATE_DEADLINE_MS = 120_000;
+/** The host is told which payloads of lines the session has taken in at most this often: the first at once, and one more at the end of each window in which more came in. */
+const ACK_MS = 250;
 /** Past this many released slots, and once they are half of the array, the buffer is rebuilt without them. */
 const COMPACT_AFTER = 4096;
 /** What a viewer that names no selection wants: the plugin's default sources. An absent selection would select nothing. */
@@ -222,6 +225,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let topics: SessionTopics | undefined;
   let creation: CancellablePromise<Session | null> | undefined;
   let closing: Promise<void> | undefined;
+  // The payloads of lines that the host numbered (`seq`): the highest that was taken in, and the highest that the host was told of. A window of `ACK_MS` is open from each call to the end of the time before the next may be made.
+  let taken = 0;
+  let acknowledged = 0;
+  let ackTimer: ReturnType<typeof setTimeout> | undefined;
   // Settles when the call that opens the session has answered. The calls of the catalog wait for it. (An executor, not `Promise.withResolvers`: that is ES2024, and this package compiles against ES2020.)
   let opened!: () => void;
   let refused!: (error: unknown) => void;
@@ -533,15 +540,22 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
   };
 
-  const failCreate = (error: unknown): void => {
+  /** The creation failed, so the host has no session of this window: there is nothing to acknowledge, and nothing to close. */
+  const refuse = (cause: LogSessionCause): void => {
     hasNoSession = true;
     topics?.release();
+    clearTimeout(ackTimer);
+    ackTimer = undefined;
+    fail(cause);
+  };
+
+  const failCreate = (error: unknown): void => {
     if (isRecord(error) && error.cause === deadline) {
-      fail({ stage: 'create', message: deadline.message });
+      refuse({ stage: 'create', message: deadline.message });
       return;
     }
     const app = parseAppError(error);
-    fail({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app });
+    refuse({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app });
   };
 
   /** Releases the slots read or dropped; once most of the array is released, or all of it, the array is rebuilt. */
@@ -584,6 +598,22 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       isReadableNotified = true;
       notify();
     }
+  };
+
+  /**
+   * Tells the host the highest payload of lines taken in, if it has not been told, and if the window since the last call is over: calls are made at most every `ACK_MS`, and the call that ends a window is the one for what came in while it was open, so that the
+   * host hears of the last payload whatever its pace. A call that fails is of no matter: the host bounds what it sends until it hears, and the next call covers it.
+   */
+  const acknowledge = (): void => {
+    if (closed || ackTimer !== undefined || taken === acknowledged) {
+      return;
+    }
+    acknowledged = taken;
+    void AckLines(plugin, connection, id, taken).catch(() => undefined);
+    ackTimer = setTimeout(() => {
+      ackTimer = undefined;
+      acknowledge();
+    }, ACK_MS);
   };
 
   const onLines = (data: unknown): void => {
@@ -649,6 +679,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       publishSoon();
     }
     notifyReadable();
+    // The payload is taken in: the lines are held, which is all that the host asks of a window (they need not be on the screen), and the payloads that carry no lines, a drop of the host's, count as the others.
+    taken = Math.max(taken, seqOf(payload.seq) ?? 0);
+    acknowledge();
   };
 
   const onEvent = (data: unknown): void => {
@@ -765,6 +798,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     timer = undefined;
     clearTimeout(deadlineTimer);
     deadlineTimer = undefined;
+    clearTimeout(ackTimer);
+    ackTimer = undefined;
     topics?.release();
     ring = [];
     head = 0;
@@ -829,9 +864,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
           return;
         }
         if (answer === null) {
-          hasNoSession = true;
-          topics?.release();
-          fail({ stage: 'create', message: 'Log provider returned an invalid session.' });
+          refuse({ stage: 'create', message: 'Log provider returned an invalid session.' });
           return;
         }
         onCreated(answer);

@@ -3,22 +3,23 @@
 // The host sends the output of a session as soon as its plugin does, which can be before the answer to the create call reaches the window (backend/pkg/plugin/logsv2/doc.go): a window subscribes to both topics of the session BEFORE it makes the call, under the
 // id it chose for the session. What a table entry says (which source an `n` is) is sent once, so output nobody listened to cannot be asked for again.
 //
-//   core/logs2/lines/<id>   {sources, lines, dropped}: the lines of the session, with the table of the sources they belong to
+//   core/logs2/lines/<id>   {seq, sources, lines, dropped}: the lines of the session, with the table of the sources they belong to; `seq` numbers the payloads, and the window acknowledges the highest it has taken in
 //   core/logs2/event/<id>   what happens to the session and its sources
 //
-// Until a store takes over (`attach`), what is heard is kept, in a bound: 10,000 lines, 8 MiB of their text and 100 events, as the earlier contract's capture keeps. The oldest lines go first, and each is counted for its `n`, to be handed over with the
-// drops the host itself counted. The table of sources is kept whole, outside the bound: a line that comes later names its source through an entry that was sent once. Of the events, the latest summary, the ready and the end are kept apart from the
-// events of sources, so that a burst of those cannot push them out. Then `attach` hands all of it over in one payload of lines (the table first) and the events in the order they came, and every payload after goes straight to the store, as it came.
+// Until a store takes over (`attach`), what is heard is kept, in a bound: 10,000 lines, 8 Mi characters of their text (UTF-16 code units, `text.length`, as the stores count them, and not the 8 MiB of bytes that the earlier contract's capture keeps) and 100 events.
+// The oldest lines go first, and each is counted for its `n`, to be handed over with the drops the host itself counted. The table of sources is kept whole, outside the bound: a line that comes later names its source through an entry that was sent once. Of the
+// events, the latest summary, the ready and the end are kept apart from the events of sources, so that a burst of those cannot push them out. Then `attach` hands all of it over in one payload of lines (the table first, and the highest `seq` that was heard, so
+// that the store acknowledges what the capture took in) and the events in the order they came, and every payload after goes straight to the store, as it came.
 
 import { Events } from '@wailsio/runtime';
 import { decodePayload } from './logSessionEvents';
-import { dropsOf, isRecord } from './logSessionWire';
+import { dropsOf, isRecord, seqOf } from './logSessionWire';
 import { recordFrontendSpan } from './telemetry/frontendSpans';
 
 /** How much of what is heard before a store takes over is kept. */
 export interface EarlyBounds {
   readonly lines: number;
-  /** The characters of the text of the lines. */
+  /** The characters of the text of the lines: UTF-16 code units, as the stores count them. */
   readonly chars: number;
   /** Events of sources; the summary, the ready and the end are kept besides. */
   readonly events: number;
@@ -71,6 +72,8 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
   let head = 0;
   let heldChars = 0;
   const dropped = new Map<number, number>();
+  /** The highest number the host gave a payload heard so far: the store acknowledges it once it has taken the payload over. */
+  let heardSeq = 0;
   const events: HeardEvent[] = [];
   const lifecycle = new Map<string, HeardEvent>();
   let order = 0;
@@ -110,6 +113,7 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
     if (!isRecord(payload)) {
       return;
     }
+    heardSeq = Math.max(heardSeq, seqOf(payload.seq) ?? 0);
     if (Array.isArray(payload.sources)) {
       for (const entry of payload.sources) {
         if (isRecord(entry) && typeof entry.n === 'number') {
@@ -199,6 +203,7 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
     head = 0;
     heldChars = 0;
     dropped.clear();
+    heardSeq = 0;
     events.length = 0;
     lifecycle.clear();
   };
@@ -210,14 +215,15 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
     handlers = next;
     const heardLines = lines.slice(head, lines.length).map(({ value }) => value);
     const heard = [...events, ...lifecycle.values()].sort((a, b) => a.order - b.order);
-    const payload = { sources: entries, lines: heardLines, ...(dropped.size > 0 ? { dropped: Object.fromEntries(dropped) } : {}) };
-    const anything = entries.length > 0 || heardLines.length > 0 || dropped.size > 0;
+    const payload = { ...(heardSeq > 0 ? { seq: heardSeq } : {}), sources: entries, lines: heardLines, ...(dropped.size > 0 ? { dropped: Object.fromEntries(dropped) } : {}) };
+    const anything = heardSeq > 0 || entries.length > 0 || heardLines.length > 0 || dropped.size > 0;
     // The payload is handed over whole, and what was kept is let go before the store is told anything: a store that closes the session as it hears it must not find the topics still holding the output.
     entries = [];
     lines = [];
     head = 0;
     heldChars = 0;
     dropped.clear();
+    heardSeq = 0;
     events.length = 0;
     lifecycle.clear();
     try {
