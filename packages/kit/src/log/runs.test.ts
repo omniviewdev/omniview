@@ -2,7 +2,7 @@
 // when it HAS a match, so a plain row with no match renders a string and a keystroke renders the rows with matches (HLT-3, HLT-12).
 import { describe, expect, it, vi } from 'vitest';
 import { compileSearchPattern, EMPTY_MATCHES_PER_CLOCK_READ, execSafeSearch, SEARCH_TIME_BUDGET_MS } from './regexSafety';
-import { matchRanges, rowRuns } from './runs';
+import { cutRuns, matchRanges, rowRuns } from './runs';
 
 describe('matchRanges', () => {
   it('lists where a pattern matches in a line, in order', () => {
@@ -132,5 +132,31 @@ describe('rowRuns', () => {
     const painted = [{ text: 'the ' }, { text: 'quick', hue: 'green' as const }, { text: ' brown fox' }];
     const runs = rowRuns(text, painted, [[0, 3], [4, 9], [16, 19]], 'found');
     expect(join(runs)).toBe(text);
+  });
+});
+
+describe('cutRuns', () => {
+  it('keeps the runs of a line up to the characters that are drawn, the last of them cut, and the paint of each', () => {
+    const painted = [{ text: 'abc', hue: 'red' as const }, { text: 'defg', bold: true }, { text: 'hij', hue: 'green' as const }];
+    expect(cutRuns(painted, 5)).toEqual([{ text: 'abc', hue: 'red' }, { text: 'de', bold: true }]);
+    expect(cutRuns(painted, 3)).toEqual([{ text: 'abc', hue: 'red' }]);
+    expect(cutRuns(painted, 1)).toEqual([{ text: 'a', hue: 'red' }]);
+  });
+
+  it('is the runs as they are when the line is not longer than what is drawn, and the same objects', () => {
+    const painted = [{ text: 'abc', hue: 'red' as const }, { text: 'de' }];
+    const cut = cutRuns(painted, 5);
+    expect(cut).toEqual(painted);
+    expect(cut[0]).toBe(painted[0]);
+    expect(cutRuns(painted, 100)).toEqual(painted);
+  });
+
+  it('adds up to the text that is drawn', () => {
+    const painted = [{ text: 'the ' }, { text: 'quick', hue: 'green' as const }, { text: ' brown fox' }];
+    expect(cutRuns(painted, 11).map((run) => run.text).join('')).toBe('the quick b');
+  });
+
+  it('draws nothing of no characters', () => {
+    expect(cutRuns([{ text: 'abc' }], 0)).toEqual([]);
   });
 });
