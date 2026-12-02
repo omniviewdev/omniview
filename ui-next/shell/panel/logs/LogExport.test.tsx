@@ -1,7 +1,7 @@
 import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPanelStore } from '../../core/panel';
+import { createPanelStore, type PanelStore } from '../../core/panel';
 import { installPopover, teardown } from '../../notices/testing';
 import { createLogStreams } from './LogStreams';
 import { LogsBody } from './LogsBody';
@@ -117,7 +117,16 @@ function route(fail?: string): { readonly save: SaveRoute; readonly files: Saved
   };
 }
 
-function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): FakeFeed {
+type Opened = {
+  readonly feed: FakeFeed;
+  readonly store: PanelStore;
+  readonly id: string;
+  /** Shows or hides the body, as the panel does when another session or another tool is on screen. */
+  readonly show: (visible: boolean) => void;
+};
+
+/** The body of a session over a feed, with the registry and the panel it was made in. */
+function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): Opened {
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
@@ -130,14 +139,26 @@ function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; r
     throw new Error('the session did not open');
   }
 
-  render(
+  const body = (visible: boolean) => (
     <ThemeProvider>
       <MenuHost>
-        <LogsBody streams={streams} session={session} visible save={save} />
+        <LogsBody streams={streams} session={session} visible={visible} save={save} />
       </MenuHost>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
-  return feed;
+  const view = render(body(true));
+  return {
+    feed,
+    store,
+    id: session.id,
+    show: (visible) => {
+      view.rerender(body(visible));
+    },
+  };
+}
+
+function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>): FakeFeed {
+  return open(save, sources).feed;
 }
 
 const frames = (count = 1) => {
@@ -465,5 +486,71 @@ describe('the turn between two chunks', () => {
     expect(files[0]?.parts).toHaveLength(3);
     expect(files[0]?.ended).toBe(true);
     expect(posted).toHaveLength(0);
+  });
+});
+
+describe('an export when the session goes away', () => {
+  it('stops at the next chunk and saves nothing when the session is released while the file is written: the file is given up, and no download comes after the tab is gone', async () => {
+    const { save, files } = route();
+    const { feed, store, id } = open(save);
+    lines(feed, 2500);
+    await choose('Text');
+    expect(files[0]?.parts).toHaveLength(1);
+    act(() => {
+      store.closeSession(id);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(files[0]?.parts).toHaveLength(1);
+    expect(files[0]?.ended).toBe(false);
+    expect(files[0]?.aborted).toBe(true);
+  });
+
+  it('keeps writing while the panel hides the body, which is no release: the file is whole, and the strip says so when the body is shown again', async () => {
+    const { save, files } = route();
+    const { feed, show } = open(save);
+    lines(feed, 2500);
+    await choose('Text');
+    expect(files[0]?.parts).toHaveLength(1);
+    act(() => {
+      show(false);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(files[0]?.parts).toHaveLength(3);
+    expect(files[0]?.ended).toBe(true);
+    act(() => {
+      show(true);
+    });
+    expect(note()).toBe(`Exported 2,500 lines as ${FILE}.log.`);
+  });
+
+  it('saves nothing when the session is released while the save dialog is open: the person chooses a path after the tab is gone', async () => {
+    const dialog = Promise.withResolvers<FileSink | undefined>();
+    const file: Saved = { name: '', type: '', parts: [], ended: false, aborted: false };
+    const { feed, store, id } = open(async () => dialog.promise);
+    lines(feed, 3);
+    await choose('Text');
+    act(() => {
+      store.closeSession(id);
+    });
+    dialog.resolve({
+      write: (part) => {
+        file.parts.push(part);
+      },
+      finish: async () => {
+        file.ended = true;
+        return Promise.resolve('orders.log');
+      },
+      abort: () => {
+        file.aborted = true;
+      },
+    });
+    await settle();
+    expect(file.parts).toEqual([]);
+    expect(file.ended).toBe(false);
+    expect(file.aborted).toBe(true);
   });
 });
