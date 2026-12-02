@@ -339,6 +339,8 @@ type fakeProvider struct {
 	create       func(pc *sdktypes.PluginContext, opts sdklogs.CreateSessionOptions) (*sdklogs.Session, error)
 	closeSession func(pc *sdktypes.PluginContext, id string) error
 	sessions     map[string]*sdklogs.Session
+	// strictClose makes the close of a session that the plugin does not hold fail with NOT_FOUND, as the SDK's manager does.
+	strictClose bool
 
 	streamErr error
 	streamCtx context.Context
@@ -403,6 +405,11 @@ func (p *fakeProvider) CreateSession(pc *sdktypes.PluginContext, opts sdklogs.Cr
 	if hook != nil {
 		return hook(pc, opts)
 	}
+	return p.register(opts), nil
+}
+
+// register makes the session of a creation at the plugin: it holds it from then on, and answers its snapshot.
+func (p *fakeProvider) register(opts sdklogs.CreateSessionOptions) *sdklogs.Session {
 	session := &sdklogs.Session{
 		ID: opts.SessionID, Options: opts.Options, Status: sdklogs.SessionActive, ReplayMarkers: opts.Options.ReplayMarkers,
 		CreatedAt: time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC),
@@ -410,7 +417,15 @@ func (p *fakeProvider) CreateSession(pc *sdktypes.PluginContext, opts sdklogs.Cr
 	p.mu.Lock()
 	p.sessions[opts.SessionID] = session
 	p.mu.Unlock()
-	return session, nil
+	return session
+}
+
+// holds says whether the plugin holds the session: whether it is running there.
+func (p *fakeProvider) holds(sessionID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.sessions[sessionID]
+	return ok
 }
 
 func (p *fakeProvider) UpdateSelection(
@@ -473,10 +488,15 @@ func (p *fakeProvider) CloseSession(pc *sdktypes.PluginContext, sessionID string
 	p.record(pluginContext(pc), "CloseSession", sessionID, pc, nil)
 	p.mu.Lock()
 	hook := p.closeSession
+	_, held := p.sessions[sessionID]
 	delete(p.sessions, sessionID)
+	strict := p.strictClose
 	p.mu.Unlock()
 	if hook != nil {
 		return hook(pc, sessionID)
+	}
+	if strict && !held {
+		return resourcev2.NewError("NOT_FOUND", "Log session was not found.")
 	}
 	return nil
 }
