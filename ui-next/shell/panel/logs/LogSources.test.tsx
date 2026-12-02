@@ -1228,6 +1228,22 @@ describe('when the session is over', () => {
     expect(said()).toBe('');
   });
 
+  it('is the same for a session that its plugin\'s unload kept: its stream is closed, and the lines it had read are what the filter is over', async () => {
+    const { feed, calls } = setFeed();
+    const { store } = mount(feed);
+    written(feed);
+    act(() => {
+      store.syncPlugins([]);
+    });
+    frames();
+    press('worker-2 · app');
+    await later();
+    frames();
+    expect(pressed()).toEqual(['true', 'true', 'false']);
+    expect(new Set(cells())).toEqual(new Set(['worker-1 · app']));
+    expect(calls.select).not.toHaveBeenCalled();
+  });
+
   it('is the same for a feed that failed', async () => {
     const { feed, calls } = setFeed();
     mount(feed);
