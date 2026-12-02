@@ -1394,7 +1394,7 @@ describe('PagedPicker: the facets', () => {
 
   it('has a button for each dimension, which lists the values of the dimension with their counts and opens a list of its own', async () => {
     await withFacets();
-    expect(button('Group').getAttribute('aria-haspopup')).toBe('listbox');
+    expect(button('Group').getAttribute('aria-haspopup')).toBe('dialog');
     expect(button('Group').getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(button('Group'));
     expect(button('Group').getAttribute('aria-expanded')).toBe('true');
