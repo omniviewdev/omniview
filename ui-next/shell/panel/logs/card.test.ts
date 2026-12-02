@@ -67,6 +67,14 @@ describe('the card of a Logs session', () => {
     expect(logCardOf(session(), record({ snapshot: { state: 'streaming', paused: false, cause: undefined, sources: [] } })).facts).toEqual([]);
   });
 
+  it('says how many of the sources stream when the feed counts a set of them, in place of naming a few: the card of a log of hundreds of sources is not a list of three', () => {
+    const summary = { total: 340, selected: 340, streaming: 20, waiting: 318, pending: 0, failed: 2, failureClass: 'forbidden', limit: 20, ceiling: 100, revision: 1, catalogStopped: false };
+    const snapshot = { state: 'streaming' as const, paused: false, cause: undefined, sources: [{ id: 'a' }, { id: 'b' }], summary };
+    expect(logCardOf(session(), record({ snapshot })).facts).toEqual([['Sources', '20 of 340 streaming, 2 failed']]);
+    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, failed: 0 } } })).facts).toEqual([['Sources', '20 of 340 streaming']]);
+    expect(logCardOf(session(), record({ snapshot: { ...snapshot, summary: { ...summary, total: 1, streaming: 1, failed: 0 }, sources: [{ id: 'a' }] } })).facts).toEqual([['Source', 'a']]);
+  });
+
   it('says that the reader paused it, as a fact: the session is still running', () => {
     const card = logCardOf(session(), record({ snapshot: { state: 'paused', paused: true, cause: undefined, sources: [{ id: 'orders-api/app' }] } }));
     expect(card.facts).toEqual([['Source', 'orders-api/app'], ['Paused', 'Yes']]);
@@ -125,6 +133,14 @@ describe('the host\'s card completed by the plugin\'s', () => {
     const completed = completeLogCard(host, { kind: undefined, icon: undefined, resource: undefined, facts: undefined, state: undefined, actions: [{ label: 'Copy name', icon: undefined, onSelect: () => undefined, disabledReason: undefined }] });
     expect(completed).toMatchObject({ kind: 'Logs', icon: 'scroll-text', resource: { label: 'Item orders-api' }, facts: [['Source', 'orders-api/app']], state: { label: 'Streaming' } });
     expect(completed.actions).toHaveLength(1);
+  });
+
+  it('appends the sources the summary counts after the facts the plugin gives, and lets a fact of the plugin with the same label replace it', () => {
+    const host = logCardOf(session(), record());
+    const sources = ['Sources', '20 of 340 streaming'] as const;
+    expect(completeLogCard(host, { facts: [['Namespace', 'north']] }, sources).facts).toEqual([['Namespace', 'north'], sources]);
+    expect(completeLogCard(host, { facts: [['Sources', 'every pod']] }, sources).facts).toEqual([['Sources', 'every pod']]);
+    expect(completeLogCard(host, { kind: 'Stream' }, sources).facts).toBe(host.facts);
   });
 
   it('lets the plugin\'s words win where it gives them, and is the host\'s card when the plugin gives none', () => {
