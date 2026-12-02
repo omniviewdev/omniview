@@ -299,14 +299,18 @@ describe('PagedPicker: what axe finds in the states of the list', () => {
 });
 
 describe('PagedPicker: placement', () => {
-  /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 800 px high. jsdom has no layout. */
-  function stubWindow(height: number, top: number): () => void {
-    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: height });
+  /** A window `height` px high, and a button of the part at `top` (28 px high), whose dialog would be 800 px high. jsdom has no layout: the window and the button move by what the test says. */
+  function stubWindow(height: number, top: number) {
+    let anchorTop = top;
+    const size = (value: number) => {
+      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value });
+    };
+    size(height);
     Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
     const geometry = Element.prototype.getBoundingClientRect;
     const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
       if (this.getAttribute('aria-haspopup') === 'dialog') {
-        return { x: 100, y: top, top, left: 100, right: 220, bottom: top + 28, width: 120, height: 28, toJSON: () => ({}) };
+        return { x: 100, y: anchorTop, top: anchorTop, left: 100, right: 220, bottom: anchorTop + 28, width: 120, height: 28, toJSON: () => ({}) };
       }
 
       if (this.getAttribute('data-ov-part') === 'popup') {
@@ -315,15 +319,23 @@ describe('PagedPicker: placement', () => {
 
       return geometry.call(this);
     });
-    return () => {
-      spy.mockRestore();
-      Reflect.deleteProperty(document.documentElement, 'clientHeight');
-      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    return {
+      /** The button is `value` px from the top of the window now. */
+      moveTo: (value: number) => {
+        anchorTop = value;
+      },
+      /** The window is `value` px high now. */
+      resizeTo: size,
+      restore: () => {
+        spy.mockRestore();
+        Reflect.deleteProperty(document.documentElement, 'clientHeight');
+        Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      },
     };
   }
 
   it('holds the dialog to the room its button leaves on the side with more room, so it never covers the button', async () => {
-    const restore = stubWindow(1000, 600);
+    const { restore } = stubWindow(1000, 600);
     try {
       await opened({ rows: rows(0, 3), matching: 3 });
       // Above the button there are 592 px (its top, less the 4 px gap and the 4 px margin) and below it 364; the dialog is 800 px high.
@@ -335,11 +347,50 @@ describe('PagedPicker: placement', () => {
   });
 
   it('puts no limit on the height of a dialog that fits the room', async () => {
-    const restore = stubWindow(1000, 100);
+    const { restore } = stubWindow(1000, 100);
     try {
       await opened({ rows: rows(0, 3), matching: 3 });
       expect(popup().getAttribute('data-ov-side')).toBe('bottom');
       expect(popup().style.getPropertyValue('--_max')).toBe('');
+    } finally {
+      restore();
+    }
+  });
+
+  it('places the dialog again when the window changes size, and keeps it open with its draft: it neither closes nor applies', async () => {
+    const onApply = vi.fn();
+    const { restore, resizeTo } = stubWindow(1000, 600);
+    try {
+      await opened({ rows: rows(0, 3), matching: 3 }, { onApply });
+      fireEvent.click(row('Item 001'));
+      expect(popup().getAttribute('data-ov-side')).toBe('top');
+      // At 1,500 px high, the dialog (800 px) fits below the button (600 + 28 + 4 gap + 800 + 4 margin).
+      resizeTo(1500);
+      fireEvent(window, new Event('resize'));
+      expect(onApply).not.toHaveBeenCalled();
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+      expect(popup().style.getPropertyValue('--_max')).toBe('');
+      expect(row('Item 001').getAttribute('aria-selected')).toBe('true');
+    } finally {
+      restore();
+    }
+  });
+
+  it('places the dialog again when the page or what holds the button scrolls, and not when its own list scrolls', async () => {
+    const onApply = vi.fn();
+    const { restore, moveTo } = stubWindow(1000, 100);
+    try {
+      await opened({ rows: rows(0, 3), matching: 3 }, { onApply });
+      fireEvent.click(row('Item 001'));
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+      moveTo(600);
+      scrollTo(list(), 0);
+      expect(popup().getAttribute('data-ov-side')).toBe('bottom');
+      fireEvent.scroll(document);
+      expect(onApply).not.toHaveBeenCalled();
+      expect(popup().getAttribute('data-ov-side')).toBe('top');
+      expect(popup().style.getPropertyValue('--_max')).toBe('592px');
+      expect(row('Item 001').getAttribute('aria-selected')).toBe('true');
     } finally {
       restore();
     }
