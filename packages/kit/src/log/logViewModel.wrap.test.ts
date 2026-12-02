@@ -853,6 +853,88 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
   });
 });
 
+describe('a wrapped list whose active line is taller than the view', () => {
+  // 8,000 characters are 100 rows at 80 columns, cut at 50: 924 px, which is more than the 600 px view by 324 px, or 18 lines of text.
+  const tall = 'q'.repeat(8000);
+  const texts = [...varied(30), tall, ...varied(10, 100)];
+  const TALL = 31;
+
+  /** The list with the tall line active and its top at the top of the view (or `into` px down it). */
+  function standing(into = 0) {
+    const world = setup();
+    world.push(texts);
+    const top = place(texts, 80).tops[TALL - 1] ?? 0;
+    world.model.onScroll(top + into);
+    world.model.select(TALL, false);
+    return { ...world, top };
+  }
+
+  const focusOf = (model: LogViewModel) => model.getSnapshot().selection?.focus;
+
+  it('moves the view down it by a line of text for an arrow, and the active line stays until the bottom of the line is in view: then the arrow moves to the next line', () => {
+    const { model, top } = standing();
+    for (let step = 1; step <= 18; step += 1) {
+      model.moveActive(1, false);
+      expect(focusOf(model)).toBe(TALL);
+      expect(commanded(model)).toBe(top + step * LINE);
+    }
+
+    model.moveActive(1, false);
+    expect(focusOf(model)).toBe(TALL + 1);
+  });
+
+  it('moves the view down it by a page less a line for Page Down, to the bottom of the line and not past it, and then to the next line', () => {
+    const { model, top } = standing();
+    model.moveActive('pageDown', false);
+    expect(focusOf(model)).toBe(TALL);
+    expect(commanded(model)).toBe(top + 924 - VIEWPORT);
+    model.moveActive('pageDown', false);
+    expect(focusOf(model)).toBeGreaterThan(TALL);
+  });
+
+  it('moves the view up it before it moves to the previous line: by a line for an arrow and by a page for Page Up, to the top of the line and not past it', () => {
+    const arrows = standing(924 - VIEWPORT);
+    for (let step = 1; step <= 18; step += 1) {
+      arrows.model.moveActive(-1, false);
+      expect(focusOf(arrows.model)).toBe(TALL);
+      expect(commanded(arrows.model)).toBe(arrows.top + 924 - VIEWPORT - step * LINE);
+    }
+
+    arrows.model.moveActive(-1, false);
+    expect(focusOf(arrows.model)).toBe(TALL - 1);
+    const pages = standing(924 - VIEWPORT);
+    pages.model.moveActive('pageUp', false);
+    expect(focusOf(pages.model)).toBe(TALL);
+    expect(commanded(pages.model)).toBe(pages.top);
+    pages.model.moveActive('pageUp', false);
+    expect(focusOf(pages.model)).toBeLessThan(TALL);
+  });
+
+  it('does the same with Shift held: the range does not grow until the key moves to another line', () => {
+    const { model, top } = standing();
+    model.moveActive(1, true);
+    expect(model.getSnapshot().selection).toEqual({ anchor: TALL, focus: TALL });
+    expect(commanded(model)).toBe(top + LINE);
+  });
+
+  it('moves to the next line at once when the line is not in view: the keys of a list that was scrolled away from its active line are what they were', () => {
+    const { model } = standing();
+    model.onScroll(0);
+    model.moveActive(1, false);
+    expect(focusOf(model)).toBe(TALL + 1);
+  });
+
+  it('moves to the next line at once when the line is as tall as the view or shorter', () => {
+    const { model, push } = setup();
+    // 3 rows a line (60 px): 10 of them are the view.
+    push(Array.from({ length: 40 }, (_, index) => `${String(index)}${'z'.repeat(170)}`));
+    model.onScroll(0);
+    model.select(1, false);
+    model.moveActive(1, false);
+    expect(model.getSnapshot().selection?.focus).toBe(2);
+  });
+});
+
 describe('a wrapped list with markers and several sources', () => {
   it('gives a marker of dropped lines one row, in the middle of rows that are several', () => {
     const { model, feed, clock, push } = setup();
