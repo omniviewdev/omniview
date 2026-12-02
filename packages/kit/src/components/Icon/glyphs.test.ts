@@ -25,6 +25,9 @@ const KIND_GLYPHS = [
 // P1b-4a: the Logs tool's toolbar adds the mock's pause (Int UI) and eraser (Lucide).
 const LOG_TOOLBAR_GLYPHS = ['eraser', 'pause'];
 
+// LOGS-MS D11 and 4.5: the Logs toolbar's Wrap lines and Export draw the mock's soft wrap and download (Int UI, 16 artboard), each as the strokes its artwork was cut from, as `undo` is, in place of the `undo` and `hard-drive-download` they stood in with.
+const LOG_WRAP_EXPORT_GLYPHS = ['download', 'wrap-text'];
+
 // FM2a: the form parts add the number field's decrease step (Int UI), and the secret field's show and hide of the TYPED text (Int UI and Lucide).
 const FORM_GLYPHS = ['eye', 'eye-off', 'minus'];
 
@@ -56,7 +59,7 @@ const LANDING_INT_UI_GLYPHS = ['folder', 'folder-plus', 'history', 'pencil', 'pi
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {
     expect([...names].sort()).toEqual(
-      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS].sort(),
+      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS].sort(),
     );
   });
 
@@ -126,7 +129,7 @@ describe('the glyph registry', () => {
     }
   });
 
-  it('stays within its byte budget (one glyph 800 bytes but the gear, which is 1,735 as the mock draws it and may be 1,800; the registry 30,666: 7,000 for slice 1a, 18,400 after G1 and the steps that followed it, 22,450 after the eleven glyphs of G2, then 2,288 bytes for the seven of G3, then 5,925 for the 20 of the landing page; the real total is 30,555 with 115 glyphs, and the registry is one object that is not tree-shakeable per glyph, so every glyph ships whether a screen draws it or not: status/G2.md measures it)', () => {
+  it('stays within its byte budget (one glyph 800 bytes but the gear, which is 1,735 as the mock draws it and may be 1,800; the registry 30,977: 7,000 for slice 1a, 18,400 after G1 and the steps that followed it, 22,450 after the eleven glyphs of G2, then 2,288 bytes for the seven of G3, then 5,925 for the 20 of the landing page, then 311 for the two of the Logs toolbar\'s Wrap lines and Export; the real total is 30,866 with 117 glyphs, and the registry is one object that is not tree-shakeable per glyph, so every glyph ships whether a screen draws it or not: status/G2.md measures it)', () => {
     let total = 0;
     for (const name of names) {
       const bytes = JSON.stringify(GLYPHS[name]).length;
@@ -134,7 +137,7 @@ describe('the glyph registry', () => {
       total += bytes;
     }
 
-    expect(total).toBeLessThanOrEqual(30666);
+    expect(total).toBeLessThanOrEqual(30977);
   });
 
   it('draws the landing glyphs as their families are drawn here: Lucide on 24 in one ink stroke of 2 with no relative moveto, Int UI on 16, each a name of the registry', () => {
