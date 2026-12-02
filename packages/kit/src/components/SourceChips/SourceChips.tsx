@@ -55,6 +55,11 @@ export type SourceChipsProps = {
    * is the way to the rest. A catalog of one source has no strip.
    */
   readonly total?: number | undefined;
+  /**
+   * The listing is only part of the catalog, and the producer does not say how many sources it has in all (a catalog that is paged by its provider may not know): the strip is the summary button whatever room there is,
+   * and is drawn for one source or none, since the picker is the way to the rest. It is the `total` that is bigger than the listing, for a producer that has no total to say. It wins over `total`.
+   */
+  readonly partial?: boolean | undefined;
 } & DataAttributes;
 
 /** What a source is called when the view has no words for it: its name, else its id. */
@@ -62,7 +67,7 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
 
 /**
  * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not, or when the
- * listing is only part of the catalog (`total`).
+ * listing is only part of the catalog (`total`, `partial`).
  *
  * The box never sizes from its content (`flex: 1 1 0; min-width: 0; overflow: hidden`): the row's other controls never move for a chip. One ResizeObserver watches it; the width of each chip is its text, measured
  * once from a canvas in the font the chips are drawn in, plus what the chip draws round it, and at most 240 px. The chips show while they fit and the summary when they do not, and come back only when they fit with 24 px to
@@ -70,7 +75,7 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
  * Source column of the log (the view's own registry, so a chip and a row agree), a glyph for a state worth one with the words in its tooltip and its description (never colour alone), and a menu (a right press, or Shift+F10).
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function SourceChips({ label, sources, dimensions, shown, total, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
+export function SourceChips({ label, sources, dimensions, shown, total, partial, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
   const box = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -89,9 +94,9 @@ export function SourceChips({ label, sources, dimensions, shown, total, onShownC
   const latest = useRef({ shown, onShownChange, sources, pending: NO_PRESSES });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // The strip is for a catalog of more than one source, and its listing is all of the catalog unless the producer says the catalog is bigger.
-  const whole = total === undefined || total <= sources.length;
-  const present = Math.max(total ?? 0, sources.length) > 1;
+  // The strip is for a catalog of more than one source, and its listing is all of the catalog unless the producer says the catalog is bigger (or says it is part of one it cannot count).
+  const whole = partial !== true && (total === undefined || total <= sources.length);
+  const present = partial === true || Math.max(total ?? 0, sources.length) > 1;
   const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? nameOf(source)), [sources, tags]);
 
   // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it; a listing that
