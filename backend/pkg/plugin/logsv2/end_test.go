@@ -3,12 +3,14 @@ package logsv2
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -197,4 +199,44 @@ func TestThePluginIsStoppedEvenWhenTheWindowDoesNotTakeWhatItIsSent(t *testing.T
 
 	events := h.awaitEnded(id)
 	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, id))
+}
+
+func TestTheHostLetsGoOfASessionBeforeItAsksThePluginToCloseItAndTheWindowIsToldNothingOfIt(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	id := h.create()
+	h.provider.send(batchOf(id, []sdklogs.SourceEntry{entry(1, "a", false)}, line(1, "held")))
+	h.provider.settle()
+	var indexedWhenAsked bool
+	h.provider.closeSession = func(_ *sdktypes.PluginContext, closing string) error {
+		indexedWhenAsked = h.indexed(closing)
+		// The SDK ends a session it is asked to close with an ended event on the stream, before CloseSession returns. Whether that event is sent to the window must not depend on how fast the host is.
+		h.provider.send(eventOf(closing, sdklogs.Event{Type: sdklogs.EventSessionEnded, Cause: sdklogs.EndClosed}))
+		h.provider.settle()
+		return nil
+	}
+
+	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+
+	assert.False(t, indexedWhenAsked, "the host forgets the session before it asks the plugin to close it: nothing the plugin says in between is the window's")
+	h.clock.Advance(time.Hour)
+	assert.Empty(t, h.window.all(), "the window asked for the close, so it is told no end, and the lines that were held for it are not sent")
+}
+
+func TestTheCloseOfASessionIsGivenAtLeastTheTimeTheSDKsManagerWaitsForTheSession(t *testing.T) {
+	// The manager waits up to 10 s for the goroutines of a session before its CloseSession returns: a close that gives up sooner fails although it happened.
+	h := newHost(t)
+	h.startPlugin()
+	id := h.create()
+	var allowed time.Duration
+	h.provider.closeSession = func(pc *sdktypes.PluginContext, _ string) error {
+		deadline, bounded := pc.Context.Deadline()
+		require.True(h.t, bounded, "the close is bounded")
+		allowed = time.Until(deadline)
+		return nil
+	}
+
+	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+
+	assert.Greater(t, allowed, sdkCloseWait)
 }

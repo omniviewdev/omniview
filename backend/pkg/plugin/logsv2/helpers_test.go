@@ -30,6 +30,8 @@ const (
 	testConnection = "route"
 	// awaitLimit bounds a wait for something that must happen. It is a failure bound and never an outcome: the tests that depend on time move a fake clock.
 	awaitLimit = 10 * time.Second
+	// sdkCloseWait is how long the SDK's manager waits for the goroutines of a session before its CloseSession returns.
+	sdkCloseWait = 10 * time.Second
 )
 
 // windowRecorder is the controller's emitter in a test: it keeps what the window would receive, in order.

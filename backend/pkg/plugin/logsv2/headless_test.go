@@ -223,6 +223,7 @@ func (h *host) assertClosed(session string) {
 	deadline, bounded := closed[0].ctx.Deadline()
 	assert.True(h.t, bounded, "the close is bounded")
 	assert.LessOrEqual(h.t, time.Until(deadline), cleanupTimeout)
+	assert.Greater(h.t, time.Until(deadline), sdkCloseWait, "the close is given the time the SDK's manager waits for the session")
 	assert.Equal(h.t, "admitted", closed[0].ctx.Value(admittedKey{}), "the close keeps the identity of the caller")
 	assert.False(h.t, h.indexed(session), "the session leaves the index")
 	assert.Zero(h.t, h.clock.pending(), "the time of the read is stopped with it")
