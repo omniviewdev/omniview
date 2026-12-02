@@ -47,6 +47,7 @@ type OpenDelete = {
 export type ResourceDeletes = {
   readonly getSnapshot: () => OpenDelete | null;
   readonly subscribe: (listener: () => void) => () => void;
+  readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly confirm: () => void;
@@ -153,6 +154,7 @@ function needsRefresh(outcome: ResourceDeleteOutcome): boolean {
 /** One question and one submission per window. The executor never receives an unconfirmed target. */
 export function createResourceDeletes(notices: NoticesStore, execute = executeResourceDelete): ResourceDeletes {
   const listeners = new Set<() => void>();
+  const receiptListeners = new Set<() => void>();
   // Keep recent acknowledgments keyed by plugin load, connection and incarnation, not by a page or a name.
   const requested = new WeakMap<Owner, Set<string>>();
   let open: OpenDelete | null = null;
@@ -253,9 +255,14 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
         continue;
       }
 
-      (accepted ??= new Set()).add(targets[index].key);
-      // The host may return an incarnation that the request did not carry.
-      (receipts ??= requested.get(origin.owner) ?? new Set()).add(receiptKey(origin.connection, deleteIdentity(outcome.reference)));
+      const target = targets[index];
+      (accepted ??= new Set()).add(target.key);
+      receipts ??= requested.get(origin.owner) ?? new Set();
+      receipts.add(receiptKey(origin.connection, target.key));
+      // An address-only request may return an incarnation. Neither key matches a replacement.
+      if (target.reference.incarnation === undefined && outcome.reference.incarnation !== undefined) {
+        receipts.add(receiptKey(origin.connection, deleteIdentity(outcome.reference)));
+      }
     }
 
     if (accepted !== undefined && receipts !== undefined) {
@@ -268,6 +275,9 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
 
       requested.set(origin.owner, receipts);
       origin.accepted?.(accepted);
+      for (const listener of receiptListeners) {
+        listener();
+      }
     }
 
     if (outcomes.some(needsRefresh)) {
@@ -288,6 +298,12 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       listeners.add(listener);
       return () => {
         listeners.delete(listener); 
+      };
+    },
+    subscribeReceipts(listener) {
+      receiptListeners.add(listener);
+      return () => {
+        receiptListeners.delete(listener);
       };
     },
     wasRequested,
@@ -351,11 +367,11 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         return false;
       }
 
-      if (latest.verifySelection !== undefined && !latest.verifySelection(confirmed, rowKeys)) {
-        return false;
+      if (latest.verifySelection !== undefined) {
+        return latest.verifySelection(confirmed, rowKeys);
       }
 
-      return evidence.key === undefined || (confirmed.length === 1 && confirmed[0].key === evidence.key);
+      return latest.key !== undefined && confirmed.length === 1 && confirmed[0].key === latest.key;
     };
 
     deletes.ask({

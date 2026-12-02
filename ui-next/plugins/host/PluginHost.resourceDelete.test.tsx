@@ -1,12 +1,12 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeResourceDelete } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { createNoticesStore } from '../../shell/core/notices';
 import { installPopover, teardown } from '../../shell/notices/testing';
-import type { DetailPageV1, ResourceDeleteTargetV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, ResourceDeleteTargetV1 } from '../contract/v1';
 import { acme, answering, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -22,12 +22,15 @@ vi.mock(import('../../../packages/omniviewdev-runtime/src/resource/v2/delete'), 
 const execute = vi.mocked(executeResourceDelete);
 const route = (page: string, params = {}): HostRoute => ({ plugin: 'acme', page, connection: 'north', params });
 const noShells = Object.freeze([]);
-const rowTarget = (name: string, incarnation: string, expectedRevision = '7'): ResourceDeleteTargetV1 => ({
+const rowTarget = (name: string, incarnation: string | undefined, expectedRevision = '7'): ResourceDeleteTargetV1 => ({
   name, kind: 'Widget', scope: 'Bay 2', expectedRevision,
-  reference: { address: { provider: 'acme', authority: 'workshop', type: 'widget', scope: [{ dimension: 'bay', value: '2' }], id: name }, incarnation },
+  reference: {
+    address: { provider: 'acme', authority: 'workshop', type: 'widget', scope: [{ dimension: 'bay', value: '2' }], id: name },
+    ...(incarnation === undefined ? {} : { incarnation }),
+  },
 });
 
-type Row = Widget & { readonly incarnation: string; readonly revision?: string; readonly unavailable?: boolean; readonly terminating?: boolean };
+type Row = Widget & { readonly incarnation: string | undefined; readonly revision?: string; readonly unavailable?: boolean; readonly terminating?: boolean };
 const ALPHA: Row = { key: 'a', name: 'alpha', incarnation: 'first-alpha' };
 const BETA: Row = { key: 'b', name: 'beta', incarnation: 'first-beta' };
 const GAMMA: Row = { key: 'c', name: 'gamma', incarnation: 'first-gamma' };
@@ -62,8 +65,13 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   const refresh = vi.fn<() => Promise<void>>(async () => undefined);
   const { useValue: useRows } = rows;
   const { useValue: useDetail } = detail;
+  let askFromList: ContextV1['deleteResources'];
   const widgets = widgetPage('Widgets', function useWidgetsPage(context) {
     const current = useRows();
+    const ask = context.deleteResources;
+    useLayoutEffect(() => {
+      askFromList = ask;
+    }, [ask]);
     const list = answering(current)(context);
     return {
       ...list, source: { ...list.source, refresh },
@@ -84,7 +92,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
 
       const target = rowTarget(row.name, row.incarnation);
       return {
-        resourceReference: target.reference,
+        resourceReference: row.unavailable ? undefined : target.reference,
         source: {
           state: { kind: 'ready' }, refreshing: false, refresh,
           view: {
@@ -97,7 +105,14 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
       };
     },
   };
-  const entry: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets, widget } }) };
+  const entry: PluginEntry = {
+    id: 'acme', name: 'Acme', phase: 'ready',
+    contribution: acme({ pages: {
+      ...acme().pages,
+      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name } },
+      widget,
+    } }),
+  };
   const api: ConnectionsApi = {
     ...unusedVerbs,
     states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
@@ -111,9 +126,13 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   };
   const host = (at: HostRoute) => <MenuHost><PluginHost {...props} link={at} /></MenuHost>;
   const view = render(host(link));
-  return { user: userEvent.setup(), rows, detail, refresh, open: (at: HostRoute) => {
-    view.rerender(host(at)); 
-  } };
+  return {
+    user: userEvent.setup(), rows, detail, refresh,
+    deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
+    open: (at: HostRoute) => {
+      view.rerender(host(at));
+    },
+  };
 }
 
 const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -294,6 +313,22 @@ describe('confirmed resource deletion in the window', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('disables Delete selected after a list context request for the selection is accepted', async () => {
+    const { user, deleteFromList } = scenario();
+    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
+    const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
+    await user.click(checkbox);
+    expect(bulk()).not.toHaveAttribute('aria-disabled', 'true');
+
+    act(() => {
+      deleteFromList(rowTarget('alpha', 'first-alpha'));
+    });
+    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+
+    expect(checkbox).toBeChecked();
+    expect(bulk()).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('refuses the whole selection when a row key now points to a different incarnation', async () => {
     const { user, rows } = scenario();
     await screen.findByRole('checkbox', { name: 'Select alpha' });
@@ -359,6 +394,18 @@ describe('confirmed resource deletion in the window', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('refuses deletion on a ready detail that does not supply a resource reference', async () => {
+    const { user, detail } = scenario(route('widget', { name: 'alpha' }));
+    act(() => {
+      detail.set({ ...ALPHA, unavailable: true });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('keeps the detail open after acceptance and offers return only after the source reports absence', async () => {
     const { user, detail } = scenario(route('widget', { name: 'alpha' }));
     execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
@@ -388,16 +435,32 @@ describe('confirmed resource deletion in the window', () => {
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
   });
 
-  it('does not attach an accepted request to a replacement on the same detail route', async () => {
+  it('recognizes both the provisional and returned identities without blocking a replacement on the same detail route', async () => {
     const { user, detail } = scenario(route('widget', { name: 'alpha' }));
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
+    act(() => {
+      detail.set({ ...ALPHA, incarnation: undefined });
+    });
+    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({
+      target, status: 'accepted', reference: { ...target.reference, incarnation: 'first-alpha' },
+    })));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    const main = within(screen.getByRole('main'));
+    expect(main.getByText('Deletion requested')).toBeVisible();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    act(() => {
+      detail.set(ALPHA);
+    });
+    expect(main.getByText('Deletion requested')).toBeVisible();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
     act(() => {
       detail.set({ ...ALPHA, incarnation: 'replacement' }); 
     });
 
-    const main = within(screen.getByRole('main'));
     expect(main.getByText('Observed replacement')).toBeVisible();
     expect(main.queryByText('Deletion requested')).not.toBeInTheDocument();
     await user.click(main.getByRole('button', { name: 'Delete' }));

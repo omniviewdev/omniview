@@ -1,6 +1,7 @@
 import { Button, DataView, PageHeader, SearchField, Text, WorkspaceToolbar, useMenu, type DataTableSort, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import type { ResourceDeleteTargetV1 } from '../plugins/contract/v1';
+import { cleanText } from '../shell/core/fields/text';
 import type { ListPageDefinition, ListSource } from './definition';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
@@ -16,6 +17,7 @@ type ListDelete<TRow> = {
   readonly target: (row: TRow) => ResourceDeleteTargetV1 | undefined;
   readonly identity: (reference: ResourceDeleteTargetV1['reference']) => string;
   readonly requested: (key: string) => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
   readonly maxTargets: number;
   readonly ask: (targets: readonly ResourceDeleteTargetV1[], accepted: (keys: ReadonlySet<string>) => void, rowKeys: readonly string[]) => void;
 };
@@ -45,6 +47,60 @@ const NO_ITEMS: readonly MenuItem[] = [];
 
 const NO_SELECTION: ReadonlyMap<string, string | undefined> = new Map();
 const NO_SELECTED_KEYS: ReadonlySet<string> = new Set();
+const noSubscription = () => () => undefined;
+
+/** Only a receipt for the current selection changes the bulk action; row menus read receipts when opened. */
+function useSelectionRequested<TRow>(selected: ReadonlyMap<string, string | undefined>, deletion: ListDelete<TRow> | undefined): boolean {
+  return useSyncExternalStore(selected.size === 0 ? noSubscription : deletion?.subscribe ?? noSubscription, () => {
+    for (const identity of selected.values()) {
+      if (identity !== undefined && deletion?.requested(identity) === true) {
+        return true;
+      }
+    }
+
+    return false;
+  });
+}
+
+function withoutAccepted(
+  before: ReadonlyMap<string, string | undefined>,
+  accepted: ReadonlySet<string>,
+): ReadonlyMap<string, string | undefined> {
+  let next: Map<string, string | undefined> | undefined;
+  for (const [key, identity] of before) {
+    if (identity !== undefined && accepted.has(identity)) {
+      (next ??= new Map(before)).delete(key);
+    }
+  }
+
+  return next === undefined ? before : next.size === 0 ? NO_SELECTION : next;
+}
+
+function targetFor<TRow>(deletion: ListDelete<TRow>, row: TRow): ResourceDeleteTargetV1 | undefined {
+  try {
+    return deletion.target(row);
+  } catch {
+    return undefined;
+  }
+}
+
+function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
+  try {
+    const label = rowLabel?.(row);
+    return typeof label === 'string' && label.length <= 256 ? cleanText(label, 80) || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['text'], row: TRow): string | undefined {
+  try {
+    const label = text?.(row);
+    return cleanText(typeof label === 'string' ? label : label?.[0]?.text, 80) || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Resolve the whole selection or none. Hidden, unavailable and replaced rows never enter an approved batch. */
 function deletionTargets<TRow>(
@@ -61,13 +117,13 @@ function deletionTargets<TRow>(
       continue;
     }
 
-    const target = deletion.target(row);
+    const target = targetFor(deletion, row);
     if (target === undefined) {
       return undefined;
     }
 
     const identity = deletion.identity(target.reference);
-    if (selection.get(key) !== identity || deletion.requested(identity)) {
+    if (selection.get(key) !== identity) {
       return undefined;
     }
 
@@ -116,30 +172,18 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
   const [selected, setSelected] = useState(NO_SELECTION);
   const selectedKeys = useMemo(() => selected.size === 0 ? NO_SELECTED_KEYS : new Set(selected.keys()), [selected]);
   const clearAccepted = useCallback((accepted: ReadonlySet<string>) => {
-    setSelected(before => {
-      let next: Map<string, string | undefined> | undefined;
-      for (const [key, identity] of before) {
-        if (identity !== undefined && accepted.has(identity)) {
-          if (next === undefined) {
-            next = new Map(before);
-          }
-
-          next.delete(key);
-        }
-      }
-
-      return next === undefined ? before : next.size === 0 ? NO_SELECTION : next;
-    });
+    setSelected(before => withoutAccepted(before, accepted));
   }, []);
   const page = useRef<HTMLDivElement>(null);
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled: source.complete && source.state.kind === 'ready' });
   const sort = sortInForce(definition.columns, chosenSort, definition.defaultSort);
   const failed = source.state.kind === 'failed';
   const feedback = useRefreshFeedback({ title: definition.title, refresh: source.refresh, failed });
+  const selectionRequested = useSelectionRequested(selected, deletion);
   const view = deriveListView(definition, source, { text: normalizeSearch(search.query), filter: chosen });
   const { rows } = source;
   const deleteReady = source.state.kind === 'ready' && !source.refreshing;
-  const targets = deletion !== undefined && deleteReady && selected.size > 0 && selected.size <= deletion.maxTargets
+  const targets = deletion !== undefined && deleteReady && !selectionRequested && selected.size > 0 && selected.size <= deletion.maxTargets
     ? deletionTargets(view.rows, definition.getRowKey, selected, deletion)
     : undefined;
   const deleteReason = deletion === undefined || targets !== undefined ? undefined
@@ -147,12 +191,13 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
       : selected.size > deletion.maxTargets ? `Select at most ${deletion.maxTargets} resources to delete.`
         : !deleteReady ? 'Wait for the resource list to finish loading.'
           : 'Some selected resources are hidden, changed, or unavailable for deletion.';
+  const identityText = deletion === undefined ? undefined : definition.columns.find(column => column.fit === 'id')?.text;
   const selection = deletion === undefined ? undefined : {
     selected: selectedKeys,
-    label: (row: TRow) => `Select ${deletion.target(row)?.name ?? definition.nouns.one}`,
+    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       const key = definition.getRowKey(row);
-      const target = deletion.target(row);
+      const target = targetFor(deletion, row);
       const identity = target === undefined ? undefined : deletion.identity(target.reference);
       setSelected(before => {
         const next = new Map(before);
@@ -178,7 +223,7 @@ export function ListPage<TRow>({ definition, source, memory, extendRowMenu, exte
 
     const own = ownItems(definition, row);
     if (deletion !== undefined) {
-      const target = deleteReady ? deletion.target(row) : undefined;
+      const target = deleteReady ? targetFor(deletion, row) : undefined;
       const disabled = target === undefined ? 'This resource is unavailable for deletion.'
         : deletion.requested(deletion.identity(target.reference)) ? 'Deletion has already been requested.' : undefined;
       const action: MenuItem = {

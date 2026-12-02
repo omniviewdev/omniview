@@ -685,6 +685,7 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
     target,
     identity: deleteIdentity,
     requested: (key: string) => deletes.wasRequested(entry, readIn, key),
+    subscribe: deletes.subscribeReceipts,
     maxTargets: MAX_RESOURCE_DELETE_TARGETS,
     ask,
   };
@@ -760,7 +761,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   }
 
   const identity = key ?? lastKey;
-  const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribe, () => (
+  const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
   const { refresh, refreshing, state, view } = source;

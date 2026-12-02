@@ -246,7 +246,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
           facts={model.facts}
           commands={commands}
           extendMenu={extendMenu}
-          operation={model.operation ?? feedback.operation ?? reported ?? operationFallback}
+          operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
         />
       </div>
       {renderStrip ? renderStrip({

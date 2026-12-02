@@ -13,15 +13,6 @@
     outline-offset: -2px;
   }
 
-  .scroll [data-resource-delete-part='targets'] > li {
-    align-items: start;
-    padding-block: var(--ov-spacing-8);
-  }
-
-  .scroll [data-resource-delete-part='targets'] > li + li {
-    border-block-start: 1px solid var(--ov-border-subtle);
-  }
-
   .scroll [data-resource-delete-part='name'],
   .scroll [data-resource-delete-part='details'],
   .problem {
