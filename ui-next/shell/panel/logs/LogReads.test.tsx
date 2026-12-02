@@ -38,8 +38,9 @@ afterAll(teardown);
 const NOW = new Date('2026-12-02T10:00:00.000Z');
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
-  vi.setSystemTime(NOW);
+  // The clock starts at NOW: a fake animation frame comes at 16 - ((now - start) % 16) ms, where `start` is the real time of the install, and `setSystemTime(NOW)` left it there, so once the real clock passed NOW the remainder was negative and
+  // a frame came 17 to 31 ms later, not within the 16 ms of a frame.
+  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
   vi.stubGlobal(
     'ResizeObserver',
     class {
