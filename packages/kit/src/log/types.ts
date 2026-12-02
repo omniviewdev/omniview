@@ -1,7 +1,7 @@
 // The log view's vocabulary: what it reads from a feed, and what it keeps.
 //
 // The feed is a STRUCTURAL type. The kit knows nothing of the runtime or the host (design D2.3): `LogFeed` is the smallest shape the view needs, written
-// to match the store that `openLogStream` returns in `@omniviewdev/runtime/ui/v1` (docs/ui-next/status/P1b-1.md): that stream satisfies it as it is,
+// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v1` (docs/ui-next/status/LOGS-MS.md): that session satisfies it as it is,
 // and the host proves it with `satisfies LogFeed` where it hands one over. A change to either side that breaks the match is a type error there.
 //
 // What the view does with a feed that follows several sources, in a few words (components/LogView/README.md has the rest). It does not show arrival order: it holds what it reads for 150 ms and shows it in the order of the lines'
@@ -130,7 +130,7 @@ export type LogFeedSnapshot = {
   readonly cause: LogFeedCause | undefined;
   /**
    * The sources the feed has heard of, in the order it heard of them. A feed that follows several lists them here, so the view has the column before a second source speaks; a feed that lists none is
-   * read from its lines. The runtime's stream lists them (`LogStreamSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
+   * read from its lines. The runtime's session lists them (`LogSessionSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
    * than its first line, so that the view's first screen waits for it; the listing it sees when the first lines are taken in is the one that decides.
    *
    * The listing may be only part of the producer's catalog: a catalog of more than 50 sources lists only the ones that are selected (LOGS-MS 3.5). A strip of sources (`SourceChips`) needs the size of the whole catalog

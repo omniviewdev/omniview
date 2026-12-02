@@ -3,8 +3,8 @@ import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, 
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedSnapshotV1, LogFeedV1 } from './v1';
 
-// The second contract between the runtime and the kit: the runtime's `openLogSession` (packages/omniviewdev-runtime, LOGS-MS S2b) returns a `LogSession`, which reads a set of sources with the status of each. Like `logFeed.test.ts`, which holds the same
-// for `openLogStream`, what this file proves is TYPES, and the proof is the compiler's: `tsc -p tsconfig.test.json` fails on any line below when the runtime's session stops being a kit feed. Vitest does not typecheck, so the runtime half of each test only
+// The second contract between the runtime and the kit: the runtime's `openLogSession` (packages/omniviewdev-runtime, LOGS-MS S2b) returns a `LogSession`, which reads a set of sources with the status of each. Like `logFeed.test.ts`, which holds the proofs for a feed a plugin
+// writes itself, what this file proves is TYPES, and the proof is the compiler's: `tsc -p tsconfig.test.json` fails on any line below when the runtime's session stops being a kit feed. Vitest does not typecheck, so the runtime half of each test only
 // names what the compiler checked; the controls at the end show that the check can fail (an unused `@ts-expect-error` is itself an error).
 
 describe('the object `openLogSession` returns', () => {
@@ -60,7 +60,7 @@ describe('the object `openLogSession` returns', () => {
     expect(typeof batch).toBe('function');
   });
 
-  it('counts the lines a rate is made of as the kit does, with the stats the earlier stream gives', () => {
+  it('counts the lines a rate is made of as the kit does, with the stats the runtime gives', () => {
     expectTypeOf<LogSession['stats']>().returns.toEqualTypeOf<LogStreamStats>();
     expectTypeOf<LogStreamStats>().toExtend<LogFeedStats>();
   });

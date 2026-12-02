@@ -14,8 +14,6 @@ import type {
   LogSourceQuery,
   LogSourceRow,
   LogSourceSelection,
-  LogStream,
-  LogStreamSnapshot,
 } from '@omniviewdev/runtime/ui/v1';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedHandle, LogOpenOptions, LogSourceCatalog, LogSourceSelection as HostSelection, LogTarget } from '../../shell';
@@ -103,11 +101,10 @@ describe('the runtime\'s session is the widened contract\'s feed', () => {
   });
 });
 
-describe('the stream written before the members is still the contract\'s feed', () => {
-  it('is a `LogFeedV1` with no catalog calls and no summary: the host gives its sources the view-only filter', () => {
-    expectTypeOf<LogStream>().toExtend<LogFeedV1>();
-    expectTypeOf<LogStreamSnapshot>().toExtend<LogFeedSnapshotV1>();
-    const feed = (stream: LogStream): LogFeedV1 => stream;
+describe('the feed written before the members is still the contract\'s feed', () => {
+  it('is a `LogFeedV1` with no catalog calls: the host gives its sources the view-only filter', () => {
+    expectTypeOf<Omit<LogSession, 'sources'>>().toExtend<LogFeedV1>();
+    const feed = (given: Omit<LogSession, 'sources'>): LogFeedV1 => given;
     expect(typeof feed).toBe('function');
   });
 

@@ -5,7 +5,7 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 
 /** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */
 export type RuntimeCalls = {
-  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogStream` or `openLogSession`, once for each call. The pure helpers are not calls. */
+  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogSession`, once for each call. The pure helpers are not calls. */
   calls: number;
   /** The calls the copy refused (its load was withdrawn, or the plugin has no backend) and the failures that the runtime told the window's activity centre of for the contributor's views. A failure that a hook hands back as state (`error`, a `phase` of `error`) is the view's to show, and is not counted. */
   failed: number;
@@ -32,7 +32,7 @@ type Withheld = 'extensionRootOf' | 'pluginData';
 type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
 
 /**
- * The curated entry as one contributor sees it: every plugin-ID parameter is the contributor's, whatever the caller passes or omits, and a call made after its load was withdrawn, or for a plugin with no process, is refused with a sentence. A log stream or a log session that it opens
+ * The curated entry as one contributor sees it: every plugin-ID parameter is the contributor's, whatever the caller passes or omits, and a call made after its load was withdrawn, or for a plugin with no process, is refused with a sentence. A log session that it opens
  * is closed when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
  */
 export function contributorRuntime(contributor: string, runtime: typeof Runtime, scope: RuntimeScope): Readonly<Record<string, unknown>> {
@@ -47,7 +47,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     }
   };
 
-  // The log stores that the copy opened (a stream of log contract v1, a session of v2): the end of the load closes them, and so does the close of the store, which lets it go. They are held strongly. Nothing in a store refers to the object that the copy hands back, so a weak
+  // The log sessions that the copy opened: the end of the load closes them, and so does the close of the store, which lets it go. They are held strongly. Nothing in a store refers to the object that the copy hands back, so a weak
   // reference would be collected with the contributor's last use of it, and the topics of its session would stay subscribed while the host's session went on streaming for a view that nobody shows.
   const stores = new Set<{ readonly close: () => Promise<void> }>();
   scope.signal.addEventListener('abort', () => {
@@ -134,10 +134,6 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     listConnections: options => {
       ready('listConnections');
       return runtime.listConnections({ ...options, plugin: contributor });
-    },
-    openLogStream: (request, options) => {
-      ready('openLogStream');
-      return track(runtime.openLogStream({ ...request, plugin: contributor }, options));
     },
     openLogSession: (request, options) => {
       ready('openLogSession');

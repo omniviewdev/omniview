@@ -3,8 +3,7 @@
 // What comes in is read leniently. A payload is JSON that the host wrote, and the host may be newer than this runtime: a member that is absent, of another type, or a name this runtime does not know leaves the value out and never throws. What goes out is
 // written exactly as the host decodes it (strictly: a member it does not list is refused).
 
-import type { LogSessionCause, LogSessionSourceState, LogSessionSummary, LogSessionWaitingReason, LogSourceFilter, LogSourceSelection } from './logSessionTypes';
-import type { LogLevel, LogLineOrigin } from './logStream';
+import type { LogLevel, LogLineOrigin, LogSessionCause, LogSessionSourceState, LogSessionSummary, LogSessionWaitingReason, LogSourceFilter, LogSourceSelection } from './logSessionTypes';
 
 /** The labels of a source that has none: one frozen object, so that a change attempted anywhere fails at once and cannot hand the next source labels. */
 export const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
