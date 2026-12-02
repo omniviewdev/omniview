@@ -1,7 +1,20 @@
 // A catalog for the examples of the paged picker and of the strip of sources: rows made from a number, that answer the picker's two calls the way a provider's catalog would. It keeps its rows in memory, which
-// the picker never does: the picker asks for a page at a time, with a text, filters and states, and for the values of a dimension. Not part of the kit's surface; the examples and their tests use it.
-import { isChecked, matchesRule } from './selection';
-import type { PagedPickerDimension, PagedPickerFacet, PagedPickerFacetPage, PagedPickerFacetRequest, PagedPickerPage, PagedPickerQuery, PagedPickerRequest, PagedPickerRow, PagedPickerSelection, PagedPickerState } from './types';
+// the picker never does: the picker asks for a page at a time, with a text, filters and states, and for the values of a dimension. It matches the way a provider does (a case-insensitive substring of the label, the id
+// and the values; OR inside a filter, AND across filters), with its own code and none of the picker's: the examples entry shares nothing with the kit's root entry but the kit. Not part of the kit's surface.
+import type {
+  PagedPickerDimension,
+  PagedPickerFacet,
+  PagedPickerFacetPage,
+  PagedPickerFacetRequest,
+  PagedPickerFilter,
+  PagedPickerPage,
+  PagedPickerQuery,
+  PagedPickerRequest,
+  PagedPickerRow,
+  PagedPickerRule,
+  PagedPickerSelection,
+  PagedPickerState,
+} from './types';
 
 export const DIMENSIONS: readonly PagedPickerDimension[] = [
   { key: 'group', label: 'Group' },
@@ -38,12 +51,32 @@ export function makeRows(size: number, zones: number): PagedPickerRow[] {
   });
 }
 
+function hasText(row: PagedPickerRow, text: string): boolean {
+  return text.trim() === '' || [row.label, row.id, ...Object.values(row.values ?? {})].join('\n').toLowerCase().includes(text.trim().toLowerCase());
+}
+
+function hasValue(row: PagedPickerRow, filter: PagedPickerFilter): boolean {
+  const value = row.values?.[filter.key];
+  const has = value !== undefined && filter.values.includes(value);
+  return filter.not === true ? !has : has;
+}
+
+/** Whether a row answers a query: its text, every filter but the one of the dimension `except`, and one of its states. */
 function matches(row: PagedPickerRow, query: PagedPickerQuery, except: string | undefined): boolean {
-  if (!matchesRule({ text: query.text, where: query.where.filter((filter) => filter.key !== except) }, row)) {
+  if (!hasText(row, query.text) || !query.where.every((filter) => filter.key === except || hasValue(row, filter))) {
     return false;
   }
 
   return query.states.length === 0 || (row.state !== undefined && query.states.includes(row.state));
+}
+
+function covers(rule: PagedPickerRule, row: PagedPickerRow): boolean {
+  return (rule.defaultsOnly !== true || row.default === true) && hasText(row, rule.text ?? '') && (rule.where ?? []).every((filter) => hasValue(row, filter));
+}
+
+/** Whether a selection has a row: not when it leaves it out, and else when it names it or a rule covers it. */
+function chosen(selection: PagedPickerSelection, row: PagedPickerRow): boolean {
+  return !selection.exclude.includes(row.id) && (selection.include.includes(row.id) || selection.rules.some((rule) => covers(rule, row)));
 }
 
 function aborted(signal: AbortSignal): void {
@@ -111,7 +144,7 @@ export function makeCatalog(rows: readonly PagedPickerRow[], page: number, dimen
       const end = start + VALUES_PER_PAGE;
       return { values: values.slice(start, end).map(([value, count]) => ({ value, count })), next: end < values.length ? String(end) : undefined };
     },
-    count: (selection) => rows.filter((row) => isChecked(selection, row)).length,
-    ids: (selection) => rows.filter((row) => isChecked(selection, row)).map((row) => row.id),
+    count: (selection) => rows.filter((row) => chosen(selection, row)).length,
+    ids: (selection) => rows.filter((row) => chosen(selection, row)).map((row) => row.id),
   };
 }

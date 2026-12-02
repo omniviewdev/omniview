@@ -1,4 +1,5 @@
-/* What every example of the strip of sources sits in: a stand-in for the filter row of a log (a control, and the strip that takes the room the row leaves), at three widths, and what the example says of what the strip reported. */
+/* What every example of the strip of sources sits in: a stand-in for the filter row of a log (a control, and the strip that takes the room the row leaves), at three widths, and what the example says of what the strip
+   reported. The parts page lays the examples out in columns of about 200 px and a row has the width it has, so the scene scrolls sideways in its column: the row is never narrower than the width it is named for. */
 @layer ov.components {
   .scene {
     display: flex;
@@ -6,18 +7,23 @@
     gap: var(--ov-spacing-8);
     min-width: 0;
     max-width: 100%;
+    overflow-x: auto;
   }
 
   .row {
     display: flex;
+    flex: none;
     align-items: center;
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
-    max-width: 100%;
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-surface-content);
+  }
+
+  .roomy {
+    width: 1000px;
   }
 
   .wide {
@@ -29,13 +35,18 @@
   }
 
   .narrow {
-    width: 260px;
+    width: 320px;
+  }
+
+  .scroller {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
   }
 
   .view {
     box-sizing: border-box;
-    width: 100%;
-    max-width: 960px;
+    width: 1280px;
     height: 300px;
     overflow: hidden;
     border: 1px solid var(--ov-border-subtle);

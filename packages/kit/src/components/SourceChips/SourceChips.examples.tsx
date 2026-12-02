@@ -27,7 +27,7 @@ const STATES: readonly PagedPickerState[] = [
 
 const source = (instance: string, part: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({ id: `${instance}/${part}`, label: `${instance}/${part}`, state: 'streaming', labels: { instance, part }, ...over });
 
-type Width = 'wide' | 'medium' | 'narrow';
+type Width = 'roomy' | 'wide' | 'medium' | 'narrow';
 
 type SceneProps = {
   readonly sources: readonly LogFeedSource[];
@@ -50,7 +50,7 @@ function Scene({ sources, on, width, menuItems }: SceneProps) {
   return (
     <div className={styles.scene}>
       <div className={`${styles.row} ${styles[width]}`}>
-        <Button size="compact">Since 5 minutes</Button>
+        <Button size="compact">Since 5m</Button>
         <SourceChips
           label="Sources"
           sources={sources}
@@ -85,7 +85,7 @@ function Scene({ sources, on, width, menuItems }: SceneProps) {
   );
 }
 
-const FEW = [source('checkout-7d8c6f49b-f8q4m', 'app'), source('checkout-7d8c6f49b-f8q4m', 'proxy'), source('payments-5f4b9d7c8-k2w6x', 'app')];
+const FEW = [source('checkout-7d8c', 'app'), source('checkout-7d8c', 'proxy'), source('payments-5f4b', 'app')];
 
 /** Three sources: a chip each while they fit the row, with the hue and the words the source has in the log's Source column. A chip that is pressed is on; press one and the strip reports it 300 ms after the last press. */
 export const FewSources = () => <Scene sources={FEW} on={[FEW[0]?.id ?? '', FEW[1]?.id ?? '']} width="wide" />;
@@ -99,22 +99,22 @@ const MANY = Array.from({ length: 20 }, (_, index) => [source(`instance-${String
 export const ManySources = () => <Scene sources={MANY} on={MANY.slice(0, 20).map((entry) => entry.id)} width="medium" />;
 
 const STATE_SOURCES: readonly LogFeedSource[] = [
-  source('connecting-1', 'app', { state: 'connecting' }),
-  source('reconnecting-1', 'app', { state: 'reconnecting', message: 'the connection was reset, trying again' }),
-  source('waiting-1', 'app', { state: 'waiting', message: 'limit 20 reached' }),
-  source('pending-1', 'app', { state: 'pending', message: 'it has no instance yet' }),
-  source('streaming-1', 'app', { state: 'streaming' }),
-  source('ended-1', 'app', { state: 'ended', message: 'No previous instance' }),
-  source('failed-1', 'app', { state: 'failed', message: 'Forbidden' }),
-  source('removed-1', 'app', { state: 'removed' }),
-  source('available-1', 'app', { state: 'available' }),
+  source('api-1', 'app', { state: 'connecting' }),
+  source('api-2', 'app', { state: 'reconnecting', message: 'the connection was reset, trying again' }),
+  source('api-3', 'app', { state: 'waiting', message: 'limit 20 reached' }),
+  source('api-4', 'app', { state: 'pending', message: 'it has no instance yet' }),
+  source('api-5', 'app', { state: 'streaming' }),
+  source('api-6', 'app', { state: 'ended', message: 'No previous instance' }),
+  source('api-7', 'app', { state: 'failed', message: 'Forbidden' }),
+  source('api-8', 'app', { state: 'removed' }),
+  source('api-9', 'app', { state: 'available' }),
 ];
 
 /**
  * A source in every state a chip says: connecting and reconnecting (the loader), waiting and pending (the clock, the text dimmed), ended (stopped), failed (an error) and removed (struck through); a source that
- * streams, and one that is only in the catalog, have no glyph. A state is never colour alone: hover or focus a chip for the words, with the producer's reason after them.
+ * streams, and one that is only in the catalog, have no glyph. A state is never colour alone: hover or focus a chip for the words, with the producer's reason after them (the names are alike so that the glyph is what tells them apart).
  */
-export const States = () => <Scene sources={STATE_SOURCES} on={STATE_SOURCES.filter((entry) => entry.state !== 'available' && entry.state !== 'removed').map((entry) => entry.id)} width="wide" />;
+export const States = () => <Scene sources={STATE_SOURCES} on={STATE_SOURCES.filter((entry) => entry.state !== 'available' && entry.state !== 'removed').map((entry) => entry.id)} width="roomy" />;
 
 const OVER_THE_LIMIT: readonly LogFeedSource[] = [
   source('api-1', 'app'),
@@ -136,7 +136,7 @@ export const FailedAndWaiting = () => (
   />
 );
 
-const VIEW_SOURCES = [source('orders-7d8c6f49b-f8q4m', 'app'), source('orders-7d8c6f49b-f8q4m', 'proxy'), source('orders-7d8c6f49b-x2k9z', 'app'), source('orders-7d8c6f49b-x2k9z', 'proxy')];
+const VIEW_SOURCES = [source('web-1', 'app'), source('web-1', 'proxy'), source('web-2', 'app'), source('web-2', 'proxy')];
 const FIXED_CLOCK = () => Date.UTC(2024, 0, 15, 10, 30, 0);
 
 /** The log the strip is for: its lines come from four sources, and a chip that is off hides its source's lines. The chips and the Source column say the same words in the same hue, because the view gives the strip its own tags. */
@@ -157,7 +157,7 @@ function ViewScene() {
   );
   return (
     <LogView
-      label="orders · all containers"
+      label="web · all processes"
       feed={feed}
       hiddenSources={new Set(VIEW_SOURCES.map((entry) => entry.id).filter((id) => !shown.has(id)))}
       sources={
@@ -188,9 +188,11 @@ function ViewScene() {
   );
 }
 
-/** In the filter row of the log it is for, after the find bar and the level filter. Press a chip: the lines of that source leave the log, and come back when it is pressed again. */
+/** In the filter row of the log it is for, after the find bar and the level filter, in the room they leave (the view here is wide enough for the chips; in a narrower one the strip is its summary). Press a chip: the lines of that source leave the log, and come back when it is pressed again. */
 export const InLogView = () => (
-  <ExampleStage boxClass={styles.view}>
-    <ViewScene />
-  </ExampleStage>
+  <div className={styles.scroller}>
+    <ExampleStage boxClass={styles.view}>
+      <ViewScene />
+    </ExampleStage>
+  </div>
 );
