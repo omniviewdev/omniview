@@ -32,6 +32,7 @@ type Controller interface {
 	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error)
 	ConnectionSettings(pluginID, connection string) (ConnectionView, error)
 	ResetOverrides(ctx context.Context, pluginID string) error
+	OnConnectionSettingsChange(told func(pluginID string))
 }
 
 // runtime assertion to make sure we satisfy both internal and external interfaces.
@@ -65,6 +66,7 @@ type controller struct {
 	hydratingMu    sync.Mutex
 	hydrating      map[string]bool
 	slots          sync.Map // plugin ID to its *overridesSlot: the lock and the state of its connection settings table
+	changed        func(pluginID string)
 }
 
 // NewController returns a new Controller instance.
@@ -249,6 +251,7 @@ func (c *controller) hydratePlugin(
 	}
 	c.baseline[pluginID] = baseline
 	c.mu.Unlock()
+	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
 	c.drainPendingChanges(pluginID, client)
@@ -361,6 +364,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	delete(c.clients, pluginID)
 	c.hydrated[pluginID] = false
 	c.mu.Unlock()
+	c.notify(pluginID)
 
 	// Discard any pending changes (plugin is no longer running).
 	c.failPendingChanges(pluginID, errors.New("plugin stopped"))

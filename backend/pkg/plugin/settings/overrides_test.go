@@ -25,6 +25,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -218,7 +219,7 @@ func TestChangesSetAndClearAndStoreWhatThePluginEchoes(t *testing.T) {
 	startPlugin(t, ctrl, "flux", client)
 
 	view := mustChange(t, ctrl, "flux", "a", map[string]any{"image": "x", "count": json.Number(bigCount)})
-	assert.Equal(t, ConnectionView{Running: true, InSync: true, Withheld: 0, Settings: []ConnectionSetting{
+	assert.Equal(t, ConnectionView{Running: true, InSync: true, Withheld: 0, Settings: []settingsservice.ConnectionSetting{
 		{ID: "count", Type: pkgsettings.Integer, Inherited: json.Number("1"), Value: json.Number(bigCount)},
 		{ID: "image", Label: "Image", Type: pkgsettings.Text, Inherited: "base", Value: "x"},
 	}}, view, "the view is the plugin's echo, with the plugin-level value beside it")
@@ -705,7 +706,7 @@ func TestAStoppedPluginsViewComesFromWhatItLastDeclaredAndSaysItIsNotRunning(t *
 
 	view, err := ctrl.ConnectionSettings("p", "a")
 	require.NoError(t, err)
-	assert.Equal(t, ConnectionView{Running: false, InSync: false, Withheld: 0, Settings: []ConnectionSetting{{ID: "image", Type: pkgsettings.Text, Inherited: "base", Value: "x"}}}, view)
+	assert.Equal(t, ConnectionView{Running: false, InSync: false, Withheld: 0, Settings: []settingsservice.ConnectionSetting{{ID: "image", Type: pkgsettings.Text, Inherited: "base", Value: "x"}}}, view)
 	_, err = try(ctrl, "p", "a", map[string]any{"image": "y"})
 	var missing *apperror.AppError
 	require.ErrorAs(t, err, &missing, "a change needs a running plugin")

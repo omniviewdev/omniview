@@ -40,6 +40,26 @@ type CommitResult struct {
 	Message   string   `json:"message"`
 }
 
+// ConnectionSetting is a setting that each connection of a plugin may hold its own value of: Inherited is what a connection without one uses, Value its own (nil when none). A number is a json.Number until ConnectionResult says it.
+type ConnectionSetting struct {
+	ID        string                  `json:"id"`
+	Label     string                  `json:"label"`
+	Type      pkgsettings.SettingType `json:"type"`
+	Inherited any                     `json:"inherited"`
+	Value     any                     `json:"value,omitempty"`
+}
+
+// ConnectionResult answers a read or a write of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
+// or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993. A reset of every connection's settings answers Refusal alone.
+type ConnectionResult struct {
+	Settings []ConnectionSetting `json:"settings"`
+	Running  bool                `json:"running"`
+	InSync   bool                `json:"inSync"`
+	Withheld int                 `json:"withheld"`
+	Refusal  string              `json:"refusal,omitempty"`
+	Fields   map[string]string   `json:"fields,omitempty"`
+}
+
 // CommitError distinguishes invalid proposals from storage or transport failures.
 // Error text is safe for public transports; trusted callers may unwrap the cause.
 type CommitError struct {
@@ -68,6 +88,9 @@ type Plugins interface {
 	Snapshot(string) (pkgsettings.Category, error)
 	ValidateSetting(string, string, any) (pkgsettings.ValidationResult, error)
 	CommitSettings(context.Context, string, map[string]any, pkgsettings.PersistFunc) (pkgsettings.CommitResult, error)
+	ReadConnection(pluginID, connection string) ConnectionResult
+	WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) ConnectionResult
+	ResetConnections(ctx context.Context, pluginID string) ConnectionResult
 }
 
 type Service struct {
@@ -213,6 +236,30 @@ func (s *Service) SetApplyHandler(fn func(string, map[string]any) error) {
 	s.mu.Unlock()
 }
 func (s *Service) SetChangeHandler(fn func(Scope)) { s.mu.Lock(); s.changed = fn; s.mu.Unlock() }
+
+// ConnectionChanged tells every window that a plugin's connection settings may have changed.
+func (s *Service) ConnectionChanged(pluginID string) {
+	s.mu.RLock()
+	changed := s.changed
+	s.mu.RUnlock()
+	if changed != nil {
+		changed(Scope{Kind: "connection", PluginID: pluginID})
+	}
+}
+
+// connection is a call of the plugin side for a page, `failed` before one is attached; a call that changes settings is told to every window after it, a refusal too.
+func (s *Service) connection(pluginID string, changes bool, call func(Plugins) ConnectionResult) ConnectionResult {
+	s.mu.RLock()
+	plugins := s.plugins
+	s.mu.RUnlock()
+	if plugins == nil {
+		return ConnectionResult{Settings: nil, Running: false, InSync: false, Withheld: 0, Refusal: "failed", Fields: nil}
+	}
+	if changes {
+		defer s.ConnectionChanged(pluginID)
+	}
+	return call(plugins)
+}
 func validScope(scope Scope) error {
 	if scope.Kind == hostScopeKind && scope.PluginID == "" || scope.Kind == pluginScopeKind && scope.PluginID != "" {
 		return nil
