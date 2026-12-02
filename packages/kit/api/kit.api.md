@@ -858,6 +858,7 @@ export type LogViewProps = {
     readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
     readonly emptyNotice?: string | undefined;
     readonly statusNote?: string | undefined;
+    readonly wrap?: boolean | undefined;
 } & DataAttributes;
 
 // @public
