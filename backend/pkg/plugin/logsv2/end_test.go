@@ -185,8 +185,8 @@ func TestAPluginWhoseStreamIsDownTakesNoSessionAndOpensItAgainWithGrowingDelays(
 	// The stream is asked for again after 1, 2, 4 ... seconds, and never after more than 30, for as long as the provider refuses it.
 	h.provider.streamErr = resourcev2.NewError("CONNECTION_ERROR", "the plugin is not there")
 	attempts := h.provider.streamAttempts()
-	for _, delay := range []time.Duration{1, 2, 4, 8, 16, 30, 30} {
-		delay *= time.Second
+	for _, seconds := range []int{1, 2, 4, 8, 16, 30, 30} {
+		delay := time.Duration(seconds) * time.Second
 		h.clock.Advance(delay - time.Millisecond)
 		assert.Equal(t, attempts, h.provider.streamAttempts(), "no attempt before %s", delay)
 		h.clock.Advance(time.Millisecond)

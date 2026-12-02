@@ -20,7 +20,7 @@ import (
 // at the moment it replies.
 
 // slowCreation makes the plugin of the host register a session only when it replies. The channel tells that the plugin was asked to create one, and reply lets it answer.
-func (h *host) slowCreation() (asked <-chan struct{}, reply func()) {
+func (h *host) slowCreation() (<-chan struct{}, func()) {
 	h.t.Helper()
 	h.provider.strictClose = true
 	begun, release := make(chan struct{}), make(chan struct{})

@@ -25,7 +25,7 @@ func requireSessionNotFound(t *testing.T, err error, what string) {
 	assert.Equal(t, apperror.TypeSessionNotFound, app.Type, what)
 }
 
-func listedBy(t *testing.T, h *host, ctx context.Context) []string {
+func listedBy(ctx context.Context, t *testing.T, h *host) []string {
 	t.Helper()
 	sessions, err := h.ctrl.ListSessions(ctx, testPlugin, testConnection)
 	require.NoError(t, err)
@@ -74,13 +74,13 @@ func TestASessionBelongsToTheWindowThatMadeItAndNoOtherWindowCanReachIt(t *testi
 	assert.Equal(t, before, h.provider.callCount(), "no plugin was called for a session its caller does not own")
 	assert.True(t, h.indexed(mine), "a refused close leaves the session of its window alone")
 
-	assert.Equal(t, []string{mine}, listedBy(t, h, h.ctx()), "a window lists its own sessions")
-	assert.Equal(t, []string{theirs}, listedBy(t, h, elsewhere.calling(t.Context())), "and no one else's, of the same plugin and connection")
-	assert.Empty(t, listedBy(t, h, t.Context()), "a caller that is no window has none")
+	assert.Equal(t, []string{mine}, listedBy(h.ctx(), t, h), "a window lists its own sessions")
+	assert.Equal(t, []string{theirs}, listedBy(elsewhere.calling(t.Context()), t, h), "and no one else's, of the same plugin and connection")
+	assert.Empty(t, listedBy(t.Context(), t, h), "a caller that is no window has none")
 
 	// A window that reloads is the same window to the host: its new runtime finds the sessions of the old one, and can close them.
 	reloaded := h.front.calling(t.Context())
-	assert.Equal(t, []string{mine}, listedBy(t, h, reloaded))
+	assert.Equal(t, []string{mine}, listedBy(reloaded, t, h))
 	for name, do := range calls {
 		if name != "CloseSession" {
 			require.NoError(t, do(reloaded, mine), name)

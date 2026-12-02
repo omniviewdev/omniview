@@ -43,11 +43,12 @@ func (h *host) ack(session string, seq uint64) {
 }
 
 // pending is what the sink of a session holds for the window: the payloads with lines that it sent and the window has not acknowledged, and those with lines that it has not sent.
-func (h *host) pending(session string) (unacknowledged, unsent int) {
+func (h *host) pending(session string) (int, int) {
 	h.t.Helper()
 	sink := h.sinkOf(session)
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
+	var unacknowledged, unsent int
 	for _, q := range sink.queue {
 		if q.carriesLines() {
 			unsent++

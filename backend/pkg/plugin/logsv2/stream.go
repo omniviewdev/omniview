@@ -45,6 +45,8 @@ const (
 	// reopenFirst is the wait before the first attempt to open a broken stream again; each attempt that fails doubles it, up to reopenMax.
 	reopenFirst = time.Second
 	reopenMax   = 30 * time.Second
+	// reopenFactor is what each failed attempt multiplies the wait by.
+	reopenFactor = 2
 )
 
 // readStream reads the stream of a plugin until it ends and hands each frame to the session it is about. It never waits for a consumer: a frame is handed to the sink of its session, which keeps it or drops it.
@@ -133,10 +135,10 @@ func (c *controller) reopen(down *pluginStream, delay time.Duration) {
 	out, err := down.provider.Stream(streamCtx, in)
 	if err != nil {
 		cancel()
-		logger.Warnw(ctx, "log provider stream could not be opened again", "errorClass", telemetryutil.ErrorClass(err), "retryAfter", min(2*delay, reopenMax).String())
+		logger.Warnw(ctx, "log provider stream could not be opened again", "errorClass", telemetryutil.ErrorClass(err), "retryAfter", min(reopenFactor*delay, reopenMax).String())
 		c.mu.Lock()
 		if c.plugins[down.id] == down {
-			c.armReopenLocked(down, min(2*delay, reopenMax))
+			c.armReopenLocked(down, min(reopenFactor*delay, reopenMax))
 		}
 		c.mu.Unlock()
 		return
