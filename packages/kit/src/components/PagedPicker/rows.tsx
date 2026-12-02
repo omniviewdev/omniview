@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Icon } from '../Icon';
+import { menuTrigger } from '../Menu';
 import { Status, type StatusRole } from '../Status';
 import { tip } from '../TooltipHost';
 import styles from './PagedPicker.module.css';
@@ -27,6 +28,10 @@ type OptionRowProps = RowProps & {
   /** Why the row is in its state: its tooltip. */
   readonly note: string | undefined;
   readonly figure: string | undefined;
+  /** The id of the row's catalog entry: what its menu is asked for. */
+  readonly rowId: string;
+  /** The id of the menu a right press on the row opens (`useMenu`); absent: the row has none. */
+  readonly menu: string | undefined;
 };
 
 /** The box that says a row is chosen: the 16 px mark of a choice, drawn by the stylesheet, with the check inside it when it is. It is no control: the row is the option. */
@@ -42,10 +47,11 @@ function Mark({ checked }: { readonly checked: boolean }) {
  * One row of the picker's list: the mark of its choice, its label with the values of the dimensions under it, its state in a glyph and a word, and its figure. It takes only plain values and holds no handler of
  * its own (the list has one for every row), so a change of the selection draws only the rows whose own values changed.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, note, figure }: OptionRowProps) {
+export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, note, figure, rowId, menu }: OptionRowProps) {
   return (
     <div
       {...dataAttributes(tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`))}
+      {...(menu === undefined ? {} : menuTrigger(menu, rowId, 'context'))}
       id={id}
       role="option"
       className={styles.option}

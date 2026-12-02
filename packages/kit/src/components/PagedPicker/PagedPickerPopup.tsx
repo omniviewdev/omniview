@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref, type RefObject } from 'react';
 import { Button } from '../Button';
+import { menuTrigger, useMenu } from '../Menu';
 import { NumberInput } from '../NumberInput';
 import { SearchField } from '../SearchField';
 import { ValuePicker } from '../ValuePicker';
@@ -108,7 +109,7 @@ type PopupProps = {
  * mounts a window of its rows (`useListbox.ts`); the focus is in the search field and moves by Tab through every control, the list being one of them.
  */
 export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: PopupProps) {
-  const { label, selection, onApply, loadPage, loadFacetValues, dimensions = NO_DIMENSIONS, states = NO_STATES, revision, footer, limit, raiseLimit, onDraftChange } = settings;
+  const { label, selection, onApply, loadPage, loadFacetValues, dimensions = NO_DIMENSIONS, states = NO_STATES, revision, footer, limit, raiseLimit, rowActions, onDraftChange } = settings;
   const listId = useId();
   const [initial] = useState<PagedPickerResult>(() => ({ selection, limit: limit?.value }));
   const [draft, setDraft] = useState<PagedPickerResult>(initial);
@@ -151,6 +152,13 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   const snapshot = useSyncExternalStore(reader.subscribe, reader.getSnapshot);
   const rows = snapshot.items;
   const keys = rows.map((row) => row.id);
+  // The menu of a row: the entries the caller gives for the row the menu is asked for, by its id. One definition serves every row; a row the caller gives no entry for has no menu.
+  const menu = useMenu((key) => {
+    const asked = rowActions === undefined ? undefined : rows.find((row) => row.id === key);
+    const entries = asked === undefined ? undefined : rowActions?.(asked);
+    return entries === undefined || entries.length === 0 ? null : entries;
+  });
+  const rowMenu = rowActions === undefined ? undefined : menu;
 
   // What the picker says of the rows, and what stands after them: it is loading, it did not load, there are none, or there are more than it holds.
   const tail =
@@ -357,6 +365,8 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           stateQueued={state?.queued === true}
           note={row.note}
           figure={row.figure}
+          rowId={row.id}
+          menu={rowMenu}
         />,
       );
     }
@@ -372,6 +382,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   };
 
   const activeId = view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined;
+  const activeRow = rows[view.active];
   const shown = rows.length;
   const stateful = stateIds.length > 0;
 
@@ -467,6 +478,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           aria-multiselectable="true"
           aria-busy={snapshot.phase === 'loading' || snapshot.loadingMore ? true : undefined}
           aria-activedescendant={activeId}
+          {...(rowMenu === undefined || activeRow === undefined ? {} : menuTrigger(rowMenu, activeRow.id, 'context'))}
           tabIndex={0}
           onClick={onListClick}
           onScroll={view.onScroll}

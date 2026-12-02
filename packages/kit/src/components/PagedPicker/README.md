@@ -31,6 +31,10 @@ The part owns its button (like `ValuePicker`) and mounts the dialog only while i
 
 A choice that is held to a number gives `limit` (`{ label, value, min, max }`): a number field that takes what was typed on Enter or when it is left, and puts the old value back when it is not a whole number in the bounds. `raiseLimit` (`{ label, value }`) is an action that fills the field with that value. Apply reports the number with the selection. `footer` is the consumer's own line of what the draft would do; `onDraftChange` tells the consumer the draft as it changes so that the line can be computed.
 
+## The menu of a row
+
+`rowActions(row)` gives the entries of a row's menu (the kit's `MenuItem`s: retry the source, open what it is of); a row it gives none for has no menu, and the picker with no `rowActions` has no menu at all. A right press on a row opens the menu for that row, and Shift+F10 or the menu key on the list opens it for the active row. The caller mounts a `MenuHost`, as for any menu of the kit, and it is the menu host that opens it: the rows and the list carry the host's trigger attributes (`data-ov-menu`, `data-ov-menu-key` the row's id, in the context mode), and the menu is mounted inside the dialog, so that using it is not "something else was used" to the dialog. Nothing a menu does touches the draft: a right press ticks nothing, the dialog stays open when an entry is chosen, and Escape closes the menu and not the dialog.
+
 ## Closing
 
 D7a: changes apply on Apply or on close.

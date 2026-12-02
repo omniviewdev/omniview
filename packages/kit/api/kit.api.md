@@ -1103,6 +1103,7 @@ export type PagedPickerProps = {
     readonly footer?: string | undefined;
     readonly limit?: PagedPickerLimit | undefined;
     readonly raiseLimit?: PagedPickerRaise | undefined;
+    readonly rowActions?: ((row: PagedPickerRow) => readonly MenuItem[]) | undefined;
     readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
     readonly onOpenChange?: ((open: boolean) => void) | undefined;
 } & DataAttributes;

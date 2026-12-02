@@ -1,4 +1,5 @@
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { MenuItem } from '../Menu';
 import type { StatusRole } from '../Status';
 
 /** A way rows differ that a search can be narrowed by (a group, a zone): `key` is the key of the rows' `values`, `label` is what a person calls it. */
@@ -160,6 +161,11 @@ export type PagedPickerProps = {
   readonly limit?: PagedPickerLimit | undefined;
   /** An action that fills the limit field with a higher number. */
   readonly raiseLimit?: PagedPickerRaise | undefined;
+  /**
+   * What the menu of a row has: the entries the caller offers for a row (retry it, open what it is of), in the menu a right press on the row opens, and Shift+F10 or the menu key opens on the list for the active row. A row it
+   * gives none for has no menu. Nothing a menu does touches the draft, and the dialog stays open. The caller mounts a `MenuHost`, as for any menu of the kit; without one a row has no menu. Absent: no row has one.
+   */
+  readonly rowActions?: ((row: PagedPickerRow) => readonly MenuItem[]) | undefined;
   /** The draft changed (a row ticked, a rule added, the limit committed), so that the caller can say in the footer what Apply would do. */
   readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
   /** The dialog opened or closed. A picker that is taken away while it is open (the strip that holds it stops drawing it) says that it closed. */

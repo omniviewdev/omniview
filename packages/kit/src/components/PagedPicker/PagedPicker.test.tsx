@@ -1741,8 +1741,22 @@ describe('PagedPicker: the menu of a row', () => {
   /** The caller's entries: a row that failed has Retry, and no other row has an entry. */
   const failedOnly = (candidate: PagedPickerRow): readonly MenuItem[] => (candidate.state === 'failed' ? [{ kind: 'action', id: 'retry', label: 'Retry', onSelect: retry }] : []);
 
+  // jsdom has no Popover API, and its own rules hide a popover that has not been shown. With a stand-in the dialog is a popover that shows, as it is in an engine, and the menu that a row opens is mounted inside it (the menu
+  // host mounts a menu in the popover that holds its trigger): a menu outside the dialog would be "something else was used" to the dialog, which applies its draft and closes.
   beforeEach(() => {
     retry.mockClear();
+    HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
+      this.style.display = 'block';
+    };
+
+    HTMLElement.prototype.hidePopover = function hidePopover(this: HTMLElement) {
+      this.style.display = '';
+    };
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
   });
 
   /** The picker, open, with its first page answered (item 002 is the one that failed), under the host of menus a caller that gives row entries mounts. */
