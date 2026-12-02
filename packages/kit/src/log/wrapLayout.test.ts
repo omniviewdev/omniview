@@ -346,6 +346,50 @@ describe('a line whose rows are said by the DOM', () => {
   });
 });
 
+describe('where a character of a line is', () => {
+  it('is in the row its place over the columns says, for a line of one-cell characters; the line draws all its characters unless it is cut', () => {
+    const { layout, push } = world(4);
+    const short = lineOf(300, 1);
+    push(short);
+    expect(layout.rowOf(short, 0)).toBe(0);
+    expect(layout.rowOf(short, 79)).toBe(0);
+    expect(layout.rowOf(short, 80)).toBe(1);
+    expect(layout.rowOf(short, 299)).toBe(3);
+    expect(layout.drawn(short)).toBe(300);
+    expect(layout.lineHeight).toBe(18);
+  });
+
+  it('is in the last row that is drawn when it is past what a line that is cut draws, and in its own row once the line is expanded', () => {
+    const { layout, push } = world(4);
+    const long = lineOf(8000, 1);
+    push(long);
+    expect(layout.drawn(long)).toBe(4000);
+    expect(layout.rowOf(long, 3999)).toBe(49);
+    expect(layout.rowOf(long, 7999)).toBe(49);
+    expect(layout.toggle(0, long)).toBe(true);
+    expect(layout.drawn(long)).toBe(8000);
+    expect(layout.rowOf(long, 7999)).toBe(99);
+  });
+
+  it('is in proportion to the characters for a line the DOM measured, whose rows are not its characters over the columns', () => {
+    const { layout, push } = world(4);
+    const wide = line(1, '日'.repeat(1000));
+    push(wide);
+    // 1,000 characters are 13 rows by count at 80 columns, and the DOM drew them in 50.
+    layout.measure(0, wide, 50 * 18);
+    expect(layout.rowOf(wide, 0)).toBe(0);
+    expect(layout.rowOf(wide, 500)).toBe(25);
+    expect(layout.rowOf(wide, 999)).toBe(49);
+  });
+
+  it('is in the first row while no width is known', () => {
+    const fresh = new WrapLayout(4);
+    const unknown = lineOf(500, 1);
+    fresh.append(unknown, true, undefined);
+    expect(fresh.rowOf(unknown, 400)).toBe(0);
+  });
+});
+
 describe('the height the list can scroll', () => {
   it('is kept under a bound: when the rows are taller than it, a line that is cut shows the most rows that fit, and the rows are built again', () => {
     // A bound of 6,000 px, and ten lines of 100 rows each: 924 px a line is 9,240 px. At 32 rows a line is 24 + 32 x 18 = 600 px, and ten of them are the bound.

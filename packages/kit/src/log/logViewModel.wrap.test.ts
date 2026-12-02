@@ -729,6 +729,65 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
     expect(model.getSnapshot().following).toBe(false);
   });
 
+  describe('a match in a line of many rows', () => {
+    const NEEDLE = { query: 'needle', regex: false, caseSensitive: false };
+    /** Scrolls to the first match of a log of `texts`, and says where the list was asked to go and how the line of the match looks then. */
+    function found(texts: readonly string[], options: Options = {}) {
+      const world = setup(options);
+      world.push(texts);
+      world.model.setSearch(NEEDLE);
+      world.clock.advance(100);
+      expect(world.model.stepMatch(1)).toBe(true);
+      const shape = world.model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text.includes('needle'))?.wrap;
+      return { ...world, shape };
+    }
+
+    it('puts the row that holds it in the middle of the view, not the middle of the line: a match at the end of a line of 11 rows is the 11th row', () => {
+      const long = `${'a'.repeat(800)} needle`;
+      const texts = [...varied(60), long, ...varied(60, 60)];
+      const { model } = found(texts);
+      const placed = place(texts, 80);
+      // The match is at the character 801, the row of the line that begins at 800: its 11th, 180 px down the rows of text, whose first is in the 3 px the density's row has over a line.
+      expect(commanded(model)).toBe((placed.tops[60] ?? 0) + 3 + 10 * LINE + LINE / 2 - VIEWPORT / 2);
+    });
+
+    it('shows a match near the top of a line that is taller than the view: the row of the match is in view, and the middle of the line would have left it above', () => {
+      const long = `${'k'.repeat(160)} needle ${'k'.repeat(7840)}`;
+      const texts = [...varied(60), long, ...varied(60, 60)];
+      const { model, shape } = found(texts);
+      const top = place(texts, 80).tops[60] ?? 0;
+      // The match is in the third row of 50 that are drawn (the line is 924 px, the middle of it 462 px down, and the 600 px view would then begin 162 px into the line).
+      expect(shape).toMatchObject({ rows: 50, control: 'more' });
+      expect(commanded(model)).toBe(top + 3 + 2 * LINE + LINE / 2 - VIEWPORT / 2);
+      expect(commanded(model)).toBeLessThanOrEqual(top + 3 + 2 * LINE);
+    });
+
+    it('expands a line that is cut when the match is past what is drawn of it, and shows the row that holds it: a match at the character 8,001 of a line of 100 rows', () => {
+      const long = `${'k'.repeat(8000)} needle`;
+      const texts = [...varied(60), long, ...varied(60, 60)];
+      const { model, shape } = found(texts);
+      const top = place(texts, 80).tops[60] ?? 0;
+      // Drawn whole the line is 8,007 characters: 101 rows, the match in the 101st (character 8,001 over 80 columns is row 100), and a control line after them.
+      expect(shape).toMatchObject({ rows: 101, control: 'less', cut: 0 });
+      expect(commanded(model)).toBe(top + 3 + 100 * LINE + LINE / 2 - VIEWPORT / 2);
+      expect(model.getSnapshot().following).toBe(false);
+    });
+
+    it('does not expand a line whose match is in what is drawn of it: the match is in the cut, and the line stays as it is', () => {
+      const long = `${'k'.repeat(3000)} needle ${'k'.repeat(5000)}`;
+      const { shape } = found([...varied(60), long, ...varied(60, 60)]);
+      expect(shape).toMatchObject({ rows: 50, control: 'more' });
+    });
+
+    it('leaves a line cut when an expansion would pass the height an engine scrolls: it shows the last row that is drawn, where the match would have been', () => {
+      const long = `${'k'.repeat(8000)} needle`;
+      const { model, shape } = found(['first', long], { wrapMaxHeight: 1000 });
+      expect(shape).toMatchObject({ rows: 50, control: 'more' });
+      // The content is 24 + 924 px and the view 600: the end of it.
+      expect(commanded(model)).toBe(24 + 924 - VIEWPORT);
+    });
+  });
+
   it('moves by the rows in view less one: ten rows of three lines are a page of nine', () => {
     const { model, push } = setup();
     // Every line is 3 rows (60 px), so the 600 px view touches 10 of them.

@@ -635,6 +635,21 @@ describe('a view with wrap that is found in, followed and copied from', () => {
     expect(scroll.top()).toBe(top + height / 2 - 600 / 2);
   });
 
+  it('expands the line of a match that is past what is drawn of it, and puts the row that holds the match in the middle of the view', () => {
+    const texts = [...varied(30), `${'k'.repeat(8000)} needle`, ...varied(30, 30)];
+    const { view, scroll } = mount({ texts, wrap: true, defaultQuery: 'needle' });
+    scroll.setContent(100_000);
+    frame(6);
+    fireEvent.click(view.getByRole('button', { name: 'Next match' }));
+    const top = placed(texts.slice(0, 30), 80).total;
+    // 8,007 characters are 101 rows at 80 columns and the match is the 101st; the line is drawn whole, under "Show less".
+    const open = row(view, 31);
+    expect(custom(open, '--_rows')).toBe('101');
+    expect(within(open).getByRole('button', { name: 'Show less' })).toBeTruthy();
+    expect(open.querySelector('[data-ov-mark]')).not.toBeNull();
+    expect(scroll.top()).toBe(top + 3 + 100 * 18 + 18 / 2 - 600 / 2);
+  });
+
   it('is copied as a view without wrap is: the lines the reader selected, whatever rows they are drawn in', () => {
     const texts = varied(30);
     const wrapped = mount({ texts, wrap: true });
