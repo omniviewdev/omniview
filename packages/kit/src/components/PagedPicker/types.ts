@@ -162,5 +162,6 @@ export type PagedPickerProps = {
   readonly raiseLimit?: PagedPickerRaise | undefined;
   /** The draft changed (a row ticked, a rule added, the limit committed), so that the caller can say in the footer what Apply would do. */
   readonly onDraftChange?: ((draft: PagedPickerResult) => void) | undefined;
+  /** The dialog opened or closed. A picker that is taken away while it is open (the strip that holds it stops drawing it) says that it closed. */
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
 } & DataAttributes;

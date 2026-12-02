@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
@@ -26,6 +26,19 @@ export function PagedPicker(props: PagedPickerProps) {
     setOpen(next);
     onOpenChange?.(next);
   };
+
+  // A picker that goes while it is open (the strip that holds it stops drawing it) tells its caller that it closed: the caller was told that it opened.
+  const leaving = useEffectEvent(() => {
+    if (open) {
+      onOpenChange?.(false);
+    }
+  });
+  useEffect(
+    () => () => {
+      leaving();
+    },
+    [],
+  );
 
   const close = (restoreFocus: boolean) => {
     if (restoreFocus) {
