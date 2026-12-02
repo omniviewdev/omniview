@@ -1,5 +1,5 @@
-// The log viewer's data contract for a SET of sources: one function, `openLogSession`, and the types of what it hands back (src/logSessionTypes.ts). It is exported by the curated entry `@omniviewdev/runtime/ui/v1` (src/ui/v1.ts) beside `openLogStream`, which
-// serves log contract v1 and stays as it is for the plugins and the shell that still use it. The contract here is v2 (backend/pkg/plugin/logsv2, whose package comment is what this is written from): the logs of the pods that a workload owns, the
+// The log viewer's data contract: one function, `openLogSession`, and the types of what it hands back (src/logSessionTypes.ts). It is exported by the curated entry `@omniviewdev/runtime/ui/v1` (src/ui/v1.ts). The earlier controller of the host (backend/pkg/plugin/logs) is read
+// through src/logs.ts by the old shell and the plugins built for it, and by nothing here. The contract here is v2 (backend/pkg/plugin/logsv2, whose package comment is what this is written from): the logs of the pods that a workload owns, the
 // instances of a group, and any plugin's sources.
 //
 // What it is. A session is opened on a resource (an origin) of a plugin and connection, and its output reaches a CONSUMER (the host's log view) through a store that is not React's and does not need it: `subscribe` and `getSnapshot` are the two functions
@@ -47,6 +47,7 @@ import { createCatalog } from './logSessionCatalog';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
 import type {
+  LogLine,
   LogSession,
   LogSessionBatch,
   LogSessionCause,
@@ -59,6 +60,7 @@ import type {
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
+  LogSourceReplay,
   LogSourceSelection,
 } from './logSessionTypes';
 import {
@@ -81,7 +83,6 @@ import {
   timestampOf,
   type ParsedSource,
 } from './logSessionWire';
-import type { LogLine, LogSourceReplay } from './logStream';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 import { observeFrontendOperation } from './telemetry/frontendSpans';
 

@@ -12,9 +12,8 @@
 // that the store acknowledges what the capture took in) and the events in the order they came, and every payload after goes straight to the store, as it came.
 
 import { Events } from '@wailsio/runtime';
-import { decodePayload } from './logSessionEvents';
+import { decodePayload, recordLogAnomaly } from './logSessionEvents';
 import { dropsOf, isRecord, seqOf } from './logSessionWire';
-import { recordFrontendSpan } from './telemetry/frontendSpans';
 
 /** How much of what is heard before a store takes over is kept. */
 export interface EarlyBounds {
@@ -186,8 +185,7 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
     });
   } catch (error) {
     linesTopic();
-    const now = Date.now();
-    recordFrontendSpan('frontend.event.anomaly', { family: 'logs', kind: 'subscription_failure' }, now, now, false);
+    recordLogAnomaly('subscription_failure');
     throw error;
   }
 

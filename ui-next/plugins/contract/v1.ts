@@ -261,7 +261,7 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 //
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
 // `LogFeedSnapshotV1` gains `dimensions`, `summary`, `options`, `stalled` and `endMessage`; `LogFeedV1` gains `sources`, the calls that page the feed's catalog and change which of its sources stream (`list`, `facetValues`, `select`); and `LogTargetV1.open` takes an optional argument, the options the host reopens
-// the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a `LogStream`, a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
+// the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
 // proves both with the compiler, beside the proof that `openLogSession`'s session is the widened feed as it is). (2) Every bundle written before them is admitted and drawn as before, but for the one thing the host now does with a member
 // that was always there: a feed that lists several sources and has no `sources` is drawn with the view-only filter in the log's filter row, where the reader hides sources in the log and the plugin is asked for nothing, which it was not
 // drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
@@ -906,7 +906,7 @@ export type PanelV1 = {
 
 /**
  * A source a feed lists, as far as the host draws it: its id (what a line's `source` says; `orders-api/app`), the labels the backend gave it (its values of the feed's dimensions), what it is doing and the words behind it, and
- * whether the selection takes it. Every member but the id is optional: a feed that says no more than the id and the labels (`openLogStream`'s, which lists the sources it has heard of) is still a feed.
+ * whether the selection takes it. Every member but the id is optional: a feed that says no more than the id and the labels is still a feed.
  */
 export type LogFeedSourceV1 = {
   readonly id: string;
@@ -977,7 +977,7 @@ export type LogFeedStalledV1 = {
 };
 
 /**
- * The status of a feed: the kit's, the sources it lists when it can (`openLogStream`'s snapshot does; a feed that lists none says nothing of them), and, for a feed of a SET of sources, the keys they vary by, the counts
+ * The status of a feed: the kit's, the sources it lists when it can (a feed that lists none says nothing of them), and, for a feed of a SET of sources, the keys they vary by, the counts
  * (`summary`), what the resource supports (`options`), why nothing streams (`stalled`) and how the session ended (`endMessage`). The host says them as they are: it has no word of what the sources are. The same object until
  * something in it changes.
  */
@@ -1108,8 +1108,8 @@ export type LogFeedSourcesV1 = {
 };
 
 /**
- * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogStream(...)` and `openLogSession(...)` from `@omniviewdev/runtime/ui/v1` return one as it is (a type test proves it for each:
- * `logFeed.test.ts`, `logFeedSession.test.ts`, `logFeedSources.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
+ * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogSession(...)` from `@omniviewdev/runtime/ui/v1` returns one as it is (a type test proves it:
+ * `logFeedSession.test.ts`, `logFeedSources.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
  * unloads: `close` releases every listener and what the feed holds in the backend. A `close` that rejects is logged; the feed is closed either way.
  *
  * A feed of a SET of sources lists them with their states (`getSnapshot().sources`), says its counts (`summary`) and has `sources`, the calls that page the catalog and change which sources stream: the host then draws a strip of
