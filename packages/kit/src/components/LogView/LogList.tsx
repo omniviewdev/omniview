@@ -164,6 +164,16 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       return;
     }
 
+    // Enter on the list itself expands the active line when it is cut, and cuts it again: the control of the line is no Tab stop, and this is its key. A key that goes to a control inside the list is that control's own.
+    if (event.key === 'Enter' && !event.shiftKey && event.target === event.currentTarget) {
+      const active = snapshot.selection?.focus;
+      if (active !== undefined && model.toggleLine(active)) {
+        event.preventDefault();
+      }
+
+      return;
+    }
+
     const moves: Record<string, Parameters<LogViewModel['moveActive']>[0] | undefined> = {
       ArrowDown: 1,
       ArrowUp: -1,
@@ -190,6 +200,8 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       // The control of a line that is cut is its own: it expands that one line or cuts it again, and does not select it.
       if (event.target instanceof Element && event.target.closest('[data-ov-more]') !== null) {
         model.toggleLine(Number(row.dataset.n));
+        // The press of a pointer may have focused the button, and a row that leaves the window takes its button out of the page, which would send the focus to the body: the focus is the list's, whose keys work whatever rows are mounted.
+        event.currentTarget.focus({ preventScroll: true });
         return;
       }
 
@@ -246,6 +258,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           position={position}
           selected={entry.n >= low && entry.n <= high}
           current={hit && entry.n === search.current}
+          active={selection?.focus === entry.n}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
           source={source}

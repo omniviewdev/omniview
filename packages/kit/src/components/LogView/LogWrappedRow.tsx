@@ -19,6 +19,8 @@ export type LogWrappedRowProps = {
   readonly selected: boolean;
   /** The row holds the current search match: its matches take the accent. */
   readonly current: boolean;
+  /** The row is the list's active line (`aria-activedescendant`): a screen reader says its description, which tells that the line is cut and what Enter does, because the control is not a Tab stop. */
+  readonly active: boolean;
   /** The pattern to mark matches with. Given only to a line that HAS a match, so a keystroke renders those rows and no other (HLT-12). */
   readonly pattern: RegExp | undefined;
   readonly sourceColumn: boolean;
@@ -28,7 +30,7 @@ export type LogWrappedRowProps = {
   readonly height: number;
   /** The rows of text the row draws: 50 for a line that is cut. */
   readonly rows: number;
-  /** The control of a line that is cut: "Show more" while it is cut, "Show less" while it is drawn whole. The list's one click handler answers it. */
+  /** The control of a line that is cut: "Show more" while it is cut, "Show less" while it is drawn whole. The list's one click handler answers it, and Enter on the active line does. It is not a Tab stop: the list is the grid's one. */
   readonly control: RowControl | undefined;
   /** The characters of the line to draw while it is cut (a line of a million characters draws the first rows of it and not the rest); 0 draws all of it. */
   readonly cut: number;
@@ -38,21 +40,23 @@ export type LogWrappedRowProps = {
 
 /**
  * One line of a log that wraps (LOGS-MS D11): the row of `LogRow` with the height the layout gave it, and its text in a block of its own, as wide as the columns the layout counted and as high as the rows it counted, so that the browser breaks the line
- * where the model did; the block is what the list measures for a line the arithmetic cannot size. A line of more than 50 rows draws the first of them and a control after them, a real button and so a Tab stop; the list's click handler answers it,
- * as it answers the row, so a row has no handler of its own (T-07). The text is the same entry, drawn the same way: the colours of its escapes, the marks of a match, the clock and the tip of it. Memoised on what it draws, as `LogRow` is (HLT-2, MNR-L3):
- * what the layout says is a few numbers, so an append draws no row that was there, and the control is the same button when the line is expanded.
+ * where the model did; the block is what the list measures for a line the arithmetic cannot size. A line of more than 50 rows draws the first of them and a control after them, a real button that is not a Tab stop (the list is the one stop of the grid,
+ * and Enter on its active line is the key of the control, which the active row says in its description); the list's click handler answers the button, as it answers the row, so a row has no handler of its own (T-07). The text is the same entry, drawn the same way: the
+ * colours of its escapes, the marks of a match, the clock and the tip of it. Memoised on what it draws, as `LogRow` is (HLT-2, MNR-L3): what the layout says is a few numbers, so an append draws no row that was there, and the control is the same button when the line is expanded.
  */
-export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, pattern, sourceColumn, source, timestamps, height, rows, control, cut, measure }: LogWrappedRowProps) {
+export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, active, pattern, sourceColumn, source, timestamps, height, rows, control, cut, measure }: LogWrappedRowProps) {
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(entry.timestamp, timestamps);
   const text = cut > 0 ? entry.text.slice(0, cut) : entry.text;
   const runs = cut > 0 && entry.runs !== undefined ? cutRuns(entry.runs, cut) : entry.runs;
+  const description = !active || control === undefined ? undefined : control === 'more' ? `This line is cut after ${String(rows)} rows. Press Enter to show more.` : 'This line is shown whole. Press Enter to show less.';
   return (
     <div
       role="row"
       id={id}
       aria-rowindex={position}
       aria-selected={selected ? 'true' : undefined}
+      aria-description={description}
       className={styles.row}
       data-n={entry.n}
       data-ov-level={entry.level}
@@ -87,7 +91,7 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
           <Text text={text} runs={runs} current={current} pattern={pattern} />
         </span>
         {control === undefined ? null : (
-          <button type="button" className={styles.more} data-ov-more aria-expanded={control === 'less'}>
+          <button type="button" tabIndex={-1} className={styles.more} data-ov-more aria-expanded={control === 'less'}>
             {control === 'more' ? 'Show more' : 'Show less'}
           </button>
         )}

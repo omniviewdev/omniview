@@ -683,25 +683,28 @@ export class LogViewModel {
   /**
    * The reader expands the line `n` (its "Show more"), or cuts it again ("Show less"). The line's height is then the one its rows make, uncapped, and the reader keeps the line they were looking at and how far into it. A reader who follows the end is
    * at the line that is first in view there, and stops following when the line changes: the rows an expansion adds are below them, and not the new end of the log they would be pinned to. An expansion that would take the rows past what an engine scrolls
-   * is refused. Nothing for a line that is not cut, and for a list that does not wrap.
+   * is refused. Nothing for a line that is not cut, and for a list that does not wrap. True when the line changed: the key that answers it is then taken.
    */
-  toggleLine(n: number): void {
+  toggleLine(n: number): boolean {
     const layout = this.layout;
     const entry = this.buffer.byOrdinal(n);
     if (layout === undefined || entry?.kind !== 'line') {
-      return;
+      return false;
     }
 
     const following = this.following;
     const anchor = this.anchorAt(following ? this.maxTop() : this.scrollTop);
-    if (layout.toggle(n - this.buffer.first, entry)) {
-      if (following) {
-        this.leaveEnd();
-      }
-
-      this.restore(anchor);
-      this.publish(undefined);
+    if (!layout.toggle(n - this.buffer.first, entry)) {
+      return false;
     }
+
+    if (following) {
+      this.leaveEnd();
+    }
+
+    this.restore(anchor);
+    this.publish(undefined);
+    return true;
   }
 
   /**
