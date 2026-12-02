@@ -1481,6 +1481,18 @@ describe('PagedPicker: the facets', () => {
     expect(facets[1]?.signal.aborted).toBe(true);
   });
 
+  it('holds 1,000 values at most, says "Showing 1,000, refine the search" in the line after the list, says the set is larger (-1), and asks for no page after that', async () => {
+    const { facets } = await withFacets();
+    fireEvent.click(button('Group'));
+    fireEvent.click(button('More values'));
+    await answer(facets[0], { values: Array.from({ length: 1000 }, (_, index) => ({ value: `v${pad(index)}` })), next: 'f2' });
+    scrollTo(facetList('Group'), 24 * 1000);
+    expect(within(screen.getByRole('dialog', { name: 'Group' })).getByText('Showing 1,000, refine the search')).toBeTruthy();
+    expect(facets).toHaveLength(1);
+    expect(facetOptions('Group').at(-1)?.textContent).toBe('v999');
+    expect(facetOptions('Group').at(-1)?.getAttribute('aria-setsize')).toBe('-1');
+  });
+
   it('has a search field in a facet that has more values, and none in one that has no more', async () => {
     await withFacets();
     fireEvent.click(button('Zone'));
