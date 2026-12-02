@@ -405,6 +405,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		plugin + "/logsv2.ServiceWrapper.CreateSession",
 		plugin + "/logsv2.ServiceWrapper.UpdateSelection",
 		plugin + "/logsv2.ServiceWrapper.CloseSession",
+		plugin + "/logsv2.ServiceWrapper.AckLines",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
 	}
 	for _, fqn := range methods {

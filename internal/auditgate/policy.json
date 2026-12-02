@@ -120,6 +120,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logs.ServiceWrapper.ListSessions", "decision": "allow", "reason": "log session and capability read"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logs.ServiceWrapper.SendCommand", "decision": "allow", "reason": "log viewer session control; lines flow as core/logs/* events and may contain secrets (Q1)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logs.ServiceWrapper.UpdateSessionOptions", "decision": "allow", "reason": "log viewer session control; lines flow as core/logs/* events and may contain secrets (Q1)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper.AckLines", "decision": "allow", "reason": "log viewer flow control; acknowledges the numbers of lines payloads and carries no log data"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper.CloseSession", "decision": "allow", "reason": "log viewer session control; lines flow as core/logs2/* events and may contain secrets (Q1)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper.CreateSession", "decision": "allow", "reason": "log viewer session control; lines flow as core/logs2/* events and may contain secrets (Q1)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper.GetSession", "decision": "allow", "reason": "log session and capability read"},

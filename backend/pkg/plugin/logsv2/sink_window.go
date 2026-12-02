@@ -13,25 +13,37 @@ import (
 // queued is output that is sealed and waits for the goroutine that sends to the window: a payload of lines, or an event.
 type queued struct {
 	lines *linesPayload
-	// size is what a payload of lines costs against the bound on bytes.
+	// size is what a payload of lines costs against the bound on bytes. A payload with no lines costs nothing.
 	size  int
 	event *eventPayload
 	// key makes a later event of the same key replace this one while it waits: the state of a source, the summary. Empty: never replaced.
 	key string
 }
 
+// carriesLines says whether the item is a payload with lines in it.
+func (q *queued) carriesLines() bool { return q.lines != nil && len(q.lines.Lines) > 0 }
+
+// taken is a payload of lines that was sent to the window, which has not acknowledged it.
+type taken struct {
+	seq  uint64
+	size int
+}
+
 // windowSink is the sink of a session a window shows. It batches the lines for the window, keeps the table of sources of the session, orders events after the lines that came before them, and holds a bounded amount
-// of output for a window that does not take it.
+// of output for a window that does not take it in.
 //
 // The plugin's stream is read by one goroutine for every session of the plugin, so the sink never waits for the window: what it seals goes into a queue, and a goroutine of its own sends from the queue to the window.
-// The queue is bounded in payloads and in bytes. When a bound is hit the oldest lines are dropped and counted per source (n), and the count is told in the next payload of lines. The table of sources is never
-// dropped: the entries a dropped payload carried go ahead of the next payload's own, so a line that is sent always finds its source described before it. Events are never dropped either; those that pile up for
-// a window that does not take them are kept as the latest of each source and one summary.
+// Sending tells the sink nothing of whether the window took the payload in (the application's queue of events returns at once, and has no bound), so the window says it: every payload of lines is sent with a number,
+// and the window acknowledges the highest it has taken in. What was sent and not acknowledged, with what the queue holds, is bounded in payloads and in bytes. At the bound the sink sends no more lines. It keeps the
+// newest payload it holds and drops the lines of the older ones, counted per source (n). A payload whose lines were dropped keeps its place in the queue with its table entries, and carries the count: the table of
+// sources is never dropped, so a line that is sent always finds its source described before it, and an event about a source never overtakes the entry of that source. Payloads that lost their lines and follow one
+// another are one, so that what a window that takes nothing costs does not grow with what it is sent. An event is never held back for the bound: the lines that stand before it and cannot be sent are dropped, and it
+// goes. Events that wait for the goroutine that sends are kept as the latest of each source and one summary.
 type windowSink struct {
 	ctrl     *controller
 	pluginID string
 	id       string
-	// wake tells the goroutine that sends that the queue has something, or that the sink stopped.
+	// wake tells the goroutine that sends that the queue has something, that the window has room, or that the sink stopped.
 	wake chan struct{}
 
 	mu sync.Mutex
@@ -40,15 +52,21 @@ type windowSink struct {
 	// unsent are the rows described since the last payload was sealed.
 	unsent []entryJSON
 	// lines is the payload being built; textSize is the text it holds, and flush the timer that seals it.
-	lines     []lineJSON
-	textSize  int
-	flush     timer
-	flushGen  uint64
-	queue     []queued
-	pendingN  int
-	pendingSz int
-	// dropped counts the lines dropped since a payload told of it, by n.
-	dropped map[uint32]int
+	lines    []lineJSON
+	textSize int
+	flush    timer
+	flushGen uint64
+	// queue is what is sealed and not sent, in the order it is sent in. queuedLines counts its payloads that carry lines, and queuedSize is what they cost against the bound on bytes.
+	queue       []queued
+	queuedLines int
+	queuedSize  int
+	// inflight are the payloads of lines that were sent and the window has not acknowledged, oldest first, and inflightSize is what they cost. A payload that carries no lines costs no bytes, and takes a place all the
+	// same: the window has to take it in.
+	inflight     []taken
+	inflightSize int
+	// sent is the number of the last payload of lines that was sent, and acked the highest number the window acknowledged.
+	sent  uint64
+	acked uint64
 	// stopped means nothing more is taken: the sink was discarded, or its session ended.
 	stopped bool
 	// warned says that the plugin's use of a source it did not describe was told in the log.
@@ -61,7 +79,7 @@ func newWindowSink(c *controller, pluginID, sessionID string) *windowSink {
 	w := &windowSink{
 		ctrl: c, pluginID: pluginID, id: sessionID, wake: make(chan struct{}, 1),
 		mu: sync.Mutex{}, table: make(map[uint32]entryJSON), unsent: nil, lines: nil, textSize: 0, flush: nil, flushGen: 0,
-		queue: nil, pendingN: 0, pendingSz: 0, dropped: nil, stopped: false, warned: false,
+		queue: nil, queuedLines: 0, queuedSize: 0, inflight: nil, inflightSize: 0, sent: 0, acked: 0, stopped: false, warned: false,
 	}
 	go w.run()
 	return w
@@ -138,55 +156,72 @@ func (w *windowSink) sealLocked() {
 	if len(w.lines) == 0 && len(w.unsent) == 0 {
 		return
 	}
-	payload := &linesPayload{Sources: w.unsent, Lines: w.lines, Dropped: nil}
+	payload := &linesPayload{Seq: 0, Sources: w.unsent, Lines: w.lines, Dropped: nil}
 	if payload.Sources == nil {
 		payload.Sources = []entryJSON{}
+	}
+	size := 0
+	if len(w.lines) > 0 {
+		size = w.textSize + len(w.lines)*lineOverhead
 	}
 	if payload.Lines == nil {
 		payload.Lines = []lineJSON{}
 	}
-	size := w.textSize + len(w.lines)*lineOverhead
 	w.unsent, w.lines, w.textSize = nil, nil, 0
 	w.queue = append(w.queue, queued{lines: payload, size: size, event: nil, key: ""})
-	w.pendingN++
-	w.pendingSz += size
+	if size > 0 {
+		w.queuedLines++
+		w.queuedSize += size
+	}
 	w.evictLocked()
 	w.signalLocked()
 }
 
-// evictLocked drops the oldest payloads of lines while the bound on what the window has not taken is passed, and always keeps the newest. The rows of the table that a dropped payload carried go into the next
-// payload of lines.
+// evictLocked drops the lines of the oldest payloads the queue holds while what the window has not taken in is over the bound, and always keeps the newest.
 func (w *windowSink) evictLocked() {
-	lost := 0
-	for (w.pendingN > w.ctrl.limits.pendingCount || w.pendingSz > w.ctrl.limits.pendingBytes) && w.pendingN > 1 {
-		oldest := w.nextLinesLocked(0)
-		next := w.nextLinesLocked(oldest + 1)
-		victim := w.queue[oldest]
-		w.queue[next].lines.Sources = append(victim.lines.Sources, w.queue[next].lines.Sources...)
-		if w.dropped == nil {
-			w.dropped = make(map[uint32]int)
-		}
-		for i := range victim.lines.Lines {
-			w.dropped[victim.lines.Lines[i].N]++
-		}
-		lost += len(victim.lines.Lines)
-		w.queue = slices.Delete(w.queue, oldest, oldest+1)
-		w.pendingN--
-		w.pendingSz -= victim.size
+	dropped := false
+	for w.queuedLines > 1 && w.overBoundLocked() {
+		i := slices.IndexFunc(w.queue, func(q queued) bool { return q.carriesLines() })
+		w.dropLinesLocked(i)
+		dropped = true
 	}
-	if lost > 0 {
+	if dropped {
 		telemetry.RecordPluginStreamEvent(context.Background(), w.pluginID, "logs", "dropped")
 	}
 }
 
-// nextLinesLocked is the place of the first payload of lines at or after from.
-func (w *windowSink) nextLinesLocked(from int) int {
-	for i := from; i < len(w.queue); i++ {
-		if w.queue[i].lines != nil {
-			return i
-		}
+// overBoundLocked says whether what the window has not acknowledged, with what the queue holds, is over the bound.
+func (w *windowSink) overBoundLocked() bool {
+	return len(w.inflight)+w.queuedLines > w.ctrl.limits.pendingCount || w.inflightSize+w.queuedSize > w.ctrl.limits.pendingBytes
+}
+
+// dropLinesLocked drops the lines of the payload at i of the queue. The payload keeps its place with its table entries, and carries the count of what was dropped, by n. One that follows a payload with no lines is
+// joined to it.
+func (w *windowSink) dropLinesLocked(i int) {
+	q := &w.queue[i]
+	payload := q.lines
+	if payload.Dropped == nil {
+		payload.Dropped = make(map[uint32]int)
 	}
-	return len(w.queue)
+	for j := range payload.Lines {
+		payload.Dropped[payload.Lines[j].N]++
+	}
+	payload.Lines = []lineJSON{}
+	w.queuedLines--
+	w.queuedSize -= q.size
+	q.size = 0
+	if i == 0 || w.queue[i-1].lines == nil || len(w.queue[i-1].lines.Lines) > 0 {
+		return
+	}
+	before := w.queue[i-1].lines
+	before.Sources = append(before.Sources, payload.Sources...)
+	if before.Dropped == nil {
+		before.Dropped = make(map[uint32]int, len(payload.Dropped))
+	}
+	for n, count := range payload.Dropped {
+		before.Dropped[n] += count
+	}
+	w.queue = slices.Delete(w.queue, i, i+1)
 }
 
 // event takes an event of the session. The lines that came before it are sealed first, so that it never overtakes them.
@@ -248,8 +283,27 @@ func (w *windowSink) discard() {
 		w.flush.Stop()
 		w.flush = nil
 	}
-	w.queue, w.lines, w.unsent, w.dropped = nil, nil, nil, nil
-	w.pendingN, w.pendingSz, w.textSize = 0, 0, 0
+	w.queue, w.lines, w.unsent, w.inflight = nil, nil, nil, nil
+	w.queuedLines, w.queuedSize, w.inflightSize, w.textSize = 0, 0, 0, 0
+	w.signalLocked()
+}
+
+// ack is the window telling that it has taken in the payloads of lines up to seq: what it has not acknowledged goes down, and the sink may send. An acknowledgement that is not above the last one changes nothing,
+// and one above the last payload that was sent acknowledges what was sent and no more.
+func (w *windowSink) ack(seq uint64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	seq = min(seq, w.sent)
+	if seq <= w.acked {
+		return
+	}
+	w.acked = seq
+	acknowledged := 0
+	for acknowledged < len(w.inflight) && w.inflight[acknowledged].seq <= seq {
+		w.inflightSize -= w.inflight[acknowledged].size
+		acknowledged++
+	}
+	w.inflight = slices.Delete(w.inflight, 0, acknowledged)
 	w.signalLocked()
 }
 
@@ -270,6 +324,10 @@ func (w *windowSink) run() {
 		topic, payload := topicEvent(w.id), any(item.event)
 		if item.lines != nil {
 			topic, payload = topicLines(w.id), any(item.lines)
+			if len(item.lines.Dropped) > 0 {
+				w.ctrl.logger.Warnw(context.Background(), "dropped log lines for a window that did not keep up",
+					"pluginID", w.pluginID, "sessionID", w.id, "sources", len(item.lines.Dropped))
+			}
 		}
 		data, err := json.Marshal(payload)
 		if err != nil {
@@ -280,32 +338,80 @@ func (w *windowSink) run() {
 	}
 }
 
-// next is the next thing to send, or false once the sink is stopped and nothing is left. The count of the lines that were dropped goes with the next payload of lines.
+// next is the next thing to send, or false once the sink is stopped and nothing is left.
 func (w *windowSink) next() (queued, bool) {
 	for {
 		w.mu.Lock()
-		if len(w.queue) > 0 {
-			item := w.queue[0]
-			w.queue[0] = queued{lines: nil, size: 0, event: nil, key: ""}
-			w.queue = w.queue[1:]
-			if item.lines != nil {
-				w.pendingN--
-				w.pendingSz -= item.size
-				if len(w.dropped) > 0 {
-					item.lines.Dropped = w.dropped
-					w.dropped = nil
-					w.ctrl.logger.Warnw(context.Background(), "dropped log lines for a window that did not keep up",
-						"pluginID", w.pluginID, "sessionID", w.id, "sources", len(item.lines.Dropped))
-				}
-			}
-			w.mu.Unlock()
-			return item, true
-		}
-		stopped := w.stopped
+		item, ok := w.takeLocked()
+		over := !ok && w.stopped && len(w.queue) == 0
 		w.mu.Unlock()
-		if stopped {
+		switch {
+		case ok:
+			return item, true
+		case over:
 			return queued{lines: nil, size: 0, event: nil, key: ""}, false
 		}
 		<-w.wake
+	}
+}
+
+// takeLocked takes the next thing to send out of the queue, or false when there is nothing that the window has room for. A payload goes only when what the window has not acknowledged leaves room for it: a payload
+// with no lines needs a place and no bytes. An event never waits for the window: the lines that stand before it and cannot be sent are dropped, and what stands before it that carries no lines goes first.
+func (w *windowSink) takeLocked() (queued, bool) {
+	if len(w.queue) == 0 {
+		return queued{lines: nil, size: 0, event: nil, key: ""}, false
+	}
+	if head := &w.queue[0]; head.event == nil && !w.roomLocked(head.size) {
+		event := slices.IndexFunc(w.queue, func(q queued) bool { return q.event != nil })
+		if event < 0 {
+			return queued{lines: nil, size: 0, event: nil, key: ""}, false
+		}
+		w.dropLinesBeforeLocked(event)
+	}
+	item := w.queue[0]
+	w.queue[0] = queued{lines: nil, size: 0, event: nil, key: ""}
+	w.queue = w.queue[1:]
+	if item.lines != nil {
+		w.sent++
+		item.lines.Seq = w.sent
+		w.inflight = append(w.inflight, taken{seq: w.sent, size: item.size})
+		w.inflightSize += item.size
+		if item.size > 0 {
+			w.queuedLines--
+			w.queuedSize -= item.size
+		}
+	}
+	return item, true
+}
+
+// roomLocked says whether the window has room for a payload that costs size: nothing is sent while what it has not acknowledged is at the bound. A window with nothing to acknowledge always has room, since a payload
+// may cost more than the bound.
+func (w *windowSink) roomLocked(size int) bool {
+	if len(w.inflight) == 0 {
+		return true
+	}
+	return len(w.inflight) < w.ctrl.limits.pendingCount && w.inflightSize+size <= w.ctrl.limits.pendingBytes
+}
+
+// dropLinesBeforeLocked drops the lines of every payload before the item at event, which is the first event of the queue.
+func (w *windowSink) dropLinesBeforeLocked(event int) {
+	dropped := false
+	for i := 0; i < event; {
+		if !w.queue[i].carriesLines() {
+			i++
+			continue
+		}
+		before := len(w.queue)
+		w.dropLinesLocked(i)
+		dropped = true
+		// A payload that was joined to the one before it is gone, and the next one has taken its place.
+		if len(w.queue) < before {
+			event--
+			continue
+		}
+		i++
+	}
+	if dropped {
+		telemetry.RecordPluginStreamEvent(context.Background(), w.pluginID, "logs", "dropped")
 	}
 }

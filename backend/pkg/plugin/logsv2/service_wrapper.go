@@ -177,3 +177,9 @@ func (s *ServiceWrapper) ListSessions(ctx context.Context, plugin, connectionID 
 func (s *ServiceWrapper) CloseSession(ctx context.Context, plugin, connectionID, sessionID string) error {
 	return s.Ctrl.CloseSession(s.realm(ctx), plugin, connectionID, sessionID)
 }
+
+// AckLines tells the host that the window has taken in the payloads of lines of a session up to seq, the highest it has seen: the host bounds what it sends for a window that does not acknowledge. A session that is
+// not the caller's is no error.
+func (s *ServiceWrapper) AckLines(ctx context.Context, plugin, connectionID, sessionID string, seq uint64) {
+	s.Ctrl.AckLines(ctx, plugin, connectionID, sessionID, seq)
+}

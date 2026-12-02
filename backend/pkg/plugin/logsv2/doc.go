@@ -55,6 +55,7 @@
 //	GetSession(plugin, connectionID, sessionID)                    -> Session
 //	ListSessions(plugin, connectionID)                             -> Session[]
 //	CloseSession(plugin, connectionID, sessionID)
+//	AckLines(plugin, connectionID, sessionID, seq)
 //
 // Every list is a list and never null. A count that a plugin does not know is absent, never zero.
 //
@@ -174,12 +175,15 @@
 //
 // A payload on the lines topic is
 //
-//	{"sources": [<entry>], "lines": [<line>], "dropped": {"<n>": 0}}
+//	{"seq": 1, "sources": [<entry>], "lines": [<line>], "dropped": {"<n>": 0}}
 //
 // An entry of the table of sources names an n, and a line names its source by n:
 //
 //	{"n": 1, "origin": 0, "id": "", "label": "", "labels": {"pod": ""}, "replay": true}
 //	{"n": 1, "ts": 1764000000123456, "text": "", "level": 3, "origin": 1, "replay": true}
+//
+// seq numbers the payloads of the session in the order they are sent: 1, 2, 3 and so on, one at a time. The window
+// acknowledges it (see Order and bounds).
 //
 // An n is one (source, instance) of the session: it starts at 1 and is never reused, so a container that restarts
 // has a new n, with an entry of its own. The origin and the id of an entry are the source's reference. The replay of
@@ -189,7 +193,7 @@
 // current instance of the source), 2 (the previous instance) or 3 (a line the SDK wrote: a lifecycle marker such as
 // resumed, restarted, removed, failed, ended or a gap, which carries the n of the source it is about). A number a
 // newer plugin sends is passed on as it came. replay is absent when false. dropped is absent unless lines were
-// dropped (see Bounds).
+// dropped (see Order and bounds).
 //
 // A payload on the event topic has a type that says which of its other members is set:
 //
@@ -215,12 +219,33 @@
 // Before an event of a session is sent, the lines of the session that are held are sent: an event never overtakes
 // the lines that came before it.
 //
-// The host never waits for a window. What it has sealed and the window has not taken is bounded for each session,
-// at 256 payloads and 8 MiB of text. When a bound is hit the oldest lines are dropped, never an entry of the table
-// and never an event: the entries that a dropped payload carried go into the next payload, and the next payload of
-// lines says how many lines it dropped from each source, as "dropped": {"<n>": count}. A window that shows lines
-// should say, for a source, that lines are missing. Events that pile up for a window that does not take them are
-// kept as the latest state of each source and the latest summary.
+// The host never waits for a window, and cannot see whether the window has taken in what it sent: the application's
+// queue of events returns at once and has no bound. So the window acknowledges the lines it has taken in, and the
+// host bounds what the window has not acknowledged.
+//
+// The window calls AckLines(plugin, connectionID, sessionID, seq) with the highest seq it has seen, once it has taken
+// the payload in (its runtime holds the lines; they need not be on the screen), and at most a few times a second: an
+// acknowledgement covers every payload up to its seq. An acknowledgement below one that was made already is ignored,
+// one above the last payload that was sent acknowledges what was sent and no more, and one for a session that is not
+// the caller's, or is closed, is no error.
+//
+// For each session the host counts as pending the payloads of lines it has sent and the window has not acknowledged,
+// and the payloads it has not sent yet. The bound is 256 payloads or 8 MiB of text. At the bound the host sends no
+// more lines: it goes on sealing the lines the plugin sends, keeps the newest payload it holds and drops the lines
+// of the older ones that it has not sent, and counts what it drops, until an acknowledgement makes room. A window
+// that never acknowledges is sent 256 payloads of lines at most, and no more, and costs the host no more than the
+// bound either; one that acknowledges what it takes in is never held back.
+//
+// An event is never held back by the bound: the lines that stand before it and cannot be sent are dropped and
+// counted, and the event is sent, since it tells the window what is going on and is small. Events that wait for the
+// host to send them are kept as the latest state of each source and the latest summary.
+//
+// What is dropped is lines, never an entry of the table and never an event. A payload whose lines were dropped is
+// sent all the same, in its place, with an empty lines, with its table entries, and with "dropped": {"<n>": count}:
+// how many lines of each source it dropped. Payloads that lost their lines and follow one another are sent as one.
+// So a source is described before the lines and the events that name it, whatever was dropped, and the caught_up
+// event of a source still follows its entry. Such a payload has its seq as any other, and the window acknowledges it
+// as it does the others. A window that shows lines should say, for a source, that lines are missing.
 //
 // # The end of a session
 //

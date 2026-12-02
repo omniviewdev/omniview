@@ -62,8 +62,10 @@ func lineJSONOf(l *sdklogs.LogLine) lineJSON {
 	return lineJSON{N: l.N, TS: l.TimestampMicros, Text: string(l.Content), Level: int(l.Level), Origin: int(l.Origin), Replay: l.Replay}
 }
 
-// linesPayload is what the window is sent on the lines topic of a session.
+// linesPayload is what the window is sent on the lines topic of a session. Seq numbers the payloads of the session in the order they are sent, from 1, and the window acknowledges it. A payload whose lines were
+// dropped is sent without them, and carries the count of what was dropped, by n, in Dropped.
 type linesPayload struct {
+	Seq     uint64         `json:"seq"`
 	Sources []entryJSON    `json:"sources"`
 	Lines   []lineJSON     `json:"lines"`
 	Dropped map[uint32]int `json:"dropped,omitempty"`

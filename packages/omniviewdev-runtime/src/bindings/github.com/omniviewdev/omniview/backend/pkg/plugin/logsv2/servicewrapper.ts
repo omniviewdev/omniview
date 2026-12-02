@@ -17,6 +17,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * AckLines tells the host that the window has taken in the payloads of lines of a session up to seq, the highest it has seen: the host bounds what it sends for a window that does not acknowledge. A session that is
+ * not the caller's is no error.
+ */
+export function AckLines(plugin: string, connectionID: string, sessionID: string, seq: number): $CancellablePromise<void> {
+    return $Call.ByID(1965627858, plugin, connectionID, sessionID, seq);
+}
+
+/**
  * CloseSession ends a session and forgets it.
  */
 export function CloseSession(plugin: string, connectionID: string, sessionID: string): $CancellablePromise<void> {
@@ -24,7 +32,7 @@ export function CloseSession(plugin: string, connectionID: string, sessionID: st
 }
 
 /**
- * CreateSession opens a session. The request is a string of JSON.
+ * CreateSession opens a session for the window that calls. The request is a string of JSON.
  */
 export function CreateSession(plugin: string, connectionID: string, encoded: string): $CancellablePromise<$models.Session | null> {
     return $Call.ByID(2638085522, plugin, connectionID, encoded).then(($result: any) => {

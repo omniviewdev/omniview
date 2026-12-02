@@ -151,12 +151,13 @@ func TestALineIsSentAsItsTimeLevelOriginAndReplayFlagAndNothingElse(t *testing.T
 	events := h.window.await(t, "the payload", func(e []emitted) bool { return len(linesOf(t, e, id)) == 1 })
 	require.Equal(t, linesTopic(id), events[0].topic)
 	assert.JSONEq(t, `{
+		"seq": 1,
 		"sources": [{"n": 1, "origin": 0, "id": "a", "label": "a (label)", "labels": {"container": "main", "pod": "a"}, "replay": true}],
 		"lines": [
 			{"n": 1, "ts": 1764000000123456, "text": "hello", "level": 3, "origin": 1, "replay": true},
 			{"n": 1, "ts": 0, "text": "wörld ✓", "level": 4, "origin": 3}
 		]
-	}`, events[0].payload, "a time is epoch microseconds, zero for none; a level and an origin are the numbers of the contract; a flag that is false is absent")
+	}`, events[0].payload, "a time is epoch microseconds, zero for none; a level and an origin are the numbers of the contract; a flag that is false is absent; a payload carries its number")
 }
 
 func TestAnEventNeverOvertakesTheLinesThatCameBeforeIt(t *testing.T) {

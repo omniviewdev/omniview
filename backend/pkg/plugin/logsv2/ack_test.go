@@ -42,18 +42,23 @@ func (h *host) ack(session string, seq uint64) {
 	h.ctrl.AckLines(h.ctx(), testPlugin, testConnection, session, seq)
 }
 
-// pending is what the sink of a session holds for the window: the payloads of lines that it sent and the window has not acknowledged, and those with lines that it has not sent.
+// pending is what the sink of a session holds for the window: the payloads with lines that it sent and the window has not acknowledged, and those with lines that it has not sent.
 func (h *host) pending(session string) (unacknowledged, unsent int) {
 	h.t.Helper()
 	sink := h.sinkOf(session)
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	for _, q := range sink.queue {
-		if q.lines != nil && len(q.lines.Lines) > 0 {
+		if q.carriesLines() {
 			unsent++
 		}
 	}
-	return len(sink.inflight), unsent
+	for _, sent := range sink.inflight {
+		if sent.size > 0 {
+			unacknowledged++
+		}
+	}
+	return unacknowledged, unsent
 }
 
 // awaitPending returns once the sink holds that much for the window. The host settles on it without a test's help, and the bound is the failure of a test and never an outcome.
@@ -170,6 +175,10 @@ func TestAnAcknowledgementOfPayloadsThatWereNotSentOnlyAcknowledgesThoseThatWere
 
 	h.awaitPending(id, 2, 1)
 	assert.Len(t, linesOf(t, h.window.all(), id), 4, "the payloads that were not sent yet are not acknowledged in advance")
+
+	// An acknowledgement that came too early does not stand in the way of the real ones.
+	h.ack(id, 4)
+	h.awaitPayloads(id, 5)
 }
 
 func TestAWindowThatAcknowledgesWhatItHasTakenInIsNeverHeldBackOrDroppedFrom(t *testing.T) {
@@ -224,7 +233,7 @@ func TestTheBytesThatTheWindowHasNotAcknowledgedAreBoundedToo(t *testing.T) {
 	send(nil, line(1, "third_____"), line(1, "fourth____"))
 	h.provider.settle()
 	h.awaitPending(id, 1, 1)
-	assert.Len(t, h.window.all(), 1, "a second payload would take the unacknowledged bytes over the bound")
+	assert.Equal(t, []string{"0123456789", "0123456789"}, textsOf(linesOf(t, h.window.all(), id)), "a second payload with lines would take the unacknowledged bytes over the bound")
 
 	h.ack(id, 1)
 

@@ -60,6 +60,8 @@ type Controller interface {
 	GetSession(ctx context.Context, pluginID, connectionID, sessionID string) (*sdklogs.Session, error)
 	ListSessions(ctx context.Context, pluginID, connectionID string) ([]*sdklogs.Session, error)
 	CloseSession(ctx context.Context, pluginID, connectionID, sessionID string) error
+	// AckLines tells that the window has taken in the payloads of lines of a session up to seq. A session that is not the caller's is no error.
+	AckLines(ctx context.Context, pluginID, connectionID, sessionID string, seq uint64)
 	// RetireWindow closes the sessions of a window that is gone, as CloseSession closes one.
 	RetireWindow(window invocation.WindowIdentity)
 	ReadResourceLogs(ctx context.Context, pluginID string, request HeadlessRequest) (*hostlogs.HeadlessResult, error)
@@ -564,7 +566,7 @@ func (c *controller) owned(ctx context.Context, pluginID, connectionID, sessionI
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	s, ok := c.sessions[sessionID]
-	if !ok || s.headless || s.window != window || s.pluginID != pluginID || s.connectionID != connectionID {
+	if !ok || !s.belongsTo(window, pluginID, connectionID) {
 		return nil, nil, apperror.SessionNotFound(sessionID)
 	}
 	stream, ok := c.plugins[pluginID]
@@ -572,6 +574,21 @@ func (c *controller) owned(ctx context.Context, pluginID, connectionID, sessionI
 		return nil, nil, apperror.PluginNotFound(pluginID)
 	}
 	return s, stream, nil
+}
+
+// AckLines is the window telling that it has taken in the payloads of lines of a session up to seq, which the host counts against what it sends for a window that does not acknowledge. A window does it a few times a
+// second, so it makes no span, and a session that is not the caller's, or is not held any more, is no error: an acknowledgement can reach the host after the session was closed.
+func (c *controller) AckLines(ctx context.Context, pluginID, connectionID, sessionID string, seq uint64) {
+	window, _ := windowOf(ctx)
+	c.mu.RLock()
+	s := c.sessions[sessionID]
+	c.mu.RUnlock()
+	if s == nil || !s.belongsTo(window, pluginID, connectionID) {
+		return
+	}
+	if sink, ok := s.sink.(*windowSink); ok {
+		sink.ack(seq)
+	}
 }
 
 // UpdateSelection replaces the selection of a session, and its limit unless it is zero.
@@ -651,7 +668,7 @@ func (c *controller) ListSessions(ctx context.Context, pluginID, connectionID st
 	defer c.mu.RUnlock()
 	sessions := make([]*sdklogs.Session, 0, len(all))
 	for _, listed := range all {
-		if s, ok := c.sessions[listed.ID]; ok && !s.headless && s.window == window && s.pluginID == pluginID && s.connectionID == connectionID {
+		if s, ok := c.sessions[listed.ID]; ok && s.belongsTo(window, pluginID, connectionID) {
 			sessions = append(sessions, listed)
 		}
 	}

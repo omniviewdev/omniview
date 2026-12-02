@@ -2,8 +2,8 @@ package logsv2
 
 import "time"
 
-// The bounds of the output a session holds for its window. A payload to the window carries at most batchLines lines, and waits at most flushAfter for company. What the session has sealed and the window has
-// not taken is bounded in batches and in bytes: when a bound is hit the oldest lines are dropped (see windowSink).
+// The bounds of the output a session holds for its window. A payload to the window carries at most batchLines lines, and waits at most flushAfter for company. What the session has sent and the window has not
+// acknowledged, with what it holds back, is bounded in payloads and in bytes: at the bound it sends no more lines, and drops the oldest of those it holds (see windowSink).
 const (
 	// batchLines is the most lines of a payload to the window.
 	batchLines = 100
@@ -11,7 +11,7 @@ const (
 	batchBytes = 1 << 20
 	// flushAfter is the longest a line waits for company before its payload is sent.
 	flushAfter = 50 * time.Millisecond
-	// pendingBatches is the most payloads of lines a session holds for a window that has not taken them.
+	// pendingBatches is the most payloads of lines a session holds for a window that has not taken them in: those it has sent and the window has not acknowledged, and those it has not sent.
 	pendingBatches = 256
 	// pendingBytes is the most text those payloads hold.
 	pendingBytes = 8 << 20

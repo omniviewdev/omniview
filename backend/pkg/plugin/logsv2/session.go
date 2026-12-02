@@ -18,6 +18,11 @@ type session struct {
 	sink     sink
 }
 
+// belongsTo says whether the session is the window's, on the plugin and the connection that the caller names. A headless session is no window's.
+func (s *session) belongsTo(window invocation.WindowIdentity, pluginID, connectionID string) bool {
+	return !s.headless && s.window == window && s.pluginID == pluginID && s.connectionID == connectionID
+}
+
 // sink takes what the plugin sends for one session, in the order it sends it, from the one goroutine that reads the plugin's stream. Its methods never block on the consumer.
 type sink interface {
 	// batch takes a batch of lines with the table entries it introduces.
