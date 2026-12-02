@@ -11,6 +11,8 @@ export {
     AppearancePreferences,
     AppearanceSnapshot,
     CommitResult,
+    ConnectionResult,
+    ConnectionSetting,
     Scope,
     Snapshot
 } from "./models.js";

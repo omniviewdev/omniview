@@ -16,7 +16,8 @@
 // A file `connections` next to bin/ gives the process other connections in the place of those two, as a JSON list of `{id, name, description}`: the contributor of the extension pair has a backend of its own that serves one (`writeExtensionPair`), which is how a check tells its data from the
 // owner's, whose process is this same program. Such a connection can be listed and checked, and it has no records and cannot be started.
 //
-// The process declares one setting, `note`, so that the host's Settings has a page for the plugin (LH1: a custom page asks Settings to open on its own plugin's page, and a plugin that declares no setting has no page there to open on).
+// The process declares one setting, `note`, so that the host's Settings has a page for the plugin (LH1: a custom page asks Settings to open on its own plugin's page, and a plugin that declares no setting has no page there to open on). Each connection may hold its own (LH5: `ConnectionOverridable`),
+// and the setting refuses the one note `refused`, in its own words (`refuseWord`): the seam's phase `connection-settings` reads and writes it through `context.settings.connection`.
 //
 //nolint:exhaustruct // A fixture sets the fields its one resource type needs; the SDK's other fields take their zero values on purpose.
 package main
@@ -154,7 +155,7 @@ func main() {
 	plugin := sdk.NewPlugin(sdk.PluginOpts{
 		ID: id,
 		Settings: []settings.Setting{
-			{ID: "note", Label: "Note", Description: "A setting the seam check finds on the plugin's page of Settings.", Type: settings.Text, Default: ""},
+			{ID: "note", Label: "Note", Description: "A setting the seam check finds on the plugin's page of Settings.", Type: settings.Text, Default: "", ConnectionOverridable: true, Validator: refuseWord},
 		},
 	})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
@@ -213,6 +214,13 @@ func connectionMode() string {
 
 func representation() resource.Representation {
 	return resource.Representation{ID: "native", Revision: "1"}
+}
+
+// refusedNote is the one note the fixture's `note` refuses, in its own words: the seam's phase `connection-settings` writes it to see a refusal carry the setting's words.
+const refusedNote = "refused"
+
+func refuseWord(value any) settings.ValidationResult {
+	return settings.ValidationResult{Valid: value != refusedNote, Code: "refused", Message: "That note is not allowed."}
 }
 
 func catalog(ctx context.Context, provider string, request resource.CatalogRequest) (resource.Catalog, error) {

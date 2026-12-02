@@ -71,7 +71,7 @@ test('the check selects its phases from one list: PHASE_IDS is the key order of 
   assert.equal(text.split('console.log(`SEAM-PHASE ${engine} ${name} ').length - 1, 1, 'a phase that passed prints one line, the one `parsePhases` reads');
   // No wait for a host to exit leaves an 8 s timer behind (N29: the 8 s every run of a control waited for at its end).
   assert.equal(/setTimeout\(resolve, 8000\)/.test(text), false);
-  assert.equal(text.split('untilExited(').length - 1, 17, 'the sixteen waits (the twelfth is the one of scenario w that waits for its host to be gone before it asks whether a forward still listens, the thirteenth the one that ends the host of scenario x, the fourteenth and fifteenth the two of scenario y: the host it stops and starts again, and the one it ends, the sixteenth the one that ends the host of scenario scope) and the helper\'s own definition');
+  assert.equal(text.split('untilExited(').length - 1, 18, 'the seventeen waits (the twelfth is the one of scenario w that waits for its host to be gone before it asks whether a forward still listens, the thirteenth the one that ends the host of scenario x, the fourteenth and fifteenth the two of scenario y: the host it stops and starts again, and the one it ends, the sixteenth the one that ends the host of scenario scope, the seventeenth the one that ends the host of scenario ab) and the helper\'s own definition');
 });
 
 test('listFromText reads the phase list and the control tables, and says what is missing', () => {
@@ -127,6 +127,9 @@ test('listFromText reads the phase list and the control tables, and says what is
     'const ACTIVITY_CONTROLS = {',
     "  'z1': /x/,",
     '};',
+    'const CONNECTION_SETTINGS_CONTROLS = {',
+    "  'ab1': /x/,",
+    '};',
     'const PHASE_IDS = [',
     "  'one',",
     "  'two-b',",
@@ -146,6 +149,7 @@ test('listFromText reads the phase list and the control tables, and says what is
       { run: 'extensions', proves: ['e1', 'e2'] },
       { run: 'rename', proves: ['y1', 'y2'] },
       { run: 'activity-reconnect', proves: ['z1'] },
+      { run: 'connection-settings', proves: ['ab1'] },
       { run: 'terminal-reconnect', proves: ['r1'] },
       { run: 'terminal-isolation', proves: ['i1'] },
       { run: 'terminal-profile', proves: ['q1'] },

@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,9 +12,11 @@ import (
 
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
@@ -22,13 +25,6 @@ import (
 
 // maxRefusalRounds bounds the sends of one delivery after the plugin names stored entries it refuses (it names at most 16 each time).
 const maxRefusalRounds = 8
-
-// ConnectionSetting is a setting a connection may override: Inherited is the plugin-level value, Value the connection's own (in effect when set).
-type ConnectionSetting struct {
-	ID, Label        string
-	Type             pkgsettings.SettingType
-	Inherited, Value any
-}
 
 // OverrideChange is one connection's change: Patch sets a setting or, with nil, clears it; Clear drops every override of the connection instead.
 type OverrideChange struct {
@@ -41,7 +37,7 @@ type OverrideChange struct {
 // acknowledged the stored table: not from a start until it is sent, nor from the store of a change until it is acknowledged, nor after a send that may not have arrived, until the
 // next change or start. Withheld counts the stored entries, of any connection, that the plugin does not hold (not overridable now, or refused): kept until cleared or edited.
 type ConnectionView struct {
-	Settings        []ConnectionSetting
+	Settings        []settingsservice.ConnectionSetting
 	Running, InSync bool
 	Withheld        int
 }
@@ -106,7 +102,7 @@ func (c *controller) ConnectionSettings(pluginID, connection string) (Connection
 	view := ConnectionView{Settings: nil, Running: running, InSync: running && !c.slot(pluginID).unsynced.Load(), Withheld: stored - len(entries(table))}
 	for _, id := range slices.Sorted(maps.Keys(schema)) {
 		if setting := schema[id]; setting.Overridable() {
-			view.Settings = append(view.Settings, ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
+			view.Settings = append(view.Settings, settingsservice.ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
 		}
 	}
 	return view, nil
@@ -264,4 +260,78 @@ func (c *controller) slot(pluginID string) *overridesSlot {
 	found, _ := c.slots.LoadOrStore(pluginID, &overridesSlot{lock: semaphore.NewWeighted(1), unsynced: atomic.Bool{}, refused: atomic.Value{}})
 	slot, _ := found.(*overridesSlot)
 	return slot
+}
+
+func (c *controller) ReadConnection(pluginID, connection string) settingsservice.ConnectionResult {
+	return resultOf(c.ConnectionSettings(pluginID, connection))
+}
+
+// WriteConnection checks each value with the plugin's own validator before anything is stored, so that a refusal has the setting's words and not the SDK's fixed text. A number arrives as its digits
+// and goes on as a json.Number, which the plugin reads exactly (Wails would decode a JSON number into a float64).
+func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string) settingsservice.ConnectionResult {
+	c.mu.RLock()
+	schema := c.schemaCache[pluginID]
+	c.mu.RUnlock()
+	patch, refused := make(map[string]any, len(set)+len(unset)), []pkgsettings.FieldViolation{}
+	for id, value := range set {
+		if text, ok := value.(string); ok && (schema[id].Type == pkgsettings.Integer || schema[id].Type == pkgsettings.Float) {
+			if _, err := json.Number(text).Float64(); err == nil { // an empty or a non-numeric text stays text, which the plugin refuses; json.Number("") would be 0
+				value = json.Number(text)
+			}
+		}
+		if check, err := c.ValidateSetting(pluginID, id, value); err == nil && !check.Valid {
+			refused = append(refused, pkgsettings.FieldViolation{Field: id, Description: check.Message})
+		}
+		patch[id] = value
+	}
+	if len(refused) > 0 {
+		return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: refused})
+	}
+	for _, id := range unset {
+		patch[id] = nil
+	}
+	return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: patch, Clear: false}))
+}
+
+func (c *controller) ResetConnections(ctx context.Context, pluginID, connection string) settingsservice.ConnectionResult {
+	err := c.ResetOverrides(ctx, pluginID)
+	view, viewErr := c.ConnectionSettings(pluginID, connection)
+	return resultOf(view, cmp.Or(err, viewErr))
+}
+
+// digits is a number as the text a page reads exactly; its JSON.parse rounds 9007199254740993 to 9007199254740992.
+func digits(number any) any {
+	if text, err := json.Marshal(number); err == nil && number != nil {
+		return string(text)
+	}
+	return nil
+}
+
+// resultOf is a view, or why there is none, as the page is told: numbers as digits, a refusal as a word, and nothing of err, which may name a value.
+func resultOf(view ConnectionView, err error) settingsservice.ConnectionResult {
+	for i, setting := range view.Settings {
+		if setting.Type == pkgsettings.Integer || setting.Type == pkgsettings.Float {
+			view.Settings[i].Inherited, view.Settings[i].Value = digits(setting.Inherited), digits(setting.Value)
+		}
+	}
+	result := settingsservice.ConnectionResult{Settings: view.Settings, Running: view.Running, InSync: view.InSync, Withheld: view.Withheld, Refusal: "", Fields: nil}
+	var invalid *pkgsettings.ValidationError
+	var app *apperror.AppError
+	switch {
+	case err == nil:
+	case errors.As(err, &invalid):
+		result.Refusal, result.Fields = "invalid", make(map[string]string, len(invalid.Violations))
+		for _, violation := range invalid.Violations {
+			result.Fields[violation.Field] = violation.Description
+		}
+	case errors.As(err, &app) && app.Type == apperror.TypePluginNotFound, status.Code(err) == codes.Unavailable:
+		result.Refusal = "notRunning"
+	case errors.Is(err, sdksettings.ErrOverridesUnsupported), errors.Is(err, settingsstore.ErrNotOverridable):
+		result.Refusal = "unsupported"
+	case errors.Is(err, settingsstore.ErrOverridesCorrupt):
+		result.Refusal = "corrupt"
+	default:
+		result.Refusal = "failed"
+	}
+	return result
 }

@@ -23,3 +23,14 @@ func (b *Binding) Validate(scope Scope, id string, value any) (pkgsettings.Valid
 func (b *Binding) Commit(scope Scope, values map[string]any) (CommitResult, error) {
 	return b.Service.Commit(scope, values)
 }
+func (b *Binding) GetConnectionSettings(pluginID, connection string) ConnectionResult {
+	return b.Service.plugins.ReadConnection(pluginID, connection)
+}
+func (b *Binding) CommitConnectionSettings(ctx context.Context, pluginID, connection string, set map[string]any, unset []string) ConnectionResult {
+	defer b.Service.connectionChanged(pluginID)
+	return b.Service.plugins.WriteConnection(ctx, pluginID, connection, set, unset)
+}
+func (b *Binding) ResetConnectionSettings(ctx context.Context, pluginID, connection string) ConnectionResult {
+	defer b.Service.connectionChanged(pluginID)
+	return b.Service.plugins.ResetConnections(ctx, pluginID, connection)
+}

@@ -9,7 +9,10 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-type uncertainPlugin struct{ value any }
+type uncertainPlugin struct {
+	Plugins
+	value any
+}
 
 func (p *uncertainPlugin) Snapshot(string) (pkgsettings.Category, error) {
 	return pkgsettings.Category{
