@@ -350,6 +350,70 @@ describe('what the strip says of a reading', () => {
   });
 });
 
+describe('what the view keeps across a reading', () => {
+  const listed = (id: string): LogSourceListing => ({ id, label: id, state: 'streaming', selected: true });
+  const ended = (id: string): LogSourceListing => ({ id, label: id, state: 'ended', selected: true, message: 'No previous instance', replay: 'live' });
+  const chips = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.getAttribute('data-ov-tip')?.split('\n')[0]);
+  const control = (name: string) => screen.getByRole('button', { name });
+
+  it('keeps the chips of the sources the feed listed while the new feed lists none, and draws the new feed\'s own when it lists some: the strip does not go for the time the new feed takes to say its sources', () => {
+    const next = running();
+    mount([running({ sources: [listed('a'), listed('b')] }), next]);
+    expect(chips()).toEqual(['a', 'b']);
+    fireEvent.click(previous());
+    frames();
+    expect(chips()).toEqual(['a', 'b']);
+    act(() => {
+      next.set({ sources: [listed('c'), listed('d')] });
+    });
+    expect(chips()).toEqual(['c', 'd']);
+  });
+
+  it('says nothing of every source ended from the sources that were kept: the new feed has said nothing of its sources, and the list and the strip are as they are for a feed that was not read again', () => {
+    mount([running({ sources: [ended('a'), ended('b')] }), running()]);
+    fireEvent.click(previous());
+    frames();
+    expect(chips()).toEqual(['a', 'b']);
+    expect(screen.queryByText(/Every source has ended/)).toBeNull();
+    expect(said()).toBe('Read again: Previous instance');
+  });
+
+  it('stays paused when the reader had paused the log: the new feed is paused too, and the strip offers Resume', () => {
+    const first = running();
+    const next = running();
+    mount([first, next]);
+    fireEvent.click(control('Pause log updates'));
+    expect(first.getSnapshot().paused).toBe(true);
+    fireEvent.click(previous());
+    frames();
+    expect(next.getSnapshot().paused).toBe(true);
+    expect(control('Pause log updates').getAttribute('aria-pressed')).toBe('true');
+    expect(within(status()).getByRole('button', { name: 'Resume' })).toBeTruthy();
+  });
+
+  it('does not pause a log that was running: the new feed is as it comes', () => {
+    const next = running();
+    mount([running(), next]);
+    fireEvent.click(previous());
+    frames();
+    expect(next.getSnapshot().paused).toBe(false);
+    expect(control('Pause log updates').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('stops following when the reader had stopped: the log of the new feed is not drawn at its end, and a reader who was following goes on following', () => {
+    mount([running(), running(), running()]);
+    expect(control('Follow').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(previous());
+    frames();
+    expect(control('Follow').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(control('Follow'));
+    expect(control('Follow').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(previous());
+    frames();
+    expect(control('Follow').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
 describe('the log after it was read again', () => {
   it('is the new feed\'s: what the old feed made is gone from the view, and the new feed\'s lines are there', () => {
     const first = running();

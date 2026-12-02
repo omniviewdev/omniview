@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../core/panel';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
-import type { LogOpenOptions, LogSupportedOptions, LogTarget } from './feed';
+import type { LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
 import { createLogStreams, type LogReopened, type LogStreams } from './LogStreams';
 import { SOURCES_BUSY } from './reads';
 import { fakeFeed, type FakeFeed, type FakeFeedOptions } from './testing';
@@ -544,6 +544,85 @@ describe('the status a view reads after a reading', () => {
     const first = running();
     const id = streams.open(target(first))?.id ?? '';
     expect(streams.statusOf(id)?.getSnapshot()).toBe(first.getSnapshot());
+  });
+});
+
+describe('the listing a view reads across a reading', () => {
+  const listing: readonly LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming' }, { id: 'b', label: 'b', state: 'ended', message: 'No previous instance' }];
+  const dimensions = [{ key: 'unit', label: 'Unit' }];
+  const statusOf = (streams: LogStreams, id: string) => streams.statusOf(id)?.getSnapshot();
+
+  it('is the sources the feed that went listed, with their dimensions, while the new feed lists none of its own: the strip does not lose its chips for the time the new feed takes to say its sources', () => {
+    const { streams, target } = harness();
+    const id = streams.open(target(running({ sources: listing, dimensions }), running()))?.id ?? '';
+    expect(statusOf(streams, id)?.carried).toBeUndefined();
+    streams.reopen(id, { previous: true });
+    const status = statusOf(streams, id);
+    expect(status?.carried).toEqual({ sources: listing, dimensions });
+    // What the feed says of itself is what it says: no sources yet. A fact (every source ended) is read from that, never from what was carried.
+    expect(status?.sources).toBeUndefined();
+    expect(statusOf(streams, id)).toBe(status);
+  });
+
+  it('is the new feed\'s own once it lists sources, and no longer the one that went', () => {
+    const { streams, target } = harness();
+    const next = running();
+    const id = streams.open(target(running({ sources: listing, dimensions }), next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    const heard = vi.fn();
+    streams.statusOf(id)?.subscribe(heard);
+    const own: readonly LogSourceListing[] = [{ id: 'c', label: 'c', state: 'streaming' }];
+    next.set({ sources: own });
+    expect(heard).toHaveBeenCalled();
+    expect(statusOf(streams, id)?.carried).toBeUndefined();
+    expect(statusOf(streams, id)?.sources).toBe(own);
+  });
+
+  it('is no longer carried once the new feed says its counts, whether it lists sources or not: a feed that has told its totals has said what its sources are', () => {
+    const { streams, target } = harness();
+    const next = running();
+    const id = streams.open(target(running({ sources: listing, dimensions }), next))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(statusOf(streams, id)?.carried).toBeDefined();
+    next.set({ summary: { total: 0, selected: 0, streaming: 0, limit: 20, ceiling: 100, revision: 1 } });
+    expect(statusOf(streams, id)?.carried).toBeUndefined();
+  });
+
+  it('is nothing when the feed that went listed none, and nothing once the new feed is over: a log that ended or failed is the view\'s own filter over the lines it holds', () => {
+    const { streams, target } = harness();
+    const id = streams.open(target(running(), running()))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    expect(statusOf(streams, id)?.carried).toBeUndefined();
+    const next = running();
+    const other = streams.open({ ...target(running({ sources: listing, dimensions }), next), id: 'other' })?.id ?? '';
+    streams.reopen(other, { previous: true });
+    expect(statusOf(streams, other)?.carried).toBeDefined();
+    next.set({ state: 'ended' });
+    expect(statusOf(streams, other)?.carried).toBeUndefined();
+    const stopped = running();
+    const third = streams.open({ ...target(running({ sources: listing, dimensions }), stopped), id: 'third' })?.id ?? '';
+    streams.reopen(third, { previous: true });
+    streams.stopOf(third)?.();
+    expect(statusOf(streams, third)?.carried).toBeUndefined();
+  });
+
+  it('stays across a second reading while no feed has listed its own: what the strip showed is what it goes on showing', () => {
+    const { streams, target } = harness();
+    const id = streams.open(target(running({ sources: listing, dimensions }), running(), running()))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    streams.reopen(id, { previous: false });
+    expect(statusOf(streams, id)?.carried).toEqual({ sources: listing, dimensions });
+  });
+
+  it('is the listing of the feed that went at the second reading when that one listed its own', () => {
+    const { streams, target } = harness();
+    const next = running();
+    const own: readonly LogSourceListing[] = [{ id: 'c', label: 'c', state: 'streaming' }];
+    const id = streams.open(target(running({ sources: listing, dimensions }), next, running()))?.id ?? '';
+    streams.reopen(id, { previous: true });
+    next.set({ sources: own, dimensions: [] });
+    streams.reopen(id, { previous: false });
+    expect(statusOf(streams, id)?.carried).toEqual({ sources: own, dimensions: [] });
   });
 });
 
