@@ -39,7 +39,7 @@ func TestOutputThatArrivesBeforeTheReplyToTheCreationIsNotLost(t *testing.T) {
 	}
 	created := make(chan error, 1)
 	go func() {
-		_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+		_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 		created <- err
 	}()
 
@@ -370,7 +370,7 @@ func TestASessionThatIsClosedDropsWhatItHeldAndTakesNoMoreOutput(t *testing.T) {
 	h.provider.settle()
 	h.clock.awaitTimers(t, 1)
 
-	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+	require.NoError(t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id))
 
 	assert.Zero(t, h.clock.pending(), "the interval of the lines it held is stopped")
 	h.provider.send(batchOf(id, nil, line(1, "late")))
@@ -392,5 +392,5 @@ func TestASessionThatEndedTakesNoMoreOutputAndStaysUntilItIsClosed(t *testing.T)
 	assert.Equal(t, []string{"lines", "ended"}, kindsOf(t, events, id), "the lines it had come before the end")
 	assert.Equal(t, []string{"last"}, textsOf(linesOf(t, events, id)))
 	assert.True(t, h.indexed(id), "the plugin keeps a session that ended, and so does the host: its sources can still be listed")
-	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+	require.NoError(t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id))
 }

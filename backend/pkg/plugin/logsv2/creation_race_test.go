@@ -37,7 +37,7 @@ func (h *host) creating(id string) <-chan error {
 	h.t.Helper()
 	created := make(chan error, 1)
 	go func() {
-		_, err := h.ctrl.CreateSession(h.t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+		_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 		created <- err
 	}()
 	return created
@@ -69,7 +69,7 @@ func TestACreationThatIsOvertakenIsRefusedAndLeavesNothingRunningAtThePlugin(t *
 	for name, interrupt := range map[string]func(h *host, id string){
 		"the window closes the session": func(h *host, id string) {
 			// The session is in the index, so the close finds it; the plugin does not hold it yet, and answers that it is not found.
-			require.NoError(h.t, h.ctrl.CloseSession(h.t.Context(), testPlugin, testConnection, id))
+			require.NoError(h.t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id))
 		},
 		"the plugin stops": func(h *host, id string) {
 			require.NoError(h.t, h.ctrl.OnPluginStop(testPlugin, config.PluginMeta{ID: testPlugin}))

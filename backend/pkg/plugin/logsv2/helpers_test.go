@@ -12,7 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	logrecord "github.com/omniviewdev/plugin-sdk/log/logtest"
@@ -596,6 +599,40 @@ func (f *fakeConnections) GetConnection(_ context.Context, pluginID, connectionI
 	return sdktypes.Connection{ID: connectionID}, nil
 }
 
+// frontWindow is a window of the application as Wails gives it to a call: it has a number, and it runs the callbacks of its closing event when it closes. The host's realm admits it and hears of it closing.
+type frontWindow struct {
+	application.Window
+	id      uint
+	mu      sync.Mutex
+	closing []func(*application.WindowEvent)
+}
+
+func newFrontWindow(id uint) *frontWindow { return &frontWindow{id: id} }
+
+func (w *frontWindow) ID() uint { return w.id }
+
+func (w *frontWindow) OnWindowEvent(_ events.WindowEventType, callback func(*application.WindowEvent)) func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closing = append(w.closing, callback)
+	return func() {}
+}
+
+// close is the window closing: the realm retires it, and tells everything that holds something for it.
+func (w *frontWindow) close() {
+	w.mu.Lock()
+	callbacks := slices.Clone(w.closing)
+	w.mu.Unlock()
+	for _, callback := range callbacks {
+		callback(nil)
+	}
+}
+
+// calling is the context of a call that the window makes, as the binding gives it to a service.
+func (w *frontWindow) calling(ctx context.Context) context.Context {
+	return context.WithValue(ctx, application.WindowKey, w)
+}
+
 // host is a controller that serves one plugin, with the fakes that stand around it.
 type host struct {
 	t        *testing.T
@@ -605,13 +642,16 @@ type host struct {
 	provider *fakeProvider
 	conns    *fakeConnections
 	logged   *logrecord.RecordingSink
+	// realm issues the windows of the host; front is the window whose calls the tests make, unless they name another.
+	realm *invocation.WindowRealm
+	front *frontWindow
 }
 
 func newHost(t *testing.T) *host {
 	t.Helper()
 	h := &host{
 		t: t, window: newWindowRecorder(), clock: newFakeClock(), provider: newFakeProvider(t), conns: &fakeConnections{},
-		logged: &logrecord.RecordingSink{},
+		logged: &logrecord.RecordingSink{}, realm: invocation.NewWindowRealm(nil), front: newFrontWindow(1),
 	}
 	logger := logging.New(logging.Config{Backend: logging.NewSinkBackend(h.logged)})
 	ctrl, ok := NewController(logger, h.conns).(*controller)
@@ -627,6 +667,9 @@ func newHost(t *testing.T) *host {
 	})
 	return h
 }
+
+// ctx is the context of a call that the front window makes.
+func (h *host) ctx() context.Context { return h.front.calling(h.t.Context()) }
 
 // backendWithout is the backend of a plugin that serves a capability other than the one asked for.
 func backendWithout(capability sdktypes.Capability) plugintypes.PluginBackend {
@@ -652,11 +695,17 @@ func (h *host) startOther(id string) *fakeProvider {
 	return provider
 }
 
-// createIn opens a session of the plugin on a connection the way the window does, and returns its ID.
+// createIn opens a session of the plugin on a connection the way the front window does, and returns its ID.
 func (h *host) createIn(pluginID, connectionID string) string {
 	h.t.Helper()
+	return h.createFor(h.front, pluginID, connectionID)
+}
+
+// createFor opens a session of the plugin on a connection for a window, and returns its ID.
+func (h *host) createFor(window *frontWindow, pluginID, connectionID string) string {
+	h.t.Helper()
 	id := uuid.NewString()
-	session, err := h.ctrl.CreateSession(h.t.Context(), pluginID, connectionID, sdklogs.CreateSessionOptions{
+	session, err := h.ctrl.CreateSession(window.calling(h.t.Context()), pluginID, connectionID, sdklogs.CreateSessionOptions{
 		SessionID: id,
 		Origins:   []sdklogs.SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}},
 		Selection: sdklogs.DefaultSelection(),

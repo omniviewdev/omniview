@@ -111,7 +111,7 @@ func TestASessionIsInTheIndexBeforeThePluginIsCalledToCreateIt(t *testing.T) {
 	}
 
 	id := uuid.NewString()
-	_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+	_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 
 	require.NoError(t, err)
 	assert.True(t, indexedAtTheCall)
@@ -123,7 +123,7 @@ func TestCreateSessionGivesTheProviderTheIDItsConnectionAndTheReplayMarkersItAsk
 	h.startPlugin()
 
 	// The window sets neither the ID it did not choose nor the replay markers: the lane asks for them itself.
-	session, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{
+	session, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{
 		Origins: []sdklogs.SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}},
 		Options: sdklogs.LogSessionOptions{Follow: true, ReplayMarkers: false},
 	})
@@ -150,7 +150,7 @@ func TestCreateSessionRefusesAnIDThatIsInUseOrIsNotAUUID(t *testing.T) {
 	for name, id := range map[string]string{"in use": taken, "not a UUID": "session-1"} {
 		t.Run(name, func(t *testing.T) {
 			before := len(h.provider.callsOf("CreateSession"))
-			_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+			_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 			require.Error(t, err)
 			assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 			assert.Len(t, h.provider.callsOf("CreateSession"), before, "the plugin is not called for an ID the controller refused")
@@ -162,7 +162,7 @@ func TestCreateSessionRefusesAnIDThatIsInUseOrIsNotAUUID(t *testing.T) {
 func TestCreateSessionOfAPluginTheControllerDoesNotHoldIsNotFound(t *testing.T) {
 	h := newHost(t)
 
-	_, err := h.ctrl.CreateSession(t.Context(), "missing", testConnection, sdklogs.CreateSessionOptions{})
+	_, err := h.ctrl.CreateSession(h.ctx(), "missing", testConnection, sdklogs.CreateSessionOptions{})
 
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
@@ -189,7 +189,7 @@ func TestCreateSessionAdmitsTheReferenceOfEveryOriginAsTheLogLaneDoes(t *testing
 	t.Run("a reference needs the admission of the window", func(t *testing.T) {
 		h := newHost(t)
 		h.startPlugin()
-		_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
+		_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
 		assert.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
 		assert.Empty(t, h.provider.callsOf("CreateSession"))
 	})
@@ -204,7 +204,7 @@ func TestCreateSessionAdmitsTheReferenceOfEveryOriginAsTheLogLaneDoes(t *testing
 			h.ctrl.SetUIReferenceAdmitter(func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			})
-			_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: origin})
+			_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: origin})
 			assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 			assert.Empty(t, h.provider.callsOf("CreateSession"))
 			assert.Empty(t, h.ctrl.sessions)
@@ -217,7 +217,7 @@ func TestCreateSessionAdmitsTheReferenceOfEveryOriginAsTheLogLaneDoes(t *testing
 		h.ctrl.SetUIReferenceAdmitter(func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, refusal
 		})
-		_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
+		_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
 		assert.Same(t, refusal, err)
 		assert.Empty(t, h.provider.callsOf("CreateSession"))
 		assert.Empty(t, h.ctrl.sessions)
@@ -231,7 +231,7 @@ func TestCreateSessionAdmitsTheReferenceOfEveryOriginAsTheLogLaneDoes(t *testing
 			operation, plugin, admittedRoute = op, pluginID, r
 			return context.WithValue(ctx, admittedKey{}, "admitted"), nil
 		})
-		_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
+		_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{Origins: originWith(&reference, &route)})
 		require.NoError(t, err)
 		assert.Equal(t, "logs.CreateSession", operation, "the operation of a log session, the one the authorisation policy is written for")
 		assert.Equal(t, testPlugin, plugin)
@@ -264,7 +264,7 @@ func TestAFailedCreationLeavesNoSessionBehindAndTheProviderIsAskedToCloseWhateve
 			hook(h)
 
 			id := uuid.NewString()
-			session, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+			session, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 
 			require.Error(t, err)
 			assert.Nil(t, session)
@@ -279,7 +279,7 @@ func TestAFailedCreationLeavesNoSessionBehindAndTheProviderIsAskedToCloseWhateve
 func TestACreationThatTheCallerAbandonedIsClosedAtThePlugin(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(h.ctx())
 	h.provider.create = func(_ *sdktypes.PluginContext, opts sdklogs.CreateSessionOptions) (*sdklogs.Session, error) {
 		cancel() // the window gave up while the plugin was answering
 		return &sdklogs.Session{ID: opts.SessionID}, nil
@@ -301,7 +301,7 @@ func TestACreationOnAConnectionThatIsGoneNeverReachesThePlugin(t *testing.T) {
 	h.conns.missing = map[string]bool{testConnection: true}
 
 	id := uuid.NewString()
-	_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
+	_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{SessionID: id})
 
 	require.Error(t, err)
 	assert.False(t, h.indexed(id))
@@ -312,7 +312,7 @@ func TestTheCallsOnASessionGoToItsPluginOnTheConnectionOfTheSession(t *testing.T
 	h := newHost(t)
 	h.startPlugin()
 	id := h.create()
-	ctx := t.Context()
+	ctx := h.ctx()
 	selection := sdklogs.SourceSelection{Rules: []sdklogs.SourceRule{{Text: "api"}}}
 
 	result, err := h.ctrl.UpdateSelection(ctx, testPlugin, testConnection, id, selection, 30)
@@ -349,11 +349,11 @@ func TestCloseSessionClearsTheIndexEvenWhenThePluginErrors(t *testing.T) {
 	broken := resourcev2.NewError("CONNECTION_ERROR", "The plugin is not answering.")
 	h.provider.closeSession = func(*sdktypes.PluginContext, string) error { return broken }
 
-	err := h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id)
+	err := h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id)
 
 	assert.Same(t, broken, err, "the caller is told what the plugin said")
 	assert.False(t, h.indexed(id), "the host forgets a session it was asked to close, whatever the plugin answered")
-	_, getErr := h.ctrl.GetSession(t.Context(), testPlugin, testConnection, id)
+	_, getErr := h.ctrl.GetSession(h.ctx(), testPlugin, testConnection, id)
 	var app *apperror.AppError
 	require.ErrorAs(t, getErr, &app)
 	assert.Equal(t, apperror.TypeSessionNotFound, app.Type)
@@ -367,7 +367,7 @@ func TestCloseSessionOfASessionThePluginDoesNotKnowIsDone(t *testing.T) {
 		return resourcev2.NewError("NOT_FOUND", "Log session was not found.")
 	}
 
-	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id), "a session that is gone is what a close asks for")
+	require.NoError(t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id), "a session that is gone is what a close asks for")
 	assert.False(t, h.indexed(id))
 }
 
@@ -375,7 +375,7 @@ func TestCloseSessionIsNotCancelledWithTheCallerThatAskedForIt(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()
 	id := h.create()
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(h.ctx())
 	cancel()
 
 	require.NoError(t, h.ctrl.CloseSession(ctx, testPlugin, testConnection, id))
@@ -393,7 +393,7 @@ func TestACallerOnlyTouchesTheSessionsOfItsOwnPluginAndConnection(t *testing.T) 
 	mine := h.create()
 	elsewhere := h.createIn(testPlugin, "other-connection")
 	theirs := h.createIn("other-plugin", testConnection)
-	ctx := t.Context()
+	ctx := h.ctx()
 	before := h.provider.callCount() + other.callCount()
 
 	type call func(plugin, connection, session string) error
@@ -441,7 +441,7 @@ func TestListSessionsListsTheSessionsOfTheCallerOnly(t *testing.T) {
 	h.createIn(testPlugin, "other-connection")
 	h.createIn("other-plugin", testConnection)
 
-	sessions, err := h.ctrl.ListSessions(t.Context(), testPlugin, testConnection)
+	sessions, err := h.ctrl.ListSessions(h.ctx(), testPlugin, testConnection)
 	require.NoError(t, err)
 
 	var ids []string
@@ -449,7 +449,7 @@ func TestListSessionsListsTheSessionsOfTheCallerOnly(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	assert.ElementsMatch(t, []string{first, second}, ids)
-	none, err := h.ctrl.ListSessions(t.Context(), "missing", testConnection)
+	none, err := h.ctrl.ListSessions(h.ctx(), "missing", testConnection)
 	assert.Empty(t, none)
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)

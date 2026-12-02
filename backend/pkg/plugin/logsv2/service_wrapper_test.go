@@ -21,18 +21,20 @@ import (
 // The calls the window makes are JSON in and typed values out, as contract v1's are: a request that carries structure is a string of JSON that the host decodes strictly (a field the contract does not have is
 // refused), and the answer is a value whose JSON the tests below write out, from doc.go.
 
-// realmKey marks the context the realm made.
-type realmKey struct{}
+func wrapperOf(h *host) *ServiceWrapper { return &ServiceWrapper{Ctrl: h.ctrl, Realm: h.realm} }
 
-type markingRealm struct{}
-
-func (markingRealm) Context(ctx context.Context) context.Context {
-	return context.WithValue(ctx, realmKey{}, "window")
+// ownerOf is the owner that the host's realm issued to the window a call was made by, as the context of the plugin's call carries it: only a boundary reads it. The call is over, and so is its context.
+func ownerOf(ctx context.Context, t testing.TB) string {
+	t.Helper()
+	var owner string
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
+		owner = principal.Owner()
+		return nil
+	}))
+	_, err := boundary.Admit(context.WithoutCancel(ctx), "test", invocation.Target{})
+	require.NoError(t, err, "the call carries a principal that the host issued")
+	return owner
 }
-
-var _ invocation.ContextScope = markingRealm{}
-
-func wrapperOf(h *host) *ServiceWrapper { return &ServiceWrapper{Ctrl: h.ctrl, Realm: markingRealm{}} }
 
 // asJSON is a value as the window receives it.
 func asJSON(t *testing.T, v any) string {
@@ -60,7 +62,7 @@ func TestCreateSessionDecodesTheRequestAndAnswersTheSession(t *testing.T) {
 	id := uuid.NewString()
 	since := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	session, err := wrapperOf(h).CreateSession(t.Context(), testPlugin, testConnection, `{
+	session, err := wrapperOf(h).CreateSession(h.ctx(), testPlugin, testConnection, `{
 		"session_id": "`+id+`",
 		"origins": [{"resource_key": "workload", "resource_id": "w1"}],
 		"selection": {
@@ -89,7 +91,7 @@ func TestCreateSessionDecodesTheRequestAndAnswersTheSession(t *testing.T) {
 		Limit:   30,
 		Options: sdklogs.LogSessionOptions{Follow: true, TailBudget: 200, SinceTime: &since, Previous: true, ReplayMarkers: true},
 	}, calls[0].arg)
-	assert.Equal(t, "window", calls[0].ctx.Value(realmKey{}), "the creation runs as the window that asked for it")
+	assert.Equal(t, h.realm.ScopeForWindow(h.front).Principal().Owner(), ownerOf(calls[0].ctx, t), "the creation runs as the window that asked for it")
 	assert.JSONEq(t, `{
 		"id": "`+id+`", "plugin_id": "logs-plugin", "connection_id": "route", "origins": [],
 		"options": {"follow": true, "tail_budget": 200, "since_time": "2030-01-01T00:00:00Z", "previous": true},
@@ -102,7 +104,7 @@ func TestARequestThatNamesNoSelectionSelectsNothing(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()
 
-	_, err := wrapperOf(h).CreateSession(t.Context(), testPlugin, testConnection, `{"origins": [{"resource_key": "workload", "resource_id": "w1"}]}`)
+	_, err := wrapperOf(h).CreateSession(h.ctx(), testPlugin, testConnection, `{"origins": [{"resource_key": "workload", "resource_id": "w1"}]}`)
 
 	require.NoError(t, err)
 	opts, ok := h.provider.callsOf("CreateSession")[0].arg.(sdklogs.CreateSessionOptions)
@@ -126,7 +128,7 @@ func TestARequestIsDecodedStrictly(t *testing.T) {
 		"a source reference with no place to be named": `{"selection": {"include": [{"origin": "first", "id": "x"}]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := wrapperOf(h).CreateSession(t.Context(), testPlugin, testConnection, encoded)
+			_, err := wrapperOf(h).CreateSession(h.ctx(), testPlugin, testConnection, encoded)
 			requireInvalidRequest(t, err)
 		})
 	}
@@ -152,7 +154,7 @@ func TestASessionIsAnsweredWithItsStatusEndCauseSummaryAndSources(t *testing.T) 
 	}
 	id := uuid.NewString()
 
-	session, err := wrapperOf(h).CreateSession(t.Context(), testPlugin, testConnection, `{"session_id": "`+id+`"}`)
+	session, err := wrapperOf(h).CreateSession(h.ctx(), testPlugin, testConnection, `{"session_id": "`+id+`"}`)
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
@@ -171,7 +173,7 @@ func TestUpdateSelectionDecodesTheSelectionAndTheLimit(t *testing.T) {
 	h.startPlugin()
 	id := h.create()
 
-	result, err := wrapperOf(h).UpdateSelection(t.Context(), testPlugin, testConnection, id, `{
+	result, err := wrapperOf(h).UpdateSelection(h.ctx(), testPlugin, testConnection, id, `{
 		"selection": {"rules": [{"text": "api"}], "include": [{"origin": 0, "id": "x"}]}, "limit": 30
 	}`)
 
@@ -179,9 +181,9 @@ func TestUpdateSelectionDecodesTheSelectionAndTheLimit(t *testing.T) {
 	call := h.provider.callsOf("UpdateSelection")[0]
 	assert.Equal(t, sdklogs.SourceSelection{Rules: []sdklogs.SourceRule{{Text: "api"}}, Include: []sdklogs.SourceRef{{ID: "x"}}}, call.arg)
 	assert.JSONEq(t, `{"revision": 7, "limit": 30}`, asJSON(t, result))
-	assert.Equal(t, "window", call.ctx.Value(realmKey{}))
+	assert.Equal(t, h.realm.ScopeForWindow(h.front).Principal().Owner(), ownerOf(call.ctx, t))
 
-	_, err = wrapperOf(h).UpdateSelection(t.Context(), testPlugin, testConnection, id, `{"selection": {}, "limit": -1, "extra": 1}`)
+	_, err = wrapperOf(h).UpdateSelection(h.ctx(), testPlugin, testConnection, id, `{"selection": {}, "limit": -1, "extra": 1}`)
 	requireInvalidRequest(t, err)
 }
 
@@ -190,7 +192,7 @@ func TestListSourcesDecodesTheFiltersTheStatesAndThePage(t *testing.T) {
 	h.startPlugin()
 	id := h.create()
 
-	page, err := wrapperOf(h).ListSources(t.Context(), testPlugin, testConnection, id, `{
+	page, err := wrapperOf(h).ListSources(h.ctx(), testPlugin, testConnection, id, `{
 		"text": "api", "where": [{"key": "pod", "values": ["a"], "not": true}],
 		"states": ["streaming", "waiting", "failed"], "cursor": "c1", "limit": 10
 	}`)
@@ -202,7 +204,7 @@ func TestListSourcesDecodesTheFiltersTheStatesAndThePage(t *testing.T) {
 	}, h.provider.callsOf("ListSources")[0].arg)
 	assert.JSONEq(t, `{"sources": [], "next": "after:c1", "revision": 3}`, asJSON(t, page))
 
-	_, err = wrapperOf(h).ListSources(t.Context(), testPlugin, testConnection, id, `{"states": ["asleep"]}`)
+	_, err = wrapperOf(h).ListSources(h.ctx(), testPlugin, testConnection, id, `{"states": ["asleep"]}`)
 	requireInvalidRequest(t, err)
 }
 
@@ -217,7 +219,7 @@ func TestAPageOfSourcesCarriesItsCountsAndFacets(t *testing.T) {
 		Facets: []sdklogs.Facet{{Key: "pod", Values: []sdklogs.FacetValue{{Value: "api-1", Count: &count}, {Value: "api-2"}}, More: true}},
 	}
 
-	page, err := wrapperOf(h).ListSources(t.Context(), testPlugin, testConnection, id, `{}`)
+	page, err := wrapperOf(h).ListSources(h.ctx(), testPlugin, testConnection, id, `{}`)
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
@@ -232,12 +234,12 @@ func TestListFacetValuesDecodesTheKeyTheTextAndThePage(t *testing.T) {
 	h.startPlugin()
 	id := h.create()
 
-	page, err := wrapperOf(h).ListFacetValues(t.Context(), testPlugin, testConnection, id, `{"key": "pod", "text": "api", "cursor": "c2", "limit": 5}`)
+	page, err := wrapperOf(h).ListFacetValues(h.ctx(), testPlugin, testConnection, id, `{"key": "pod", "text": "api", "cursor": "c2", "limit": 5}`)
 
 	require.NoError(t, err)
 	assert.Equal(t, sdklogs.FacetValuesRequest{Key: "pod", Text: "api", Cursor: "c2", Limit: 5}, h.provider.callsOf("ListFacetValues")[0].arg)
 	assert.JSONEq(t, `{"values": [], "next": "after:c2"}`, asJSON(t, page))
-	_, err = wrapperOf(h).ListFacetValues(t.Context(), testPlugin, testConnection, id, `{"key": "pod", "regex": "a"}`)
+	_, err = wrapperOf(h).ListFacetValues(h.ctx(), testPlugin, testConnection, id, `{"key": "pod", "regex": "a"}`)
 	requireInvalidRequest(t, err)
 }
 
@@ -263,20 +265,20 @@ func TestTheOtherCallsPassThroughAndAnswerLists(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{testPlugin}, plugins)
 
-	session, err := w.GetSession(t.Context(), testPlugin, testConnection, id)
+	session, err := w.GetSession(h.ctx(), testPlugin, testConnection, id)
 	require.NoError(t, err)
 	assert.Equal(t, id, session.ID)
 	assert.Equal(t, testPlugin, session.PluginID)
 	assert.Equal(t, testConnection, session.ConnectionID)
-	sessions, err := w.ListSessions(t.Context(), testPlugin, testConnection)
+	sessions, err := w.ListSessions(h.ctx(), testPlugin, testConnection)
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
 	assert.Equal(t, id, sessions[0].ID)
-	none, err := w.ListSessions(t.Context(), testPlugin, "other-connection")
+	none, err := w.ListSessions(h.ctx(), testPlugin, "other-connection")
 	require.NoError(t, err)
 	assert.JSONEq(t, `[]`, asJSON(t, none), "a caller with no session is answered a list, not null")
 
-	require.NoError(t, w.CloseSession(t.Context(), testPlugin, testConnection, id))
+	require.NoError(t, w.CloseSession(h.ctx(), testPlugin, testConnection, id))
 	assert.False(t, h.indexed(id))
 }
 
@@ -287,12 +289,12 @@ func TestTheWrapperRefusesASessionOfAnotherCallerAsTheControllerDoes(t *testing.
 	w := wrapperOf(h)
 
 	for name, err := range map[string]error{
-		"GetSession":      func() error { _, err := w.GetSession(t.Context(), testPlugin, "elsewhere", id); return err }(),
-		"CloseSession":    w.CloseSession(t.Context(), testPlugin, "elsewhere", id),
-		"UpdateSelection": func() error { _, err := w.UpdateSelection(t.Context(), testPlugin, "elsewhere", id, `{}`); return err }(),
-		"ListSources":     func() error { _, err := w.ListSources(t.Context(), testPlugin, "elsewhere", id, `{}`); return err }(),
+		"GetSession":      func() error { _, err := w.GetSession(h.ctx(), testPlugin, "elsewhere", id); return err }(),
+		"CloseSession":    w.CloseSession(h.ctx(), testPlugin, "elsewhere", id),
+		"UpdateSelection": func() error { _, err := w.UpdateSelection(h.ctx(), testPlugin, "elsewhere", id, `{}`); return err }(),
+		"ListSources":     func() error { _, err := w.ListSources(h.ctx(), testPlugin, "elsewhere", id, `{}`); return err }(),
 		"ListFacetValues": func() error {
-			_, err := w.ListFacetValues(t.Context(), testPlugin, "elsewhere", id, `{"key":"pod"}`)
+			_, err := w.ListFacetValues(h.ctx(), testPlugin, "elsewhere", id, `{"key":"pod"}`)
 			return err
 		}(),
 	} {
@@ -312,7 +314,7 @@ func TestCreateSessionRefusesWhatTheSDKWouldRefuseBeforeTheIndexOrThePluginIsTou
 		"an origin with no key": {Origins: []sdklogs.SourceOrigin{{ResourceID: "w1"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, opts)
+			_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, opts)
 			assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 		})
 	}

@@ -170,7 +170,7 @@ func TestAPluginWhoseStreamIsDownTakesNoSessionAndStartsAgain(t *testing.T) {
 	h.provider.breakStream(resourcev2.NewError("CONNECTION_ERROR", "the stream broke"))
 	h.window.await(t, "the end of the session", func(e []emitted) bool { return len(e) == 1 })
 
-	_, err := h.ctrl.CreateSession(t.Context(), testPlugin, testConnection, sdklogs.CreateSessionOptions{})
+	_, err := h.ctrl.CreateSession(h.ctx(), testPlugin, testConnection, sdklogs.CreateSessionOptions{})
 	assert.Equal(t, "CONNECTION_ERROR", resourcev2.ErrorCode(err), "a session of a plugin that can no longer send a line is not made: it would never show one")
 	assert.Empty(t, h.provider.callsOf("CloseSession"))
 	assert.Len(t, h.provider.callsOf("CreateSession"), 1, "the plugin is not asked to create it")
@@ -216,7 +216,7 @@ func TestTheHostLetsGoOfASessionBeforeItAsksThePluginToCloseItAndTheWindowIsTold
 		return nil
 	}
 
-	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+	require.NoError(t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id))
 
 	assert.False(t, indexedWhenAsked, "the host forgets the session before it asks the plugin to close it: nothing the plugin says in between is the window's")
 	h.clock.Advance(time.Hour)
@@ -236,7 +236,7 @@ func TestTheCloseOfASessionIsGivenAtLeastTheTimeTheSDKsManagerWaitsForTheSession
 		return nil
 	}
 
-	require.NoError(t, h.ctrl.CloseSession(t.Context(), testPlugin, testConnection, id))
+	require.NoError(t, h.ctrl.CloseSession(h.ctx(), testPlugin, testConnection, id))
 
 	assert.Greater(t, allowed, sdkCloseWait)
 }
