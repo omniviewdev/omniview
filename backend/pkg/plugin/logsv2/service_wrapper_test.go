@@ -100,6 +100,36 @@ func TestCreateSessionDecodesTheRequestAndAnswersTheSession(t *testing.T) {
 	}`, asJSON(t, session))
 }
 
+func TestARequestWithASinceTimeAndNoTailBudgetReachesTheProviderWithNoLimitOnTheTail(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	since := time.Date(2030, time.January, 1, 9, 0, 0, 0, time.UTC)
+
+	// What a window sends for a range: a tail budget of 0 or none at all is no limit, and the time is the range.
+	for name, options := range map[string]string{
+		"a tail budget of 0": `{"follow": true, "tail_budget": 0, "since_time": "2030-01-01T09:00:00Z"}`,
+		"no tail budget":     `{"follow": true, "since_time": "2030-01-01T09:00:00Z"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(h.provider.callsOf("CreateSession"))
+			_, err := wrapperOf(h).CreateSession(h.ctx(), testPlugin, testConnection, `{
+				"origins": [{"resource_key": "workload", "resource_id": "w1"}],
+				"options": `+options+`
+			}`)
+
+			require.NoError(t, err)
+			calls := h.provider.callsOf("CreateSession")
+			require.Len(t, calls, before+1)
+			opts, ok := calls[before].arg.(sdklogs.CreateSessionOptions)
+			require.True(t, ok)
+			assert.Zero(t, opts.Options.TailBudget, "no tail budget is no limit: the plugin reads the whole range")
+			require.NotNil(t, opts.Options.SinceTime)
+			assert.True(t, since.Equal(*opts.Options.SinceTime))
+			assert.True(t, opts.Options.Follow)
+		})
+	}
+}
+
 func TestARequestThatNamesNoSelectionSelectsNothing(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()
