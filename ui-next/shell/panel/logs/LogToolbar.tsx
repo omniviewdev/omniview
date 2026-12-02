@@ -43,14 +43,14 @@ export function LogToolbar({ tools, slots = Number.POSITIVE_INFINITY, onPress }:
       rest.map((tool): MenuItem =>
         tool.choices === undefined
           ? {
-              kind: 'action',
-              id: tool.id,
-              label: menuLabelOf(tool),
-              disabled: tool.disabledReason !== undefined,
-              onSelect: () => {
-                latest.current(tool.id);
-              },
-            }
+            kind: 'action',
+            id: tool.id,
+            label: menuLabelOf(tool),
+            disabled: tool.disabledReason !== undefined,
+            onSelect: () => {
+              latest.current(tool.id);
+            },
+          }
           : { kind: 'submenu', id: tool.id, label: menuLabelOf(tool), disabled: tool.disabledReason !== undefined, items: choose(tool) },
       ),
     revision,

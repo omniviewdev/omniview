@@ -47,7 +47,9 @@ beforeEach(() => {
     disconnect = vi.fn();
   });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => {
+    copied.push(text); 
+  } } });
   copied.length = 0;
 });
 
@@ -134,6 +136,7 @@ const settle = async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 };
+
 const choose = async (format: 'Text' | 'JSON') => {
   fireEvent.click(button('Export'));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', { name: format }));

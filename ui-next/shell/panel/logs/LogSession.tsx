@@ -163,6 +163,7 @@ export function LogSession({ label, feed, session, title, status, selection, sel
 
         break;
       }
+
       case 'export':
         if (choice !== undefined) {
           exporter.start(choice);

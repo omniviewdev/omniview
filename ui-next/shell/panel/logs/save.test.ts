@@ -73,7 +73,7 @@ describe('the browser\'s save route', () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: undefined });
     const sink = browserSave('orders.log', 'text/plain');
     await sink.write('one\n');
-    expect(() => sink.finish()).toThrow(/cannot save/);
+    await expect(async () => sink.finish()).rejects.toThrow(/cannot save/);
     expect(clicked).toEqual([]);
   });
 });
