@@ -88,8 +88,10 @@ import { observeFrontendOperation } from './telemetry/frontendSpans';
 /** Lines held unread: the viewer's own cap (docs/ui-next/optimisations.md, HLT-4 and HLT-6). */
 const DEFAULT_MAX_LINES = 100_000;
 const DEFAULT_MAX_CHARS = 32 * 1024 * 1024;
-/** The lines wanted for the whole view when the request says nothing (HLT-20): a view must not start with an unbounded history read. */
+/** The lines wanted for the whole view when the request says neither a tail budget nor a Since (HLT-20): a view must not start with an unbounded history read. A request with a Since has none: the range is read whole, and the view's buffer is the bound. */
 const DEFAULT_TAIL_BUDGET = 1000;
+/** The tail budget the host reads as no limit on the tail (logsv2 doc.go: an absent tail budget, or 0). */
+const NO_TAIL_BUDGET = 0;
 /** Changes of the sources, the counts and the declarations reach subscribers at most this often: 500 sources connecting are not 500 renders. */
 const PUBLISH_MS = 50;
 /** The call that opens a session is given up on after this long, as the call of the earlier contract is. */
@@ -160,6 +162,7 @@ function sessionRequest(id: string, request: LogSessionOpenRequest, several: boo
   if (request.origins.length === 0) {
     throw new TypeError('origins must name at least one origin');
   }
+  const since = sinceOf(request);
   return {
     session_id: id,
     origins: request.origins.map((origin) => ({
@@ -173,8 +176,8 @@ function sessionRequest(id: string, request: LogSessionOpenRequest, several: boo
     limit: nonNegativeInteger('limit', request.limit ?? 0),
     options: {
       follow: request.follow ?? true,
-      tail_budget: nonNegativeInteger('tailBudget', request.tailBudget ?? DEFAULT_TAIL_BUDGET),
-      since_time: sinceOf(request)?.toISOString(),
+      tail_budget: nonNegativeInteger('tailBudget', request.tailBudget ?? (since === undefined ? DEFAULT_TAIL_BUDGET : NO_TAIL_BUDGET)),
+      since_time: since?.toISOString(),
       previous: request.previous ?? false,
     },
   };

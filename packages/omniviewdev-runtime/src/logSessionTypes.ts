@@ -63,7 +63,7 @@ export interface LogSessionOpenRequest {
   readonly limit?: number | undefined;
   /** Keep reading as lines are written (default true). */
   readonly follow?: boolean | undefined;
-  /** The lines wanted for the whole view, which the host shares out: each source gets at least 50 and its part of the rest at its first opening (default 1,000: a view must not start with an unbounded history read). */
+  /** The lines wanted for the whole view, which the host shares out: each source gets at least 50 and its part of the rest at its first opening. Absent: 1,000 (a view must not start with an unbounded history read), unless the request has a Since (`sinceSeconds` or `sinceTime`): then no tail budget is sent and the whole range is read, with the view's own buffer as the bound. A budget given is always sent as given; 0 is no limit. */
   readonly tailBudget?: number | undefined;
   /** Start from this many seconds ago, which is turned into one absolute time before the call (default: no limit; 0 is none). */
   readonly sinceSeconds?: number | undefined;
