@@ -604,7 +604,8 @@ describe('while the log that was read again connects', () => {
     first.push(3);
     frames();
     choose('Last 15 minutes');
-    expect(since().textContent).toBe('Since: last 15 minutes');
+    // The face says the range that was asked for; the reason the control is off is in the button too (its hidden description), after it.
+    expect(since().textContent?.startsWith('Since: last 15 minutes')).toBe(true);
     expect(previous().getAttribute('aria-pressed')).toBe('false');
     expect(since().getAttribute('aria-disabled')).toBe('true');
     await act(async () => {

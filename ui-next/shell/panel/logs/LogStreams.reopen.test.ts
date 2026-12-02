@@ -412,7 +412,7 @@ describe('a reading that is refused', () => {
 });
 
 /** What a reading that waits for the new feed to start answers: the promise of how it ends. */
-const reading = (answer: LogReopened): Promise<LogReadOutcome> => {
+const reading = async (answer: LogReopened): Promise<LogReadOutcome> => {
   if (answer.status !== 'reading') {
     throw new Error(`the registry answered ${answer.status}, wanted reading`);
   }
@@ -527,7 +527,8 @@ describe('a reading that waits for the new feed to start', () => {
   it('is refused at once when the new feed has failed in the time the plugin took, as a reading that failed while it started: it is closed, the session is as it was and the reason is the feed\'s own', () => {
     const { store, streams, target } = harness();
     const first = running();
-    const next = running(failed('No such container'));
+    const next = running();
+    next.set(failed('No such container'));
     const id = streams.open(target(first, next))?.id ?? '';
     expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'No such container' });
     expect(next.closed()).toBe(1);
