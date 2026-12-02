@@ -937,7 +937,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const rowsToStart = await page.evaluate(READ_LOG);
     await page.evaluate(() => {
       window.__fixtureLogs.hold(true);
-      window.__fixtureLogs.failNextStart('The pod is not ready');
+      window.__fixtureLogs.failNextStart('The unit is not ready');
     });
     await chooseSince(page, 'Last 15 minutes');
     ok(await until(page, () => window.__fixtureLogs.opens.length === 4), 'starting: the plugin was not asked to open the log again after "Last 15 minutes" was chosen');
@@ -955,7 +955,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     await idle();
     const startFailed = await page.evaluate(READ_READS);
     const rowsStartFailed = await page.evaluate(READ_LOG);
-    ok(startFailed.note === 'The log was not read again: The pod is not ready.', `starting: the strip says ${JSON.stringify(startFailed.note)} when the new read failed, wanted "The log was not read again: The pod is not ready." (the cause the feed gave)`);
+    ok(startFailed.note === 'The log was not read again: The unit is not ready.', `starting: the strip says ${JSON.stringify(startFailed.note)} when the new read failed, wanted "The log was not read again: The unit is not ready." (the cause the feed gave)`);
     ok(startFailed.since?.text === 'Since: last 5 minutes' && startFailed.since.disabled === null && startFailed.previous?.pressed === 'false' && startFailed.previous.disabled === null && JSON.stringify(startFailed.tabs) === JSON.stringify(before.tabs), `starting: after the new read failed Since says ${JSON.stringify(startFailed.since?.text)} (off: ${String(startFailed.since?.disabled)}) and Previous is pressed ${String(startFailed.previous?.pressed)} (off: ${String(startFailed.previous?.disabled)}), the tabs are ${JSON.stringify(startFailed.tabs)}, wanted "Since: last 5 minutes", both on and Previous not pressed, and the same tab`);
     ok(rowsStartFailed.length > 0 && rowsToStart.every((row) => rowsStartFailed.some((one) => one.text === row.text)) && rowsStartFailed.every((row) => row.text.startsWith('[read 2] ')), `starting: after the new read failed the list holds ${String(rowsStartFailed.length)} lines, wanted the ${String(rowsToStart.length)} lines it had and none of another read`);
     ok((await opensOf(page)).length === 4, 'starting: the plugin was asked to open the log more than once for the one choice');
