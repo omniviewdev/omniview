@@ -140,8 +140,8 @@ export type PagedPickerProps = {
   /** What is chosen now. The picker edits a draft of it while it is open and reports the draft when it is applied; the next opening starts from the selection the caller has then. */
   readonly selection: PagedPickerSelection;
   /**
-   * The draft, applied: on Apply, and when the picker is closed by a press or the focus outside it, or by its button. Escape and Cancel report nothing. A draft that is what the selection was, with the limit it
-   * had, is not reported.
+   * The draft, applied: on Apply, and when the picker is closed by a press or the focus outside it, or by its button. Escape and Cancel report nothing. A number typed in the limit field and not yet committed is part of
+   * the draft when it is a whole number from the minimum to the maximum. A draft that is what the selection was, with the limit it had, is not reported.
    */
   readonly onApply: (result: PagedPickerResult) => void;
   /** Asks for one page of rows. The catalog is never held here: every query, and every page of it, is a call. The signal is aborted when the answer is no longer wanted. */

@@ -185,11 +185,19 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   const probe = useRef<HTMLDivElement>(null);
   const view = useListbox(list, probe, { keys, extra: tail === undefined ? 0 : 1, rowFallback: lines === 2 ? TWO_LINES : ONE_LINE, onToggle: toggle });
 
-  // The draft is applied when it is not what it was.
-  const changed = !sameSelection(draft.selection, initial.selection) || draft.limit !== initial.limit;
+  /** The limit the text of the limit field says: a whole number from the minimum to the maximum, and else nothing. */
+  const typedLimit = (text: string): number | undefined => {
+    const number = wholeNumber(text);
+    return limit !== undefined && number !== undefined && number >= limit.min && number <= limit.max ? number : undefined;
+  };
+
+  // The draft is applied when it is not what it was. A number that was typed in the limit field and not committed yet is part of it: a press outside the dialog closes it before the field is left, so the field's own
+  // commit never comes, and a press on Apply is the commit of the number as much as the field's blur is.
   const finish = (restoreFocus: boolean) => {
-    if (changed) {
-      onApply(draft);
+    const typed = typedLimit(limitText);
+    const result = typed === undefined ? draft : { ...draft, limit: typed };
+    if (!sameSelection(result.selection, initial.selection) || result.limit !== initial.limit) {
+      onApply(result);
     }
 
     onClose(restoreFocus);
@@ -302,12 +310,12 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
 
   const limitValue = draft.limit;
   const commitLimit = (value: string) => {
-    const number = wholeNumber(value);
-    if (limit !== undefined && number !== undefined && number >= limit.min && number <= limit.max) {
+    const number = typedLimit(value);
+    if (number === undefined) {
+      setLimitText(limitValue === undefined ? '' : String(limitValue));
+    } else {
       setLimitText(String(number));
       edit({ ...draft, limit: number });
-    } else {
-      setLimitText(limitValue === undefined ? '' : String(limitValue));
     }
   };
 
