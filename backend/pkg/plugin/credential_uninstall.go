@@ -62,6 +62,16 @@ type recordStore interface {
 //     installed again, and before any read or write of its records, which waits for that (OwnerView). The same ID
 //     installed again therefore never reads or owns them.
 //
+// A first installation that rolls back is told to these records as an uninstall is, because a plugin that does not end up
+// installed owns none: a user could enter a credential for it while its process ran. The manager calls OnPluginUninstalled once
+// that process is gone and its bind retired, and before any file of the installation is moved, and the answer is the table above
+// with one difference: a rollback cannot stay incomplete and be retried from a marker, so what would keep an uninstall incomplete
+// (no store, a custody that did not answer, an erase that failed, a context that ended) is recorded as owed by the manager
+// instead (eraseFailedInstall), and a rollback whose erasure cannot be recorded either ends as one that requires recovery. An
+// update that rolls back erases nothing: the plugin stays installed, and its records are the user's. A rollback that cannot stop
+// its candidate cannot erase: the manager has the erasure owed without erasing (oweFailedInstall), and the installation of the ID
+// that follows settles it first, as it does after an uninstall that owed.
+//
 // An erase and a write of the plugin's records never overlap, and a write never lands after the erase. The erase takes the gate of
 // the writes (writeGate) for the store's erase and for nothing else, and every write that StoredCredentials makes takes the same
 // gate for the whole of its read-modify-write. A write that is under way when a plugin is uninstalled is therefore finished
