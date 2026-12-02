@@ -389,7 +389,6 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 		return generation, 0, err
 	}
 	defer cleanup()
-	var liveSince time.Time
 	// The plugin's callback never blocks, whatever goroutine it runs on: it leaves one mark, and a signal that finds a mark is the same signal.
 	signalled := make(chan struct{}, 1)
 	changed := func() {
@@ -403,28 +402,40 @@ func (c *controller) openScopeValuesWatch(ctx context.Context, key scopeValuesKe
 		callErr := watcher.WatchScopeValues(opened, key.route, key.dimension, changed)
 		ended <- scopeWatchEnd{err: callErr, at: now()}
 	}()
+	liveFor, err := c.relayScopeValuesWatch(ctx, opened, key, generation, now, signalled, ended)
+	return generation, liveFor, err
+}
+
+// relayScopeValuesWatch tells the windows of the signals of an open watch until its pass ends, and answers how long the watch was live and why the pass ended: the plugin's call returned (endScopeValuesPass), a signal found the pass stale, or the
+// loop's own context ended.
+func (c *controller) relayScopeValuesWatch(ctx, opened context.Context, key scopeValuesKey, generation *pluginState, now func() time.Time, signalled <-chan struct{}, ended <-chan scopeWatchEnd) (time.Duration, error) {
+	var liveSince time.Time
 	for {
 		select {
 		case <-signalled:
 			if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
-				return generation, scopeValuesLiveFor(liveSince, now()), staleErr
+				return scopeValuesLiveFor(liveSince, now()), staleErr
 			}
 		case end := <-ended:
-			// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending here, and a select that finds both ready may take the end first. It is told before the end is handled, through
-			// the same checks as any signal: after an outage that was told already nothing else tells the windows, and one that was never told of it reads it only when a picker opens.
-			select {
-			case <-signalled:
-				if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, &liveSince); staleErr != nil {
-					return generation, scopeValuesLiveFor(liveSince, end.at), staleErr
-				}
-			default:
-			}
-			return generation, scopeValuesLiveFor(liveSince, end.at), end.err
+			return c.endScopeValuesPass(opened, key, generation, now, &liveSince, signalled, end)
 		case <-ctx.Done():
 			// The loop ends with its context and does not look at how long the watch was live.
-			return generation, 0, ctx.Err()
+			return 0, ctx.Err()
 		}
 	}
+}
+
+// endScopeValuesPass ends a pass because the plugin's call returned. The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending here, and a select that finds both ready may take the end first. The change is
+// told before the end is handled, through the same checks as any signal: after an outage that was told already nothing else tells the windows, and one that was never told of it reads it only when a picker opens.
+func (c *controller) endScopeValuesPass(opened context.Context, key scopeValuesKey, generation *pluginState, now func() time.Time, liveSince *time.Time, signalled <-chan struct{}, end scopeWatchEnd) (time.Duration, error) {
+	select {
+	case <-signalled:
+		if staleErr := c.tellScopeValuesSignal(opened, key, generation, now, liveSince); staleErr != nil {
+			return scopeValuesLiveFor(*liveSince, end.at), staleErr
+		}
+	default:
+	}
+	return scopeValuesLiveFor(*liveSince, end.at), end.err
 }
 
 // tellScopeValuesSignal is a signal the plugin gave: the windows are told unless the pass is not current any more (deliverScopeValuesChanged), and the first signal told is when the watch showed it was live, which is left in

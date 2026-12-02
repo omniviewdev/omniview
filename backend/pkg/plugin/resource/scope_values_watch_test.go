@@ -203,6 +203,18 @@ func (f *scopeWatchFixture) retire() *scopeWatchProvider {
 	return successor
 }
 
+// generation is the generation of the plugin that is current.
+func (f *scopeWatchFixture) generation() *pluginState {
+	f.ctrl.pluginsMu.RLock()
+	defer f.ctrl.pluginsMu.RUnlock()
+	return f.ctrl.plugins["p1"]
+}
+
+// unavailableAfter is the end of a plugin's call that returned, with an error, the given time after now.
+func (f *scopeWatchFixture) unavailableAfter(after time.Duration) scopeWatchEnd {
+	return scopeWatchEnd{err: resource.NewError("UNAVAILABLE", "The plugin cannot watch now."), at: f.clock.now().Add(after)}
+}
+
 func waitFor(t *testing.T, done <-chan struct{}, what string) {
 	t.Helper()
 	select {
@@ -325,36 +337,37 @@ func (e *heldEmitter) Emit(key string, data ...any) {
 	e.inner.Emit(key, data...)
 }
 
-// The plugin calls changed before its watch returns, so a change it signalled just before it ended is pending when the host sees the end, and a select that finds both ready takes either. The change is told before the end is handled: after an
-// outage that was told already nothing else tells the windows, and a window that was never told of a change reads it only when a picker opens. Which of the two the host looks at first is chance, so each pass is a throw, and every one must tell.
+// A change the plugin signalled just before its call returned is pending when the pass handles the end (it calls changed before it returns), and a select that finds both ready may take the end first. The change is told before the end is handled:
+// after an outage that was told already nothing else tells the windows, and a window that was never told of a change reads it only when a picker opens. The pass is handed the change and the end both already there, which is the end-first order,
+// so that nothing about when the plugin's call returned decides whether this path is taken.
 func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndIsToldBeforeTheEndIsHandled(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	held := newHeldEmitter(t, f.events)
-	f.ctrl.emitter = held
-	f.watch(t, newWindow())
+	signalled := make(chan struct{}, 1)
+	signalled <- struct{}{}
+	var liveSince time.Time
 
-	// An outage that is told already: what the end of a later pass says is told to nobody.
-	f.provider.next(t).end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
-	assert.Equal(t, time.Second, f.waitAsked(t))
-	told := f.changes()
-	f.fire(t)
+	liveFor, err := f.ctrl.endScopeValuesPass(context.Background(), zoneKey(), f.generation(), f.clock.now, &liveSince, signalled, f.unavailableAfter(time.Second))
 
-	for pass := 1; pass <= 32; pass++ {
-		call := f.provider.next(t)
-		// The first signal is told, and the consumer is held in it. The plugin signals again and ends while it is held, and the end has been handed over before the consumer is let go: both are waiting when the host looks again.
-		held.holding.Store(true)
-		call.changed()
-		waitFor(t, held.entered, "the first signal in the consumer")
-		call.changed()
-		call.end <- resource.NewError("UNAVAILABLE", "The plugin cannot watch now.")
-		waitFor(t, call.returned, "the return of the plugin's watch")
-		held.holding.Store(false)
-		held.release <- struct{}{}
+	assert.Equal(t, "UNAVAILABLE", resource.ErrorCode(err), "the end is the plugin's own")
+	assert.Equal(t, 1, f.changes(), "the change signalled just before the end is told")
+	assert.Equal(t, time.Second, liveFor, "and it showed the watch was live, from then to the end")
+	assert.Empty(t, signalled, "and the mark is taken")
+}
 
-		f.waitAsked(t)
-		told += 2
-		require.Equal(t, told, f.changes(), "pass %d: the change signalled just before the end is told", pass)
-		f.fire(t)
+// The relay takes the end the same way whichever of a change that is pending and the end it looks at first, which is chance when both are there: each of many passes tells the change once and answers the end.
+func TestScopeValuesWatch_TheRelayTellsAChangePendingWithTheEndWhicheverItTakesFirst(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	generation := f.generation()
+	for throw := 1; throw <= 64; throw++ {
+		signalled, ended := make(chan struct{}, 1), make(chan scopeWatchEnd, 1)
+		signalled <- struct{}{}
+		ended <- f.unavailableAfter(time.Second)
+
+		liveFor, err := f.ctrl.relayScopeValuesWatch(context.Background(), context.Background(), zoneKey(), generation, f.clock.now, signalled, ended)
+
+		require.Equal(t, "UNAVAILABLE", resource.ErrorCode(err), "throw %d", throw)
+		require.Equal(t, throw, f.changes(), "throw %d: the change is told once", throw)
+		require.Equal(t, time.Second, liveFor, "throw %d", throw)
 	}
 }
 
@@ -385,32 +398,37 @@ func waitPass(t *testing.T, done <-chan passResult) passResult {
 	}
 }
 
-// What was signalled just before the end of a watch goes through the checks any signal does: the end of a generation that was retired says nothing, whichever of the change and the end the host looks at first.
+// What is pending with the end of a watch goes through the checks any signal does: a change of a generation that was retired says nothing and does not show that the watch was live, and the answer is that the generation is gone, whichever of the change
+// and the end the host looks at first.
 func TestScopeValuesWatch_AChangeSignalledJustBeforeTheEndOfARetiredGenerationIsNotTold(t *testing.T) {
 	f := newScopeWatchFixture(t)
-	held := newHeldEmitter(t, f.events)
-	f.ctrl.emitter = held
-	provider := f.provider
+	generation := f.generation()
+	f.retire()
 
-	for throw := 1; throw <= 32; throw++ {
-		done := f.runPass()
-		call := provider.next(t)
-		// The first signal is told, and the consumer is held in it. The generation is retired meanwhile, which cancels the plugin's watch, and the plugin signals again: a change of a generation that is gone and an end are both waiting when the host looks again.
-		held.holding.Store(true)
-		call.changed()
-		waitFor(t, held.entered, "the first signal in the consumer")
-		f.clock.advance(time.Second)
-		provider = f.retire()
-		waitFor(t, call.returned, "the return of the plugin's cancelled watch")
-		call.changed()
-		held.holding.Store(false)
-		held.release <- struct{}{}
+	t.Run("the end is handled with the change pending", func(t *testing.T) {
+		signalled := make(chan struct{}, 1)
+		signalled <- struct{}{}
+		var liveSince time.Time
 
-		result := waitPass(t, done)
-		require.Error(t, result.err, "throw %d", throw)
-		assert.Equal(t, time.Second, result.liveFor, "throw %d: the first signal was told, so the watch was live from it to the end", throw)
-		require.Equal(t, throw, f.changes(), "throw %d: only the first signal is told, and nothing of the generation that was retired", throw)
-	}
+		liveFor, err := f.ctrl.endScopeValuesPass(context.Background(), zoneKey(), generation, f.clock.now, &liveSince, signalled, f.unavailableAfter(time.Second))
+
+		assert.Equal(t, "RESET_REQUIRED", resource.ErrorCode(err), "the generation is gone, and that is the answer, not the plugin's own end")
+		assert.Zero(t, f.changes())
+		assert.Zero(t, liveFor, "a change that was not told does not show the watch was live")
+	})
+	t.Run("the relay takes either first", func(t *testing.T) {
+		for throw := 1; throw <= 64; throw++ {
+			signalled, ended := make(chan struct{}, 1), make(chan scopeWatchEnd, 1)
+			signalled <- struct{}{}
+			ended <- f.unavailableAfter(time.Second)
+
+			liveFor, err := f.ctrl.relayScopeValuesWatch(context.Background(), context.Background(), zoneKey(), generation, f.clock.now, signalled, ended)
+
+			require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(err), "throw %d", throw)
+			require.Zero(t, f.changes(), "throw %d: nothing of the generation that was retired is told", throw)
+			require.Zero(t, liveFor, "throw %d", throw)
+		}
+	})
 }
 
 // A watch is live from the moment it signalled, and not from when the windows were told: the consumer of the events can be slow, and what it takes is no time the watch was not live.
