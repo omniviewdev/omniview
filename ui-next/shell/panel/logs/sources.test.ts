@@ -5,6 +5,8 @@ import {
   CATALOG_STOPPED,
   failureNote,
   footerText,
+  isOver,
+  leftIn,
   onlyThis,
   PICKER_STATES,
   raiseLimitOf,
@@ -39,6 +41,16 @@ describe('whether a listed source is selected', () => {
   });
 });
 
+describe('whether the session is over', () => {
+  it('is when it ended or failed, and not before: a session that has not started, streams or is paused can still choose its sources', () => {
+    expect(isOver({ state: 'ended' })).toBe(true);
+    expect(isOver({ state: 'failed' })).toBe(true);
+    expect(isOver({ state: 'starting' })).toBe(false);
+    expect(isOver({ state: 'streaming' })).toBe(false);
+    expect(isOver({ state: 'paused' })).toBe(false);
+  });
+});
+
 describe('the selection a chip makes', () => {
   const rules: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
   const fixed: LogSourceSelection = { rules: [], include: ['a', 'b'], exclude: [] };
@@ -62,6 +74,15 @@ describe('the selection a chip makes', () => {
   it('keeps the pin of a source that was left out and comes back with it, the exclusion beside it standing until it is taken out', () => {
     const named: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: ['a'], exclude: [] };
     expect(turnedOn(turnedOff(named, 'a'), 'a')).toEqual(named);
+  });
+
+  it('stops leaving a source out and does nothing else, for a source that is gone from the catalog: it is never pinned, and the same selection comes back when it is not left out', () => {
+    const left = turnedOff(rules, 'a');
+    expect(leftIn(left, 'a')).toEqual(rules);
+    expect(leftIn(rules, 'a')).toBe(rules);
+    expect(leftIn(fixed, 'c')).toBe(fixed);
+    const named: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: ['a'], exclude: ['a', 'b'] };
+    expect(leftIn(named, 'a')).toEqual({ rules: [{ defaultsOnly: true }], include: ['a'], exclude: ['b'] });
   });
 
   it('names what a fixed selection streams: a source is left out by forgetting its name, and taken by naming it', () => {

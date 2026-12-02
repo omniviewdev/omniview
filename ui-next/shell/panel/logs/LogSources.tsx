@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
 import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { footerText, isOver, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, stalledText, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
+import { footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, stalledText, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -162,7 +162,7 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
       return;
     }
 
-    // A source that is gone from the catalog has nothing to stop: turning it off only hides what it wrote.
+    // A source that is gone from the catalog has nothing to stop: turning it off hides what it wrote, and leaves it out of the selection so that it stays off if it comes back with the same id.
     const gone = new Set(listing.filter((listed) => listed.state === 'removed').map((listed) => listed.id));
     const now = choice.getSnapshot();
     let selection = now.selection;
@@ -193,16 +193,18 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
       choice.hide(gone, false);
     } else {
       for (const id of change.off) {
+        selection = turnedOff(selection, id);
         if (gone.has(id)) {
           choice.hide([id], true);
         } else {
-          selection = turnedOff(selection, id);
           turned.set(id, false);
         }
       }
 
       for (const id of change.on) {
         if (gone.has(id)) {
+          // Never pinned: it only stops being left out.
+          selection = leftIn(selection, id);
           choice.hide([id], false);
         } else {
           selection = turnedOn(selection, id);
@@ -302,7 +304,8 @@ export function useLogSources({ feed, status, initial, select, root }: LogSource
     if (opener !== null && opener !== undefined) {
       opener.click();
     } else {
-      strip?.querySelector<HTMLElement>('button[aria-pressed]')?.focus();
+      // The group's Tab stop: the chip that last had the focus, else the pressed one, else the first.
+      (strip?.querySelector<HTMLElement>('button[aria-pressed][tabindex="0"]') ?? strip?.querySelector<HTMLElement>('button[aria-pressed]'))?.focus();
     }
   };
 
