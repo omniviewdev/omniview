@@ -21,7 +21,7 @@
 //   since-previous  (app, many, few, reads) Since and Previous are in the filter row only for a feed that declares them: the three sessions that declare neither have neither, and `reads` (index 10: three sources, the feed declares Since and Previous
 //                   in its own words, writes lines tagged with the number of the read that made them, and has no previous instance for one source) has both with those words. Choosing a range reads the log again in the SAME tab (the id and the title are
 //                   the same, the strip says "Read again: ..." and the feed was opened once more with the time that range means and the selection it had), the list holds the lines of the new read only, and what the reader had set is kept: the level
-//                   filter, the find text and a source turned off. A reopen the plugin cannot make keeps the lines, restores the control and says why; with Previous on, the source with no previous instance ends and says so, and when no source has one
+//                   filter, the find text and a source turned off. A reopen the plugin cannot make keeps the lines, restores the control and says why; a new read that fails while it is starting (the feed is made, says `starting` and then fails with a cause) keeps the old lines drawn while it starts, with both controls off and the reason in them, and when it fails has them as they were, the lines kept and the cause in the strip, which says it for about 8 s and takes it away; pressing the range that is checked reads the log again from a time worked out then; with Previous on, the source with no previous instance ends and says so, and when no source has one
 //                   the list says "Every source has ended: No previous instance"; both controls are Tab stops, and the engine's own Tab key (Option+Tab in WebKit on a Mac, which stops at no plain button without it) walks the row from the level filter
 //                   to Since, to Previous and to the strip's chip, and back with Shift
 //
@@ -807,7 +807,8 @@ export function createSourcesSections({ fail, report, control, url, ready, until
   const READ_READS = () => {
     const root = document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]');
     if (root === null) return null;
-    const control = (element) => (element === null ? null : { text: element.textContent ?? '', label: element.getAttribute('data-ov-menu-label'), pressed: element.getAttribute('aria-pressed'), disabled: element.getAttribute('aria-disabled'), tabindex: element.tabIndex });
+    const described = (element) => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    const control = (element) => (element === null ? null : { text: element.textContent ?? '', label: element.getAttribute('data-ov-menu-label'), pressed: element.getAttribute('aria-pressed'), disabled: element.getAttribute('aria-disabled'), tabindex: element.tabIndex, described: described(element) });
     return {
       since: control(root.querySelector('[data-log-since]')),
       previous: control(root.querySelector('[data-log-previous]')),
@@ -815,7 +816,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       note: root.querySelector('[aria-label="Session status"] [role=status]')?.textContent ?? '',
       find: root.querySelector('input[aria-label="Search logs"]')?.value ?? null,
       level: root.querySelector('[role=radiogroup][aria-label="Minimum level"] [aria-checked="true"]')?.textContent ?? null,
-      empty: [...root.querySelectorAll('[role=status]')].map((one) => one.textContent ?? '').filter((text) => /^(No lines|Every source)/.test(text)),
+      empty: [...root.querySelectorAll('[role=status]')].filter((one) => one.closest('[aria-label="Session status"]') === null).map((one) => one.textContent ?? '').filter((text) => /^(No lines|Every source)/.test(text)),
       tabs: [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((tab) => [tab.getAttribute('data-tab-id'), tab.querySelector('[role=tab]')?.textContent ?? '']),
     };
   };
@@ -931,20 +932,67 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(rowsHeld.length > 0 && rowsHeld.every((row) => heldTexts.has(row.text)) && rowsFailed.every((row) => row.text.startsWith('[read 2] ')), `failed: the list holds ${String(rowsFailed.length)} lines (${JSON.stringify([...heldTexts].filter((text) => !text.startsWith('[read 2] ')).slice(0, 2))} of another read), wanted the ${String(rowsHeld.length)} lines of the read it had and none of another`);
     ok(JSON.stringify(failed.tabs) === JSON.stringify(before.tabs) && failed.since?.text === 'Since: last 5 minutes' && failed.since.disabled === null && failed.previous?.pressed === 'false' && failed.previous.disabled === null, `failed: the tabs are ${JSON.stringify(failed.tabs)}, Since says ${JSON.stringify(failed.since?.text)} and Previous is pressed ${String(failed.previous?.pressed)}, wanted the same tab, "Since: last 5 minutes" and the controls as they were, available`);
 
+    // A new read that fails while it is starting (the hook `failNextStart`: the feed is made and says it is starting for as long as the check holds it, then fails with a cause). While it starts the old lines stay drawn, the face says the range that was asked for
+    // and both controls are off with their reason (Tab stops all the same); when it fails the controls are as they were, the old lines are still there and the strip says why, for a while: the note goes away on its own.
+    const rowsToStart = await page.evaluate(READ_LOG);
+    await page.evaluate(() => {
+      window.__fixtureLogs.hold(true);
+      window.__fixtureLogs.failNextStart('The pod is not ready');
+    });
+    await chooseSince(page, 'Last 15 minutes');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 4), 'starting: the plugin was not asked to open the log again after "Last 15 minutes" was chosen');
+    await page.evaluate(() => window.__fixtureLogs.hold(false));
+    const offSelector = ['[data-log-since]', '[data-log-previous]'].map((one) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-session] ${one}`);
+    ok(await until(page, (selectors) => selectors.every((one) => document.querySelector(one)?.getAttribute('aria-disabled') === 'true'), offSelector), 'starting: Since and Previous were not off while the new read started');
+    const starting = await page.evaluate(READ_READS);
+    const rowsStarting = await page.evaluate(READ_LOG);
+    const toStart = new Set(rowsStarting.map((row) => row.text));
+    ok(starting.since?.text.startsWith('Since: last 15 minutes') === true && starting.since.described === 'The log is connecting' && starting.previous?.described === 'The log is connecting' && starting.previous.disabled === 'true' && starting.since.tabindex >= 0 && starting.previous.tabindex >= 0, `starting: while the new read starts Since says ${JSON.stringify(starting.since?.text)} (${JSON.stringify(starting.since?.described)}) and Previous is ${JSON.stringify(starting.previous?.disabled)} (${JSON.stringify(starting.previous?.described)}), wanted "Since: last 15 minutes", both off with "The log is connecting" and both still Tab stops`);
+    ok(rowsToStart.length > 0 && rowsToStart.every((row) => toStart.has(row.text)) && rowsStarting.every((row) => row.text.startsWith('[read 2] ')), `starting: the list holds ${String(rowsStarting.length)} lines (${JSON.stringify([...toStart].filter((text) => !text.startsWith('[read 2] ')).slice(0, 2))} of another read) while the new read starts, wanted the ${String(rowsToStart.length)} lines of the read it had and none of another`);
+    await page.evaluate(() => window.__fixtureLogs.endHeld());
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '').startsWith('The log was not read again')), 'starting: the strip never said that the log was not read again when the new read failed');
+    const noteSeenAt = Date.now();
+    await idle();
+    const startFailed = await page.evaluate(READ_READS);
+    const rowsStartFailed = await page.evaluate(READ_LOG);
+    ok(startFailed.note === 'The log was not read again: The pod is not ready.', `starting: the strip says ${JSON.stringify(startFailed.note)} when the new read failed, wanted "The log was not read again: The pod is not ready." (the cause the feed gave)`);
+    ok(startFailed.since?.text === 'Since: last 5 minutes' && startFailed.since.disabled === null && startFailed.previous?.pressed === 'false' && startFailed.previous.disabled === null && JSON.stringify(startFailed.tabs) === JSON.stringify(before.tabs), `starting: after the new read failed Since says ${JSON.stringify(startFailed.since?.text)} (off: ${String(startFailed.since?.disabled)}) and Previous is pressed ${String(startFailed.previous?.pressed)} (off: ${String(startFailed.previous?.disabled)}), the tabs are ${JSON.stringify(startFailed.tabs)}, wanted "Since: last 5 minutes", both on and Previous not pressed, and the same tab`);
+    ok(rowsStartFailed.length > 0 && rowsToStart.every((row) => rowsStartFailed.some((one) => one.text === row.text)) && rowsStartFailed.every((row) => row.text.startsWith('[read 2] ')), `starting: after the new read failed the list holds ${String(rowsStartFailed.length)} lines, wanted the ${String(rowsToStart.length)} lines it had and none of another read`);
+    ok((await opensOf(page)).length === 4, 'starting: the plugin was asked to open the log more than once for the one choice');
+
+    // The note goes away on its own, after the 8 s the strip keeps what it says of a reading: waited for as a condition of the page, and not for a time.
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '') === '', undefined, 15_000), 'note: the strip still said that the log was not read again 15 s after it was said');
+    const lasted = Date.now() - noteSeenAt;
+    ok(lasted >= 6500, `note: the strip took the word that the log was not read again away after ${String(lasted)} ms, wanted it kept for about 8 s (not less than 6.5 s)`);
+
+    // The range that is checked is pressed again: the log is read again, from a time worked out now (the 8 s that passed are in it), and the note says so.
+    const pressedAgain = Date.now();
+    await chooseSince(page, 'Last 5 minutes');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 5), 'again: the feed was not opened again when the range that is checked was pressed');
+    ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '') !== ''), 'again: the strip never said that the log was read again');
+    await idle();
+    await sleep(1000);
+    opens = await opensOf(page);
+    const again = await page.evaluate(READ_READS);
+    const rowsAgain = await page.evaluate(READ_LOG);
+    ok(opens[4] !== undefined && opens[4].since !== null && Math.abs(opens[4].since - (pressedAgain - 5 * 60_000)) < 20_000 && opens[1].since !== null && opens[4].since - opens[1].since >= 6000, `again: the feed was opened with ${JSON.stringify(opens[4])}, wanted the time five minutes before this press (${String(pressedAgain - 5 * 60_000)}) and not the one the first choice made (${String(opens[1]?.since)})`);
+    ok(again.note === 'Read again: last 5 minutes' && again.since?.text === 'Since: last 5 minutes' && rowsAgain.length > 0 && rowsAgain.every((row) => row.text.startsWith('[read 5] ')), `again: the strip says ${JSON.stringify(again.note)}, Since says ${JSON.stringify(again.since?.text)} and the list holds ${JSON.stringify([...new Set(rowsAgain.map((row) => row.text.slice(0, 8)))])}, wanted "Read again: last 5 minutes", "Since: last 5 minutes" and the lines of "[read 5]" only`);
+
     // Previous: one source has no previous instance and says so.
+    const previousAt = Date.now();
     await page.locator(PREVIOUS).click();
-    ok(await until(page, () => window.__fixtureLogs.opens.length === 4), 'previous: the feed was not opened again after Previous was pressed');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 6), 'previous: the feed was not opened again after Previous was pressed');
     ok(await until(page, () => (document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [aria-label="Session status"] [role=status]')?.textContent ?? '').startsWith('Read again')), 'previous: the strip never said that the log was read again');
     await idle();
     await sleep(1000);
     opens = await opensOf(page);
     const withPrevious = await page.evaluate(READ_READS);
     ok(withPrevious.note === 'Read again: last 5 minutes, Previous run' && withPrevious.previous?.pressed === 'true', `previous: the strip says ${JSON.stringify(withPrevious.note)} and Previous is pressed ${String(withPrevious.previous?.pressed)}, wanted "Read again: last 5 minutes, Previous run" and pressed`);
-    ok(opens[3]?.previous === true && opens[3].since !== null && Math.abs(opens[3].since - (chose - 5 * 60_000)) < 20_000, `previous: the feed was opened with ${JSON.stringify(opens[3])}, wanted the previous reading and the time the first choice made`);
+    ok(opens[5]?.previous === true && opens[5].since !== null && Math.abs(opens[5].since - (previousAt - 5 * 60_000)) < 20_000, `previous: the feed was opened with ${JSON.stringify(opens[5])}, wanted the previous reading and the time five minutes before this press`);
     const states = (await page.evaluate(READ_CHIPS)).chips.map((one) => [one.id, one.state, one.described]);
     ok(JSON.stringify(states) === JSON.stringify([['u1/a', 'available', ''], ['u1/b', 'streaming', ''], ['u1/c', 'ended', `Ended: ${NO_PREVIOUS}`]]), `previous: the chips say ${JSON.stringify(states)}, wanted u1/a off, u1/b streaming and u1/c ended with "Ended: ${NO_PREVIOUS}"`);
     const rowsPrevious = await page.evaluate(READ_LOG);
-    ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 4] ')) && !rowsPrevious.some((row) => row.source === 'c'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 4]" and none of c (u1/c), which has no previous instance`);
+    ok(rowsPrevious.length > 0 && rowsPrevious.every((row) => row.text.startsWith('[read 6] ')) && !rowsPrevious.some((row) => row.source === 'c'), `previous: the list holds ${JSON.stringify([...new Set(rowsPrevious.map((row) => `${row.source}: ${row.text.slice(0, 8)}`))])}, wanted the lines of "[read 6]" and none of c (u1/c), which has no previous instance`);
 
     // Both controls are Tab stops (decision A14, AGENTS 19): neither is taken out of the Tab order (no tabindex of -1, nothing `disabled`), and the engine's own Tab key walks the filter row through them and back: from the level filter's stop to Since, to Previous and to the
     // strip's chip, and with Shift the same way back. The engine's own key, because WebKit on a Mac stops at no plain button while the system's "Press Tab to highlight each item" is off (the native window sets `tabFocusesLinks`, N22, so every plain button of the app is a stop
@@ -984,12 +1032,12 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     // No source has a previous instance: the list says so and nothing else.
     await page.evaluate(() => window.__fixtureLogs.noPrevious());
     await chooseSince(page, 'Last 15 minutes');
-    ok(await until(page, () => window.__fixtureLogs.opens.length === 5), 'ended: the feed was not opened again after "Last 15 minutes" was chosen');
+    ok(await until(page, () => window.__fixtureLogs.opens.length === 7), 'ended: the feed was not opened again after "Last 15 minutes" was chosen');
     ok(await until(page, () => /Every source has ended/.test(document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]')?.textContent ?? ''), undefined, 8000), 'ended: the list never said that every source has ended');
     const over = await page.evaluate(READ_READS);
-    ok(over.empty.length === 1 && over.empty[0].startsWith(EVERY_ENDED), `ended: the list says ${JSON.stringify(over.empty)} when no source has a previous instance, wanted "${EVERY_ENDED}"`);
+    ok(over.empty.length === 1 && over.empty[0].startsWith(EVERY_ENDED) && over.note === 'Every source has ended', `ended: the list says ${JSON.stringify(over.empty)} and the strip ${JSON.stringify(over.note)} when no source has a previous instance, wanted "${EVERY_ENDED}" in the list and the strip's own "Every source has ended" (the news of the reading is not said in place of it)`);
     await page.evaluate(() => window.__fixtureLogs.noPrevious(false));
-    report['since-previous'][`${engine} ${viewportName}`] = { absent, present: { since: first.since?.text, previous: first.previous?.text }, notes: [afterSince.note, failed.note, withPrevious.note], opens: (await opensOf(page)).length, states, over: over.empty };
+    report['since-previous'][`${engine} ${viewportName}`] = { absent, present: { since: first.since?.text, previous: first.previous?.text }, notes: [afterSince.note, failed.note, startFailed.note, again.note, withPrevious.note], noteLasted: lasted, opens: (await opensOf(page)).length, states, over: over.empty };
     await finish(where, session);
   }
 
