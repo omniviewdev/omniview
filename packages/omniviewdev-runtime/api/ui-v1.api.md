@@ -448,8 +448,7 @@ export interface LogSessionCause {
     readonly error?: AppError | undefined;
     readonly failureClass?: string | undefined;
     readonly message: string;
-    readonly source?: string | undefined;
-    readonly stage: 'create' | 'session' | 'source';
+    readonly stage: 'create' | 'session';
 }
 
 // @public
@@ -498,10 +497,12 @@ export interface LogSessionOrigin {
 export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
+    readonly endMessage?: string | undefined;
     readonly id: string;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
     readonly sources: readonly LogSessionSource[];
+    readonly stalled?: LogSessionStalled | undefined;
     readonly state: LogStreamState;
     readonly summary: LogSessionSummary | undefined;
 }
@@ -523,6 +524,13 @@ export interface LogSessionSource {
 
 // @public
 export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+
+// @public
+export interface LogSessionStalled {
+    readonly failed: number;
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+}
 
 // @public
 export interface LogSessionSummary {
