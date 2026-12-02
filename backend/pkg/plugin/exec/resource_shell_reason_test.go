@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -99,22 +100,36 @@ func newManagerShell(t *testing.T, o managerOptions) *managerShell {
 	})
 	t.Cleanup(m.manager.Close)
 	m.install(endedFixturePlugin, &managerProvider{shell: m})
-	out, err := m.manager.Stream(t.Context(), make(chan sdkexec.StreamInput))
+	ctx := t.Context()
+	out, err := m.manager.Stream(ctx, make(chan sdkexec.StreamInput))
 	require.NoError(t, err)
-	done := m.ctrl.streams[endedFixturePlugin].done
+	go m.forward(ctx, out, m.ctrl.streams[endedFixturePlugin].done)
+	return m
+}
+
+// forward gives the controller the frames of the SDK's stream, in order and once the test lets them go (hold), and closes frames once it has given it the CLOSE of the process. The SDK never closes the
+// channel of its output, so the goroutine ends with the test's context and not at the channel's end.
+func (m *managerShell) forward(ctx context.Context, out <-chan sdkexec.StreamOutput, done <-chan struct{}) {
 	var closed sync.Once
-	go func() {
-		for output := range out {
-			if m.hold != nil {
-				<-m.hold
-			}
-			m.ctrl.dispatchProviderOutput(execProviderOutput{StreamOutput: output, pluginID: endedFixturePlugin, done: done})
-			if output.Signal == sdkexec.StreamSignalClose {
-				closed.Do(func() { close(m.frames) })
+	for {
+		var output sdkexec.StreamOutput
+		select {
+		case output = <-out:
+		case <-ctx.Done():
+			return
+		}
+		if m.hold != nil {
+			select {
+			case <-m.hold:
+			case <-ctx.Done():
+				return
 			}
 		}
-	}()
-	return m
+		m.ctrl.dispatchProviderOutput(execProviderOutput{StreamOutput: output, pluginID: endedFixturePlugin, done: done})
+		if output.Signal == sdkexec.StreamSignalClose {
+			closed.Do(func() { close(m.frames) })
+		}
+	}
 }
 
 // trigger makes the command of the shell fail now.
@@ -267,10 +282,8 @@ func TestAShellTheProviderRefusesWhileItIsLaunchedSaysWhy(t *testing.T) {
 // The SDK drops a process from GetSession before it sends its last frames, so a launch that asks whether the process lives can be told "no" first: it waits for the frames, and then says why.
 func TestALaunchWaitsForTheProvidersFramesWhenTheProviderSaysTheProcessIsGone(t *testing.T) {
 	sink := &logtest.RecordingSink{}
-	m := newManagerShell(t, managerOptions{
-		failure: refusal(refusedTitle, refusedSuggestion), hold: true,
-		logger: logging.New(logging.Config{Name: "test", Level: logging.NewLevelController(logging.LevelDebug), Backend: logging.NewSinkBackend(sink)}),
-	})
+	m := newManagerShell(t, managerOptions{failure: refusal(refusedTitle, refusedSuggestion), hold: true, logger: aDebugLogger(sink)})
+	m.ctrl.shellEndWait = time.Hour // only the frames, which this test lets go, end the wait: it never depends on the real default
 	var first sync.Once
 	m.beforeGet = func(process string) { first.Do(func() { m.endProcess(process) }) } // the launch asks first; the host's cleanup asks again
 	type result struct {
@@ -282,14 +295,7 @@ func TestALaunchWaitsForTheProvidersFramesWhenTheProviderSaysTheProcessIsGone(t 
 		attachment, err := m.create()
 		answered <- result{attachment, err}
 	}()
-	require.Eventually(t, func() bool {
-		for _, record := range sink.Records() {
-			if strings.Contains(record.Message, "waiting for the provider to say why a shell ended") {
-				return true
-			}
-		}
-		return false
-	}, 10*time.Second, time.Millisecond, "the launch waits for the provider's last frames, and says that it does")
+	require.Eventually(t, func() bool { return launchWaited(sink) }, 10*time.Second, time.Millisecond, "the launch waits for the provider's last frames, and says that it does")
 	close(m.hold)
 	got := <-answered
 	require.Nil(t, got.attachment)
