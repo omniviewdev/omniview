@@ -6,7 +6,6 @@ import { models, mountAppearance, sharedOptions } from './platform';
 export { waitForStyles } from './platform';
 
 type ControlsListener = (controls: EditorControls) => void;
-type SourceListener = (problems: EditorProblems | undefined, rejected: boolean) => void;
 
 const actionIDs = {
   find: 'actions.find',
@@ -58,7 +57,7 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
-export function createSource(container: HTMLElement, scope: symbol, onControls: ControlsListener, onProblems: SourceListener): EditorSurface<CodeEditorProps> {
+export function createSource(container: HTMLElement, scope: symbol, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, model: null });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
@@ -73,6 +72,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
   let wrapping = false;
   let composing = false;
   let rejected = false;
+  let problems: EditorProblems | undefined;
   let disposed = false;
 
   function run(command: EditorCommand) {
@@ -90,16 +90,21 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
   }
 
   function publish() {
-    onControls({ run, wrapping, hasChanges: false, composing });
+    onControls({ run, wrapping, hasChanges: false, composing, problems });
   }
 
   function publishProblems() {
-    if (!lease || !(input?.diagnostics ?? input?.schema !== undefined)) {
-      onProblems(undefined, rejected);
+    const enabled = input?.diagnostics ?? input?.schema !== undefined;
+    if (!lease || (!enabled && !rejected)) {
+      if (problems) {
+        problems = undefined;
+        publish();
+      }
+
       return;
     }
 
-    const current = editor.getModelMarkers({ resource: lease.model.uri });
+    const current = enabled ? editor.getModelMarkers({ resource: lease.model.uri }) : [];
     let errors = 0;
     let warnings = 0;
     for (const marker of current) {
@@ -112,7 +117,10 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
       }
     }
 
-    onProblems({ errors, warnings, goToFirst }, rejected);
+    if (errors !== problems?.errors || warnings !== problems.warnings || rejected !== problems.schemaUnavailable) {
+      problems = { errors, warnings, schemaUnavailable: rejected, goToFirst };
+      publish();
+    }
   }
 
   function goToFirst() {

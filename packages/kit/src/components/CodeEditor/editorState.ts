@@ -9,11 +9,13 @@ export type EditorControls = {
   readonly composing: boolean;
   readonly inline?: boolean | undefined;
   readonly toggleLayout?: (() => void) | undefined;
+  readonly problems?: EditorProblems | undefined;
 };
 
 export type EditorProblems = {
   readonly errors: number;
   readonly warnings: number;
+  readonly schemaUnavailable: boolean;
   readonly goToFirst: () => void;
 };
 

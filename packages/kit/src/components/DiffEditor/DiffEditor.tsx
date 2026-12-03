@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import type { DiffEditorProps } from '../CodeEditor/editorState';
+import { EditorPlaceholder } from '../CodeEditor/EditorStatus';
 import { useEditorSurface } from '../CodeEditor/useEditorSurface';
 import { EditorWorkspace, EditorWorkspaceContext, type EditorViewOption } from '../EditorWorkspace/EditorWorkspace';
 import styles from '../CodeEditor/Editor.module.css';
@@ -11,11 +12,7 @@ function DiffSurface({ input: props }: { readonly input: DiffEditorProps }) {
   return (
     <div className={styles.surface}>
       <div ref={container} className={styles.viewport} aria-busy={phase === 'loading'} data-ov-editor-diff="" data-ov-selectable="" />
-      {phase !== 'ready' && (
-        <div role={phase === 'error' ? 'alert' : 'status'} className={styles.placeholder}>
-          {phase === 'error' ? 'Comparison unavailable. Reopen this view to try again.' : 'Loading comparison…'}
-        </div>
-      )}
+      <EditorPlaceholder phase={phase} kind="comparison" />
     </div>
   );
 }

@@ -78,17 +78,48 @@
     background-color: var(--ov-bg-editor);
   }
 
-  .problems {
+  .phaseIcon {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  .phaseIcon:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .phaseIcon > svg[data-ov-editor-loading='true'] {
+    animation: editorLoading 1.2s linear infinite;
+  }
+
+  @keyframes editorLoading {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .phaseIcon > svg[data-ov-editor-loading='true'] {
+      animation: none;
+    }
+  }
+
+  .diagnostics {
     display: flex;
-    flex: 0 0 40px;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--ov-spacing-8);
-    padding-inline: var(--ov-spacing-8);
-    overflow: auto;
-    border-top: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);
-    background-color: var(--ov-bg-island);
     font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .statusMessage {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

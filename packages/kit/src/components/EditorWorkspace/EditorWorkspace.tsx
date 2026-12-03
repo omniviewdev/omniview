@@ -1,7 +1,7 @@
 import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { EditorCommand, EditorControls } from '../CodeEditor/editorState';
 import editorStyles from '../CodeEditor/Editor.module.css';
-import { Button } from '../Button';
+import { EditorProblemIndicator } from '../CodeEditor/EditorStatus';
 import type { IconName } from '../Icon';
 import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
@@ -42,6 +42,7 @@ export const EditorWorkspaceContext = createContext<WorkspaceLink | null>(null);
 const sourceNavigation = ['find', 'symbols'] as const;
 const diffNavigation = ['previous', 'next'] as const;
 const noNavigation: readonly EditorCommand[] = [];
+const viewIcon = { source: 'code', form: 'layout-list', review: 'split' } as const satisfies Record<EditorView, IconName>;
 const descriptions = {
   find: { label: 'Find', icon: 'search' },
   symbols: { label: 'Symbols', icon: 'list-ordered' },
@@ -171,16 +172,16 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     return items;
   }, `${view}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}`);
   const picked = views.find((entry) => entry.value === view);
+  const modeLabel = picked ? `Editor view: ${picked.label}` : '';
   return (
     <EditorWorkspaceContext.Provider value={{ view, scope, publish }}>
       <div className={editorStyles.workspace} data-ov-editor-workspace="">
         <div className={editorStyles.lane} role="group" aria-label="Editor toolbar" data-ov-editor-toolbar="" ref={lane}>
           <div className={editorStyles.laneGroup} ref={selector}>
             {views.length > 1 && picked && (
-              <Button size="compact" chevron {...menuTrigger(mode)} data-ov-tip="Editor view" data-ov-menu-label="Editor view"
-                disabledReason={composing ? 'Finish text composition to change views.' : undefined}>
-                {picked.label}
-              </Button>
+              <IconButton icon={viewIcon[view]} label={modeLabel} {...menuTrigger(mode)}
+                data-ov-tip={modeLabel} data-ov-menu-label="Editor view"
+                disabledReason={composing ? 'Finish text composition to change views.' : undefined} />
             )}
           </div>
           {identity && <span className={editorStyles.identity} data-ov-tip={identity}>{identity}</span>}
@@ -191,7 +192,10 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
             ))}
             {onOpenInSheet && <IconButton variant="ghost" icon="external-link" label="Open in sheet" data-ov-tip="Open in sheet" onClick={onOpenInSheet} />}
           </div>
-          <div className={editorStyles.essentials} ref={essentials}>{actions}</div>
+          <div className={editorStyles.essentials} ref={essentials}>
+            {controls?.problems && <EditorProblemIndicator problems={controls.problems} />}
+            {actions}
+          </div>
           {hasMore && (view !== 'form' || compact) && (
             <IconButton variant="ghost" icon="ellipsis" label="More editor actions" {...menuTrigger(more)} data-ov-tip="More editor actions"
               data-ov-editor-more="" data-ov-menu-label="More editor actions" />
