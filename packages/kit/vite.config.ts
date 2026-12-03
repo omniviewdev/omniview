@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { vitestCaches } from '../../vitest.cache.ts';
 import { FONT_URL_PLACEHOLDER, kitFonts } from './scripts/kitFonts.ts';
@@ -11,12 +12,29 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const testCaches = vitestCaches(root);
 const cacheDir = process.env['OMNIVIEW_VITE_CACHE_DIRECTORY'] ?? testCaches.cacheDir;
 
+// LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
+const lazyMarkdown: Plugin = {
+  name: 'kit-lazy-markdown',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const staticFiles = new Set(['index.js']);
+    for (const file of staticFiles) {
+      const chunk = bundle[file];
+      if (chunk?.type !== 'chunk') continue;
+      if (chunk.moduleIds.some(id => /\/node_modules\/(?:react-markdown|remark-gfm)\//.test(id))) {
+        this.error(`Markdown parser is eager via ${file}; load it on first use only`);
+      }
+      for (const dependency of chunk.imports) staticFiles.add(dependency);
+    }
+  },
+};
+
 // The new tree's toolchain: Vite 8, plugin-react 6 with the React Compiler wired through @rolldown/plugin-babel (plugin-react 6
 // has no Babel option), the compiler pinned in package.json, and CSS Modules through Lightning CSS. The host's Vite 7 only
 // bundles the finished package, so the two do not have to agree.
 export default defineConfig({
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [react(), babel({ presets: [reactCompilerPreset({ target: '19' })] }), kitFonts(root)],
+  plugins: [react(), babel({ presets: [reactCompilerPreset({ target: '19' })] }), kitFonts(root), lazyMarkdown],
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
@@ -27,9 +45,10 @@ export default defineConfig({
   build: {
     outDir: outputDirectory(root),
     emptyOutDir: true,
+    license: { fileName: 'licenses.md' },
     lib: {
-      // Two scripts and one stylesheet. `index` is the plugin-facing API; `examples` is for the parts page, the tests and the
-      // workshop and is never shared with plugins (see src/examples.ts).
+      // `index` is the plugin-facing API; `examples` is for the parts page, the tests and the workshop and is never shared
+      // with plugins (see src/examples.ts). Lazy implementation chunks are internal to these entries.
       entry: { index: path.join(root, 'src/entry.ts'), examples: path.join(root, 'src/examples.ts') },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,

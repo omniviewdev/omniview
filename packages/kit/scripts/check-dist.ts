@@ -4,8 +4,8 @@
  *
  *   - `exports` holds exactly `.`, `./examples` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
- *   - the JavaScript that renders JSX was compiled by the React Compiler (it imports the compiler runtime) and imports only React; the examples
- *     entry may also import the kit itself, and the root entry holds no example
+ *   - shipped JavaScript uses the React Compiler for JSX and imports only internal chunks and React; the examples entry may also import the kit
+ *     itself, and the root entry holds no example
  *   - no source maps ship
  *   - the stylesheet keeps the layer contract (see `checkStylesheet`) and defines exactly the generated token names
  *   - the fonts the stylesheet names are the files of `fonts/manifest.json`, shipped beside it in `dist/fonts/`, byte for byte
@@ -49,22 +49,28 @@ for (const entry of entries.filter((name) => name.endsWith('.map'))) {
   problems.push(`dist/${entry} ships a source map`);
 }
 
-// Each script entry, with the packages it may import besides React: the examples are consumer code and import the kit by name.
-const scripts = [
-  { file: 'dist/index.js', external: ['react-dom'] },
-  { file: 'dist/examples.js', external: ['@omniviewdev/kit'] },
-];
-for (const { file, external } of scripts) {
+// Check lazy and shared chunks too: only React is external. The example entry imports the kit as a consumer.
+const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
+for (const entry of scripts) {
+  const file = `dist/${entry}`;
+  const external = entry === 'examples.js' ? '@omniviewdev/kit' : 'react-dom';
   const script = await readFile(inDist(file), 'utf8');
   // Any script that renders JSX went through the React Compiler (an empty registry has no component to compile).
   if (script.includes('react/jsx-runtime') && !script.includes('react/compiler-runtime')) {
     problems.push(`${file} was not compiled by the React Compiler`);
   }
 
-  for (const [, specifier] of script.matchAll(/^import .* from "([^"]+)";?$/gm)) {
-    if (specifier !== undefined && specifier !== 'react' && !specifier.startsWith('react/') && !external.includes(specifier)) {
-      problems.push(`${file} imports ${specifier}; only React${external.length > 0 ? ` and ${external.join(', ')}` : ''} may be external`);
+  for (const [, staticSource, dynamicSource] of script.matchAll(/^import (?:.* from )?"([^"]+)"|\bimport\("([^"]+)"\)/gm)) {
+    const specifier = staticSource ?? dynamicSource;
+    if (specifier === undefined || specifier === 'react' || specifier.startsWith('react/') || specifier === external) {
+      continue;
     }
+
+    if (specifier.startsWith('.') && scripts.has(path.posix.join(path.posix.dirname(entry), specifier))) {
+      continue;
+    }
+
+    problems.push(`${file} imports ${specifier}; expected a shipped chunk, React or ${external}`);
   }
 
   if (/\.css["']/.test(script)) {

@@ -967,6 +967,16 @@ export type LogViewState = {
     readonly feed: LogFeedState;
 };
 
+// @public
+export function Markdown(input: MarkdownProps): JSX.Element;
+
+// @public (undocumented)
+export type MarkdownProps = {
+    readonly source: string;
+    readonly label?: string | undefined;
+    readonly onOpenLink?: ((url: string) => void) | undefined;
+} & DataAttributes;
+
 // @public (undocumented)
 export type MenuAction = MenuEntry & {
     readonly kind: 'action';

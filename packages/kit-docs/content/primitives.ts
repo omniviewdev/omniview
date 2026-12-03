@@ -29,6 +29,15 @@ export const entries = {
       'Registry glyphs use the current text color, fixed artwork colors, or theme colors, depending on the glyph layer.',
     ],
   },
+  Markdown: {
+    category: 'Primitives',
+    summary: 'Display a Markdown document with theme typography, tables, task lists, footnotes, and copyable code.',
+    guidance: [
+      'Pass Markdown as `source`. Supply `label` when the document needs a named region.',
+      'Raw HTML is ignored and images show their alternative text without fetching an image.',
+      'Only absolute HTTP(S) links and document footnotes are interactive. Set `onOpenLink` when the host should own external navigation.',
+    ],
+  },
   MiddleEllipsis: {
     category: 'Primitives',
     summary: 'Fits a name in a narrow space while preserving the distinguishing suffix of a long name.',
