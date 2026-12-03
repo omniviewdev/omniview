@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -292,11 +293,13 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 		}
 		t.Run(name, func(t *testing.T) {
 			pm := newTestManager(t)
+			previousDate := time.Date(2026, time.January, 5, 2, 4, 6, 0, time.UTC)
 			if replacement {
 				installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 				require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
 				_, err := pm.LoadPlugin("flux", nil)
 				require.NoError(t, err)
+				pm.records["flux"].InstalledAt = previousDate
 				require.NoError(t, pm.writePluginStateJSON())
 			}
 			archive := writeTestTarball(t, []tarEntry{
@@ -318,6 +321,9 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 				assert.Equal(t, lifecycle.PhaseRunning, persisted[0].Phase)
 				assert.False(t, persisted[0].InstalledAt.IsZero(), "a successful package transaction records when this archive was installed")
 				assert.True(t, persisted[0].InstalledAt.Equal(visibleInventory[0].InstalledAt))
+				if replacement {
+					assert.True(t, persisted[0].InstalledAt.After(previousDate), "the replacement has its own installation date")
+				}
 				bundle, readErr := os.ReadFile(pm.pluginsRoot.ResolvePath("flux/assets/entry.js"))
 				require.NoError(t, readErr)
 				assert.Equal(t, "installed bundle", string(bundle))

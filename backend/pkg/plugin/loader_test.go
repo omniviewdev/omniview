@@ -272,21 +272,22 @@ func TestInstalledDateSurvivesStartupAndReload(t *testing.T) {
 		Metadata:       config.PluginMeta{ID: "bundled", Version: "1.0.0", Capabilities: []string{"ui"}},
 		FrontendModule: "bundled",
 	}})
-	for _, id := range []string{"archive", "adopted"} {
+	for _, id := range []string{"archive", "adopted", "legacy"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
 		require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/assets", 0755))
 	}
 	installed := time.Date(2026, time.January, 5, 2, 4, 6, 0, time.UTC)
-	require.NoError(t, pm.writePluginStateRecords([]plugintypes.PluginStateRecord{
-		{ID: "archive", Enabled: true, InstalledAt: installed},
-		{ID: "bundled", Enabled: true, InstalledAt: installed},
-	}))
+	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(`[
+		{"id":"archive","enabled":true,"archiveInstalledAt":"2026-01-05T02:04:06Z"},
+		{"id":"legacy","enabled":true,"installedAt":"2026-01-05T02:04:06Z"},
+		{"id":"bundled","enabled":true,"installedAt":"2026-01-05T02:04:06Z"}
+	]`), 0600))
 
 	require.NoError(t, pm.Initialize(context.Background()))
 	for _, test := range []struct {
 		id   string
 		date time.Time
-	}{{"archive", installed}, {"adopted", time.Time{}}, {"bundled", time.Time{}}} {
+	}{{"archive", installed}, {"adopted", time.Time{}}, {"legacy", time.Time{}}, {"bundled", time.Time{}}} {
 		info, err := pm.GetPlugin(test.id)
 		require.NoError(t, err)
 		assert.Equal(t, test.date, info.InstalledAt, "startup inventory for %s", test.id)

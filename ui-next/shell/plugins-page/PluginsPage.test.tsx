@@ -463,6 +463,78 @@ describe('marketplace', () => {
     expect(readme).toHaveBeenCalledTimes(1);
   });
 
+  it('never borrows same-ID release notes or channels for a linked source, even after viewing them in Marketplace', async () => {
+    const published = publishedRelease('2.0.0', { changelog: '## Published release notes' });
+    const releases = vi.fn<Marketplace['releases']>(async () => ({
+      versions: [published], effectiveChannel: 'stable', more: true, showFeatureChannels: true,
+    }));
+    const channels = vi.fn<Marketplace['channels']>(async () => ['feature-next-ui']);
+    const { user } = await mount([inventoryEntry('berry', { devMode: true })], {
+      entries: [], marketplace: marketplaceFixture({ catalog: async () => [catalogEntry('berry')], releases, channels }),
+    });
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(screen.getByText('No published versions')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Changelog' }));
+    expect(screen.getByText('No published changelog')).toBeInTheDocument();
+    expect(releases).not.toHaveBeenCalled();
+    expect(channels).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Changelog' }));
+    expect(await screen.findByRole('heading', { name: 'Published release notes' })).toBeInTheDocument();
+    const requests = releases.mock.calls.length;
+    await user.click(screen.getByRole('radio', { name: 'Installed 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(screen.getByText('No published versions')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Published versions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older releases' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Changelog' }));
+    expect(screen.getByText('No published changelog')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Published release notes' })).not.toBeInTheDocument();
+    expect(releases).toHaveBeenCalledTimes(requests);
+    expect(channels).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await screen.findByRole('row', { name: /2\.0\.0/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Release channel: Current' })).toBeInTheDocument();
+    expect(channels).toHaveBeenCalledExactlyOnceWith('berry');
+  });
+
+  it('keeps a fork’s version and lifecycle controls out of the public listing', async () => {
+    const linked = inventoryEntry('berry', { devMode: true, phase: 'BuildFailed', metadata: { name: 'Berry source fork', version: '9.0.0' } });
+    const development = {
+      state: vi.fn(async () => ({ managed: true, rebuildable: true, path: '/projects/berry', build: 'error', lastBuild: '' })),
+      output: vi.fn(async () => []),
+      rebuild: vi.fn(async () => undefined),
+    };
+    const { user } = await mount([linked], {
+      entries: [], development, marketplace: marketplaceFixture({
+        catalog: async () => [catalogEntry('berry', { name: 'Published Berry' })],
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    const card = within(screen.getByRole('region', { name: 'Marketplace plugins' })).getByRole('button', { name: /Published Berry/ });
+    expect(card).toHaveTextContent('2.0.0');
+    expect(card).not.toHaveTextContent(/9\.0\.0|Build failed/);
+    const listing = within(screen.getByRole('region', { name: 'Published Berry' }));
+    expect(listing.getByRole('status')).toHaveTextContent('Marketplace package not installed');
+    await user.click(listing.getByRole('tab', { name: 'Status' }));
+    expect(listing.getByRole('tabpanel')).toHaveTextContent('A development link uses this ID.');
+    expect(listing.queryByRole('heading', { name: 'Health' })).not.toBeInTheDocument();
+    expect(listing.queryByRole('button', { name: 'Rebuild' })).not.toBeInTheDocument();
+    expect(development.state).not.toHaveBeenCalled();
+    expect(development.rebuild).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Installed 1' }));
+    const installed = within(screen.getByRole('region', { name: 'Berry source fork' }));
+    await user.click(installed.getByRole('tab', { name: 'Status' }));
+    expect(installed.getByRole('tabpanel')).toHaveTextContent('9.0.0');
+    await user.click(await installed.findByRole('button', { name: 'Rebuild' }));
+    expect(development.rebuild).toHaveBeenCalledExactlyOnceWith('berry');
+  });
+
   it('hides previously loaded linked Markdown on a same-revision refusal and lets the user retry', async () => {
     const read = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
       .mockResolvedValueOnce('# Original source documentation')
