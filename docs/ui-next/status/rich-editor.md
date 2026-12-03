@@ -46,3 +46,19 @@ Kit revision `1c691f5089`: Chromium and WebKit each completed 40 open/close cycl
 Each timing is a single development-server observation, not a production latency distribution. Host load averages: 8.17, 10.16, 9.80. Both engines flagged the two deliberately mistyped Pod fields, offered `containers` under `spec`, navigated a diff hunk, and retained the draft when returning from Overview. Fresh navigation loaded no editor worker. The kit's separate lifecycle probe covered model disposal; it did not measure long-session heap growth.
 
 Astra reviews covered owner-bound schema access, lossless YAML, cross-document isolation, clean-baseline undo history, and dirty navigation. Sol corrections were checked with native schema/audit tests, generated binding parity, runtime and kit API checks, focused Pod tests, builds, lint and typechecks. The final icon pass also exercised keyboard focus and tooltip access. No full suite or native application-window proof was run. Drafts are local and volatile: closing the window, quitting, or reloading the plugin can discard them.
+
+## Folded workload editor: native hover regression
+
+On the live `default/web-server-pod`, fold `metadata.managedFields` and hover `spec.containers[].ports`. Browser automation at 1440×900 missed the scrollbar jump in ordinary overlay-scrollbar mode. An isolated macOS WKWebView on the same browser host captured four 12–18 ms pulses of the editor's thumb from 113 to 106 px and back. The schema worker answered in 0–1 ms. No watch event coincided with those hovers.
+
+Monaco's temporarily wide measurement widget overflowed the detail panel horizontally. A classic horizontal scrollbar took 17 px from the editor's height. Its vertical thumb shortened in response. An isolated native WKWebView fixture used trusted mouse events and checked frames from composition through dismissal:
+
+| Widget configuration | Frames with resize | ResizeObserver loop errors |
+|---|---:|---:|
+| Original | 89 / 253 | 3 |
+| Hover fade removed only | 95 / 254 | 3 |
+| Fixed-position overflow widgets | 0 / 253 | 0 |
+
+The tooltip remained visible beyond the panel edge under fixed positioning. Its own vertical scrollbar stayed hidden. These are native WKWebView measurements, not measurements inside the user's Wails window.
+
+The plugin now uses the Workloads registry and the detail-page factory to expose local draft and review without per-kind editor registration. The seven supported routes are Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, and CronJobs. Four non-Pod kinds had live objects for end-to-end draft and diff checks; Job and CronJob were empty and were exercised by route tests. Non-workload pages do not request a schema or mount an editor.
