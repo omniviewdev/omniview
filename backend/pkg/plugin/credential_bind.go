@@ -205,6 +205,12 @@ type credentialBinds struct {
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
 	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
 	changes connectionCredentialChanges
+	// landing counts the changes that a goroutine of their own finishes, for a caller that gave up while they waited for the
+	// registration of their connection (credential_binding.go): only a test waits for it.
+	landing sync.WaitGroup
+	// reading is the turn of the starts to read the credential records (credential_binding_records.go, readRecords): a gate that a
+	// start leaves when its context ends, which is what a mutex of the door and of the store is not.
+	reading writeGate
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {

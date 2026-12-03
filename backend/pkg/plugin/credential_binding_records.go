@@ -337,15 +337,6 @@ func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]
 	return nil
 }
 
-// unread forgets that the plugin's records were read, so that the next reader reads them again: a change is in the records and
-// the table could not be told, and the table is behind them until then.
-func (b *credentialBinds) unread(pluginID string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.read, pluginID)
-	b.movedLocked(pluginID, false)
-}
-
 // drop forgets what the table holds of the plugin, and that it was read: its records were erased, and a plugin installed again
 // under the ID reads its own, and none of what the one before it bound.
 func (b *credentialBinds) drop(pluginID string) {
@@ -523,6 +514,54 @@ func (l *bindingLocks) release(key string, entry *bindingLock) {
 	entry.users--
 	if entry.users == 0 {
 		delete(l.held, key)
+	}
+}
+
+// bindingTurn is the turn of a change at the writers' lock of its connection (bindingLocks). The change lets it go when it returns,
+// unless its caller gave up while it waited for the registration of the connection: the goroutine that finishes the change has it
+// then, and lets it go when the table is made, so that no other change of the connection reads the table before it. It is used by
+// the goroutine that makes the change, until the change gives it away, and by the goroutine that is given it after that.
+type bindingTurn struct {
+	unlock func()
+	left   bool
+}
+
+func (t *bindingTurn) let() {
+	if !t.left {
+		t.unlock()
+	}
+}
+
+// leave gives the turn to the goroutine that finishes the change, and returns what lets it go.
+func (t *bindingTurn) leave() func() {
+	t.left = true
+	return t.unlock
+}
+
+// readRecords is what a start does to reach the credential records (LoadCredentialBindings): it takes the turn of the starts to
+// read them, runs read with it, and answers what read answers, or the context's error as soon as the caller's context ends,
+// whatever read waits for. The records are reached through two mutexes that no context can end the wait for, the door's
+// (CredentialRecords.mu) and the store's own, and the one that has them waits for the directory's lock while another handle holds
+// it: a start that came after it would wait behind it as long as the lock is held, with a deadline that ended long before. The
+// starts do not meet there. The turn is a gate that a waiter leaves when its context ends, and read runs on a goroutine that has
+// the turn and gives it back when read is done, so that the start that has the turn can leave as well. What is left behind when it
+// does is that goroutine, and no other: it ends when the lock it waits for is let go, because the context that it is given is done
+// and every call of the store that it makes then answers at once. What it read is put in the table only if nothing changed the table
+// meanwhile (credentialBinds.install), as it is for a start that waited for it.
+func (b *credentialBinds) readRecords(ctx context.Context, read func() error) error {
+	if err := b.reading.enter(ctx); err != nil {
+		return err
+	}
+	answered := make(chan error, 1)
+	go func() {
+		defer b.reading.leave()
+		answered <- read()
+	}()
+	select {
+	case err := <-answered:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

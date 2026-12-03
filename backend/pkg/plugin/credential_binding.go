@@ -60,9 +60,11 @@ import (
 // the connection (bindingLocks), the gate of the writes of the records and the calls of the store are all behind it, so a store
 // that is slow or waits for a person stalls that change and nothing else. Then the table is changed under the registration, which
 // takes no store call and no gate: it waits for the start that is in flight, and a start that comes after it sees the change. A change
-// that was written and not applied (the host stopped between the steps, or the caller's context ended while it waited for the
-// connection) is not lost: the next run of the host reads the records, and a table that was left behind them is read again by the
-// next start (credentialBinds.unread).
+// whose caller gives up while it waits for the registration is made all the same: the caller is told that the change is saved and that
+// it gave up, and a goroutine of the change's own, which has the writers' lock of the connection until the table is made, waits for
+// the registration without the caller's context and makes the table (applyBinding). So a change is in the records and in the table,
+// or in neither (a host that is stopped between the two steps reads the records at its next run), and no start is ever failed for it:
+// the start that holds the registration, the ones that wait for it and those of the plugin's other connections go on as they were.
 //
 // Applying. What the caller asks for decides what becomes of a connection that runs (BindingApply). By default the binding is only
 // saved: a connection that runs keeps the sources it was started with, and the next start of the connection that finds its bindings
@@ -197,7 +199,8 @@ func refusedBinding(err error) (BindingOutcome, error) {
 // to the table that the next start reads, and then applied as apply says (BindingApply); the outcome says which happened. A
 // binding that was saved and whose restart failed is still saved: the outcome says so, and holds the failure of the start.
 // ErrCredentialCommitIncomplete comes with the outcome when the store has the change and owes its last steps. A caller whose
-// context ended after the change was saved is told so, with the outcome that says it is saved.
+// context ended after the change was saved is told so, with the outcome that says it is saved: the change is made to the table all
+// the same, and the connection is not started again for it, whatever the caller asked for.
 func (pm *pluginManager) SetCredentialBinding(
 	ctx context.Context, pluginID, connectionID, slot string, id credentialhost.CredentialID, apply BindingApply,
 ) (BindingOutcome, error) {
@@ -238,8 +241,8 @@ func (pm *pluginManager) CredentialBindings(ctx context.Context, pluginID, conne
 
 // changeBinding is SetCredentialBinding and ClearCredentialBinding: an empty id clears the slot. The connection's writers take turns
 // (bindingLocks); each writes the records with nothing of the controller held, and then puts the change in the table under the
-// registration of the connection. A change that an uninstall overtook between the two steps is made again from its start, which
-// finds the plugin gone.
+// registration of the connection, or has that done for it when its caller gives up while it waits (applyBinding). A change that an
+// uninstall overtook between the two steps is made again from its start, which finds the plugin gone.
 func (pm *pluginManager) changeBinding(
 	ctx context.Context, pluginID, connectionID, slot string, id credentialhost.CredentialID, apply BindingApply,
 ) (BindingOutcome, error) {
@@ -260,7 +263,8 @@ func (pm *pluginManager) changeBinding(
 	if err != nil {
 		return refusedBinding(storedFailure(err))
 	}
-	defer unlock()
+	turn := &bindingTurn{unlock: unlock, left: false}
+	defer turn.let()
 	for range bindingChangeAttempts {
 		wrote, writeErr := pm.writeBinding(ctx, stored, pluginID, connectionID, slot, id)
 		switch {
@@ -269,7 +273,7 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return BindingOutcome{Applied: BindingUnchanged, Restart: nil}, nil
 		}
-		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply)
+		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr
 		}
@@ -377,26 +381,50 @@ func (pm *pluginManager) admitCredential(
 
 // applyBinding puts a change that is in the records into the table, under the registration of the connection, and restarts the
 // connection if the caller asked for that and the host takes it to be running. It answers errBindingsMoved for a change that an
-// uninstall overtook, which the caller makes again.
+// uninstall overtook, which the caller makes again. A caller that gave up while the change waited for the registration is told that
+// the change is saved, and the change is made to the table all the same, without a restart (finishLater).
 func (pm *pluginManager) applyBinding(
-	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply,
+	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply, turn *bindingTurn,
 ) (BindingOutcome, error) {
 	b := &pm.credentialBinds
-	running, err := pm.underConnectionCall(ctx, pluginID, connectionID, func(context.Context) error {
-		return b.apply(pluginID, connectionID, wrote.next, wrote.dropped)
-	})
+	land := func(context.Context) error { return b.apply(pluginID, connectionID, wrote.next, wrote.dropped) }
+	running, err := pm.underConnectionCall(ctx, pluginID, connectionID, land)
 	switch {
 	case errors.Is(err, errBindingsMoved):
 		return refusedBinding(err)
 	case err != nil:
-		// The change is in the records and the connection could not be reached: the caller's context ended while it waited for
-		// the connection's registration. The table is behind the records until the next reader reads them again.
-		b.unread(pluginID)
+		// The change is in the records and the connection could not be reached: the caller's context ended while it waited for the
+		// connection's registration, or the controller refused it. The table is made all the same, and the caller is told that the
+		// change is saved.
+		pm.finishLater(ctx, pluginID, connectionID, land, turn.leave())
 		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}, storedFailure(err)
 	case apply != BindingApplyNow || !running || b.changes == nil:
 		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}, wrote.owed
 	}
 	return pm.restartForBinding(ctx, pluginID, connectionID, wrote), wrote.owed
+}
+
+// finishLater makes the table of a change whose caller gave up while it waited for the registration of its connection. It waits for the
+// registration without the caller's context, puts the change in the table under it as any change is, and then lets go the writers'
+// lock of the connection, which it has in the caller's stead so that no other change of the connection reads the table before it has
+// the change. The change is not applied to a connection that runs, whatever its caller asked for: nobody is left to be told of a
+// restart. A table that an uninstall dropped meanwhile has nothing to make: the uninstall erased the change with the rest of the
+// plugin's records. A controller that cannot be reached by a context that does not end (it orders nothing, or the change was made
+// from inside a start of its own connection, which would wait for itself) is not asked again: the table is made as a manager with no
+// controller makes it.
+func (pm *pluginManager) finishLater(
+	ctx context.Context, pluginID, connectionID string, land func(context.Context) error, unlock func(),
+) {
+	b := &pm.credentialBinds
+	ctx = context.WithoutCancel(ctx)
+	b.landing.Add(1)
+	go func() {
+		defer b.landing.Done()
+		defer unlock()
+		if _, err := pm.underConnectionCall(ctx, pluginID, connectionID, land); err != nil && !errors.Is(err, errBindingsMoved) {
+			_ = land(ctx)
+		}
+	}()
 }
 
 // restartForBinding starts the connection again, which stops it and attaches the set of its new binding first (the controller
@@ -447,8 +475,9 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // connection is bound to against the records. A plugin that holds no credential sources, and a manager that has no records, are
 // nothing to read for. It answers resource.ErrCredentialRequired when it cannot say what the connection is bound to (the table above), and
 // when a credential that the connection is bound to is gone, is not the plugin's, or is of a type that its slot no longer takes,
-// and the context's error when the caller gave up. Nothing is attached by it, and nothing is stopped: a refused start leaves a
-// client that runs as it was.
+// and the context's error when the caller gave up, whatever it waits for: the records are read with the turn of the starts
+// (readRecords), and no start is held up past its own deadline by another. Nothing is attached by it, and nothing is stopped: a
+// refused start leaves a client that runs as it was.
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
 	b := &pm.credentialBinds
 	b.mu.Lock()
@@ -458,17 +487,25 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 	if stored == nil || !bound || len(process.slots) == 0 {
 		return nil
 	}
-	if err := pm.readBindings(ctx, stored, pluginID); err != nil {
-		return pm.refuseStart(ctx, pluginID, err)
+	if !b.bindingsRead(pluginID) {
+		err := b.readRecords(ctx, func() error { return pm.readBindings(ctx, stored, pluginID) })
+		if err != nil {
+			return pm.refuseStart(ctx, pluginID, err)
+		}
 	}
 	if b.unreadable(pluginID, connectionID) {
 		return pm.refuseStart(ctx, pluginID, errStoredUnreadable)
 	}
 	desired := b.boundTo(pluginID, connectionID)
-	if len(desired) != 0 && !pm.bindingsAdmitted(ctx, stored, pluginID, process.declarations, desired) {
-		return resource.ErrCredentialRequired
+	if len(desired) == 0 {
+		return nil
 	}
-	return nil
+	return b.readRecords(ctx, func() error {
+		if !pm.bindingsAdmitted(ctx, stored, pluginID, process.declarations, desired) {
+			return resource.ErrCredentialRequired
+		}
+		return nil
+	})
 }
 
 // refuseStart is the refusal of a start whose connection's bindings could not be read: the class of a credential that is required,
@@ -499,7 +536,8 @@ func (pm *pluginManager) ForgetCredentialBindings(ctx context.Context, pluginID,
 		"pluginID", pluginID, "reason", string(unavailableReason(err)))
 }
 
-// forgetBinding removes the record and then the table's entry of the plugin's connection, the record under the gate.
+// forgetBinding removes the record and then the table's entry of the plugin's connection, the record under the gate, and the entry
+// all the same when the connection cannot be reached.
 func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCredentials, pluginID, connectionID string) error {
 	b := &pm.credentialBinds
 	unlock, err := b.writers.lock(ctx, pluginID, connectionID)
@@ -520,11 +558,12 @@ func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCreden
 	if !made(err) {
 		return err
 	}
-	_, err = pm.underConnectionCall(ctx, pluginID, connectionID, func(context.Context) error {
-		return b.apply(pluginID, connectionID, nil, dropped)
-	})
+	land := func(context.Context) error { return b.apply(pluginID, connectionID, nil, dropped) }
+	_, err = pm.underConnectionCall(ctx, pluginID, connectionID, land)
 	if err != nil && !errors.Is(err, errBindingsMoved) {
-		b.unread(pluginID)
+		// The connection could not be reached: the record is removed, and the entry goes all the same, as it does for a manager with
+		// no controller.
+		err = land(ctx)
 	}
 	return err
 }
