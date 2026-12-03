@@ -376,11 +376,12 @@ func TestNoCallOfTheStoreIsMadeWhileTheRegistrationOfAConnectionIsHeld(t *testin
 	require.Zero(t, probe.under.Load(), "and none of them was made while a registration was held")
 }
 
-// A change is made in two steps: the records, and then the table. One that is in the records and could not be told to the table (the
-// context of its caller ended while it waited for the registration, or the host was stopped between the steps) is not lost, and
-// leaves no start on the old bindings that does not know it: the table is read again by the next start, and a start that comes before
-// that is refused, which is the retry that its caller makes.
-func TestAChangeThatIsInTheRecordsAndCouldNotBeToldToTheTableIsReadAgainByTheNextStart(t *testing.T) {
+// A change is made in two steps: the records, and then the table. One that is in the records and that the controller which orders the
+// table could not be reached for (it answers with an error, whatever context it is given) is not left behind: the table is made all the
+// same, as it is for a manager that has no controller, so that no start is told that the table is behind the records. A caller whose
+// context ends while the change waits for the registration of its connection, which a controller that can be reached answers for the
+// same way, is in credential_binding_giveup_child_test.go.
+func TestAChangeThatIsInTheRecordsAndCouldNotBeToldToTheTableIsMadeToItAllTheSame(t *testing.T) {
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	token, login := f.createToken(bindingPluginA, "secret-a"), f.createLogin(bindingPluginA)
@@ -394,13 +395,11 @@ func TestAChangeThatIsInTheRecordsAndCouldNotBeToldToTheTableIsReadAgainByTheNex
 	require.ErrorIs(t, err, context.Canceled, "the caller is told that the connection could not be reached")
 	require.Equal(t, BindingSavedForNextStart, outcome.Applied, "and that the change is saved")
 	require.Len(t, f.listed(bindingPluginA, one), 2, "the records hold it")
-	require.Len(t, f.table(bindingPluginA, one), 1, "and the table is behind them")
+	f.pm.credentialBinds.landing.Wait()
+	require.Len(t, f.table(bindingPluginA, one), 2, "and so does the table, made as it is for a manager that has no controller")
 	f.pm.credentialBinds.changes = nil
-	require.Equal(t, resource.ErrCredentialRequired, f.pm.AttachCredentialSources(ctx, bindingPluginA, one, 0),
-		"a start that did not load the bindings after that is refused: it has to be made again")
-	require.Empty(t, f.attached(bindingPluginA))
 
-	require.NoError(t, f.attach(bindingPluginA, one, 0), "the next start reads the records again")
+	require.NoError(t, f.attach(bindingPluginA, one, 0), "the next start")
 	require.Equal(t, []string{api, bindingSlotNarrow}, f.attached(bindingPluginA)[0].slots, "and is attached the change that was saved")
 
 	// The host that is started again over the same records reads them, whatever happened to the first one.
