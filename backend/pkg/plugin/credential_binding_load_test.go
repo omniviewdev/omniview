@@ -395,7 +395,7 @@ func TestAChangeThatIsInTheRecordsAndCouldNotBeToldToTheTableIsMadeToItAllTheSam
 	require.ErrorIs(t, err, context.Canceled, "the caller is told that the connection could not be reached")
 	require.Equal(t, BindingSavedForNextStart, outcome.Applied, "and that the change is saved")
 	require.Len(t, f.listed(bindingPluginA, one), 2, "the records hold it")
-	f.pm.credentialBinds.landing.Wait()
+	awaitLanding(t, &f.pm.credentialBinds)
 	require.Len(t, f.table(bindingPluginA, one), 2, "and so does the table, made as it is for a manager that has no controller")
 	f.pm.credentialBinds.changes = nil
 

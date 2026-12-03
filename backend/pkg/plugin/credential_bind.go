@@ -211,6 +211,10 @@ type credentialBinds struct {
 	// reading is the turn of the starts to read the credential records (credential_binding_records.go, readRecords): a gate that a
 	// start leaves when its context ends, which is what a mutex of the door and of the store is not.
 	reading writeGate
+	// finishing is, for each connection whose change a goroutine makes the table of for a caller that gave up while it waited for the
+	// registration (credential_binding.go), what ends when the table is made: the starts of the connection wait for it. It is guarded
+	// by mu.
+	finishing map[string]chan struct{}
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {
@@ -221,12 +225,14 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 }
 
 // SetCredentialRecords gives the manager the host's credential records, from which it makes the stored credentials that the
-// registry of every bind gets its leases from, and the bindings of connections to them are kept. It must be called before
-// plugin operations begin, as SetPluginStateReleaser must. Nothing is stored until a user enters a credential or binds one: until
-// then nothing of a connection is bound, and no plugin is served any.
+// registry of every bind gets its leases from, and the bindings of connections to them are kept. It must be called before plugin
+// operations begin, as SetPluginStateReleaser must. Nothing is stored until a user enters a credential or binds one: until
+// then nothing of a connection is bound, and no plugin is served any. The records tell the manager when they erase a plugin's records,
+// under the gate of their writes, so that what the manager holds of the plugin's bindings goes with them (CredentialRecords.erase).
 func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	pm.credentialBinds.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
 	pm.credentialBinds.source = pm.credentialBinds.stored
+	records.erased = pm.credentialBinds.drop
 }
 
 // StoredCredentials returns the credentials that users entered by hand, or nil before SetCredentialRecords.
