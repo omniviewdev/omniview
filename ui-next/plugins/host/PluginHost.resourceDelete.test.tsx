@@ -44,14 +44,14 @@ function resourceState<T>(initial: T) {
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {
-      listeners.delete(listener); 
+      listeners.delete(listener);
     };
   };
 
   const read = () => snapshot;
   return {
     useValue() {
-      return useSyncExternalStore(subscribe, read); 
+      return useSyncExternalStore(subscribe, read);
     },
     set(value: T) {
       snapshot = value;
@@ -320,9 +320,13 @@ describe('plugin list selection commands', () => {
       await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
       const retry = await screen.findByRole('button', { name: 'Retry' });
 
-      act(() => filtering.set(DENIED_FILTERING));
+      act(() => {
+        filtering.set(DENIED_FILTERING);
+      });
       expect(screen.queryByRole('checkbox', { name: 'Select alpha' })).toBeNull();
-      act(() => filtering.set(READABLE_FILTERING));
+      act(() => {
+        filtering.set(READABLE_FILTERING);
+      });
       expect(selected('alpha')).toBeVisible();
       await user.click(retry);
 
@@ -515,7 +519,7 @@ describe('confirmed resource deletion in the window', () => {
     ] });
 
     await act(async () => {
-      release.resolve(); 
+      release.resolve();
     });
     const results = screen.getByRole('dialog', { name: 'Delete results', description: /1 of 3 deletion requests accepted on North lab/ });
     const list = within(results).getByRole('list', { name: 'Resource deletion results' });
@@ -578,7 +582,7 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(selected('alpha'));
     await user.click(selected('beta'));
     act(() => {
-      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
+      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]);
     });
     expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
     await user.click(bulk());
@@ -698,7 +702,7 @@ describe('confirmed resource deletion in the window', () => {
     const confirm = inDialog().getByRole('button', { name: 'Delete' });
 
     act(() => {
-      rows.set(latest); 
+      rows.set(latest);
     });
     await user.click(confirm);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -714,7 +718,7 @@ describe('confirmed resource deletion in the window', () => {
     const confirm = inDialog().getByRole('button', { name: 'Delete' });
 
     act(() => {
-      rows.set([ALPHA, { ...BETA, revision: '8' }]); 
+      rows.set([ALPHA, { ...BETA, revision: '8' }]);
     });
     await user.click(confirm);
     expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
@@ -876,14 +880,14 @@ describe('confirmed resource deletion in the window', () => {
     expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
 
     act(() => {
-      detail.set({ ...ALPHA, terminating: true }); 
+      detail.set({ ...ALPHA, terminating: true });
     });
     expect(main.getByText('Resource is terminating')).toBeVisible();
     expect(main.getByText('Needs repair')).toBeVisible();
     expect(main.queryByText('Deletion requested')).not.toBeInTheDocument();
 
     act(() => {
-      detail.set(undefined); 
+      detail.set(undefined);
     });
     expect(screen.getByText('Resource no longer exists')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
@@ -914,7 +918,7 @@ describe('confirmed resource deletion in the window', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     act(() => {
-      detail.set({ ...ALPHA, incarnation: 'replacement' }); 
+      detail.set({ ...ALPHA, incarnation: 'replacement' });
     });
 
     expect(main.getByText('Observed replacement')).toBeVisible();
@@ -937,7 +941,7 @@ describe('confirmed resource deletion in the window', () => {
     const heading = await screen.findByRole('heading', { name: 'Gadgets' });
 
     await act(async () => {
-      release.resolve(); 
+      release.resolve();
     });
     expect(heading).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

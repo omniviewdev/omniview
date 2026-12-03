@@ -28,7 +28,7 @@ function commandRunner(command: Guardable, failed: CommandFailure, current?: () 
 
     const fail = (error: unknown): void => {
       try {
-        failed(error, retry, { id: command.id, label: command.label });
+        failed(error, run, { id: command.id, label: command.label });
       } catch (problem) {
         // The report of a failure is not worth the page: a window that cannot tell the person still has its page.
         console.error('[page] the report of a failed command failed', problem);
@@ -55,6 +55,7 @@ function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFai
       commandRunner(command, failed, current)();
     }
   };
+
   return { ...command, onSelect };
 }
 

@@ -28,7 +28,7 @@ type DeleteSelection = {
 type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
 type PageEvidence = {
   readonly ready: boolean;
-  readonly scope?: object | undefined;
+  readonly scope?: unknown;
   readonly key?: string | undefined;
   readonly verifySelection?: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
   readonly refresh: () => Promise<void>;
@@ -378,7 +378,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
-        listeners.delete(listener); 
+        listeners.delete(listener);
       };
     },
     subscribeReceipts(listener) {
@@ -427,7 +427,9 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     held.current = evidence;
     onEvidence.current?.();
   }, []);
-  useLayoutEffect(() => () => bind(null), [bind]);
+  useLayoutEffect(() => () => {
+    bind(null);
+  }, [bind]);
   const ask = useCallback<AskPageResourceDelete>((targets, selection) => {
     const evidence = held.current;
     const place = placeNow({ entry, route, tabs, tabId, connections }, false);

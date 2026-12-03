@@ -744,7 +744,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { deleteTarget, selectionIdentity } = view;
   const ready = state.kind === 'ready' && !refreshing;
   const { getRowKey } = page.definition;
-  const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: object | undefined, verifyFilter: (() => boolean) | undefined) => {
+  const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
       ready: rows !== undefined,
       scope,
@@ -753,7 +753,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       refresh,
     });
   }, [bind, getRowKey, deleteTarget, refresh]);
-  const clearDelete = useCallback(() => bind(null), [bind]);
+  const clearDelete = useCallback(() => {
+    bind(null);
+  }, [bind]);
   const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
   const deletion = useMemo(() => deleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
     deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
@@ -810,7 +812,7 @@ function ListDeleteBinding<TRow>({ rows, chosen, scope, bind, clear, verifyFilte
   readonly rows: readonly TRow[] | undefined;
   readonly chosen: readonly ScopeSelectionV1[] | undefined;
   readonly scope: string | undefined;
-  readonly bind: (rows: readonly TRow[] | undefined, scope: object | undefined, verifyFilter: (() => boolean) | undefined) => void;
+  readonly bind: (rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => void;
   readonly clear: () => void;
   readonly verifyFilter: (() => boolean) | undefined;
 }) {

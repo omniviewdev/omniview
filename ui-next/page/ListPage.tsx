@@ -98,16 +98,16 @@ function SelectionButton<TRow>({ action, reason, captureReason, selected, takeBa
 }
 
 type SelectionAuthority = {
-  readonly scope: object;
+  readonly scope: Record<string, unknown>;
   readonly ready: boolean;
   readonly verifyFilter: (() => boolean) | undefined;
 };
 
-function selectionAllowed(authority: SelectionAuthority | undefined, scope: object | undefined): boolean {
+function selectionAllowed(authority: SelectionAuthority | undefined, scope: Record<string, unknown> | undefined): boolean {
   return authority !== undefined && authority.scope === scope && authority.ready && authority.verifyFilter?.() !== false;
 }
 
-function guardBatch<TRow>(batch: ListSelectionBatch<TRow>, authority: RefObject<SelectionAuthority | undefined>, scope: object | undefined): ListSelectionBatch<TRow> {
+function guardBatch<TRow>(batch: ListSelectionBatch<TRow>, authority: RefObject<SelectionAuthority | undefined>, scope: Record<string, unknown> | undefined): ListSelectionBatch<TRow> {
   if (authority.current?.verifyFilter === undefined) {
     return batch;
   }
@@ -659,7 +659,7 @@ function ListCollection<TRow>({
     <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={selectionTools}>{toolbar}</WorkspaceToolbar>
   );
 
-  const opening = useRef<{ readonly row: TRow; readonly selectionScope: object | undefined; readonly dismiss: () => void } | undefined>(undefined);
+  const opening = useRef<{ readonly row: TRow; readonly selectionScope: Record<string, unknown> | undefined; readonly dismiss: () => void } | undefined>(undefined);
   // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
   useLayoutEffect(() => {
     const target = opening.current;
