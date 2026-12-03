@@ -57,7 +57,19 @@ export function useReleaseHistory(client: Marketplace | undefined, id: string, i
     queryKey: [...marketplaceKey, 'versions', id, installedChannel, channel],
     queryFn: client === undefined ? skipToken : async ({ pageParam, signal }) => client.releases(id, channel, pageParam, signal),
     initialPageParam: 1,
-    getNextPageParam: (last, _pages, page) => last.more === true ? page + 1 : undefined,
+    getNextPageParam: (last, pages, page) => {
+      const versions = last.versions;
+      if (last.more !== true || versions.length === 0) {
+        return undefined;
+      }
+
+      const repeated = pages.some((earlier, i) => i < pages.length - 1 && earlier.versions.length === versions.length &&
+        earlier.versions.every((release, index) => {
+          const candidate = versions[index];
+          return candidate !== undefined && releaseId(release) === releaseId(candidate);
+        }));
+      return repeated ? undefined : page + 1;
+    },
     select: ({ pages: [first, ...rest] }) => {
       if (first === undefined || rest.length === 0) {
         return first;

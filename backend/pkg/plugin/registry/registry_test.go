@@ -344,6 +344,36 @@ func TestMarketplaceHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	}
 }
 
+func TestMarketplaceHistoryContinuesWithoutPaginationMetadata(t *testing.T) {
+	t.Parallel()
+	const total = 21
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		items := make([]map[string]string, 0)
+		for index := (page - 1) * size; index < min(page*size, total); index++ {
+			items = append(items, map[string]string{"version": fmt.Sprintf("1.0.%d", total-index)})
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": items}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	first, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 1)
+	if err != nil || !more || len(first) != 20 {
+		t.Fatalf("first page: %d versions, more=%v, error=%v", len(first), more, err)
+	}
+	last, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 2)
+	if err != nil || more || len(last) != 1 || last[0].Version != "1.0.1" {
+		t.Fatalf("last page: %v, more=%v, error=%v", last, more, err)
+	}
+	empty, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 3)
+	if err != nil || more || len(empty) != 0 {
+		t.Fatalf("empty page: %v, more=%v, error=%v", empty, more, err)
+	}
+}
+
 func TestMarketplaceVersionPageCancelsInflightRequest(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())

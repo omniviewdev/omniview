@@ -521,9 +521,9 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 		}
 		versions = append(versions, projectVersion(item, source, platform, discovery.supported, nightly))
 	}
-	more := len(versions) != 0 && result.Pagination != nil && page < int(result.Pagination.TotalPages)
-	if header && result.Pagination == nil && len(versions) >= pageSize {
-		more = true // Legacy registries may omit pagination.
+	more := len(versions) >= pageSize // Legacy registries may omit pagination.
+	if result.Pagination != nil {
+		more = len(versions) != 0 && page < int(result.Pagination.TotalPages)
 	}
 	return versions, more, nil
 }

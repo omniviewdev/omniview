@@ -624,6 +624,53 @@ describe('marketplace', () => {
     expect(pages).toEqual([0, 1, 2, 2]);
   });
 
+  it('stops requesting older history when the registry repeats a page', async () => {
+    const pages: number[] = [];
+    const published = Array.from({ length: 20 }, (_, index) => publishedRelease(`1.0.${20 - index}`));
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async (_id, _channel, page) => {
+        pages.push(page);
+        return { versions: page === 0 ? published.slice(0, 8) : published, effectiveChannel: 'stable', more: true };
+      },
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    await user.click(await screen.findByRole('button', { name: 'Load older releases' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Load older releases' })).not.toBeInTheDocument();
+    });
+    expect(within(screen.getByRole('table', { name: 'Published versions' })).getAllByRole('row')).toHaveLength(21);
+    expect(pages).toEqual([0, 1, 2]);
+  });
+
+  it.each(['Versions', 'chooser'] as const)('offers release 21 in %s without an eager history read', async (view) => {
+    const pages: number[] = [];
+    const releases = Array.from({ length: 21 }, (_, index) => publishedRelease(`1.0.${21 - index}`));
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async (_id, _channel, page) => {
+        pages.push(page);
+        const versions = page === 0 ? releases.slice(0, 8) : releases.slice((page - 1) * 20, page * 20);
+        return { versions, effectiveChannel: 'stable', more: page < 2 };
+      },
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await screen.findByRole('button', { name: 'Install 1.0.21' });
+    expect(pages).toEqual([0]);
+    if (view === 'Versions') {
+      await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    } else {
+      await choose('Other versions…');
+    }
+
+    const scope = within(screen.getByRole(view === 'Versions' ? 'tabpanel' : 'dialog'));
+    await user.click(await scope.findByRole('button', { name: 'Load older releases' }));
+    expect(await scope.findByRole(view === 'Versions' ? 'row' : 'radio', { name: /^1\.0\.1(?:\s|$)/ })).toBeInTheDocument();
+    expect(scope.queryByRole('button', { name: 'Load older releases' })).not.toBeInTheDocument();
+    expect(pages).toEqual([0, 1, 2]);
+  });
+
   it('does not recommend stable when an eligible feature release could be on an older page', async () => {
     const feature = 'feature-onward';
     const stable = publishedRelease('3.0.0');
