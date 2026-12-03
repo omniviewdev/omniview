@@ -37,6 +37,26 @@ func archiveRecoveryFixture(t *testing.T, previous bool) (*pluginManager, *archi
 	return pm, recovery
 }
 
+// Capture the exact version-1 shape written before archiveInstalledAt existed.
+// Ownership evidence and the commit/disposal byte still come from the real writer.
+func writeLegacyRecoveryMarker(t *testing.T, pm *pluginManager, name string) string {
+	t.Helper()
+	current, err := pm.stateRoot.ReadFile(name)
+	require.NoError(t, err)
+	proof := string(current)
+	const oldKey = `"installedAt":`
+	const newKey = `"archiveInstalledAt":`
+	require.NotContains(t, proof, oldKey)
+	legacy := strings.Replace(proof, newKey, oldKey, 1)
+	if legacy == proof {
+		legacy = strings.Replace(proof, `"errorCount":0`, `"errorCount":0,`+oldKey+`"2026-01-05T02:04:06Z"`, 1)
+	}
+	require.Contains(t, legacy, oldKey)
+	require.NotContains(t, legacy, newKey)
+	require.NoError(t, pm.stateRoot.WriteFile(name, []byte(legacy), 0600))
+	return legacy
+}
+
 func TestArchiveRecovery_ValidatesMovedAndRemovedOwnedDirectories(t *testing.T) {
 	pm, recovery := archiveRecoveryFixture(t, true)
 	require.NoError(t, pm.validateArchiveRecovery(recovery))
@@ -204,7 +224,7 @@ func TestArchiveRecovery_RejectsRewrittenMarkerWithSameFilesystemIdentity(t *tes
 }
 
 func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
-	for _, change := range []string{"trailing", "unknown", "phase", "empty", "foreign", "mode"} {
+	for _, change := range []string{"trailing", "unknown", "unknown_previous", "corrupt_old_time", "phase", "empty", "foreign", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			pm, _ := archiveRecoveryFixture(t, true)
 			name := ".archive-recovery-flux.json"
@@ -215,6 +235,10 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 				proof = append(proof, []byte("{}")...)
 			case "unknown":
 				proof = []byte(strings.Replace(string(proof), "\"version\":1", "\"unknown\":true,\"version\":1", 1))
+			case "unknown_previous":
+				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"unknown":true`, 1))
+			case "corrupt_old_time":
+				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"installedAt":{"unix":0}`, 1))
 			case "phase":
 				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":2", 1))
 			case "empty":

@@ -249,6 +249,24 @@ func TestUninstallKilledBeforeTheEraseIsCompletedByTheNextStart(t *testing.T) {
 	requireStartupCompletedTheUninstall(t, f.restart(t))
 }
 
+func TestUninstallStartupDisposesLegacyStagedPluginAndErasesCredentials(t *testing.T) {
+	f := newCredentialFixture(t)
+	f.install(t)
+	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
+	recovery, err := f.pm.prepareUninstallRecovery("flux", f.pm.records["flux"])
+	require.NoError(t, err)
+	require.NotNil(t, recovery)
+	require.NoError(t, f.pm.unloadForReinstall("flux", UnloadUninstalled, false))
+	require.NoError(t, f.pm.pluginsRoot.RenameDirectoryNoReplace("flux", filepath.Join(recovery.Stage, "plugin")))
+	require.NoError(t, f.pm.writePluginStateJSON())
+	require.NoError(t, f.pm.beginUninstallDisposal(recovery))
+	writeLegacyRecoveryMarker(t, f.pm, uninstallRecoveryName("flux"))
+
+	next := f.restart(t)
+	require.NoDirExists(t, next.pm.pluginsRoot.ResolvePath(recovery.Stage))
+	requireStartupCompletedTheUninstall(t, next)
+}
+
 // requireErasePendingOnDisk checks what a process killed between the durable
 // uninstall and the erase leaves: the installation is gone and no inventory
 // entry lists it, the recovery marker records that disposal ran, and the
