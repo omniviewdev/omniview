@@ -800,6 +800,10 @@ func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exha
 	if s.stagingBytes > defaultSourceStagingBytes {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 	}
+	nextItems := len(s.staging)
+	if !exhausted {
+		nextItems += len(s.members) + len(s.stale)
+	}
 	validatedBytes := 0
 	for key, member := range s.staging {
 		if member.size < 0 || member.size > s.stagingBytes-validatedBytes {
@@ -809,9 +813,20 @@ func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exha
 			return err
 		}
 		validatedBytes += member.size
+		// Incomplete enumeration preserves unseen committed addresses.
+		if !exhausted {
+			if _, current := s.members[key]; current {
+				nextItems--
+			} else if _, stale := s.stale[key]; stale {
+				nextItems--
+			}
+		}
 	}
 	if validatedBytes != s.stagingBytes {
 		return resourcev2.NewError("PROVIDER_ERROR", "Source membership accounting changed.")
+	}
+	if nextItems > s.memberLedger.populationItemLimit() {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 	}
 	if exhausted {
 		for key, member := range s.members {
@@ -973,12 +988,16 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 		}
 		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
+		stagingLimit := s.memberLedger.populationItemLimit()
 		for i, o := range frame.Snapshot.Observations {
 			member, key, err := makeSourceMember(o, costs[i])
 			if err != nil {
 				return true, err
 			}
-			old := s.staging[key]
+			old, exists := s.staging[key]
+			if !exists && len(s.staging) >= stagingLimit {
+				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
+			}
 			if err := s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
 			}
@@ -1078,6 +1097,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 		}
 		nextBytes := s.memberBytes
+		nextItems := len(s.members) + len(s.stale)
 		for key, next := range touched {
 			old, existed := s.members[key]
 			if existed {
@@ -1086,6 +1106,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				old, existed = s.stale[key]
 			}
 			if existed {
+				nextItems--
 				if old.header == nil {
 					return true, resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
 				}
@@ -1094,6 +1115,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 			}
 			if next != nil {
+				nextItems++
 				nextBytes += next.size
 				next.admission = s.memberAdmission()
 				if err := s.prevalidateFrameMember(frameContext, key, *next); err != nil {
@@ -1101,7 +1123,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 			}
 		}
-		if nextBytes > defaultSourceStagingBytes {
+		if nextBytes > defaultSourceStagingBytes || nextItems > s.memberLedger.populationItemLimit() {
 			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 		}
 		headerScratch := 0

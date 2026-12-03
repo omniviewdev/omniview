@@ -61,10 +61,26 @@ type sourceMemberAdmission struct {
 // The ledger bounds staged, current, stale and pinned members and their source
 // provenance. Each charge survives until its last owner releases it.
 type sourceMemberLedger struct {
+	itemsPerPopulation int // Zero uses the host limit for each of committed membership and staging.
+
 	mu      sync.Mutex
 	used    int
 	items   int
 	changed chan struct{}
+}
+
+func (l *sourceMemberLedger) populationItemLimit() int {
+	if l.itemsPerPopulation != 0 {
+		return l.itemsPerPopulation
+	}
+	return maxSourceSessionMembers
+}
+
+func (l *sourceMemberLedger) retainedItemLimit() int {
+	// Allow one full committed population and one full staged population.
+	// Delivery pins and pending batches share that allowance.
+	population := l.populationItemLimit()
+	return population + population
 }
 
 func (l *sourceMemberLedger) reserve(size int) bool {
@@ -82,7 +98,7 @@ func (l *sourceMemberLedger) reserveMembers(size, items int) bool {
 func (l *sourceMemberLedger) reserveWithin(size, items, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if size < 0 || size > limit-l.used || items > maxSourceSessionMembers-l.items {
+	if size < 0 || size > limit-l.used || (items > 0 && items > l.retainedItemLimit()-l.items) {
 		return false
 	}
 	l.used += size
@@ -187,6 +203,7 @@ func reserveSourceProvenance(ledger *sourceMemberLedger, identity sourceProvenan
 
 func (p *sourceMemberProvenance) matches(coverage resourcev2.SourceCoverage) bool {
 	return p != nil && p.coverage.Enumeration == coverage.Enumeration && p.coverage.Consistency == coverage.Consistency &&
+		(p.coverage.Limitations == nil) == (coverage.Limitations == nil) &&
 		slices.Equal(p.coverage.Limitations, coverage.Limitations)
 }
 

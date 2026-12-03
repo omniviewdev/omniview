@@ -347,10 +347,17 @@ func TestSourceCoordinatorSnapshotLimits(t *testing.T) {
 	frame := resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}}
 	t.Run("members", func(t *testing.T) {
 		session := accountingStagingSession()
-		require.True(t, session.memberLedger.reserveMembers(0, maxSourceSessionMembers))
+		defer session.discardStagingLocked()
+		session.memberLedger.itemsPerPopulation = 1
 		_, err := session.applyLocked(frame)
+		require.NoError(t, err)
+		_, err = session.applyLocked(frame)
+		require.NoError(t, err, "a repeated address does not grow staging")
+		frame.Snapshot.Observations[0].Record.Reference.Address.ID = "second"
+		_, err = session.applyLocked(frame)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-		require.Empty(t, session.staging)
+		require.Len(t, session.staging, 1)
+		require.Equal(t, 1, sourceCoverageLedgerItems(session))
 	})
 	t.Run("bytes", func(t *testing.T) {
 		session := &sourceSession{staging: make(map[string]sourceMember), stagingBytes: maxSourceSessionBytes}

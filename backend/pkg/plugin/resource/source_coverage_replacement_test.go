@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -284,6 +285,163 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	require.Equal(t, 1, s.stalePeak, "the boundary releases the disproportionately large stale table")
 }
 
+func TestSourceCoverageReplacementPublishesLimitationPresence(t *testing.T) {
+	ctx := testInvocationContext()
+	ctrl, events, provider, target := sourceTestFixture(t)
+	view, _ := openCoverageView(ctx, t, ctrl, target)
+	stream := sourceNextOpen(t, provider).stream
+	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	end := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	require.Nil(t, end.Status.Coverage.Limitations)
+
+	sequence := end.Sequence
+	for _, limitations := range [][]string{{}, nil} {
+		coverage := *end.Status.Coverage
+		coverage.Limitations = limitations
+		want := *end.Status
+		want.Coverage = &coverage
+		start := len(events.Events())
+		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Coverage: &coverage}})
+		change := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			return e.Kind == "changes" && e.Sequence != sequence
+		})
+		sequence = change.Sequence
+
+		states, err := ctrl.GetSourceStates(ctx, "p1", target.Target.Route)
+		require.NoError(t, err)
+		require.Equal(t, want, states.Types[target.Target.Type])
+		var published []HostSourceStatus
+		for _, e := range events.Events()[start:] {
+			if e.Key == EventSourceState {
+				event, ok := e.Data[0].(HostSourceStateEvent)
+				require.True(t, ok)
+				published = append(published, event.Status)
+			}
+		}
+		require.Equal(t, []HostSourceStatus{want}, published)
+	}
+}
+
+func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.T) {
+	ctx := testInvocationContext()
+	ctrl, events, provider, target := sourceTestFixture(t)
+	view, s := openCoverageView(ctx, t, ctrl, target)
+	const populationLimit = 2
+	s.mu.Lock()
+	s.memberLedger.itemsPerPopulation = populationLimit
+	s.mu.Unlock()
+	a := coverageObservation(target.Target, "A", "a", "old-a")
+	b := coverageObservation(target.Target, "B", "b", "old-b")
+	first := sourceNextOpen(t, provider)
+	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "full baseline", a, b)
+
+	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	refresh := sourceNextOpen(t, provider)
+	fresh := coverageObservation(target.Target, "A", "a", "new-a")
+	fresh.Record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "refreshed A"}
+	batch := resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{fresh, b}}}
+	sourceSend(refresh.stream, batch)
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.staging) == populationLimit
+	}, time.Second, time.Millisecond)
+
+	keyA := coverageAddress(t, a)
+	s.mu.Lock()
+	pinned := s.members[keyA]
+	pinned.retain()
+	s.mu.Unlock()
+	defer func() { pinned.release() }()
+	require.Equal(t, a.Record.SourceRevision, pinned.header.sourceRevision, "staging must leave committed rows unchanged")
+	require.Equal(t, populationLimit+populationLimit, sourceCoverageLedgerItems(s))
+
+	end := finishCoverageSnapshot(t, events, view, refresh.stream, resourcev2.EnumerationExhausted, "full refresh")
+	requireCoverageRows(t, events, view, end, "A", "B")
+	var names []string
+	for _, emitted := range events.EventsWithKey(view.Topic) {
+		event := requireSourceViewEvent(t, emitted)
+		if event.Kind != "snapshot" || event.ViewGeneration != end.ViewGeneration {
+			continue
+		}
+		for _, row := range event.Records {
+			if row.Record.Reference.Address.ID == "A" {
+				names = append(names, row.Record.Body.Map["name"].String)
+			}
+		}
+	}
+	require.Equal(t, []string{"refreshed A"}, names)
+	require.Equal(t, populationLimit+1, sourceCoverageLedgerItems(s), "the late pin still owns its retired row")
+
+	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	blocked := sourceNextOpen(t, provider)
+	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{fresh}}})
+	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{b}}})
+	failure := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		return e.Kind == "status" && e.Status != nil && e.Status.Error != nil
+	})
+	require.Equal(t, "RESOURCE_LIMIT", failure.Status.Error.Code)
+	require.Equal(t, end.Status.Count, failure.Status.Count)
+	require.Equal(t, populationLimit+1, sourceCoverageLedgerItems(s))
+
+	pinned.release()
+	pinned = sourceMember{}
+	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	retry := sourceNextOpen(t, provider)
+	end = finishCoverageSnapshot(t, events, view, retry.stream, resourcev2.EnumerationExhausted, "after pin release", fresh, b)
+	requireCoverageRows(t, events, view, end, "A", "B")
+}
+
+func TestSourceCoverageReplacementRejectsOversizedCommittedUnion(t *testing.T) {
+	ctx := testInvocationContext()
+	ctrl, events, provider, target := sourceTestFixture(t)
+	view, s := openCoverageView(ctx, t, ctrl, target)
+	const populationLimit = 2
+	s.mu.Lock()
+	s.memberLedger.itemsPerPopulation = populationLimit
+	s.mu.Unlock()
+	a := coverageObservation(target.Target, "A", "a", "old-a")
+	b := coverageObservation(target.Target, "B", "b", "old-b")
+	first := sourceNextOpen(t, provider)
+	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "full baseline", a, b)
+	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	partial := sourceNextOpen(t, provider)
+	end := finishCoverageSnapshot(t, events, view, partial.stream, resourcev2.EnumerationPartial, "overlap fits", b)
+	requireCoverageRows(t, events, view, end, "B")
+	keyA, keyB := coverageAddress(t, a), coverageAddress(t, b)
+	s.mu.Lock()
+	stale, current, committed := s.stale[keyA], s.members[keyB], s.provenance
+	s.mu.Unlock()
+
+	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	refresh := sourceNextOpen(t, provider)
+	c := coverageObservation(target.Target, "C", "c", "new-c")
+	sourceSend(refresh.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{c}}})
+	sourceSend(refresh.stream, sourceBoundary(resourcev2.EnumerationUnknown))
+	failure := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		return e.Kind == "status" && e.Status != nil && e.Status.Error != nil
+	})
+	require.Equal(t, "RESOURCE_LIMIT", failure.Status.Error.Code)
+	require.Equal(t, end.Status.Count, failure.Status.Count)
+	requireCoverageRollback(t, s, keyA, keyB, stale, current, committed)
+	require.Equal(t, populationLimit, sourceCoverageLedgerItems(s))
+}
+
+func TestSourceMemberLedgerRefreshHeadroom(t *testing.T) {
+	const grossLimit = 65_536 + 65_536
+	for _, population := range []int{32_769, 65_536} {
+		t.Run(strconv.Itoa(population), func(t *testing.T) {
+			var ledger sourceMemberLedger
+			bytes := population * sourceMemberBaseBytes
+			require.True(t, ledger.reserveMembers(bytes, population), "committed population")
+			require.True(t, ledger.reserveMembers(bytes, population), "replacement staging")
+			require.False(t, ledger.reserveMembers(1, grossLimit-population-population+1))
+			require.Equal(t, population+population, ledger.items)
+			require.Equal(t, bytes+bytes, ledger.used)
+		})
+	}
+}
+
 func sourceCoverageLedgerBytes(s *sourceSession) int {
 	s.memberLedger.mu.Lock()
 	defer s.memberLedger.mu.Unlock()
@@ -331,7 +489,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 	// Leave one stage item's headroom and exactly enough bytes for its
 	// member and a cohort with the same coverage shape as the previous one.
 	exactBytes := maxSourceSessionBytes - before - size - committed.ownership.size
-	exactItems := maxSourceSessionMembers - beforeItems - 1
+	exactItems := s.memberLedger.retainedItemLimit() - beforeItems - 1
 	for _, tc := range []struct {
 		bytes, items int
 		reachCommit  bool
