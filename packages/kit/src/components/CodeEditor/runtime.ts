@@ -77,6 +77,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
   let presentation: SourcePresentation | undefined;
   let hasAnnotations = false;
   let edited = false;
+  let openingText = '';
   let disposed = false;
 
   function run(command: EditorCommand) {
@@ -153,7 +154,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
 
   function detach() {
     content?.dispose();
-    presentation?.detach(!edited && !composing && !disposed);
+    presentation?.detach(!composing && !disposed && (!edited || lease?.text() === openingText));
     widget.setModel(null);
     lease?.release();
     lease = undefined;
@@ -220,6 +221,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
       if (!lease || next.uri !== previous?.uri) {
         detach();
         edited = false;
+        openingText = next.value;
         const current = models.acquire(scope, 'source', next.uri, next.language, next.value);
         lease = current;
         widget.setModel(current.model);

@@ -7,6 +7,7 @@
       #root { width: min(740px, 90vw); height: 540px; margin: 16px auto; }
       #root[data-narrow] { width: min(340px, 90vw); }
       [data-source], [data-review], [data-peer] { height: 100%; }
+      [data-concurrent] { height: 240px; }
     </style>
   </head>
   <body>
@@ -20,22 +21,29 @@
 
       const params = new URLSearchParams(location.search);
       const root = document.getElementById('root');
+      const wrap = params.has('wrap');
       if (params.has('narrow')) root.setAttribute('data-narrow', '');
       const rows = params.has('large') ? 640 : 8;
       const body = [
         'apiVersion: apps/v1', 'kind: Deployment', 'metadata:', '  name: editor-probe', '  labels:',
-        '    app: echo', '    editor-probe-note: sample', '  managedFields:',
+        '    app: echo', '    editor-probe-note: sample',
+        ...(wrap ? ['    unowned-parent:', '      owned-child: owned', `    long-row: ${'long value '.repeat(75)}`] : []),
+        '  managedFields:',
         '    - manager: find-me-in-the-fold', '      operation: Invalid', '      fieldsV1:', '        f:spec:',
         ...Array.from({ length: rows }, (_, i) => `          'f:owned-key-${i.toString().padStart(4, '0')}': {}`),
         'spec:', '  replicas: 1', '  template:', '    spec:', '      containers:', '        - name: api',
-        '          image: example.test/api:1', '',
+        '          image: example.test/api:1',
+        ...Array.from({ length: params.has('late-scroll') ? 100 : 0 }, (_, i) => `  scroll-marker-${i}: ${i}`),
+        '',
       ];
       const original = body.join('\n');
       const viewModes = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Review changes' }];
       const schema = { properties: { metadata: { properties: { managedFields: { items: {
         properties: { operation: { enum: ['Apply', 'Update'] } },
       } } } } } };
-      const sharedLabel = 'Controller A — Apply\nController B — Update · status\n<still plain text>';
+      const sharedLabel = params.has('many')
+        ? Array.from({ length: 64 }, (_, i) => `Controller ${i} — Apply · status`).join('\n')
+        : 'Controller A — Apply\nController B — Update · status\n<still plain text>';
       let started = performance.now();
       const status = {};
       const observer = new MutationObserver(() => {
@@ -56,14 +64,14 @@
         const lines = (snap ?? value).split('\n');
         const managed = lines.indexOf('  managedFields:') + 1;
         const last = lines.indexOf('spec:');
-        const sharedStart = lines.indexOf('    app: echo') + 1;
+        const sharedStart = lines.indexOf(wrap ? '      owned-child: owned' : '    app: echo') + 1;
         const marks = mode === 'off' ? undefined : mode === 'a'
-          ? [{ startLineNumber: sharedStart, endLineNumber: sharedStart + 1, label: sharedLabel, variant: 'shared', localChange: true }]
+          ? [{ startLineNumber: sharedStart, endLineNumber: sharedStart + Number(!wrap), label: sharedLabel, variant: 'shared', localChange: true }]
           : [{ startLineNumber: lines.findIndex((line) => line.startsWith('  name:')) + 1, label: 'Controller B — Update', variant: 'exclusive' }];
         const presentation = {
           value: snap ?? value,
           documentKey: 'visit',
-          initialFolds: value !== saved.text || params.has('late') && !unsafeFolds ? undefined : [{
+          initialFolds: wrap || value !== saved.text || ((params.has('late') || params.has('late-scroll')) && !unsafeFolds) ? undefined : [{
             id: 'managed',
             startLineNumber: params.has('parent') ? managed + 2 : managed,
             endLineNumber: params.has('inexact') ? last - 1 : last,
@@ -97,7 +105,10 @@
         );
       }
 
-      createRoot(root).render(h(ThemeProvider, { themeId: params.has('narrow') ? 'high-contrast-dark' : 'dark' }, h(MenuHost, null, h(Fixture))));
+      createRoot(root).render(h(ThemeProvider, { themeId: params.has('narrow') ? 'high-contrast-dark' : 'dark' },
+        h(MenuHost, null, h(Fixture), params.has('find-after-review') ? h('aside', { 'data-concurrent': '' },
+          h(CodeEditor, { uri: 'concurrent.yaml', language: 'yaml', value: 'other: concurrent-workspace\n',
+            accessibleLabel: 'Concurrent workspace source' })) : null)));
 
       if (params.has('native')) {
         const nextFrame = () => new Promise(requestAnimationFrame);

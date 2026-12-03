@@ -1,7 +1,6 @@
-import type { editor } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import { editor, type IDisposable, type IRange } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
-import { FoldingController, type FoldingModel } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
-import { MessageController } from 'monaco-editor/esm/vs/editor/contrib/message/browser/messageController.js';
+import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
 import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
@@ -24,6 +23,57 @@ function knownLines(start: number, end: number, lineCount: number) {
   return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && start <= end && end <= lineCount;
 }
 
+function firstHiddenRange(hidden: readonly IRange[], line: number) {
+  let low = 0;
+  let high = hidden.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (hidden[middle]!.endLineNumber < line) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+
+  return low;
+}
+
+function visibleMarks(marks: editor.IModelDeltaDecoration[], hidden: readonly IRange[] | undefined) {
+  if (!hidden?.length) {
+    return marks;
+  }
+
+  let visible: editor.IModelDeltaDecoration[] | undefined;
+  for (const [index, mark] of marks.entries()) {
+    const { range, options } = mark;
+    const end = range.endLineNumber;
+    let start = range.startLineNumber;
+    let hiddenIndex = firstHiddenRange(hidden, start);
+    let block = hidden[hiddenIndex];
+    if (!block || block.startLineNumber > end) {
+      visible?.push(mark);
+      continue;
+    }
+
+    // Wrapped view lines can otherwise make Monaco project a hidden mark onto a fold header.
+    visible ??= marks.slice(0, index);
+    while (block && block.startLineNumber <= end) {
+      if (start < block.startLineNumber) {
+        visible.push({ range: { ...range, startLineNumber: start, endLineNumber: block.startLineNumber - 1 }, options });
+      }
+
+      start = block.endLineNumber + 1;
+      block = hidden[++hiddenIndex];
+    }
+
+    if (start <= end) {
+      visible.push({ range: { ...range, startLineNumber: start }, options });
+    }
+  }
+
+  return visible ?? marks;
+}
+
 export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMarks: boolean) => void): SourcePresentation {
   let documentKey: string | undefined;
   const initialized = new Set<string>();
@@ -33,8 +83,26 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
   let pending: PendingFolds | undefined;
   let collection: editor.IEditorDecorationsCollection | undefined;
   let markInput: CodeEditorPresentation['marks'];
-  let shown: readonly editor.IModelDeltaDecoration[] | undefined;
-  let message: MessageController | undefined;
+  let shown: editor.IModelDeltaDecoration[] | undefined;
+  let overlay: editor.IOverlayWidget | undefined;
+  let resizeDetails: IDisposable | undefined;
+
+  function closeDetails() {
+    if (overlay) {
+      const current = overlay;
+      overlay = undefined;
+      resizeDetails?.dispose();
+      resizeDetails = undefined;
+      widget.removeOverlayWidget(current);
+    }
+  }
+
+  function paintMarks() {
+    if (shown && collection) {
+      const hidden = FoldingController.get(widget)?.hiddenRangeModel?.hiddenRanges;
+      collection.set(visibleMarks(shown, hidden));
+    }
+  }
 
   function setMarks(next: CodeEditorPresentation['marks'], lineCount: number) {
     if (next === markInput) {
@@ -42,8 +110,7 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
     }
 
     markInput = next;
-    message?.closeMessage();
-    message = undefined;
+    closeDetails();
     const wasMarked = shown !== undefined;
     let decorations: editor.IModelDeltaDecoration[] | undefined;
     if (next) {
@@ -68,8 +135,12 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
     shown = decorations;
     if (decorations) {
-      collection ??= widget.createDecorationsCollection();
-      collection.set(decorations);
+      if (!collection) {
+        collection = widget.createDecorationsCollection();
+        widget.onDidChangeHiddenAreas(paintMarks);
+      }
+
+      paintMarks();
     } else {
       collection?.clear();
     }
@@ -97,16 +168,16 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       if (folding) {
         const finding = CommonFindController.get(widget)?.getState().isRevealed;
         const selections = widget.getSelections();
+        const firstVisibleLine = widget.getScrollTop() > 0 ? widget.getVisibleRanges()[0]?.startLineNumber : undefined;
         const lineCount = request.model.getLineCount();
-        let lines: number[] | undefined;
+        let regions: FoldingRegion[] | undefined;
         for (const fold of request.folds) {
           const { id, startLineNumber: start, endLineNumber: end } = fold;
           if ((initialized.has(id) && !carried.has(id)) || start === end || !knownLines(start, end, lineCount)) {
             continue;
           }
 
-          // The fold command accepts start lines, not exact ranges. Check the widget's
-          // resolved range first so it cannot target a containing region or hide siblings.
+          // Check both ends: a folding region may contain this line but also hide siblings.
           const region = folding.getRegionAtLine(start);
           if (region?.startLineNumber !== start || region.endLineNumber !== end) {
             continue;
@@ -116,14 +187,16 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
           carried.delete(id);
           tracked.set(id, fold);
           foldView = folding;
-          if (!region.isCollapsed && !finding && !selections?.some(({ startLineNumber, endLineNumber }) =>
+          const readingInside = firstVisibleLine !== undefined && start < firstVisibleLine && firstVisibleLine <= end;
+          if (!region.isCollapsed && !finding && !readingInside && !selections?.some(({ startLineNumber, endLineNumber }) =>
             endLineNumber > start && startLineNumber <= end)) {
-            (lines ??= []).push(start - 1);
+            (regions ??= []).push(region);
           }
         }
 
-        if (lines) {
-          widget.trigger('ov-initial-fold', 'editor.fold', { direction: 'down', levels: 1, selectionLines: lines });
+        if (regions) {
+          // Apply the view default without the interactive fold command's caret reveal.
+          folding.toggleCollapseState(regions);
         }
       }
 
@@ -162,9 +235,9 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
     if (carryFolds && foldView) {
       // Only transfer regions that are still collapsed. Never replay a default the
       // user expanded, even when a clean watch refresh replaces the whole model.
+      const folded = foldView.getMemento();
       for (const [id, { startLineNumber, endLineNumber }] of tracked) {
-        const region = foldView.getRegionAtLine(startLineNumber);
-        if (region?.isCollapsed && region.startLineNumber === startLineNumber && region.endLineNumber === endLineNumber) {
+        if (folded?.some((region) => region.isCollapsed && region.startLineNumber === startLineNumber && region.endLineNumber === endLineNumber)) {
           carried.add(id);
         }
       }
@@ -211,11 +284,41 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
         }
       }
 
-      // Monaco's inline message announces plain text and closes on Escape or cursor movement.
-      // It is independent of both source text and the schema hover.
-      widget.focus();
-      message = MessageController.get(widget) ?? undefined;
-      message?.showMessage(detail || 'No annotation on this line.', position);
+      closeDetails();
+      const node = document.createElement('div');
+      node.className = styles.details ?? '';
+      node.tabIndex = 0;
+      node.setAttribute('role', 'region');
+      node.setAttribute('aria-label', 'Line annotations');
+      const text = document.createElement('div');
+      text.id = `ov-annotations-${widget.getId()}`;
+      text.textContent = detail || 'No annotation on this line.';
+      node.setAttribute('aria-describedby', text.id);
+      node.append(text);
+
+      const fit = ({ height }: editor.EditorLayoutInfo) => {
+        node.style.maxBlockSize = `${Math.min(240, height - 16)}px`;
+      };
+      fit(widget.getLayoutInfo());
+      resizeDetails = widget.onDidLayoutChange(fit);
+      overlay = {
+        getId: () => 'ov-line-annotations',
+        getDomNode: () => node,
+        getPosition: () => ({ preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER }),
+      };
+
+      node.addEventListener('blur', closeDetails, { once: true });
+      node.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeDetails();
+          widget.focus();
+        }
+      });
+
+      widget.addOverlayWidget(overlay);
+      node.focus({ preventScroll: true });
     },
   };
 }

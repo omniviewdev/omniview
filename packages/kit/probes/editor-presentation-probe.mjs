@@ -1,5 +1,6 @@
 // Build the kit, then run with Node. Set NATIVE_PROBE to an isolated WKWebView launcher to include macOS.
 // Compile bench/table/selection-native/native.swift for that launcher's nonpersistent WKWebView.
+// PROBE_CASE runs one regression without the timing cases.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { repo, serve } from './serve.mjs';
 const fixture = 'packages/kit/probes/editor-presentation-fixture.html';
 const output = mkdtempSync(path.join(tmpdir(), 'editor-presentation-'));
 const kit = path.resolve(process.env.EDITOR_KIT_DIST ?? path.join(repo, 'packages/kit/dist'));
+const regression = process.env.PROBE_CASE;
 const source = '[data-source] .monaco-editor';
 const rail = '.cldr[title^="Controller"]';
 const disclosure = '.view-line:has(.inline-folded)';
@@ -23,6 +25,31 @@ function geometry(root) {
   const edges = (element) => element.getBoundingClientRect().toJSON();
   const rects = [root, root.querySelector('.editor-scrollable'), root.querySelector('.margin'), root.querySelector('.view-lines')].map(edges);
   return { rects, pageWidth: document.documentElement.scrollWidth };
+}
+
+async function more(page, name, role = 'menuitem') {
+  await page.getByRole('button', { name: 'More editor actions' }).click();
+  await page.getByRole(role, { name, exact: true }).click();
+}
+
+async function dragThumb(page, thumb, delta) {
+  const { x, y, width, height } = await thumb.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2, y + height / 2 + delta, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function inspectAnnotations(page, editor) {
+  await line(editor, /app:\s+echo/).click({ position: { x: 85, y: 8 } });
+  await page.keyboard.press('Shift+F6');
+  await page.keyboard.press('Enter');
+  const annotation = page.getByRole('menuitem', { name: 'Line annotations' });
+  await annotation.focus();
+  await page.keyboard.press('Enter');
+  const details = editor.getByRole('region', { name: 'Line annotations' });
+  await details.waitFor();
+  return details;
 }
 
 async function setMarks(page, mode, condition) {
@@ -85,7 +112,7 @@ try {
   for (const engine of (process.env.ENGINES ?? 'chromium,webkit').split(',').filter(Boolean)) {
     const browser = await ENGINES[engine].launch();
     try {
-      for (const variant of ['', 'large&narrow']) {
+      for (const variant of regression ? [] : ['', 'large&narrow']) {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         page.setDefaultTimeout(5000);
         const errors = [];
@@ -128,18 +155,24 @@ try {
         assert.equal(await editor.evaluate((root, original) => root === original, editorInstance), true, 'Selection did not recreate the editor');
         assert.deepEqual([requests.length, workers.length], [requestCount, workerCount], 'No network or worker starts on mark selection');
 
+        const pristine = await page.evaluate(() => window.presentationProbe.value);
+        await line(editor, /name:\s+editor-probe/).click({ position: { x: 75, y: 8 } });
+        await page.keyboard.press('x');
+        await page.waitForFunction((pristine) => window.presentationProbe.value !== pristine, pristine);
+        assert.match(await page.evaluate(() => window.presentationProbe.value), /find-me-in-the-fold/);
+        await page.keyboard.press('Meta+z');
+        await page.waitForFunction((pristine) => window.presentationProbe.value === pristine, pristine);
         await page.evaluate(() => window.presentationProbe.refresh());
         await line(editor, /#\s+refresh\s+1/).waitFor();
         await fold.waitFor();
-        assert.match(await fold.textContent(), /managedFields:/, 'Clean refresh preserves the collapsed view');
+        assert.match(await fold.textContent(), /managedFields:/, 'Clean refresh preserves the collapsed view after Undo');
         await page.getByRole('button', { name: 'Find', exact: true }).click();
         await editor.locator('.find-widget').getByRole('textbox', { name: /^Find/ }).fill('find-me-in-the-fold');
         await line(editor, /find-me-in-the-fold/).waitFor();
         await page.keyboard.press('Escape');
         assert.equal(await fold.count(), 0, 'Find reveals matching folded text');
         await line(editor, /managedFields:/).click({ position: { x: 85, y: 8 } });
-        await page.getByRole('button', { name: 'More editor actions' }).click();
-        await page.getByRole('menuitem', { name: 'Fold region', exact: true }).click();
+        await more(page, 'Fold region');
         await fold.waitFor();
         await editor.locator('.codicon-folding-collapsed').click();
         await line(editor, /find-me-in-the-fold/).waitFor();
@@ -149,17 +182,10 @@ try {
         assert.equal(await fold.count(), 0, 'User expansion survives a clean refresh');
 
         await setMarks(page, 'a', marks.first().waitFor());
-        await line(editor, /app:\s+echo/).click({ position: { x: 85, y: 8 } });
-        await page.keyboard.press('Shift+F6');
-        await page.keyboard.press('Enter');
-        const annotation = page.getByRole('menuitem', { name: 'Line annotations' });
-        await annotation.waitFor();
-        await annotation.focus();
-        await page.keyboard.press('Enter');
-        const details = editor.locator('.monaco-editor-overlaymessage .message');
-        await details.waitFor();
+        const details = await inspectAnnotations(page, editor);
         assert.equal(await details.textContent(), rangeLabel, 'Keyboard detail shows plain-text owners and local cue');
-        assert.equal(await page.locator('.monaco-aria-container [role="alert"]').allTextContents().then((labels) => labels.some((label) => label.includes('Controller A'))), true);
+        assert.equal(await details.evaluate((node) => document.getElementById(node.getAttribute('aria-describedby'))?.textContent), rangeLabel);
+        assert.equal(await details.evaluate((node) => node === document.activeElement), true);
         await page.keyboard.press('Escape');
         await details.waitFor({ state: 'detached' });
 
@@ -204,7 +230,7 @@ try {
 
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
-      for (const variant of ['inexact', 'parent', 'peer', 'late', 'diagnostic']) {
+      for (const variant of regression ? [regression] : ['inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review']) {
         await page.goto(new URL(`${fixture}?${variant}`, url).href);
         const editor = page.locator(source);
         await editor.locator('.codicon-folding-expanded').first().waitFor({ state: 'attached' });
@@ -221,11 +247,77 @@ try {
           await page.evaluate(() => window.presentationProbe.setUnsafeFolds(true));
           await frames(page, 10);
           assert.equal(await editor.locator(disclosure).count(), 0, 'An open Find takes priority over an initial fold');
+        } else if (variant === 'late-scroll') {
+          const visibleTail = (root) => {
+            const top = root.querySelector('.editor-scrollable').getBoundingClientRect().top;
+            const row = [...root.querySelectorAll('.view-line')].find((line) => line.getBoundingClientRect().top >= top);
+            return row?.textContent.includes('scroll-marker-') && { text: row.textContent, y: row.getBoundingClientRect().top };
+          };
+          const thumb = editor.locator('.editor-scrollable > .scrollbar.vertical > .slider');
+          await editor.hover();
+          await dragThumb(page, thumb, 200);
+          await line(editor, /scroll-marker-/).first().waitFor({ state: 'attached' });
+          await frames(page, 10);
+          const anchor = await editor.evaluate(visibleTail);
+          assert.ok(anchor, 'The viewport starts below the late fold');
+          assert.equal(await line(editor, /^apiVersion:/).count(), 0, 'The initial caret is offscreen');
+          const beforeFold = (await thumb.boundingBox()).height;
+          await page.evaluate(() => window.presentationProbe.setUnsafeFolds(true));
+          const thumbHandle = await thumb.elementHandle();
+          await page.waitForFunction(({ thumb, before }) => thumb.getBoundingClientRect().height > before,
+            { thumb: thumbHandle, before: beforeFold });
+          await frames(page, 10);
+          assert.deepEqual(await editor.evaluate(visibleTail), anchor, 'A late fold does not reveal the offscreen caret');
+          await dragThumb(page, thumb, -200);
+          await editor.locator(disclosure).waitFor();
         } else if (variant === 'diagnostic') {
           await editor.locator(disclosure).waitFor();
           await page.getByRole('button', { name: 'Go to problem' }).click();
           await line(editor, /operation:\s+Invalid/).waitFor();
           assert.equal(await editor.locator(disclosure).count(), 0, 'Problem navigation opens the diagnostic’s folded line');
+        } else if (variant === 'many') {
+          await setMarks(page, 'a', editor.locator(rail).first().waitFor());
+          const details = await inspectAnnotations(page, editor);
+          assert.match(await details.textContent(), /Controller 63/);
+          assert.ok((await details.boundingBox()).height < (await editor.boundingBox()).height);
+          await page.keyboard.press('PageDown');
+          await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Line annotations' &&
+            document.activeElement.scrollTop > 0);
+          await page.keyboard.press('Escape');
+          await details.waitFor({ state: 'detached' });
+        } else if (variant === 'wrap') {
+          const marks = editor.locator(rail);
+          await setMarks(page, 'a', marks.first().waitFor());
+          await more(page, 'Wrap lines', 'menuitemcheckbox');
+          await line(editor, /unowned-parent:/).click({ position: { x: 85, y: 8 } });
+          await more(page, 'Fold region');
+          await line(editor, /unowned-parent:/).locator('.inline-folded').waitFor();
+          assert.equal(await marks.count(), 0, 'A wrapped view never projects a hidden child mark onto its parent');
+          await editor.locator('.codicon-folding-collapsed').click();
+          await marks.first().waitFor();
+        } else if (variant === 'find-after-review') {
+          const concurrent = page.locator('[data-concurrent]');
+          await concurrent.locator('.view-line').first().waitFor({ state: 'attached' });
+          await page.evaluate(() => window.presentationProbe.setView('review'));
+          const diff = page.locator('[data-review] .monaco-diff-editor');
+          await diff.locator('.view-line').first().waitFor({ state: 'attached' });
+          await page.evaluate(() => window.presentationProbe.refresh());
+          await page.waitForFunction(() => window.presentationProbe.value.startsWith('# refresh 1\n'));
+          await page.evaluate(() => window.presentationProbe.setView('source'));
+          await diff.waitFor({ state: 'detached' });
+          await line(editor, /#\s+refresh\s+1/).waitFor();
+          await setMarks(page, 'a', editor.locator(rail).first().waitFor());
+          await page.evaluate(() => window.presentationProbe.refresh());
+          await line(editor, /#\s+refresh\s+2/).waitFor();
+
+          const primary = page.locator('[data-ov-editor-workspace]').first();
+          for (const [workspace, pattern] of [[primary, 'find-me-in-the-fold'], [concurrent, 'concurrent-workspace']]) {
+            await workspace.getByRole('button', { name: 'Find', exact: true }).click();
+            const find = workspace.locator('.find-widget.visible');
+            await find.getByRole('textbox', { name: /^Find/ }).fill(pattern);
+            await find.locator('.matchesCount').filter({ hasText: '1 of 1' }).waitFor();
+            await page.keyboard.press('Escape');
+          }
         } else {
           assert.equal(await editor.locator(disclosure).count(), 0, 'Inexact fold cannot collapse a parent or partial range');
         }
