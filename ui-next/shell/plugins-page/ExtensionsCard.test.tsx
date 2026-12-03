@@ -1,5 +1,5 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from '../../plugins/host/extensionAuthority';
 import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
@@ -30,11 +30,17 @@ const drawn = (authority: ExtensionAuthority | null, id: string) =>
     </ExtensionAuthorityContext.Provider>,
   );
 
+const expand = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Extensions' }));
+};
+
 describe('the card', () => {
   it('lists what a plugin lets others add, with its place, its facts and its read', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
     drawn(authority, 'owner');
+    expect(screen.queryByText('Detail tabs')).not.toBeInTheDocument();
+    expand();
     const card = screen.getByRole('region', { name: 'Extensions' });
     expect(within(card).getByRole('heading', { name: 'Lets other plugins add' })).toBeInTheDocument();
     expect(within(card).getByText('Detail tabs')).toBeInTheDocument();
@@ -48,6 +54,7 @@ describe('the card', () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
     drawn(authority, 'peer');
+    expand();
     const card = screen.getByRole('region', { name: 'Extensions' });
     expect(within(card).getByRole('heading', { name: 'Adds' })).toBeInTheDocument();
     expect(within(card).getByText('Detail → Owner › Detail tabs')).toBeInTheDocument();
@@ -71,6 +78,7 @@ describe('the card', () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([source('broken', [], [], [], { name: 'Broken', error: 'extensions.v1.json could not be read.' })]);
     drawn(authority, 'broken');
+    expand();
     const card = screen.getByRole('region', { name: 'Extensions' });
     expect(within(card).getByText('Its extension manifest was refused: extensions.v1.json could not be read.')).toBeInTheDocument();
     authority.dispose();
@@ -80,6 +88,7 @@ describe('the card', () => {
     const authority = new ExtensionAuthority();
     authority.setNotRunning([{ id: 'peer', name: 'Peer', sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.' }]);
     drawn(authority, 'peer');
+    expand();
     expect(screen.getByText('Turned off, so nothing of its extensions is read. Turn it on to read them.')).toBeInTheDocument();
     await act(async () => {
       authority.setNotRunning([]);
@@ -101,6 +110,7 @@ describe('the card', () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([source('owner', [actions], [], [], { name: 'Owner' }), source('peer', [], offers, offers.map((each) => ({ offer: each.id, target: 'owner/actions' })), { name: 'Peer' })]);
     drawn(authority, 'peer');
+    expand();
     const card = screen.getByRole('region', { name: 'Extensions' });
     expect(within(card).getByText('Menu item that shows information · reads tag')).toBeInTheDocument();
     expect(within(card).getByText('Menu item that runs a command')).toBeInTheDocument();
@@ -112,6 +122,7 @@ describe('the card', () => {
     const authority = new ExtensionAuthority();
     authority.setNotRead([{ id: 'peer', name: 'Peer', sentence: 'Started with every extension off for this run, so nothing of its extensions is read.' }]);
     drawn(authority, 'peer');
+    expand();
     expect(screen.getByText('Started with every extension off for this run, so nothing of its extensions is read.')).toBeInTheDocument();
     authority.dispose();
   });

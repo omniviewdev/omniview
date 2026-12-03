@@ -46,6 +46,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginMeta", "decision": "allow", "reason": "plugin metadata read (maintainer contacts and URLs)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginProfilingStatuses", "decision": "allow", "reason": "read-only status; asks running plugins for their pprof listener URL"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReadme", "decision": "allow", "reason": "marketplace read; the host makes an outbound registry HTTP GET and writes nothing (Q11)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetInstalledPluginReadme", "decision": "allow", "reason": "reads only the bounded README.md of the selected installed plugin revision"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReleaseHistory", "decision": "allow", "reason": "marketplace read; the host makes an outbound registry HTTP GET and writes nothing (Q11)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReleaseState", "decision": "allow", "reason": "reads plugin channel selection and marketplace channels"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginReviews", "decision": "allow", "reason": "marketplace read; the host makes an outbound registry HTTP GET and writes nothing (Q11)"},

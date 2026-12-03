@@ -531,6 +531,13 @@ function geometryHeader(where, M, C, O) {
   const c = C.rects;
   const detail = rectOf(O.detail);
   const head = rectOf(O.head);
+  // WebKit's original mock ran the slots outside their box. Use Chromium's occupied slot dimensions in both engines.
+  const actions = rectOf(O.actions);
+  const primary = O.primaryButton !== null || O.prog !== null;
+  const secondary = O.secondaryButton !== null;
+  const more = O.more !== null;
+  const slots = [primary, secondary, more].filter(Boolean).length;
+  const actionsWidth = (primary ? c.slotPrimary[2] : 0) + (secondary ? c.slotSecondary[2] : 0) + (more ? c.more[2] : 0) + 8 * Math.max(0, slots - 1);
   insides(H, where, 'header in the pane', m.head, m.pane, head, detail, [0, 1, 3]);
   near(H, where, 'header right inset in the pane', m.pane[0] + m.pane[2] - (m.head[0] + m.head[2]), detail === null || head === null ? null : detail[0] + detail[2] - (head[0] + head[2]));
   insides(H, where, 'tile box', m.art, m.head, rectOf(O.headTile), head);
@@ -538,8 +545,8 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'tile glyph', m.artGlyph, m.artTile, rectOf(O.headGlyph), rectOf(O.headKind));
   insides(H, where, 'name', m.title, m.head, rectOf(O.title), head, [0, 1, 3]);
   near(H, where, 'name width (the words are the same)', M.text.title?.ink?.[2], O.title?.ink?.[2]);
-  // The room the cluster leaves the name is the design's, and the mock's WebKit does not lay the cluster out (its note 3: the slots run out of it): both engines are held to Chromium's boxes.
-  near(H, where, 'name leaves the cluster its room (header width less the name)', c.head[2] - c.title[2], head === null || O.title === null ? null : head[2] - O.title.rect[2]);
+  const nameInset = c.head[2] - c.title[2] - c.actions[2] - (slots === 0 ? 8 : 0);
+  near(H, where, 'name leaves room only for the occupied controls', nameInset + actionsWidth, head === null || O.title === null ? null : head[2] - O.title.rect[2]);
   insides(H, where, 'chips row', m.meta, m.head, rectOf(O.meta), head, [0, 1, 3]);
   near(H, where, 'chips row width (header less the tile column)', m.head[2] - m.meta[2], head === null || O.meta === null ? null : head[2] - O.meta.rect[2]);
   insides(H, where, 'version chip', m.chipVersion, m.meta, rectOf(O.chipVersion), rectOf(O.meta));
@@ -556,14 +563,14 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'facts line', m.facts, m.head, rectOf(O.facts), head, [0, 1, 3]);
   insides(H, where, 'summary', m.summary, m.head, rectOf(O.summary), head, [0, 1, 3]);
 
-  // The action cluster: three slots that never change size, whatever the state shows inside them.
-  const actions = rectOf(O.actions);
-  near(S, where, 'cluster flush with the header\'s right edge', c.head[0] + c.head[2] - (c.actions[0] + c.actions[2]), head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
-  near(S, where, 'cluster width (176 + 8 + 176 + 8 + 28)', c.actions[2], actions?.[2]);
-  insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
-  insides(S, where, 'primary slot', c.slotPrimary, c.actions, rectOf(O.slotPrimary), actions);
-  insides(S, where, 'secondary slot', c.slotSecondary, c.actions, rectOf(O.slotSecondary), actions);
-  insides(S, where, 'more slot', c.more, c.actions, rectOf(O.slotMore), actions);
+  near(S, where, 'cluster width is only the occupied controls and gaps', actionsWidth, actions?.[2] ?? 0);
+  if (slots > 0) {
+    near(S, where, 'cluster flush with the header\'s right edge', 0, head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
+    insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
+  }
+  for (const [drawn, part, reference] of [[primary, O.slotPrimary, c.slotPrimary], [secondary, O.slotSecondary, c.slotSecondary], [more, O.slotMore, c.more]]) {
+    near(S, where, 'only an occupied slot has a box', drawn ? reference[2] : 0, rectOf(part)?.[2] ?? 0);
+  }
   // A button fills its slot (the mock's buttons are the slot's width); the ink of its words (glyph and label) stands where the mock's does where the label has the same length.
   for (const [slot, button, key] of [['slotPrimary', 'primaryButton', 'primary'], ['slotSecondary', 'secondaryButton', 'secondary']]) {
     if (c[button] === null || c[button] === undefined || O[button] === null) continue;
@@ -613,7 +620,7 @@ function geometryLane(where, M, O) {
   }
 }
 
-/** geometry.card: the details card, inside itself (it stands at the pane's start under the lane here; the mock's is the overview's second column, under a tabs bar this slice does not draw). */
+/** geometry.card: the details card, measured inside itself. */
 function geometryCard(where, M, O) {
   const A = 'geometry.card';
   const m = M.rects;

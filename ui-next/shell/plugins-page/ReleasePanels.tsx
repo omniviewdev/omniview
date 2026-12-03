@@ -1,14 +1,36 @@
-import { Button, Chip, EmptyBody, ErrorBody, FormActions, LoadingBody, Markdown, Sheet, Text, menuTrigger, useMenu } from '@omniviewdev/kit';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useId, useState, type ReactNode } from 'react';
+import { Button, Chip, EmptyBody, ErrorBody, FormActions, LoadingBody, Markdown, Rating, Sheet, Text, menuTrigger, useMenu } from '@omniviewdev/kit';
+import { skipToken, useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { memo, useId, useState, type ReactNode } from 'react';
 import { capabilityWord } from './capabilityWords';
-import { blockedRelease, channelOf, dateLabel, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
+import { blockedRelease, channelOf, dateLabel, ratingOf, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
 import type { Installed } from './core/types';
 import styles from './Detail.module.css';
 import { marketplaceKey, marketplaceReadOptions, usePluginReadme, useReleaseHistory } from './marketplace';
 
-export function PackageReadme({ client, id, onOpenLink }: { readonly client: Marketplace; readonly id: string; readonly onOpenLink: (url: string) => void }) {
-  const readme = usePluginReadme(client, id);
+type OpenLink = ((url: string) => void) | undefined;
+
+export const PackageReadme = memo(function PackageReadme({ client, id, onOpenLink }: { readonly client: Marketplace; readonly id: string; readonly onOpenLink: OpenLink }) {
+  return <ReadmeBody readme={usePluginReadme(client, id)} absent="No README published." onOpenLink={onOpenLink} />;
+});
+
+export const InstalledReadme = memo(function InstalledReadme({ read, id, revision, linked, onOpenLink }: {
+  readonly read: ((id: string, revision: string) => Promise<string>) | undefined;
+  readonly id: string;
+  readonly revision: string;
+  readonly linked: boolean;
+  readonly onOpenLink: OpenLink;
+}) {
+  const readme = useQuery({
+    ...marketplaceReadOptions,
+    staleTime: linked ? 0 : Infinity,
+    queryKey: ['installed-plugin-readme', id, revision],
+    queryFn: read === undefined ? skipToken : async () => read(id, revision),
+  });
+  const absent = linked ? 'No README in this source folder.' : 'No README was included with this installation.';
+  return read === undefined ? <Text tone="muted">{absent}</Text> : <ReadmeBody readme={readme} absent={absent} onOpenLink={onOpenLink} />;
+});
+
+function ReadmeBody({ readme, absent, onOpenLink }: { readonly readme: UseQueryResult<string>; readonly absent: string; readonly onOpenLink: OpenLink }) {
   if (readme.isPending) {
     return <LoadingBody label="README" columns={1} />;
   }
@@ -20,7 +42,7 @@ export function PackageReadme({ client, id, onOpenLink }: { readonly client: Mar
   }
 
   if (!readme.data?.trim()) {
-    return <Text tone="muted">No README published.</Text>;
+    return <Text tone="muted">{absent}</Text>;
   }
 
   return <Markdown source={readme.data} label="README" onOpenLink={onOpenLink} />;
@@ -197,7 +219,7 @@ export function VersionChooser({ name, releases, installed, recommended, actionB
 }
 
 const RELEASE_PAGE_SIZE = 6;
-export function Changelog({ releases, installed, onOpenLink, more }: { readonly releases: readonly Release[]; readonly installed: Installed | undefined; readonly onOpenLink: (url: string) => void; readonly more?: ReactNode }) {
+export function Changelog({ releases, installed, onOpenLink, more }: { readonly releases: readonly Release[]; readonly installed: Installed | undefined; readonly onOpenLink: OpenLink; readonly more?: ReactNode }) {
   const [limit, setLimit] = useState(RELEASE_PAGE_SIZE);
   if (releases.length === 0) {
     return <EmptyBody title="No published changelog" />;
@@ -262,17 +284,30 @@ export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; re
   }
 
   const entries = reviews.data?.pages.flat() ?? [];
+  const aggregate = ratingOf(plugin);
   return (
-    <div className={styles.document}>
-      <Text as="h3" variant="title">{`${plugin.average_rating.toFixed(1)} out of 5 · ${plugin.review_count.toLocaleString('en-US')} ${plugin.review_count === 1 ? 'review' : 'reviews'}`}</Text>
+    <div className={styles.reviews}>
+      <div className={styles.reviewSummary}>
+        <Rating variant="summary" value={aggregate} count={plugin.review_count} />
+        <Text tone="muted" variant="caption">
+          {aggregate === undefined ? null : <span aria-hidden="true">· </span>}
+          {`Showing ${entries.length.toLocaleString('en-US')} ${entries.length === 1 ? 'review' : 'reviews'}`}
+        </Text>
+      </div>
       {entries.length === 0 ? <Text tone="muted">No reviews returned by the marketplace.</Text> : null}
-      {entries.map((review) => (
-        <article key={review.id} className={styles.entry}>
-          {review.title === '' ? null : <Text as="h4" variant="title">{review.title}</Text>}
-          <Text tone="muted">{[`${review.rating} out of 5`, dateLabel(review.created_at)].filter(Boolean).join(' · ')}</Text>
-          <Text as="p" data-ov-selectable="">{review.body}</Text>
-        </article>
-      ))}
+      {entries.map((review) => {
+        const date = dateLabel(review.created_at);
+        return (
+          <article key={review.id} className={styles.review}>
+            {review.title === '' ? null : <Text as="h3" variant="title">{review.title}</Text>}
+            <div className={styles.reviewMeta}>
+              <Rating variant="stars" value={review.rating} />
+              {date === '' ? null : <time dateTime={review.created_at}>{date}</time>}
+            </div>
+            <Text as="p" data-ov-selectable="">{review.body}</Text>
+          </article>
+        );
+      })}
       {reviews.isFetchNextPageError ? <Text tone="muted">Couldn’t load the next page.</Text> : null}
       {reviews.hasNextPage ? <Button busy={reviews.isFetchingNextPage} onClick={() => {
         void reviews.fetchNextPage();

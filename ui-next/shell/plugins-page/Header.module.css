@@ -1,5 +1,4 @@
-/* The header of the detail (the mock's `.plug-head`): a grid of a 28 px tile column and the rest, 8 px apart. The tile and the 18/24 name with the action cluster are the first row; the chips, the facts and the summary sit in the second
-   column, each 4 px under the one before. The cluster is three slots that never change size (176 px, 176 px and a 28 px button, 8 px apart): what a state shows is chosen inside a slot. Host composition, so every rule sits in ov.shell. */
+/* Identity and the actions it actually offers. Host composition lives in ov.shell. */
 @layer ov.shell {
   .head {
     display: grid;
@@ -36,16 +35,20 @@
     display: flex;
     flex: 0 0 auto;
     align-items: center;
+    justify-content: flex-end;
+    max-inline-size: 100%;
+    margin-inline-start: auto;
     gap: var(--ov-spacing-8);
   }
 
   /* A slot is a grid of one track, so the button in it fills it (the mock's buttons are the slot's width). */
   .slot {
     display: grid;
-    flex: 0 0 176px;
+    flex: 0 1 auto;
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
     inline-size: 176px;
+    max-inline-size: 100%;
     min-inline-size: 0;
     min-block-size: 28px;
   }
@@ -118,6 +121,28 @@
     white-space: pre;
   }
 
+  .externalLink {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ov-accent);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .externalLink:hover {
+    text-decoration: underline;
+  }
+
+  .externalLink:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
   .summary {
     display: -webkit-box;
     overflow: hidden;
@@ -162,19 +187,6 @@
 
     .actions {
       flex-wrap: wrap;
-    }
-
-    .slot {
-      flex: 1 1 auto;
-      inline-size: auto;
-    }
-
-    .slot:empty {
-      display: none;
-    }
-
-    .more {
-      margin-inline-start: auto;
     }
   }
 }

@@ -5,7 +5,7 @@ The host's singleton Plugins tab (`host:plugins`) shows installed plugins and th
 ## Using the page
 
 - Switch between Installed and Marketplace. Search, filter or sort each list without fetching it again. Recently updated uses the release date where reported; unknown dates sort last. Refresh the catalog and active release details from the sidebar.
-- Select a plugin to see Overview, Versions, Changelog, Permissions, Reviews and Status. Overview shows the available README and the installed manifest's details and extension points. Reviews report public ratings and text, not reviewer identity.
+- Select a plugin to see Overview, Versions, Changelog, Permissions, Reviews and Status. Overview puts the README beside Details, with extension points available in a disclosure. For an installed package or development link, it uses that package or source folder’s own `README.md`, never the README of a listing with the same ID. Marketplace listings use their published README. Reviews report public ratings and text, not reviewer identity.
 - Confirm an install, update, reinstall or downgrade for a specific marketplace release. The confirmation identifies the listing and shows the selected package's declarations, not grants. Omniview refuses a change if the marketplace or installed package changes after selection.
 - Use the Installed switch to enable or disable a plugin. Reload, retry and uninstall remain available where the host supports them. The header and status lane report what the host actually did.
 - In the desktop app, use Add a plugin to select a local archive or link a development folder. For a linked plugin, Status shows its development state and offers Rebuild and build output. Browser server mode does not expose native pickers.
@@ -42,7 +42,7 @@ The sidebar belongs to this page. The palette's Plugins command opens the tab.
 |---|---|---|
 | `Row.tsx` (a selectable two-line row with a tile and a state chip) | `SelectableRow` | the mock's `H.listrow` with a lead tile |
 | `Tile.tsx` (a plugin's glyph on a tint of its hue, at 24 or 28 px) | `KindTile` with a size and a tint | the kit's `KindTile` has two sizes and no fill; the hue is the plugin's accent, as the rail's and the kit's are |
-| `Header.tsx` (an identity header with three fixed action slots and an in-place progress) | `IdentityHeader` | the mock's `H.identityHeader` |
+| `Header.tsx` (an identity header with right-aligned available actions and in-place progress) | `IdentityHeader` | the mock's `H.identityHeader` |
 | `StatusLane.tsx` | `Notice` | the mock's `H.notice`; the kit has none |
 | `ConfirmUninstall.tsx` | `Dialog` | a native `<dialog>` with `showModal()`, as the palette's |
 

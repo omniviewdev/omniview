@@ -14,6 +14,7 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   version: '1.8.2',
   versionIdentity: '1.8.2',
   revision: 'fixture-alpha',
+  installedAt: '',
   description: 'Dashboards and data sources for the alpha service.',
   publisher: 'Fixture Labs',
   license: 'Apache-2.0',

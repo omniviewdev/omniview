@@ -64,6 +64,9 @@ func (s *ServiceWrapper) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 func (s *ServiceWrapper) ListPlugins() []plugintypes.PluginInfo {
 	return s.Mgr.ListPlugins()
 }
+func (s *ServiceWrapper) GetInstalledPluginReadme(id string, revision string) (string, error) {
+	return s.Mgr.GetInstalledPluginReadme(id, revision)
+}
 func (s *ServiceWrapper) ReadExtensionAsset(id, generation, role string) (string, error) {
 	return s.Mgr.ReadExtensionAsset(id, generation, role)
 }

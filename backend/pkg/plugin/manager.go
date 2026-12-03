@@ -96,6 +96,7 @@ type Manager interface {
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 	ListPlugins() []plugintypes.PluginInfo
+	GetInstalledPluginReadme(id string, revision string) (string, error)
 	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
 	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)

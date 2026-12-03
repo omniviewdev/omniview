@@ -60,6 +60,12 @@
     gap: var(--ov-spacing-24);
   }
 
+  .overviewSide {
+    display: grid;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
   .about,
   .document,
   .entry {
@@ -77,6 +83,40 @@
   .document {
     gap: var(--ov-spacing-12);
     max-inline-size: 72ch;
+  }
+
+  .reviews {
+    max-inline-size: 72ch;
+  }
+
+  .reviewSummary,
+  .reviewMeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .reviewSummary {
+    margin-block-end: var(--ov-spacing-12);
+  }
+
+  .review {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    padding-block: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .review > * {
+    margin: 0;
+  }
+
+  .reviewMeta {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
   }
 
   .entry {

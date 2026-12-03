@@ -27,6 +27,10 @@ import * as config$0 from "../../../../plugin-sdk/pkg/config/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function GetInstalledPluginReadme(id: string, revision: string): $CancellablePromise<string> {
+    return $Call.ByID(3159743895, id, revision);
+}
+
 export function GetMarketplaceReleaseHistory(pluginID: string, channel: string, page: number): $CancellablePromise<$models.MarketplaceReleaseHistory> {
     return $Call.ByID(1228577688, pluginID, channel, page).then(($result: any) => {
         return $$createType0($result);

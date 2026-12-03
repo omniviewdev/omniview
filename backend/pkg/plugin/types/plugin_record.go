@@ -13,11 +13,12 @@ import (
 // PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
 type PluginInfo struct {
 	sdktypes.PluginInfo
-	Origin            string `json:"origin"`
-	FrontendModule    string `json:"frontendModule"`
-	ReleaseChannel    string `json:"releaseChannel"`
-	Revision          string `json:"revision"`
-	DeclarationsKnown bool   `json:"declarationsKnown"`
+	Origin            string    `json:"origin"`
+	FrontendModule    string    `json:"frontendModule"`
+	ReleaseChannel    string    `json:"releaseChannel"`
+	Revision          string    `json:"revision"`
+	InstalledAt       time.Time `json:"installedAt,omitzero"`
+	DeclarationsKnown bool      `json:"declarationsKnown"`
 	// HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
 	// (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
 	// dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
@@ -79,7 +80,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	}
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
-		Revision: r.Revision, DeclarationsKnown: r.Metadata.Capabilities != nil,
+		Revision: r.Revision, InstalledAt: r.InstalledAt, DeclarationsKnown: r.Metadata.Capabilities != nil,
 		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,

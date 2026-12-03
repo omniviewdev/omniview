@@ -99,6 +99,7 @@ export class PluginInfo {
     "frontendModule": string;
     "releaseChannel": string;
     "revision": string;
+    "installedAt"?: string;
     "declarationsKnown": boolean;
 
     /**
@@ -166,8 +167,8 @@ export class PluginInfo {
     static createFrom($$source: any = {}): PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
-        const $$createField14_0 = $$createType4;
-        const $$createField15_0 = $$createType6;
+        const $$createField15_0 = $$createType4;
+        const $$createField16_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -176,10 +177,10 @@ export class PluginInfo {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField14_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField15_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField15_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField16_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

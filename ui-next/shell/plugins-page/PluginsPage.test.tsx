@@ -69,6 +69,7 @@ type Options = {
   readonly marketplace?: Marketplace;
   readonly windowCache?: boolean;
   readonly local?: PluginsPageDeps['local'];
+  readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
 };
 
@@ -97,6 +98,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     actions: h.actions,
     marketplace: options.marketplace ?? marketplaceFixture(),
     local: options.local,
+    readInstalledReadme: options.readInstalledReadme,
     development: options.development,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
@@ -324,26 +326,41 @@ describe('marketplace', () => {
   });
 
   it('renders the README and six sections, and installs only the confirmed release', async () => {
-    const plugin = catalogEntry('berry', { review_count: 1, average_rating: 4.5 });
-    const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release' });
+    const plugin = catalogEntry('berry', { review_count: 210, average_rating: 4.7, download_count: 48200, repository: 'https://example.test/berry' });
+    const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release', artifact_size: 12 * 1024 * 1024, min_ide_version: '0.36.0', published_at: '2026-11-10T12:00:00Z' });
     const install = vi.fn<Marketplace['install']>(async () => undefined);
     const client = marketplaceFixture({
       catalog: async () => [plugin],
       releases: async () => ({ versions: [release], effectiveChannel: 'stable' }),
-      readme: async () => '# Package guide',
+      readme: async () => '# Package guide\n\n## Requirements\n\n- A configured profile\n\n```yaml\nprofile: local\n```',
       reviews: async () => [{ id: 'r1', rating: 5, title: 'Useful plugin', body: 'A real review body.', created_at: '2026-11-02T00:00:00Z' }],
       install,
     });
     const { user } = await mount([], { entries: [], marketplace: client });
     await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
     expect(await screen.findByRole('heading', { name: 'Package guide' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Versions', 'Changelog', 'Permissions', 'Reviews', 'Status']);
+    const about = within(screen.getByRole('region', { name: 'README' }));
+    expect(about.getByRole('heading', { name: 'Requirements' })).toBeInTheDocument();
+    expect(about.getByRole('listitem')).toHaveTextContent('A configured profile');
+    expect(about.getByRole('button', { name: 'Copy code' })).toBeInTheDocument();
+    const details = screen.getByRole('region', { name: /^Details$/ });
+    expect(details).toHaveTextContent('12 MiB');
+    expect(details).toHaveTextContent('Omniview 0.36.0 or newer');
+    expect(details).toHaveTextContent('Nov 10, 2026');
+    expect(screen.getByRole('img', { name: '4.7 out of 5 stars, 210 ratings' })).toHaveTextContent('4.7(210)');
+    expect(screen.getByRole('img', { name: '48,200 downloads' })).toHaveTextContent('48.2k');
+    expect(screen.getByRole('link', { name: 'Repository' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Versions', 'Changelog', 'Permissions', 'Reviews 210', 'Status']);
 
     await user.click(screen.getByRole('tab', { name: 'Permissions' }));
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Capabilities declared by 2.0.0');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/\bGranted\b/);
-    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    await user.click(screen.getByRole('tab', { name: /^Reviews/ }));
     expect(await screen.findByText('A real review body.')).toBeInTheDocument();
+    const review = screen.getByRole('article');
+    expect(within(review).getByRole('img', { name: '5 out of 5 stars' })).toBeInTheDocument();
+    expect(within(review).getByText('Nov 2, 2026')).toHaveAttribute('datetime', '2026-11-02T00:00:00Z');
+    expect(screen.getByText('Showing 1 review')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Changelog' }));
     expect(await screen.findByRole('heading', { name: 'Changes in this release' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Status' }));
@@ -357,6 +374,56 @@ describe('marketplace', () => {
     const confirmation = screen.getByRole('dialog', { name: 'Install Berry 2.0.0?' });
     await user.click(within(confirmation).getByRole('button', { name: 'Install' }));
     expect(install).toHaveBeenCalledExactlyOnceWith(plugin.id, release, false, undefined);
+  });
+
+  it('renders real downloads without inventing a rating and returns focus from a lone Install', async () => {
+    const settleInstall = Promise.withResolvers<unknown>();
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry', { review_count: 0, average_rating: 4.7, download_count: 100 })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
+      install: async () => settleInstall.promise,
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    const install = await screen.findByRole('button', { name: 'Install 2.0.0' });
+    const detail = screen.getByRole('region', { name: 'Berry' });
+    const actions = install.closest('[data-pl-part="head-actions"]');
+    expect(Array.from(actions?.children ?? [], (child) => child.getAttribute('data-pl-part'))).toEqual(['slot-primary']);
+    expect(screen.queryByRole('button', { name: 'More actions for Berry' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/out of 5 stars/)).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '100 downloads' })).toHaveTextContent('100');
+    expect(within(detail).getByText('100 downloads')).toBeInTheDocument();
+    install.focus();
+    await user.keyboard('{Enter}');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Install' }));
+    const progress = await screen.findByRole('group', { name: 'Installing Berry' });
+    expect(progress).toHaveFocus();
+    await act(async () => {
+      settleInstall.resolve(undefined);
+    });
+    expect(await screen.findByRole('button', { name: 'Install 2.0.0' })).toHaveFocus();
+  });
+
+  it('keeps a same-ID development fork README separate and reloads only the new installed revision', async () => {
+    const linked = inventoryEntry('berry', { devMode: true, revision: 'fork' });
+    const readme = vi.fn(async () => '# Marketplace documentation');
+    const readLocal = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
+      .mockResolvedValueOnce('# The linked fork\n\n- Owned by this folder')
+      .mockResolvedValueOnce('');
+    const { h } = await mount([linked], {
+      entries: [], readInstalledReadme: readLocal,
+      marketplace: marketplaceFixture({ catalog: async () => [catalogEntry('berry')], readme }),
+    });
+    expect(await screen.findByRole('heading', { name: 'The linked fork' })).toBeInTheDocument();
+    expect(readLocal).toHaveBeenCalledExactlyOnceWith('berry', 'fork');
+    h.list.current = [{ ...linked, revision: 'replacement', devMode: false }];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'berry' });
+      await settle();
+    });
+    expect(await screen.findByText('No README was included with this installation.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'The linked fork' })).not.toBeInTheDocument();
+    expect(readLocal).toHaveBeenLastCalledWith('berry', 'replacement');
+    expect(readme).not.toHaveBeenCalled();
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {

@@ -1,7 +1,7 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
@@ -33,6 +33,7 @@ export type PluginsPageDeps = {
   readonly read: () => Promise<readonly InventoryEntry[]>;
   readonly actions: PluginActions;
   readonly marketplace: Marketplace;
+  readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly local?: {
     readonly pick: (kind: LocalPluginPick) => Promise<LocalPluginPreview | null>;
     readonly install: (token: string) => Promise<void>;
@@ -247,11 +248,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           setRequested(failed.change);
         } : undefined,
     } : undefined;
-  const openLink = (url: string) => {
+  const openLink = useCallback((url: string) => {
     void openExternal(url).catch(() => {
       store.notify({ severity: 'error', title: 'Couldn’t open the link', detail: 'The host did not open this address.', initiator: 'user' });
     });
-  };
+  }, [store]);
 
   const declarations = requested?.release.capabilities;
   return (
@@ -265,11 +266,13 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         id={id}
         development={deps.development}
         events={deps.events}
+        readInstalledReadme={deps.readInstalledReadme}
+        onOpenLink={openLink}
         releaseBusy={running !== null || status !== 'ready'}
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
         failure={releaseFailure}
         published={id === null ? undefined : {
-          entry, client: deps.marketplace, onOpenLink: openLink,
+          entry, client: deps.marketplace,
           onChoose: (release, channel, keepChannel) => {
             requestRelease(id, release, channel, keepChannel);
           },
@@ -304,6 +307,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       {requested === null ? null : (
         <ConfirmDialog
           title={`${requested.verb} ${requested.name} ${requested.release.version}?`}
+          data-pl-part="release-confirmation"
           icon="download"
           message={requested.verb === 'Downgrade'
             ? 'Omniview will replace the installed package with this older marketplace release. Its data may not work with the older version.'

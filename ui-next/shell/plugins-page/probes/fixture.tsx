@@ -10,6 +10,7 @@
 //                     inventory the window already holds
 //   ?actionMs=150     how long each action the page asks for takes, once it is let go
 //   ?theme=void       the theme the window starts in (a probe changes it later with the root attribute, as the kit's own probes do)
+//   ?marketplace=1   a representative rated listing with a README, reviews and one selectable release, never real marketplace data
 //   #/host/plugins    the address of the page: the window opens it as it opens any link (the palette's command "Plugins" is the other way, and the one a person uses)
 //
 // The six plugins are in the states of world.mjs: `alpha`, `beta` and `zeta` run, `delta` was turned off, `epsilon` is starting (the inventory says so), and `gamma` crashed after the window had loaded it (the host told the window, as it does: the
@@ -35,7 +36,7 @@ import { useHashLink } from '../../../plugins/host/route';
 import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
-import type { Marketplace } from '../core/catalog';
+import type { CatalogPlugin, Marketplace, Release, Review } from '../core/catalog';
 import type { PluginActions } from '../core/model';
 import type { InventoryEntry } from '../core/types';
 import { productionDeps } from '../host';
@@ -314,14 +315,54 @@ type Commit = { readonly phase: string; readonly actualDuration: number; readonl
 type WindowCommit = Commit & { readonly rows: number };
 const commits: WindowCommit[] = [];
 const pageCommits: Commit[] = [];
+const SAMPLE_CATALOG: readonly CatalogPlugin[] = [{
+  id: 'atlas', name: 'Atlas Toolkit', description: 'Browse resources and inspect their events alongside a configured profile.',
+  category: 'Operations', tags: ['resources'], license: 'Apache-2.0', official: false, publisher_name: 'Example Studio',
+  repository: 'https://example.test/atlas', url: '', download_count: 48200, average_rating: 4.7, review_count: 210,
+  latest_version: '2.4.0', latest_release_at: '2026-11-10T12:00:00Z',
+}];
+const SAMPLE_RELEASE: Release = {
+  version: '2.4.0', channel: 'stable', changelog: '## Changes\n\n- Added event inspection.',
+  min_ide_version: '0.36.0', max_ide_version: '', capabilities: ['resource', 'log'], published_at: '2026-11-10T12:00:00Z',
+  compatible: true, compatibility_reason: '', artifact_size: 13_736_653, artifact_checksum: 'f'.repeat(64),
+  registry_source: 'fixture', platform_available: true,
+};
+const SAMPLE_README = `## What it does
+
+Browse resources and inspect live activity without leaving your workspace. Each page keeps the profile you selected for it.
+
+## Requirements
+
+- A workspace with a configured profile.
+- Access to the resources you want to inspect.
+
+## Getting started
+
+Open your profile, then choose a resource type:
+
+\`\`\`yaml
+profile: local
+resource: jobs
+\`\`\`
+
+## Data
+
+The toolkit shows the resources and events provided by your configured profile.
+`;
+const SAMPLE_REVIEWS: readonly Review[] = [
+  { id: 'r1', rating: 5, title: 'A clearer view of activity', body: 'The event view makes it easier to trace what happened without changing tabs.', created_at: '2026-10-29T12:00:00Z' },
+  { id: 'r2', rating: 4, title: 'Useful for everyday work', body: 'The configured profiles keep our environments separate.', created_at: '2026-10-12T12:00:00Z' },
+  { id: 'r3', rating: 5, title: 'Works with our larger projects', body: 'The list stays responsive with a lot of resources on screen.', created_at: '2026-09-21T12:00:00Z' },
+];
+const representative = params.get('marketplace') === '1';
 const marketplace: Marketplace = {
-  catalog: async () => [],
-  releases: async () => ({ versions: [], effectiveChannel: 'stable' }),
+  catalog: async () => representative ? SAMPLE_CATALOG : [],
+  releases: async () => ({ versions: representative ? [SAMPLE_RELEASE] : [], effectiveChannel: 'stable', more: false }),
   channels: async () => [],
-  readme: async () => '',
-  reviews: async () => [],
+  readme: async () => representative ? SAMPLE_README : '',
+  reviews: async (_id, page) => representative && page === 1 ? SAMPLE_REVIEWS : [],
   install: async () => {
-    throw new Error('This fixture contains no published packages');
+    throw new Error('This fixture cannot install packages');
   },
 };
 const page = createPluginsPage({ read, actions, events: events.source, marketplace, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
@@ -348,7 +389,7 @@ Reflect.set(window, '__pageCommits', pageCommits);
 
 const queryClient = createQueryClient();
 // This probe isolates inventory work with a warm catalog. Cold registry reads are tested separately.
-queryClient.setQueryData(catalogKey, []);
+queryClient.setQueryData(catalogKey, representative ? SAMPLE_CATALOG : []);
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>

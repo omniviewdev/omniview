@@ -73,6 +73,7 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, marketplace, development,
+  readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {
     pick: async (kind) => PluginManager.PickNewLocalPlugin(kind === 'folder'),
     install: async (token) => PluginManager.InstallNewLocalPlugin(token),

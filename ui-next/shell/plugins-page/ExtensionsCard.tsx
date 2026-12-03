@@ -1,4 +1,5 @@
-import { useCallback, useContext, useId, useSyncExternalStore } from 'react';
+import { Disclosure } from '@omniviewdev/kit';
+import { useCallback, useContext, useSyncExternalStore } from 'react';
 import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
 import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from '../../plugins/host/extensionWords';
 import styles from './ExtensionsCard.module.css';
@@ -16,16 +17,12 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
   const subscribe = useCallback((listener: () => void) => authority?.subscribeCatalogue(listener) ?? NEVER(), [authority]);
   const extensions = useSyncExternalStore(subscribe, () => authority?.extensions(id));
   const absence = useSyncExternalStore(subscribe, () => authority?.absence(id));
-  const heading = useId();
   if (extensions === undefined ? absence === undefined : extensions.points.length === 0 && extensions.offers.length === 0) {
     return null;
   }
 
   return (
-    <section className={styles.card} aria-labelledby={heading} data-pl-part="extensions">
-      <h3 id={heading} className={styles.title}>
-        Extensions
-      </h3>
+    <Disclosure title="Extensions" data-pl-part="extensions">
       {extensions === undefined ? <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>{absence}</p> : null}
       {extensions === undefined || extensions.points.length === 0 ? null : (
         <div className={styles.group} data-pl-part="extensions-declares">
@@ -61,6 +58,6 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
           </ul>
         </div>
       )}
-    </section>
+    </Disclosure>
   );
 }

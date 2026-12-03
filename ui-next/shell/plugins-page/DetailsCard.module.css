@@ -1,5 +1,4 @@
-/* The details card (the mock's `.plug-card`): the inline fill, the control radius and 12 px inside, 8 px between its title and its list, a list of rows 16 px high, 8 px apart, a 130 px label track and the value 16 px after it. It is
-   480 px at most and sits at the start of the pane under the lane (there is no readme column in this slice). Host composition, so it sits in ov.shell. */
+/* A narrow Details card beside the README, or under it when the pane stacks. */
 @layer ov.shell {
   .card {
     display: flex;
@@ -71,5 +70,9 @@
     font-size: var(--ov-fs-12);
     font-variant-ligatures: none;
     line-height: var(--ov-lh-16);
+  }
+
+  .update {
+    color: var(--ov-fg-muted);
   }
 }

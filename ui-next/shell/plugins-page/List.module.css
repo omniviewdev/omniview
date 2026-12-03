@@ -66,6 +66,9 @@
   }
 
   .score {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
     flex: none;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

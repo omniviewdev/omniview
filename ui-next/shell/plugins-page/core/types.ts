@@ -18,6 +18,7 @@ export type InventoryEntry = {
   readonly devMode: boolean;
   readonly releaseChannel: string;
   readonly revision: string;
+  readonly installedAt?: string | undefined;
   readonly declarationsKnown: boolean;
   readonly capabilities?: readonly string[] | null | undefined;
   readonly metadata: {
@@ -44,6 +45,7 @@ export type Installed = {
   /** The unabridged release identity. Only `version` is for display. */
   readonly versionIdentity: string;
   readonly revision: string;
+  readonly installedAt: string;
   readonly description: string;
   readonly publisher: string;
   readonly license: string;

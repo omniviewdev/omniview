@@ -19,6 +19,11 @@ export type CatalogPlugin = {
   readonly latest_release_at?: string | null | undefined;
 };
 
+export function ratingOf(plugin: CatalogPlugin): number | undefined {
+  const { average_rating: value, review_count: count } = plugin;
+  return count > 0 && value >= 1 && value <= 5 ? value : undefined;
+}
+
 export type Release = {
   readonly version: string;
   readonly channel: string;
@@ -194,7 +199,7 @@ const RANK: Readonly<Partial<Record<StateKind, number>>> = { failed: 0, incompat
 const BY_NAME = new Intl.Collator('en-US', { sensitivity: 'base' });
 const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-export const compactCount = (count: number): string => COMPACT.format(count);
+export const compactCount = (count: number): string => COMPACT.format(count).replace(/K$/, 'k');
 export const dateLabel = (value: string): string => {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? DATE.format(timestamp) : '';

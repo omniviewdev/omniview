@@ -1,6 +1,6 @@
-import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, LoadingBody, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, listEntry, SORTS, hasNewerPublication, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, listEntry, ratingOf, SORTS, hasNewerPublication, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
@@ -57,6 +57,7 @@ const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, rel
   const localVersion = row?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
+  const rating = ratingOf(plugin);
   return (
     <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
       choose(plugin.id);
@@ -73,9 +74,10 @@ const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, rel
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </span>
       </span>
-      {plugin.review_count > 0 && <span className={styles.score} role="img" aria-label={`${plugin.average_rating.toFixed(1)} out of 5, ${plugin.download_count} downloads`}>
-        {plugin.average_rating.toFixed(1)} · {compactCount(plugin.download_count)}
-      </span>}
+      <span className={styles.score}>
+        {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
+        <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
+      </span>
     </button>
   );
 });
