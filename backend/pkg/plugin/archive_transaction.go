@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"gopkg.in/yaml.v3"
@@ -725,6 +726,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	pm.recordsMu.Lock()
 	if record := pm.records[metadata.ID]; record != nil {
+		record.InstalledAt = time.Now()
 		if channel != "" {
 			record.ReleaseChannel = channel
 		} else if previous != nil {

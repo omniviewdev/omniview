@@ -290,6 +290,7 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 		record.Enabled = opts.ExistingState.Enabled
 		record.DevMode = opts.ExistingState.DevMode
 		record.DevPath = opts.ExistingState.DevPath
+		record.InstalledAt = opts.ExistingState.InstalledAt
 		record.ReleaseChannel = opts.ExistingState.ReleaseChannel
 	}
 	if opts != nil && opts.packageRevision != "" {
@@ -692,12 +693,7 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	var existing plugintypes.PluginStateRecord
 	revision := ""
 	if ok {
-		existing.ID = record.ID
-		existing.Enabled = record.Enabled
-		existing.DevMode = record.DevMode
-		existing.DevPath = record.DevPath
-		existing.ReleaseChannel = record.ReleaseChannel
-		existing.Metadata = record.Metadata
+		existing = record.ToStateRecord()
 		revision = record.Revision
 	}
 	pm.recordsMu.RUnlock()

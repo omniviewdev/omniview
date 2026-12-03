@@ -21,7 +21,6 @@ func TestNewPluginRecord_Defaults(t *testing.T) {
 	assert.Equal(t, meta, record.Metadata)
 	assert.True(t, record.Enabled)
 	assert.NotNil(t, record.StateMachine)
-	assert.False(t, record.InstalledAt.IsZero())
 }
 
 func TestPluginRecord_ToInfo_BasicFields(t *testing.T) {

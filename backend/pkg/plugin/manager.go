@@ -862,6 +862,7 @@ func (pm *pluginManager) stubMissingDevBinary(name string, state plugintypes.Plu
 	record.Enabled = state.Enabled
 	record.DevMode = true
 	record.DevPath = state.DevPath
+	record.InstalledAt = state.InstalledAt
 	pm.recordsMu.Lock()
 	pm.records[name] = record
 	pm.recordsMu.Unlock()

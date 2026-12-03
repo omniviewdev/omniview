@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { channelOf, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
+import { channelOf, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING } from './core/words';
 import styles from './Detail.module.css';
@@ -37,6 +37,7 @@ export type DetailProps = {
   readonly model: PluginsModel;
   /** The plugin to show, or null for none. */
   readonly id: string | null;
+  readonly source: Source;
   /** The person asked to uninstall (or unlink) the plugin: the page confirms, and then calls the model. */
   readonly onUninstall: (id: string) => void;
   readonly published?: Published | undefined;
@@ -53,36 +54,39 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, row, model, onUninstall, published, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
   const [lookup, setLookup] = useState(false);
   const local = row?.plugin;
   const entry = published?.entry;
-  const reviewListing = local?.devMode === true || local?.builtin === true ? undefined : entry;
+  const market = source === 'marketplace';
+  const installedPackage = local?.builtin === false && !local.devMode ? local : undefined;
+  const reviewListing = market || installedPackage !== undefined ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
-  const canLookUp = published !== undefined && local !== undefined && !local.builtin && !local.devMode;
-  const canReadRegistry = entry !== undefined || (canLookUp && (lookup || local.releaseChannel !== ''));
+  const installedChannel = installedPackage?.releaseChannel ?? '';
+  const canLookUp = published !== undefined && installedPackage !== undefined;
+  const canReadRegistry = market ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '');
   const registry = canReadRegistry ? published?.client : undefined;
-  const recommendation = useRecommendation(registry, id, local?.releaseChannel ?? '');
+  const recommendation = useRecommendation(registry, id, installedChannel);
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
-  const history = useReleaseHistory(readingHistory ? registry : undefined, id, local?.releaseChannel ?? '');
-  const plugin = local ?? entry;
+  const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
+  const plugin = market ? entry : local;
   if (plugin === undefined) {
     return null;
   }
 
   const versionList = history.data?.versions ?? NO_RELEASES;
   const recommended = recommendedRelease(recommendation.data);
-  const update = recommended !== undefined && local !== undefined && !local.builtin && !local.devMode && releaseVerb(local, recommended) === 'Update' ? recommended : undefined;
-  const currentRelease = local === undefined ? (recommended ?? recommendation.data?.versions[0]) : undefined;
+  const update = recommended !== undefined && installedPackage !== undefined && releaseVerb(installedPackage, recommended) === 'Update' ? recommended : undefined;
+  const currentRelease = market ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row);
   const active = row?.state.kind === 'running' || row?.state.kind === 'degraded';
   const open = active ? onOpenPlugin : undefined;
-  const openSettings = local?.hasSettings === true && active ? onOpenSettings : undefined;
+  const openSettings = !market && local?.hasSettings === true && active ? onOpenSettings : undefined;
   const name = plugin.name || plugin.id;
   const openVersions = () => {
     setChoosing(true);
@@ -95,6 +99,14 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
     }
   };
 
+  const updateAction = update === undefined ? undefined : {
+    label: `Update to ${update.version} from Marketplace`,
+    reason: actionBlocked,
+    run: () => {
+      choose(update, true);
+    },
+  };
+
   const releaseState = !canReadRegistry || history.data !== undefined ? undefined : history.isError
     ? <ErrorBody title="Couldn’t load release history" onRetry={() => {
       void history.refetch();
@@ -105,7 +117,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
   let panel: ReactNode;
   switch (tab) {
     case 'versions': {
-      const options = { releases: versionList, installed: local, recommended, actionBlocked, choose, more };
+      const options = { releases: versionList, installed: installedPackage, recommended, actionBlocked, choose, more };
       panel = releaseState ?? (canLookUp && !canReadRegistry
         ? <div className={styles.document}>
           <EmptyBody title="Marketplace history has not been loaded" hint="Check the configured marketplace for releases published under this plugin ID." />
@@ -114,17 +126,17 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           }}>Check marketplace</Button>
         </div>
         : published !== undefined && history.data?.showFeatureChannels === true
-          ? <ChannelVersions {...options} client={published.client} id={id} installedChannel={local?.releaseChannel ?? ''} />
+          ? <ChannelVersions {...options} client={published.client} id={id} installedChannel={installedChannel} />
           : <Versions {...options} />);
       break;
     }
 
     case 'changelog':
-      panel = releaseState ?? (published === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={local} more={more} onOpenLink={onOpenLink} />);
+      panel = releaseState ?? (published === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={installedPackage} more={more} onOpenLink={onOpenLink} />);
       break;
     case 'permissions':
-      panel = local === undefined && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
-        : <Permissions installed={local} release={update ?? currentRelease} />;
+      panel = market && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
+        : <Permissions installed={market ? undefined : local} release={market ? currentRelease : update} />;
       break;
     case 'reviews':
       panel = published === undefined || reviewListing === undefined ? <EmptyBody title="No marketplace reviews" /> : <Reviews plugin={reviewListing} client={published.client} />;
@@ -140,7 +152,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
             <div><dt>Enabled</dt><dd>{row.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
           <Text>{row.state.sentence}</Text>
-          {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${name}`}</Button>}
+          {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${row.plugin.name}`}</Button>}
           {development === undefined || !row.plugin.devMode ? null : <Development client={development} id={row.id} events={events} />}
         </div>
       );
@@ -149,13 +161,13 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
       panel = (
         <div className={styles.overview}>
           <div className={styles.about}>
-            {local !== undefined
-              ? <InstalledReadme read={local.builtin ? undefined : readInstalledReadme} id={id} revision={local.revision} linked={local.devMode} onOpenLink={onOpenLink} />
-              : registry === undefined ? null : <PackageReadme client={registry} id={id} onOpenLink={onOpenLink} />}
+            {market
+              ? registry === undefined ? null : <PackageReadme client={registry} id={id} onOpenLink={onOpenLink} />
+              : local === undefined ? null : <InstalledReadme read={local.builtin ? undefined : readInstalledReadme} id={id} revision={local.revision} linked={local.devMode} onOpenLink={onOpenLink} />}
           </div>
           <aside className={styles.overviewSide} aria-label={`${name} details`}>
-            <DetailsCard plugin={plugin} release={currentRelease} update={update} onOpenSettings={openSettings} />
-            {row === undefined ? null : <ExtensionsCard id={row.id} />}
+            <DetailsCard plugin={plugin} release={currentRelease} update={market ? undefined : update} onOpenSettings={openSettings} />
+            {market || row === undefined ? null : <ExtensionsCard id={row.id} />}
           </aside>
         </div>
       );
@@ -163,7 +175,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
 
   return (
     <section className={styles.pane} aria-label={name} tabIndex={-1} data-pl-part="detail">
-      {row !== undefined ? (
+      {row !== undefined && !market ? (
         <Header
           row={row}
           model={model}
@@ -174,9 +186,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           onOpenSettings={openSettings}
           onOpenLink={onOpenLink}
           releaseWorking={working}
-          update={update === undefined ? undefined : { label: `Update to ${update.version} from Marketplace`, reason: actionBlocked, run: () => {
-            choose(update, true);
-          } }}
+          update={updateAction}
         />
       ) : entry === undefined ? null : (
         <MarketplaceHeader
@@ -185,10 +195,11 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           working={working}
           onVersions={alternatives ? openVersions : undefined}
           onOpenLink={onOpenLink}
-          install={recommended === undefined ? { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : 'No verified recommendation. Check Versions.' }
-            : { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
-              choose(recommended, true);
-            } }}
+          action={row !== undefined ? updateAction
+            : recommended === undefined ? { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : 'No verified recommendation. Check Versions.' }
+              : { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
+                choose(recommended, true);
+              } }}
         />
       )}
       {failure !== undefined ? (
@@ -216,7 +227,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
       </div>
       {choosing ? (
         <VersionChooser
-          name={name} releases={versionList} installed={local} recommended={recommended} actionBlocked={actionBlocked} loading={releaseState} more={more}
+          name={name} releases={versionList} installed={installedPackage} recommended={recommended} actionBlocked={actionBlocked} loading={releaseState} more={more}
           close={() => {
             setChoosing(false);
           }}
@@ -231,10 +242,10 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
 }
 
 export function Detail(props: DetailProps) {
-  const { model, id, published } = props;
+  const { model, id, published, source } = props;
   const row = useRow(model, id ?? '');
-  if (id !== null && (row !== undefined || published?.entry !== undefined)) {
-    return <DetailPane key={id} {...props} id={id} row={row} />;
+  if (id !== null && (source === 'marketplace' ? published?.entry !== undefined : row !== undefined)) {
+    return <DetailPane key={`${source}:${id}`} {...props} id={id} row={row} />;
   }
 
   return (

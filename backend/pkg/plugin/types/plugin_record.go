@@ -53,7 +53,7 @@ type PluginRecord struct {
 	DevPath        string                `json:"devPath,omitempty"`
 	LastError      string                `json:"lastError,omitempty"`
 	ErrorCount     int                   `json:"errorCount"`
-	InstalledAt    time.Time             `json:"installedAt"`
+	InstalledAt    time.Time             `json:"installedAt"` // Zero when there is no recorded installation.
 	ReleaseChannel string                `json:"releaseChannel,omitempty"`
 
 	// Runtime-only fields (not persisted).
@@ -99,7 +99,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	return info
 }
 
-// NewPluginRecord creates a new PluginRecord with a state machine.
+// NewPluginRecord creates a record with a state machine, not an installation.
 func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.PluginPhase) *PluginRecord {
 	return &PluginRecord{
 		ID:              id,
@@ -110,7 +110,6 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 		DevPath:         "",
 		LastError:       "",
 		ErrorCount:      0,
-		InstalledAt:     time.Now(),
 		Revision:        uuid.NewString(),
 		StateMachine:    lifecycle.NewPluginStateMachine(id, initialPhase),
 		Backend:         nil,

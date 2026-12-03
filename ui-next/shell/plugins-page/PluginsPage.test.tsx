@@ -418,9 +418,8 @@ describe('marketplace', () => {
       { id: 'official-review', title: 'Published review', body: 'This review is for the marketplace release.', rating: 5, created_at: '' },
     ]);
     const install = vi.fn<Marketplace['install']>(async () => undefined);
-    const readLocal = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
-      .mockResolvedValueOnce('# The linked fork\n\n- Owned by this folder')
-      .mockResolvedValueOnce('');
+    const readLocal = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>(async (_id, revision) =>
+      revision === 'fork' ? '# The linked fork\n\n- Owned by this folder' : '');
     const { h, user } = await mount([linked], {
       entries: [], readInstalledReadme: readLocal,
       marketplace: marketplaceFixture({
@@ -441,7 +440,9 @@ describe('marketplace', () => {
     expect(screen.getByRole('region', { name: 'Published Berry' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The linked fork' })).not.toBeInTheDocument();
     expect(readLocal).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('tab', { name: 'Reviews 1' }));
+    const marketplaceReviews = screen.getByRole('tab', { name: /^Reviews/ });
+    expect(marketplaceReviews).toHaveTextContent(/Reviews\s*1/);
+    await user.click(marketplaceReviews);
     expect(await screen.findByText('This review is for the marketplace release.')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Versions' }));
     const blocked = await screen.findByRole('button', { name: 'Install' });
@@ -479,6 +480,21 @@ describe('marketplace', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: 'Corrected source documentation' })).toBeInTheDocument();
     expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => ['berry', 'same-source']));
+  });
+
+  it('waits for the host revision of an installed interface before requesting its README', async () => {
+    const read = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>(async () => '# Actually installed documentation');
+    const { h } = await mount([], { readInstalledReadme: read });
+    expect(await screen.findByText('README is unavailable until the host reports this installation.')).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+    h.list.current = [inventoryEntry('alpha', { revision: 'host-revision' })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'alpha' });
+      await settle();
+    });
+    expect(await screen.findByRole('heading', { name: 'Actually installed documentation' })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledExactlyOnceWith('alpha', 'host-revision');
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {

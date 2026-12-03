@@ -118,12 +118,14 @@ type ProgressProps = {
   readonly name: string;
   /** Whether a press handed its focus to the progress; asked once, when the progress appears. */
   readonly claim?: (() => boolean) | undefined;
+  /** The Marketplace primary action can disappear once the host reports the new installation. */
+  readonly restoreToDetail?: boolean | undefined;
 };
 
 /**
  * A press can pass its focus to the progress; when it ends, focus goes to a remaining action or the detail itself.
  */
-function Progress({ word, name, claim }: ProgressProps) {
+function Progress({ word, name, claim, restoreToDetail = false }: ProgressProps) {
   const group = useRef<HTMLDivElement>(null);
   const latest = useRef(claim);
   useLayoutEffect(() => {
@@ -153,12 +155,13 @@ function Progress({ word, name, claim }: ProgressProps) {
         const pane = element.closest<HTMLElement>('[data-pl-part="detail"]');
         queueMicrotask(() => {
           if (pane?.isConnected === true && doc.activeElement === doc.body) {
-            (pane.querySelector<HTMLElement>('[data-pl-part="head-actions"] button:not(:disabled):not([aria-disabled="true"])') ?? pane).focus();
+            const next = restoreToDetail ? pane : pane.querySelector<HTMLElement>('[data-pl-part="head-actions"] button:not(:disabled):not([aria-disabled="true"])') ?? pane;
+            next.focus();
           }
         });
       }
     };
-  }, []);
+  }, [restoreToDetail]);
 
   const label = `${word.replace(/…$/, '')} ${name}`;
   return (
@@ -332,10 +335,10 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
 
 const MARKET_TILE: TileSpec = { icon: 'puzzle', accent: undefined };
 
-export function MarketplaceHeader({ plugin, version, install, working, onVersions, onOpenLink }: {
+export function MarketplaceHeader({ plugin, version, action, working, onVersions, onOpenLink }: {
   readonly plugin: CatalogPlugin;
   readonly version: string;
-  readonly install: HeaderAction;
+  readonly action: HeaderAction | undefined;
   readonly working: string | undefined;
   readonly onVersions: (() => void) | undefined;
   readonly onOpenLink: HeaderProps['onOpenLink'];
@@ -349,7 +352,8 @@ export function MarketplaceHeader({ plugin, version, install, working, onVersion
       version={version}
       summary={plugin.description}
       facts={headerFacts(plugin.publisher_name, plugin.license, plugin.category, plugin, pluginWebAddress(plugin.repository), onOpenLink)}
-      primary={working === undefined ? <Button variant="primary" icon="download" disabledReason={install.reason} onClick={install.run}>{install.label}</Button> : <Progress word={working} name={name} claim={releaseClaim} />}
+      primary={working !== undefined ? <Progress word={working} name={name} claim={releaseClaim} restoreToDetail />
+        : action === undefined ? null : <Button variant="primary" icon="download" disabledReason={action.reason} onClick={action.run}>{action.label}</Button>}
       more={onVersions === undefined ? null : <IconButton icon="ellipsis" label={`More actions for ${name}`} variant="ghost" size="row" data-pl-part="head-more" {...menuTrigger(menu)} />}
       meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Marketplace</Chip></>}
     />

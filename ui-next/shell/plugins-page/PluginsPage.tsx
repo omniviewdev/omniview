@@ -264,6 +264,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       <Detail
         model={model}
         id={id}
+        source={source}
         development={deps.development}
         events={deps.events}
         readInstalledReadme={deps.readInstalledReadme}

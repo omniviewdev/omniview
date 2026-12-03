@@ -24,19 +24,24 @@ export const InstalledReadme = memo(function InstalledReadme({ read, id, revisio
     ...marketplaceReadOptions,
     staleTime: linked ? 0 : Infinity,
     queryKey: ['installed-plugin-readme', id, revision],
-    queryFn: read === undefined ? skipToken : async () => read(id, revision),
+    queryFn: read === undefined || revision === '' ? skipToken : async () => read(id, revision),
   });
   const absent = linked ? 'No README in this source folder.' : 'No README was included with this installation.';
-  return read === undefined ? <Text tone="muted">{absent}</Text> : <ReadmeBody readme={readme} absent={absent} onOpenLink={onOpenLink} />;
+  if (read === undefined) {
+    return <Text tone="muted">{absent}</Text>;
+  }
+
+  return revision === '' ? <Text tone="muted">README is unavailable until the host reports this installation.</Text>
+    : <ReadmeBody readme={readme} absent={absent} linked={linked} onOpenLink={onOpenLink} />;
 });
 
-function ReadmeBody({ readme, absent, onOpenLink }: { readonly readme: UseQueryResult<string>; readonly absent: string; readonly onOpenLink: OpenLink }) {
+function ReadmeBody({ readme, absent, linked = false, onOpenLink }: { readonly readme: UseQueryResult<string>; readonly absent: string; readonly linked?: boolean; readonly onOpenLink: OpenLink }) {
   if (readme.isPending) {
     return <LoadingBody label="README" columns={1} />;
   }
 
-  if (readme.isError && readme.data === undefined) {
-    return <ErrorBody title="Couldn’t load the README" onRetry={() => {
+  if (readme.isError && (linked || readme.data === undefined)) {
+    return <ErrorBody title="Couldn’t load the README" message={linked ? 'Make sure README.md in the linked folder is readable, uses UTF-8, and is at most 256 KiB.' : undefined} onRetry={() => {
       void readme.refetch();
     }} />;
   }

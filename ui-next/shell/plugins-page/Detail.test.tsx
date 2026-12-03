@@ -44,7 +44,7 @@ async function open(entries: readonly InventoryEntry[], id: string | null = entr
   const onUninstall = vi.fn<(id: string) => void>();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Detail model={model} id={id} onUninstall={onUninstall} />
+      <Detail model={model} source="installed" id={id} onUninstall={onUninstall} />
     </QueryClientProvider>,
     { wrapper: MenuHost },
   );

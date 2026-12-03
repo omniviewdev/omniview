@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -496,8 +495,6 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			continue
 		}
 		record := plugintypes.NewPluginRecord(recovery.ID, recovery.Candidate, lifecycle.PhaseFailed)
-		// The immutable candidate metadata has no captured installation time.
-		record.InstalledAt = time.Time{}
 		if recovery.Previous != nil && !recovery.committed {
 			state := recovery.Previous
 			record.Metadata = state.Metadata
