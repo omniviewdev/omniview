@@ -401,13 +401,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, err := s.applyLocked(frame, sourceFrameContext{ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes})
-			if errors.Is(err, errSourceReadTransition) {
-				return true, true
-			}
 			if err != nil {
+				if errors.Is(err, errSourceReadTransition) {
+					return true, true
+				}
 				s.statusLocked("failed", err)
+				return true, false
 			}
-			return terminal || err != nil, false
+			return terminal, false
 		}()
 		if rebind {
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
