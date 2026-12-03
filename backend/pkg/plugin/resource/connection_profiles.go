@@ -560,6 +560,14 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			c.names.flush(pluginID)
 		}
 	}()
+	// The credentials a removed connection was bound to are let go the same way, for the same reason: the host's credential records
+	// are a store of their own, and the removal is made whatever becomes of them.
+	var forgetBindings func()
+	defer func() {
+		if forgetBindings != nil {
+			forgetBindings()
+		}
+	}()
 	if id == "" || !utf8.ValidString(id) {
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
@@ -730,6 +738,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		// the change began does not outrank the removal.
 		c.names.forget(pluginID, id)
 		flushNames = true
+		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
 	}
 	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err

@@ -27,10 +27,11 @@ import (
 // SDK's authenticated callback service from its credential registry (package credentialhost), one generation of the
 // registry for each bind. Before a connection of a bound plugin is started the host attaches the set of its credential
 // sources to the plugin (credential_attach.go). The registry gets its leases from the credentials that users enter by hand
-// (credential_stored.go), which the host wires when it has its credential records (SetCredentialRecords). Nothing creates a
-// binding yet, so that set is empty, every call of a bound plugin is refused with the permission-denied class, and a plugin
-// that cannot be bound is not run. Nothing the plugin says in this exchange (its declarations, the text of an error) is
-// logged or stored: a failure carries a fixed reason code and nothing else.
+// (credential_stored.go), which the host wires when it has its credential records (SetCredentialRecords), and the set of a
+// connection is what its bindings make it (credential_binding.go). A connection that is bound to nothing, which is every
+// connection until a binding is made, is attached the empty set: every call of a bound plugin is then refused with the
+// permission-denied class, and a plugin that cannot be bound is not run. Nothing the plugin says in this exchange (its
+// declarations, the text of an error) is logged or stored: a failure carries a fixed reason code and nothing else.
 //
 // The manifest is the source of truth, and the only one. It is the host's own installed data, so what a process
 // advertises when it runs cannot widen what the installed plugin was declared to do, and the host does nothing of this
@@ -184,10 +185,26 @@ type credentialBinds struct {
 	source credentialhost.LeaseSource
 	// stored is the stored credentials that source is, for the host to reach through Manager.StoredCredentials.
 	stored *StoredCredentials
-	// desired is what each connection of each plugin is to be bound to: plugin, connection, slot, credential. It is what the
-	// attach of a start reads (credential_attach.go). Nothing writes it yet, so that in production every connection of a
-	// plugin that declares slots is attached the empty set; only a test writes it. It is guarded by mu.
+	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
+	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
+	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
+	// only a test writes it otherwise. It is guarded by mu, and a map in it is replaced, never changed in place.
 	desired map[string]map[string]map[string]credentialhost.CredentialID
+	// read is the plugins whose bindings the table holds in full, because they were read from the credential records, each with
+	// the ids of the records of theirs that the host holds and could not read (a connection whose record is one of them is
+	// refused its start). They are read once for each run of the host, before the first start of one of the plugin's connections
+	// asks what it is bound to and before the first change of one (credential_binding_records.go), and dropped when the plugin is
+	// uninstalled. It is guarded by mu.
+	read map[string]map[string]struct{}
+	// dropped and changed count, for each plugin, the times its table was dropped (its uninstall) and the times it was changed (a
+	// change was applied to it, or it was read again), so that a read, or a change, that was overtaken is made again and does not
+	// put back what it saw. They are guarded by mu, and are never reset.
+	dropped, changed map[string]uint64
+	// writers orders the changes of one connection's bindings and the removals of its record (credential_binding_records.go).
+	writers bindingLocks
+	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
+	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
+	changes connectionCredentialChanges
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {
@@ -198,8 +215,9 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 }
 
 // SetCredentialRecords gives the manager the host's credential records, from which it makes the stored credentials that the
-// registry of every bind gets its leases from. It must be called before plugin operations begin, as SetPluginStateReleaser must.
-// Nothing is stored until a user enters a credential, and nothing creates a binding yet, so that no plugin is served any.
+// registry of every bind gets its leases from, and the bindings of connections to them are kept. It must be called before
+// plugin operations begin, as SetPluginStateReleaser must. Nothing is stored until a user enters a credential or binds one: until
+// then nothing of a connection is bound, and no plugin is served any.
 func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	pm.credentialBinds.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
 	pm.credentialBinds.source = pm.credentialBinds.stored
