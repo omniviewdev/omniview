@@ -115,6 +115,22 @@ describe('Markdown', () => {
     expect(document.activeElement).toBe(other);
   });
 
+  it('keeps a footnote embedded in a link separately operable', async () => {
+    const onOpenLink = vi.fn();
+    render(<Markdown source={'[Read **this[^a]**](https://example.com/)\n\n[^a]: A note.'} onOpenLink={onOpenLink} />);
+    const guide = await screen.findByRole('link', { name: 'Read this' });
+    const ref = screen.getByRole('link', { name: '1' });
+    expect(guide.contains(ref)).toBe(false);
+    const note = screen.getByText('A note.', { exact: false }).closest('li');
+    assert(note, 'Expected a note destination');
+    Object.defineProperty(note, 'scrollIntoView', { value: vi.fn() });
+    fireEvent.click(ref);
+    expect(document.activeElement).toBe(note);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(guide);
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+  });
+
   it('keeps repeated code and table scrollers keyboard focusable without extra landmarks', async () => {
     const table = '| Heading |\n| --- |\n| Value |';
     const code = '```\nA command\n```';
@@ -122,9 +138,9 @@ describe('Markdown', () => {
     const doc = screen.getByRole('region', { name: 'Document' });
     await within(doc).findAllByRole('button', { name: 'Copy code' });
     expect(screen.getAllByRole('region')).toEqual([doc]);
-    const scrollers = doc.querySelectorAll<HTMLElement>('[tabindex="0"]');
-    expect(Array.from(scrollers, scroller => scroller.textContent?.trim())).toEqual([
-      expect.stringContaining('Heading'), expect.stringContaining('Heading'), 'A command', 'A command',
+    const scrollers = doc.querySelectorAll<HTMLElement>('pre, div:has(> table)');
+    expect(Array.from(scrollers, scroller => [scroller.tabIndex, scroller.textContent?.trim()])).toEqual([
+      [0, expect.stringContaining('Heading')], [0, expect.stringContaining('Heading')], [0, 'A command'], [0, 'A command'],
     ]);
   });
 

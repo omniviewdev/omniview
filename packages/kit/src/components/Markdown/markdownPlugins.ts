@@ -46,11 +46,38 @@ function visibleTaskText(children: readonly ElementContent[]): string {
   return text;
 }
 
-/** Give the disabled checkbox a name from its own task text, not from nested tasks. */
-export function nameTaskCheckboxes() {
+// GFM can emit a footnote link inside another Markdown link. Move the superscript just after that link.
+function detachFootnotes(parent: Element, notes?: Element[]): Element[] | undefined {
+  let end = 0;
+  for (const child of parent.children) {
+    if (child.type === 'element') {
+      if (child.tagName === 'sup' && child.children.some(ref => ref.type === 'element' && ref.properties.dataFootnoteRef !== undefined)) {
+        (notes ??= []).push(child);
+        continue;
+      }
+
+      notes = detachFootnotes(child, notes);
+    }
+
+    if (parent.children[end] !== child) {
+      parent.children[end] = child;
+    }
+
+    end += 1;
+  }
+
+  if (end !== parent.children.length) {
+    parent.children.length = end;
+  }
+
+  return notes;
+}
+
+export function prepareMarkdownHtml() {
   return (root: HtmlRoot) => {
     function visit(node: HtmlRoot | Element) {
       if (node.type === 'element' && node.tagName === 'li') {
+        // Give the disabled checkbox a name from its own task text, not from nested tasks.
         // A loose list keeps its first paragraph; a tight list flattens it into the item.
         const first = node.children.find(child => child.type === 'element');
         const children = first?.tagName === 'p' ? first.children : node.children;
@@ -60,10 +87,21 @@ export function nameTaskCheckboxes() {
         }
       }
 
-      for (const child of node.children) {
-        if (child.type === 'element') {
-          visit(child);
+      for (let index = 0; index < node.children.length; index += 1) {
+        const child = node.children[index];
+        if (child?.type !== 'element') {
+          continue;
         }
+
+        if (child.tagName === 'a') {
+          const notes = detachFootnotes(child);
+          if (notes !== undefined) {
+            node.children.splice(index + 1, 0, ...notes);
+            index += notes.length;
+          }
+        }
+
+        visit(child);
       }
     }
 

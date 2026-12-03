@@ -5,7 +5,7 @@ import { Button } from '../Button';
 import { tip } from '../TooltipHost';
 import type { MarkdownProps } from './Markdown';
 import styles from './Markdown.module.css';
-import { disambiguateFootnotes, nameTaskCheckboxes } from './markdownPlugins';
+import { disambiguateFootnotes, prepareMarkdownHtml } from './markdownPlugins';
 
 type LinkContextValue = {
   readonly prefix: string;
@@ -15,7 +15,7 @@ type LinkContextValue = {
 const LinkContext = createContext<LinkContextValue>({ prefix: '', onOpenLink: undefined });
 
 const remarkPlugins = [remarkGfm, disambiguateFootnotes];
-const rehypePlugins = [nameTaskCheckboxes];
+const rehypePlugins = [prepareMarkdownHtml];
 
 function webURL(value: string, key: string): string {
   if (key !== 'href') {
@@ -83,6 +83,7 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
         id={id}
         type="button"
         role="link"
+        tabIndex={0}
         className={styles.inlineLink}
         aria-describedby={describedBy === 'footnote-label' ? `${prefix}label` : describedBy}
         aria-label={label}
@@ -94,7 +95,7 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
   const text = node?.children.some(hasLinkText) ? children : href;
   const titleTip = tip(title)['data-ov-tip'];
   if (onOpenLink === undefined) {
-    return <a href={href} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{text}</a>;
+    return <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{text}</a>;
   }
 
   // A native destination would let the browser's link context menu bypass the host's opener.
@@ -107,7 +108,7 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
     onOpenLink(href);
   };
 
-  return <button type="button" role="link" className={styles.inlineLink} data-ov-tip={titleTip} onClick={open} onAuxClick={open}>{text}</button>;
+  return <button type="button" role="link" tabIndex={0} className={styles.inlineLink} data-ov-tip={titleTip} onClick={open} onAuxClick={open}>{text}</button>;
 }
 
 function DocumentHeading({ id, children }: { readonly id?: string | undefined; readonly children?: ReactNode }) {
