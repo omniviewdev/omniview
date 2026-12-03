@@ -81,6 +81,12 @@ type recordStore interface {
 // is one for all plugins, not one for each: every call of the store takes the store's own lock for as long as it runs, and a
 // write rewrites the whole sealed file, so that the store lets one call at a time through and a gate for each plugin would keep
 // no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it.
+//
+// The bindings of a plugin's connections are writes of its records and obey the same rule (credential_binding.go): a change of one
+// takes the gate and checks under it that the plugin is bound, a clear as well as a set, because a clear that leaves other slots of a
+// connection bound writes its record again. What the manager holds of them in memory, which a writer reads under the gate, is dropped
+// under the gate too, right after the store's erase and whatever it answered (erased), so that to a writer the erase of a plugin's
+// records and the end of the table that described them are one step.
 type CredentialRecords struct {
 	storeFor func(ctx context.Context) (recordStore, error)
 	custody  keycustody.Kind
@@ -91,6 +97,10 @@ type CredentialRecords struct {
 	owed owedList
 	// writes is the gate of the writes of the records and of the erase of them.
 	writes writeGate
+	// erased is called with the gate of the writes held, once the store's erase of a plugin's records was made, whatever it answered:
+	// the manager drops what it holds of the plugin's bindings there (SetCredentialRecords). It is set before plugin operations begin,
+	// and is nil for records that no manager holds.
+	erased func(pluginID string)
 }
 
 // writeGate is the gate that a write of a plugin's records and the erase of them take, one holder at a time, so that they do
@@ -150,6 +160,7 @@ func NewCredentialRecords(
 		mu:      sync.Mutex{},
 		owed:    owedList{root: root, fault: nil, unsynced: false},
 		writes:  writeGate{once: sync.Once{}, slot: nil},
+		erased:  nil,
 	}
 }
 
@@ -185,13 +196,18 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 }
 
 // erase has the store erase the plugin's records with no write of them under way and none starting: the gate of the writes is held
-// for that one call and for nothing else, not for the owed list that a failed erase leads to.
+// for that call, and for the manager's drop of what it holds of the plugin's bindings in memory (erased), which is made whatever the
+// erase answered, and for nothing else, not for the owed list that a failed erase leads to.
 func (c *CredentialRecords) erase(ctx context.Context, store recordStore, pluginID string) error {
 	if err := c.enterWrites(ctx); err != nil {
 		return err
 	}
 	defer c.leaveWrites()
-	return store.EraseOwner(ctx, pluginID)
+	err := store.EraseOwner(ctx, pluginID)
+	if c.erased != nil {
+		c.erased(pluginID)
+	}
+	return err
 }
 
 // record puts the plugin on the list of erasures owed, and answers nil only when that is on the disk.

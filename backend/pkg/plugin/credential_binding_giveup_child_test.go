@@ -103,12 +103,15 @@ func clientsOf(made []string, connection string) int {
 
 // heldChain is a loaded chain whose plugin runs conn-1 and conn-2, both bound to the first of two credentials, with a start of each of
 // conn-1, conn-2 and conn-3 held where it holds its registration, and one more start of conn-1 that has loaded its bindings and
-// waits for the registration that the first holds.
+// waits for the registration that the first holds. The goroutine that finishes a change whose caller gave up is held until the starts
+// are through (finish), so that the start that waits for the registration is the first to have it, whichever of the two the hand-off of
+// the registration would wake, and the table does not change under it.
 type heldChain struct {
 	*bindingChain
 	one, two credentialhost.CredentialID
 	held     *heldStarts
 	waiting  *changeNoted
+	finisher *heldFinisher
 	finished chan startAnswer
 }
 
@@ -123,7 +126,9 @@ func newHeldChain(t *testing.T) *heldChain {
 	require.NoError(t, c.start("conn-2"))
 	loads := &loadNoted{bindingHook: c.questions, loaded: make(chan string, 8)}
 	c.setHook(loads)
-	h.waiting = &changeNoted{connectionCredentialChanges: c.pm.credentialBinds.changes, asked: make(chan string, 4)}
+	h.finisher = newHeldFinisher(c.pm.credentialBinds.changes)
+	t.Cleanup(h.finisher.release)
+	h.waiting = &changeNoted{connectionCredentialChanges: h.finisher, asked: make(chan string, 4)}
 	c.pm.credentialBinds.changes = h.waiting
 	h.held = holdStarts(c, "conn-1", "conn-2", "conn-3")
 	for _, connection := range []string{"conn-1", "conn-2", "conn-3"} {
@@ -132,10 +137,12 @@ func newHeldChain(t *testing.T) *heldChain {
 	for range 3 {
 		receive(t, h.held.parked, "a start to be held between its question and its attach")
 	}
+	before := waitersIn("(*controller).beginConnectionCall")
 	h.startAsync("conn-1")
 	for range 4 {
 		receive(t, loads.loaded, "a start to have loaded the bindings of its connection")
 	}
+	awaitMoreWaiters(t, before)
 	return h
 }
 
@@ -155,7 +162,8 @@ func (h *heldChain) changeAsync(ctx context.Context, apply BindingApply) <-chan 
 	return answered
 }
 
-// finish lets the held starts go and requires that every start that was made went through.
+// finish lets the held starts go and requires that every start that was made went through, and then lets the goroutine that finishes a
+// change go.
 func (h *heldChain) finish() {
 	h.t.Helper()
 	h.held.release()
@@ -166,18 +174,14 @@ func (h *heldChain) finish() {
 			failed = append(failed, got.connection+": "+got.err.Error())
 		}
 	}
+	h.finisher.release()
 	require.Empty(h.t, failed, "the starts that the change failed")
 }
 
 // landed waits for the changes whose callers gave up to be made to the table.
 func (h *heldChain) landed() {
 	h.t.Helper()
-	done := make(chan struct{})
-	go func() {
-		h.pm.credentialBinds.landing.Wait()
-		close(done)
-	}()
-	receive(h.t, done, "the change whose caller gave up to be made to the table")
+	awaitLanding(h.t, &h.pm.credentialBinds)
 }
 
 // The caller of a change gives up while the change waits for the registration of its connection, which a start holds. The change is in
@@ -196,6 +200,8 @@ func TestAChangeWhoseCallerGivesUpWhileItWaitsForItsConnectionIsMadeAllTheSameAn
 	require.Equal(t, BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}, got.outcome, "and that the change is saved, whatever it asked for")
 	h.finish()
 	h.landed()
+	require.Equal(t, 1, clientsOf(h.plugin(), "conn-1"), "the connection of the change was not started again for a caller that left")
+	require.Equal(t, "ok:1:"+digestOf("secret-1"), h.check("conn-1"), "and it uses the first secret still")
 
 	require.Equal(t, h.boundTo("conn-1", h.two), h.bindings("conn-1"), "the records hold the change")
 	require.Equal(t, map[string]credentialhost.CredentialID{api: h.two}, h.pm.credentialBinds.boundTo(credentialPluginID, "conn-1"),

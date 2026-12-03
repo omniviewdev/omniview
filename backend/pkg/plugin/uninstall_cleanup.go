@@ -40,8 +40,9 @@ func (e *uninstallCleanupError) Unwrap() error { return e.cause }
 // store is in a state that only a person can end (see CredentialRecords). The
 // observer first records the erasure as owed, durably, and a plugin installed
 // again under the ID cannot read or own those records until it is settled. What
-// the manager holds of the plugin's credential bindings in memory goes after the
-// erase, whatever it came to: a plugin installed again under the ID reads its own.
+// the manager holds of the plugin's credential bindings in memory goes with the erase of the credential records, under the gate of
+// their writes (CredentialRecords.erase), and again after it whatever it came to, which covers an erase that was not made: a plugin
+// installed again under the ID reads its own.
 func (pm *pluginManager) finishUninstall(ctx context.Context, id string) error {
 	// A holder that kept a root on the disposed directories gets os.ErrClosed, and
 	// a plugin installed again under the ID gets roots on its own new ones. This

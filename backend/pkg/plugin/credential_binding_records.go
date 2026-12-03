@@ -262,6 +262,20 @@ func (b *credentialBinds) boundTo(pluginID, connectionID string) map[string]cred
 	return maps.Clone(b.desired[pluginID][connectionID])
 }
 
+// runsOnAnotherSet says whether the plugin's process holds, for the connection, a set that is not the one that the table binds it to:
+// what the plugin acknowledged is on record (credentialAttachment), and a connection that is bound to something and has none on record
+// is taken to hold another, as one that is bound to nothing and holds nothing is not.
+func (b *credentialBinds) runsOnAnotherSet(pluginID, connectionID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	desired := b.desired[pluginID][connectionID]
+	held, attached := b.processes[pluginID].attached[connectionID]
+	if len(desired) == 0 {
+		return attached && len(held.slots) != 0
+	}
+	return !attached || !maps.Equal(held.slots, desired)
+}
+
 // setBoundLocked makes slots what the plugin's connection is bound to: none binds nothing. The table is replaced, never changed in
 // place, so that what a start read of it stays what it read. Caller holds mu.
 func (b *credentialBinds) setBoundLocked(pluginID, connectionID string, slots map[string]credentialhost.CredentialID) {
@@ -484,7 +498,7 @@ type bindingLock struct {
 
 // lock waits for the lock of the plugin's connection, and gives it up when the context ends first.
 func (l *bindingLocks) lock(ctx context.Context, pluginID, connectionID string) (func(), error) {
-	key := pluginID + "\x00" + connectionID
+	key := connectionKey(pluginID, connectionID)
 	l.mu.Lock()
 	if l.held == nil {
 		l.held = make(map[string]*bindingLock)
@@ -536,6 +550,28 @@ func (t *bindingTurn) let() {
 func (t *bindingTurn) leave() func() {
 	t.left = true
 	return t.unlock
+}
+
+// connectionKey is what names the plugin's connection in the maps of the table that are not nested by plugin.
+func connectionKey(pluginID, connectionID string) string { return pluginID + "\x00" + connectionID }
+
+// beginFinishing says that a goroutine is making the table of a change of the plugin's connection for a caller that gave up, and
+// returns what says that it has: the starts of the connection that begin meanwhile wait for it (LoadCredentialBindings). The goroutine
+// has the connection's writers' lock until then, so that there is never more than one for a connection.
+func (b *credentialBinds) beginFinishing(pluginID, connectionID string) func() {
+	key, done := connectionKey(pluginID, connectionID), make(chan struct{})
+	b.mu.Lock()
+	if b.finishing == nil {
+		b.finishing = make(map[string]chan struct{})
+	}
+	b.finishing[key] = done
+	b.mu.Unlock()
+	return func() {
+		b.mu.Lock()
+		delete(b.finishing, key)
+		b.mu.Unlock()
+		close(done)
+	}
 }
 
 // readRecords is what a start does to reach the credential records (LoadCredentialBindings): it takes the turn of the starts to
