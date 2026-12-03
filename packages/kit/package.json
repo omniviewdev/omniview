@@ -54,7 +54,7 @@
   "scripts": {
     "generate": "node scripts/generate.ts",
     "generate:check": "node scripts/generate.ts --check",
-    "build": "pnpm run generate && vite build && node scripts/build-declarations.ts && node scripts/check-dist.ts",
+    "build": "pnpm run generate && vite build && vite build --config vite.editor.config.ts && node scripts/build-declarations.ts && node scripts/check-dist.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "vitest run",
@@ -85,6 +85,8 @@
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "10.13.0",
     "jsdom": "31.0.1",
+    "monaco-editor": "0.52.2",
+    "monaco-yaml": "5.5.1",
     "playwright": "1.64.1",
     "postcss": "8.5.32",
     "react": "19.3.1",

@@ -36,7 +36,31 @@ function build(ui, outputDirectory) {
 function bundleOf(...args) {
   const run = spawnSync(process.execPath, [path.join(root, 'scripts/ui-next-bundle.mjs'), ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  return JSON.parse(run.stdout).chunks.map(chunk => ({ ...chunk, modules: chunk.modules.map(id => id.split('\\').join('/')) }));
+  const bundle = JSON.parse(run.stdout);
+  return { ...bundle, chunks: bundle.chunks.map(chunk => ({ ...chunk, modules: chunk.modules.map(id => id.split('\\').join('/')) })) };
+}
+
+const EDITOR_MODULE = /\/packages\/kit\/dist\/editor\/|\/node_modules\/(?:monaco-editor|monaco-yaml)\//;
+const EDITOR_ASSET = /\/(?:editorStyles-[^/]+\.css|(?:editor|json|yaml)\.worker-[^/]+\.js)$/;
+
+function initialEditorFiles({ chunks, initialAssets }) {
+  const byFile = new Map(chunks.map(chunk => [chunk.file, chunk]));
+  const pending = [...chunks.filter(chunk => chunk.entry).map(chunk => chunk.file), ...initialAssets];
+  const seen = new Set();
+  const editor = new Set();
+  while (pending.length) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (EDITOR_ASSET.test(file)) editor.add(file);
+    const chunk = byFile.get(file);
+    if (!chunk) continue;
+    for (const id of chunk.modules) {
+      if (EDITOR_MODULE.test(id)) editor.add(id);
+    }
+    pending.push(...chunk.imports, ...chunk.assets);
+  }
+  return [...editor];
 }
 
 test('the stable build output holds nothing from ui-next', async () => {
@@ -116,14 +140,23 @@ test('the guard for the Pods code can fail: it names every marker it finds', () 
 // serves the curated entry (`ui/v1`), whose graph holds none of them (`packages/omniviewdev-runtime/scripts/check-ui-v1.ts` checks its source, its
 // declarations and its scripts); this checks what the host's bundle then holds, and the next test is the control that it can fail.
 test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
-  const modules = bundleOf().flatMap(chunk => chunk.modules);
+  const bundle = bundleOf();
+  const modules = bundle.chunks.flatMap(chunk => chunk.modules);
   assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v1.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
   assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
   assert.deepEqual(oldUiModules(modules), []);
+  assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
+  assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');
+});
+
+test('the first-screen Monaco guard finds eager core even when the editor runtime stays lazy', () => {
+  const eager = initialEditorFiles(bundleOf('--probe', 'editor-core'));
+  assert.ok(eager.some(id => /\/packages\/kit\/dist\/editor\/editor\.api-/.test(id)), 'the eager editor core trips the guard');
+  assert.ok(eager.every(id => !id.endsWith('/editorRuntime.js')), 'the control does not eagerly import the editor runtime');
 });
 
 test('the guard goes red when the runtime is shared as its whole barrel', () => {
-  const chunks = bundleOf('--probe', 'barrel');
+  const { chunks } = bundleOf('--probe', 'barrel');
   const old = chunks.map(chunk => ({ file: chunk.file, bytes: chunk.bytes, old: oldUiModules(chunk.modules) })).filter(chunk => chunk.old.length > 0);
   const modules = old.flatMap(chunk => chunk.old);
   assert.ok(modules.some(id => id.includes('/node_modules/@omniviewdev/base-ui/')), 'the barrel brings the previous UI library');

@@ -6,6 +6,7 @@ import { defineConfig } from 'vitest/config';
 import { vitestCaches } from '../../vitest.cache.ts';
 import { FONT_URL_PLACEHOLDER, kitFonts } from './scripts/kitFonts.ts';
 import { outputDirectory } from './scripts/outputDirectory.ts';
+import { editorRuntimeBoundary } from './scripts/editorAssets.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const testCaches = vitestCaches(root);
@@ -16,7 +17,7 @@ const cacheDir = process.env['OMNIVIEW_VITE_CACHE_DIRECTORY'] ?? testCaches.cach
 // bundles the finished package, so the two do not have to agree.
 export default defineConfig({
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [react(), babel({ presets: [reactCompilerPreset({ target: '19' })] }), kitFonts(root)],
+  plugins: [react(), babel({ presets: [reactCompilerPreset({ target: '19' })] }), kitFonts(root), editorRuntimeBoundary()],
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
@@ -28,8 +29,8 @@ export default defineConfig({
     outDir: outputDirectory(root),
     emptyOutDir: true,
     lib: {
-      // Two scripts and one stylesheet. `index` is the plugin-facing API; `examples` is for the parts page, the tests and the
-      // workshop and is never shared with plugins (see src/examples.ts).
+      // The plugin-facing API, a development-only examples entry, and a separately built, lazy editor runtime.
+      // The ordinary components still share one stylesheet.
       entry: { index: path.join(root, 'src/entry.ts'), examples: path.join(root, 'src/examples.ts') },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,

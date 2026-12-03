@@ -1,0 +1,94 @@
+@layer ov.components {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    min-height: 160px;
+    color: var(--ov-fg);
+    background-color: var(--ov-bg-editor);
+  }
+
+  .lane {
+    display: flex;
+    flex: 0 0 40px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding-inline: var(--ov-spacing-8);
+    border-bottom: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-island);
+  }
+
+  .laneGroup,
+  .optional,
+  .essentials {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .optional[hidden],
+  .laneGroup:empty,
+  .optional:empty,
+  .essentials:empty {
+    display: none;
+  }
+
+  .identity {
+    min-width: 0;
+    margin-inline-end: auto;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .surface {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    background-color: var(--ov-bg-editor);
+  }
+
+  .problems {
+    display: flex;
+    flex: 0 0 40px;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-8);
+    overflow: auto;
+    border-top: 1px solid var(--ov-border-subtle);
+    color: var(--ov-fg-muted);
+    background-color: var(--ov-bg-island);
+    font-size: var(--ov-fs-12);
+  }
+}

@@ -1,0 +1,466 @@
+import { editor, KeyCode, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import type { CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorSurface } from './editorState';
+import type { ModelLease } from './models';
+import { models, mountAppearance, sharedOptions } from './platform';
+
+export { waitForStyles } from './platform';
+
+type ControlsListener = (controls: EditorControls) => void;
+type SourceListener = (problems: EditorProblems | undefined, rejected: boolean) => void;
+
+const actionIDs = {
+  find: 'actions.find',
+  symbols: 'editor.action.quickOutline',
+  line: 'editor.action.gotoLine',
+  fold: 'editor.fold',
+  unfold: 'editor.unfold',
+  commands: 'editor.action.quickCommand',
+} as const satisfies Partial<Record<EditorCommand, string>>;
+
+function runAction(widget: editor.ICodeEditor, command: keyof typeof actionIDs) {
+  const action = widget.getAction(actionIDs[command]);
+  if (action?.isSupported()) {
+    widget.focus();
+    void action.run();
+  }
+}
+
+const noWidget = 'editorTextFocus && !isComposing && !inQuickInput && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !parameterHintsVisible && !renameInputVisible && !referenceSearchVisible && !markersNavigationVisible && !editorHoverVisible';
+
+function bindRegionKeys(container: HTMLElement) {
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key !== 'F6' || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
+      return;
+    }
+
+    const toolbar = container.closest('[data-ov-editor-workspace]')?.querySelector('[data-ov-editor-toolbar]');
+    const controls = toolbar?.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([tabindex="-1"])');
+    let target: HTMLButtonElement | undefined;
+    for (const control of controls ?? []) {
+      if (control.getClientRects().length) {
+        target = control;
+        if (!event.shiftKey) {
+          break;
+        }
+      }
+    }
+
+    if (target) {
+      event.preventDefault();
+      event.stopPropagation();
+      target.focus();
+    }
+  };
+
+  container.addEventListener('keydown', keydown, true);
+  return () => {
+    container.removeEventListener('keydown', keydown, true);
+  };
+}
+
+export function createSource(container: HTMLElement, scope: symbol, onControls: ControlsListener, onProblems: SourceListener): EditorSurface<CodeEditorProps> {
+  const widget = editor.create(container, { ...sharedOptions, model: null });
+  const disposeAppearance = mountAppearance((font) => {
+    widget.updateOptions(font); 
+  });
+  const disposeKeys = bindRegionKeys(container);
+  let input: CodeEditorProps | undefined;
+  let active = false;
+  let lease: ModelLease | undefined;
+  let content: IDisposable | undefined;
+  let markers: IDisposable | undefined;
+  let escape: IDisposable | undefined;
+  let wrapping = false;
+  let composing = false;
+  let rejected = false;
+  let disposed = false;
+
+  function run(command: EditorCommand) {
+    if (disposed || !active) {
+      return;
+    }
+
+    if (command === 'wrap') {
+      wrapping = !wrapping;
+      widget.updateOptions({ wordWrap: wrapping ? 'on' : 'off' });
+      publish();
+    } else if (command !== 'next' && command !== 'previous') {
+      runAction(widget, command);
+    }
+  }
+
+  function publish() {
+    onControls({ run, wrapping, hasChanges: false, composing });
+  }
+
+  function publishProblems() {
+    if (!lease || !(input?.diagnostics ?? input?.schema !== undefined)) {
+      onProblems(undefined, rejected);
+      return;
+    }
+
+    const current = editor.getModelMarkers({ resource: lease.model.uri });
+    let errors = 0;
+    let warnings = 0;
+    for (const marker of current) {
+      if (marker.severity === MarkerSeverity.Error) {
+        errors++;
+      }
+
+      if (marker.severity === MarkerSeverity.Warning) {
+        warnings++;
+      }
+    }
+
+    onProblems({ errors, warnings, goToFirst }, rejected);
+  }
+
+  function goToFirst() {
+    if (disposed || !active || !lease) {
+      return;
+    }
+
+    const problems = editor.getModelMarkers({ resource: lease.model.uri });
+    const first = problems.find(({ severity }) => severity === MarkerSeverity.Error)
+      ?? problems.find(({ severity }) => severity === MarkerSeverity.Warning);
+    if (!first) {
+      return;
+    }
+
+    const position = { lineNumber: first.startLineNumber, column: first.startColumn };
+    widget.setPosition(position);
+    widget.revealPositionInCenter(position);
+    widget.focus();
+    const action = widget.getAction('editor.action.marker.next');
+    if (action?.isSupported()) {
+      void action.run();
+    }
+  }
+
+  function detach() {
+    content?.dispose();
+    widget.setModel(null);
+    lease?.release();
+    lease = undefined;
+  }
+
+  const start = widget.onDidCompositionStart(() => {
+    composing = true; publish(); 
+  });
+  const end = widget.onDidCompositionEnd(() => {
+    composing = false; publish(); 
+  });
+  publish();
+
+  return {
+    update(next, visible, canFocus) {
+      const previous = input;
+      input = next;
+      if (active !== visible) {
+        active = visible;
+        if (active) {
+          widget.layout();
+        } else {
+          lease?.model.pushStackElement();
+        }
+      }
+
+      const nextDiagnostics = next.diagnostics ?? next.schema !== undefined;
+      const previousDiagnostics = previous === undefined ? undefined : previous.diagnostics ?? previous.schema !== undefined;
+      if (next.accessibleLabel !== previous?.accessibleLabel || next.readOnly !== previous?.readOnly || nextDiagnostics !== previousDiagnostics) {
+        widget.updateOptions({
+          ariaLabel: next.accessibleLabel,
+          readOnly: next.readOnly ?? false,
+          domReadOnly: next.readOnly ?? false,
+          renderValidationDecorations: nextDiagnostics ? 'on' : 'off',
+        });
+      }
+
+      if (Boolean(next.onDismiss) !== Boolean(previous?.onDismiss)) {
+        escape?.dispose();
+        escape = next.onDismiss ? widget.addAction({
+          id: 'ov-editor-dismiss', label: 'Close editor surface', keybindings: [KeyCode.Escape],
+          precondition: noWidget,
+          run: () => {
+            if (active && !composing) {
+              input?.onDismiss?.();
+            } 
+          },
+        }) : undefined;
+      }
+
+      if (nextDiagnostics !== previousDiagnostics) {
+        markers?.dispose();
+        markers = nextDiagnostics ? editor.onDidChangeMarkers((resources) => {
+          const uri = lease?.model.uri;
+          if (uri && resources.some((resource) => resource.toString() === uri.toString())) {
+            publishProblems();
+          }
+        }) : undefined;
+      }
+
+      if (!lease || next.uri !== previous?.uri) {
+        detach();
+        const current = models.acquire(scope, 'source', next.uri, next.language, next.value);
+        lease = current;
+        widget.setModel(current.model);
+        content = current.model.onDidChangeContent(() => {
+          if (active && !current.muted && !input?.readOnly && input?.onChange) {
+            input.onChange(current.text());
+          }
+        });
+      }
+
+      if (next.uri !== previous?.uri || next.language !== previous.language || next.schema !== previous.schema) {
+        rejected = !lease.configure(next.language, next.schema);
+        publishProblems();
+      } else if (nextDiagnostics !== previousDiagnostics) {
+        publishProblems();
+      }
+
+      if (next.value !== previous?.value || next.uri !== previous?.uri) {
+        lease.sync(next.value, !next.readOnly);
+      }
+
+      if (!previous && canFocus && next.autoFocus && active && container.getClientRects().length) {
+        widget.focus();
+      }
+    },
+    dispose() {
+      disposed = true;
+      escape?.dispose();
+      markers?.dispose();
+      start.dispose();
+      end.dispose();
+      disposeKeys();
+      disposeAppearance();
+      detach();
+      widget.dispose();
+    },
+  };
+}
+
+type ReviewState = {
+  readonly uri: string;
+  readonly editable: boolean;
+  readonly wrapping: boolean;
+  readonly inline: boolean;
+  readonly view: editor.IDiffEditorViewState;
+};
+// A comparison can unmount while the source is active. Retain only its view state, not the
+// baseline or diff worker, and let the workspace scope own the snapshot's lifetime.
+const reviewStates = new WeakMap<symbol, ReviewState>();
+
+export function createDiff(container: HTMLElement, scope: symbol, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
+  const widget = editor.createDiffEditor(container, {
+    ...sharedOptions,
+    folding: false,
+    readOnly: true,
+    domReadOnly: true,
+    originalEditable: false,
+    renderOverviewRuler: false,
+    renderMarginRevertIcon: false,
+    useInlineViewWhenSpaceIsLimited: true,
+  });
+  const originalEditor = widget.getOriginalEditor();
+  const modifiedEditor = widget.getModifiedEditor();
+  const disposeAppearance = mountAppearance((font) => {
+    widget.updateOptions(font); 
+  });
+  const disposeKeys = bindRegionKeys(container);
+  let input: DiffEditorProps | undefined;
+  let original: ModelLease | undefined;
+  let modified: ModelLease | undefined;
+  let originalContent: IDisposable | undefined;
+  let modifiedContent: IDisposable | undefined;
+  let active = false;
+  let wrapping = false;
+  let inline = false;
+  let hasChanges = false;
+  let disposed = false;
+  let composing = false;
+
+  function toggleLayout() {
+    if (disposed || !active) {
+      return;
+    }
+
+    inline = !inline;
+    widget.updateOptions({ renderSideBySide: !inline });
+    publish();
+  }
+
+  function run(command: EditorCommand) {
+    if (disposed || !active) {
+      return;
+    }
+
+    if ((command === 'next' || command === 'previous') && hasChanges) {
+      widget.goToDiff(command);
+      modifiedEditor.focus();
+    } else if (command === 'wrap') {
+      wrapping = !wrapping;
+      widget.updateOptions({ diffWordWrap: wrapping ? 'on' : 'off' });
+      publish();
+    } else if (command === 'find' || command === 'line' || command === 'commands') {
+      runAction(originalEditor.hasWidgetFocus() ? originalEditor : modifiedEditor, command);
+    }
+  }
+
+  function publish() {
+    onControls({ run, wrapping, hasChanges, composing, inline, toggleLayout: input?.layout === undefined ? toggleLayout : undefined });
+  }
+
+  function invalidateDiff() {
+    if (hasChanges) {
+      hasChanges = false;
+      publish();
+    }
+  }
+
+  function releaseModels() {
+    originalContent?.dispose();
+    modifiedContent?.dispose();
+    if (input?.onChange) {
+      modified?.model.pushStackElement();
+    }
+
+    invalidateDiff();
+    widget.setModel(null);
+    original?.release();
+    modified?.release();
+  }
+
+  const diffChanges = widget.onDidUpdateDiff(() => {
+    const next = (widget.getLineChanges()?.length ?? 0) !== 0;
+    if (next !== hasChanges) {
+      hasChanges = next;
+      publish();
+    }
+  });
+
+  function label(code: editor.ICodeEditor, side: string) {
+    const ariaLabel = `${input?.accessibleLabel}, ${side}`;
+    if (code.getOption(editor.EditorOption.ariaLabel) !== ariaLabel) {
+      code.updateOptions({ ariaLabel });
+    }
+  }
+
+  const originalLabel = originalEditor.onDidChangeConfiguration((change) => {
+    if (input && change.hasChanged(editor.EditorOption.ariaLabel)) {
+      label(originalEditor, 'baseline');
+    }
+  });
+  const modifiedLabel = modifiedEditor.onDidChangeConfiguration((change) => {
+    if (input && change.hasChanged(editor.EditorOption.ariaLabel)) {
+      label(modifiedEditor, 'current');
+    }
+  });
+  const start = modifiedEditor.onDidCompositionStart(() => {
+    composing = true; publish(); 
+  });
+  const end = modifiedEditor.onDidCompositionEnd(() => {
+    composing = false; publish(); 
+  });
+  publish();
+
+  return {
+    update(next, visible) {
+      const previous = input;
+      input = next;
+      const editable = next.onChange !== undefined;
+      const wasEditable = previous?.onChange !== undefined;
+      if (!previous || editable !== wasEditable || Boolean(next.schema) !== Boolean(previous.schema)) {
+        widget.updateOptions({
+          readOnly: !editable,
+          domReadOnly: !editable,
+          renderMarginRevertIcon: editable,
+          renderValidationDecorations: editable && next.schema ? 'on' : 'off',
+        });
+        originalEditor.updateOptions({ readOnly: true, domReadOnly: true, renderValidationDecorations: 'off' });
+      }
+
+      if (active !== visible) {
+        active = visible;
+        if (active) {
+          widget.layout();
+        }
+      }
+
+      const modelChanged = !original || !modified || next.uri !== previous?.uri || editable !== wasEditable;
+      const state = modelChanged ? reviewStates.get(scope) : undefined;
+      const restored = state?.uri === next.uri && state.editable === editable ? state : undefined;
+      if (modelChanged && !restored) {
+        reviewStates.delete(scope);
+      }
+
+      if (modelChanged || next.layout !== previous?.layout) {
+        if (modelChanged) {
+          wrapping = restored?.wrapping ?? false;
+          inline = restored?.inline ?? false;
+        }
+
+        if (next.layout !== undefined) {
+          inline = next.layout === 'inline';
+        }
+
+        widget.updateOptions({ renderSideBySide: !inline, diffWordWrap: wrapping ? 'on' : 'off' });
+        publish();
+      }
+
+      if (next.accessibleLabel !== previous?.accessibleLabel) {
+        label(originalEditor, 'baseline');
+        label(modifiedEditor, 'current');
+      }
+
+      if (modelChanged) {
+        releaseModels();
+        original = models.acquire(scope, 'original', next.uri, next.language, next.original);
+        const current = models.acquire(scope, editable ? 'source' : 'modified', next.uri, next.language, next.modified);
+        modified = current;
+        widget.setModel({ original: original.model, modified: current.model });
+        originalContent = original.model.onDidChangeContent(invalidateDiff);
+        modifiedContent = current.model.onDidChangeContent(() => {
+          invalidateDiff();
+          if (active && !current.muted) {
+            input?.onChange?.(current.text());
+          }
+        });
+      }
+
+      if (modelChanged || next.language !== previous?.language || next.schema !== previous.schema) {
+        original?.configure(next.language);
+        modified?.configure(next.language, editable ? next.schema : undefined);
+      }
+
+      if (modelChanged || next.original !== previous?.original) {
+        original?.sync(next.original, false);
+      }
+
+      if (modelChanged || next.modified !== previous?.modified) {
+        modified?.sync(next.modified, editable);
+      }
+
+      if (restored) {
+        widget.restoreViewState(restored.view);
+      }
+    },
+    dispose() {
+      const view = widget.saveViewState();
+      if (input && view) {
+        reviewStates.set(scope, { uri: input.uri, editable: input.onChange !== undefined, inline, wrapping, view });
+      }
+
+      disposed = true;
+      start.dispose();
+      end.dispose();
+      diffChanges.dispose();
+      disposeKeys();
+      originalLabel.dispose();
+      modifiedLabel.dispose();
+      disposeAppearance();
+      releaseModels();
+      widget.dispose();
+    },
+  };
+}

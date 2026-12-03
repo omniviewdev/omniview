@@ -1,0 +1,212 @@
+import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
+import 'monaco-editor/esm/vs/editor/edcore.main.js';
+import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js';
+import { jsonDefaults } from 'monaco-editor/esm/vs/language/json/monaco.contribution.js';
+import { configureMonacoYaml } from 'monaco-yaml';
+import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker&url';
+import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker.js?worker&url';
+import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
+import { tokenVar } from '../../theme/tokenVar';
+import { createModels } from './models';
+
+// Vite's library build supplies a relative URL for the separate vendor stylesheet. Source-mode
+// Vite already loads the CSS imports itself.
+declare const OV_EDITOR_CSS_URL: string;
+async function loadStylesheet(href: string) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  // The kit targets ES2023, including WebViews without Promise.withResolvers.
+  return new Promise<void>((resolve, reject) => {
+    link.onload = () => {
+      link.onload = null;
+      link.onerror = null;
+      resolve();
+    };
+
+    link.onerror = () => {
+      link.remove();
+      reject(new Error('Editor styles could not load.'));
+    };
+
+    document.head.appendChild(link);
+  });
+}
+
+let stylesheet: Promise<void> | undefined;
+
+export async function waitForStyles() {
+  if (typeof OV_EDITOR_CSS_URL !== 'undefined') {
+    stylesheet ??= loadStylesheet(OV_EDITOR_CSS_URL).catch((error: unknown) => {
+      stylesheet = undefined;
+      throw error;
+    });
+    await stylesheet;
+  }
+}
+
+const environment: monaco.Environment = {
+  getWorker(_id, label) {
+    const source = label === 'yaml' ? yamlWorker : label === 'json' ? jsonWorker : editorWorker;
+    const url = new URL(source, document.baseURI);
+    if (url.protocol !== location.protocol || url.host !== location.host) {
+      throw new Error('Editor workers must use the current origin.');
+    }
+
+    return new Worker(url, { type: 'module', name: `ov-${label}` });
+  },
+};
+(globalThis as typeof globalThis & { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = environment;
+
+const yaml = configureMonacoYaml(monaco, {
+  enableSchemaRequest: false,
+  completion: true,
+  hover: true,
+  hoverSchemaSource: false,
+  validate: true,
+  yamlVersion: '1.2',
+  format: { enable: false },
+  schemas: [],
+});
+const jsonOptions = { validate: true, allowComments: false, enableSchemaRequest: false } as const;
+jsonDefaults.setDiagnosticsOptions(jsonOptions);
+jsonDefaults.setModeConfiguration({
+  ...jsonDefaults.modeConfiguration,
+  documentFormattingEdits: false,
+  documentRangeFormattingEdits: false,
+});
+
+export const models = createModels((language, schemas) => {
+  if (language === 'yaml') {
+    void yaml.update({ schemas }).catch((error: unknown) => {
+      // Revalidation can be superseded by the next batched schema update, which replaces the
+      // upstream worker. A failed revalidation never grants permission to submit a document.
+      if (!(error instanceof Error) || error.name !== 'Canceled') {
+        console.error('YAML editing assistance failed.');
+      }
+    });
+  } else {
+    jsonDefaults.setDiagnosticsOptions({ ...jsonOptions, schemas });
+  }
+});
+
+type FontOptions = Pick<monaco.editor.IEditorOptions, 'fontFamily' | 'fontSize' | 'lineHeight' | 'suggestFontSize' | 'suggestLineHeight'>;
+const colors = {
+  'editor.background': tokenVar('--ov-bg-editor'),
+  'editor.foreground': tokenVar('--ov-fg-editor'),
+  'editorLineNumber.foreground': tokenVar('--ov-fg-muted'),
+  'editorLineNumber.activeForeground': tokenVar('--ov-fg'),
+  'editorCursor.foreground': tokenVar('--ov-fg-editor'),
+  'editor.selectionBackground': tokenVar('--ov-selection-active'),
+  'editor.inactiveSelectionBackground': tokenVar('--ov-selection-inactive'),
+  'editorWidget.background': tokenVar('--ov-bg-popup'),
+  'editorWidget.foreground': tokenVar('--ov-fg'),
+  'editorWidget.border': tokenVar('--ov-border-popup'),
+  'editorSuggestWidget.background': tokenVar('--ov-bg-popup'),
+  'editorSuggestWidget.foreground': tokenVar('--ov-fg'),
+  'editorSuggestWidget.border': tokenVar('--ov-border-popup'),
+  'editorSuggestWidget.selectedBackground': tokenVar('--ov-selection-active'),
+  'editorHoverWidget.background': tokenVar('--ov-bg-popup'),
+  'editorHoverWidget.foreground': tokenVar('--ov-fg'),
+  'editorHoverWidget.border': tokenVar('--ov-border-popup'),
+  'editorError.foreground': tokenVar('--ov-error-fg'),
+  'editorWarning.foreground': tokenVar('--ov-warning-fg'),
+  'editorInfo.foreground': tokenVar('--ov-link'),
+  'diffEditor.insertedTextBackground': tokenVar('--ov-success-bg'),
+  'diffEditor.removedTextBackground': tokenVar('--ov-error-bg'),
+  'focusBorder': tokenVar('--ov-accent'),
+};
+const syntax = {
+  keyword: tokenVar('--ov-syntax-keyword'),
+  string: tokenVar('--ov-syntax-string'),
+  number: tokenVar('--ov-syntax-number'),
+  comment: tokenVar('--ov-syntax-comment'),
+  type: tokenVar('--ov-syntax-type'),
+  identifier: tokenVar('--ov-syntax-variable'),
+  key: tokenVar('--ov-syntax-key'),
+  'attribute.name': tokenVar('--ov-syntax-key'),
+  delimiter: tokenVar('--ov-syntax-operator'),
+  annotation: tokenVar('--ov-syntax-annotation'),
+  function: tokenVar('--ov-syntax-function'),
+};
+
+const fontUsers = new Set<(font: FontOptions) => void>();
+let observer: MutationObserver | undefined;
+let theme: string | null | undefined;
+let textSize: string | null | undefined;
+let font: FontOptions = {};
+
+function syncAppearance() {
+  const root = document.documentElement;
+  const nextTheme = root.getAttribute('data-ov-theme');
+  const nextSize = root.getAttribute('data-ov-text-size');
+  if (theme === nextTheme && textSize === nextSize) {
+    return;
+  }
+
+  const computed = getComputedStyle(root);
+  const read = (reference: string) => computed.getPropertyValue(reference.slice(4, -1)).trim();
+  if (theme !== nextTheme) {
+    theme = nextTheme;
+    const foreground = read(colors['editor.foreground']);
+    if (foreground) {
+      const base = theme === 'high-contrast-light' ? 'hc-light' : theme === 'high-contrast-dark' ? 'hc-black' : computed.colorScheme === 'light' ? 'vs' : 'vs-dark';
+      monaco.editor.defineTheme('ov-editor', {
+        base, inherit: true,
+        colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, read(token)])),
+        rules: Object.entries(syntax).map(([token, name]) => ({ token, foreground: read(name).replace(/^#/, '') })),
+      });
+      monaco.editor.setTheme('ov-editor');
+    }
+  }
+
+  textSize = nextSize;
+  const scale = nextSize === null ? 1 : Number(nextSize) / 100;
+  font = {
+    fontFamily: read(tokenVar('--ov-font-code')) || 'monospace',
+    fontSize: 13 * scale, lineHeight: Math.round(18 * scale),
+    suggestFontSize: 13 * scale, suggestLineHeight: Math.round(24 * scale),
+  };
+  for (const update of fontUsers) {
+    update(font);
+  }
+}
+
+export function mountAppearance(update: (options: FontOptions) => void) {
+  if (!observer) {
+    syncAppearance();
+    observer = new MutationObserver(syncAppearance);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-theme', 'data-ov-text-size'] });
+    void document.fonts.ready.then(() => {
+      monaco.editor.remeasureFonts(); 
+    });
+  }
+
+  fontUsers.add(update);
+  update(font);
+  return () => {
+    fontUsers.delete(update);
+    if (!fontUsers.size) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+  };
+}
+
+export const sharedOptions = {
+  accessibilitySupport: 'auto',
+  autoDetectHighContrast: false,
+  automaticLayout: true,
+  folding: true,
+  fontLigatures: false,
+  links: false,
+  minimap: { enabled: false },
+  occurrencesHighlight: 'off',
+  padding: { top: 8, bottom: 8 },
+  quickSuggestions: false,
+  renderValidationDecorations: 'off',
+  scrollBeyondLastLine: false,
+  stickyScroll: { enabled: false },
+  tabCompletion: 'off',
+  wordBasedSuggestions: 'off',
+} as const satisfies monaco.editor.IStandaloneEditorConstructionOptions;

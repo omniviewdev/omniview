@@ -6,12 +6,15 @@ import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
+import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
 import * as dataViewModule from '../components/DataView/DataView.examples';
+import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
+import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
@@ -69,12 +72,15 @@ export const partExamples = {
   CardGrid: cardGridModule,
   Checkbox: checkboxModule,
   Chip: chipModule,
+  CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ConfirmDialog: confirmDialogModule,
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
   DataView: dataViewModule,
+  DiffEditor: diffEditorModule,
   Disclosure: disclosureModule,
+  EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,

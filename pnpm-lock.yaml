@@ -492,6 +492,12 @@ importers:
       jsdom:
         specifier: 31.0.1
         version: 31.0.1
+      monaco-editor:
+        specifier: 0.52.2
+        version: 0.52.2(patch_hash=c9b4df6cf0c9f7250a4cac07c32e978eff7b3e8a3972ccf4e016e437eac285e0)
+      monaco-yaml:
+        specifier: 5.5.1
+        version: 5.5.1(monaco-editor@0.52.2(patch_hash=c9b4df6cf0c9f7250a4cac07c32e978eff7b3e8a3972ccf4e016e437eac285e0))
       playwright:
         specifier: 1.64.1
         version: 1.64.1

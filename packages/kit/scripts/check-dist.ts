@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { outputDirectory } from './outputDirectory.ts';
+import { EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
 import { checkPublished, type PublishedManifest } from './published.ts';
 import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from './stylesheet.ts';
 
@@ -84,7 +85,23 @@ if (rootExports.includes('examples') || /^export[^;]*\bexamples\b[^;]*;/m.test(d
   problems.push('the root entry carries an example; examples belong to the "./examples" entry only');
 }
 
+// The editor uses a separate lazy script and stylesheet. An eager asset would charge every kit consumer.
+const editorPath = `dist/${EDITOR_DIRECTORY}`;
+const editorCSS = await readFile(inDist(`${editorPath}/${EDITOR_CSS_NAME}.css`), 'utf8');
+await stat(inDist(`${editorPath}/${EDITOR_RUNTIME_FILE}`));
+if (!rootScript.includes(`import("./${EDITOR_DIRECTORY}/${EDITOR_RUNTIME_FILE}")`)) {
+  problems.push('the root must dynamically import the editor runtime');
+}
+
+if (!editorCSS.includes('@layer ov.components') || /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootScript)) {
+  problems.push('vendor editor styles must stay in the separate editor stylesheet');
+}
+
 const css = await readFile(inDist('dist/styles.css'), 'utf8');
+if (/\.monaco-editor\b/.test(css)) {
+  problems.push('Monaco styles are in the eager kit stylesheet');
+}
+
 const order = declaredLayerOrder(await readFile(path.join(root, 'src/styles/layers.css'), 'utf8'));
 problems.push(...checkStylesheet(css, order));
 const defined = definedTokens(css);

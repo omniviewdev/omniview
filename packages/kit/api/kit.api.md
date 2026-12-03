@@ -126,6 +126,23 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
 export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
 
 // @public
+export function CodeEditor(props: CodeEditorProps): JSX.Element;
+
+// @public (undocumented)
+export type CodeEditorProps = {
+    readonly uri: string;
+    readonly language: EditorLanguage;
+    readonly value: string;
+    readonly onChange?: ((value: string) => void) | undefined;
+    readonly accessibleLabel: string;
+    readonly readOnly?: boolean | undefined;
+    readonly schema?: EditorSchema | undefined;
+    readonly diagnostics?: boolean | undefined;
+    readonly autoFocus?: boolean | undefined;
+    readonly onDismiss?: (() => void) | undefined;
+};
+
+// @public
 export function CollectionCount(input: CollectionCountProps): JSX.Element;
 
 // @public (undocumented)
@@ -350,6 +367,21 @@ export const DENSITIES: readonly ["comfortable", "compact"];
 export type Density = 'comfortable' | 'compact';
 
 // @public
+export function DiffEditor(props: DiffEditorProps): JSX.Element;
+
+// @public (undocumented)
+export type DiffEditorProps = {
+    readonly uri: string;
+    readonly language: EditorLanguage;
+    readonly original: string;
+    readonly modified: string;
+    readonly accessibleLabel: string;
+    readonly onChange?: ((value: string) => void) | undefined;
+    readonly schema?: EditorSchema | undefined;
+    readonly layout?: 'inline' | 'split' | undefined;
+};
+
+// @public
 export function Disclosure(input: DisclosureProps): JSX.Element;
 
 // @public (undocumented)
@@ -361,6 +393,36 @@ export type DisclosureProps = {
     readonly aside?: ReactNode;
     readonly children?: ReactNode;
 } & ExpandState & DataAttributes;
+
+// @public (undocumented)
+export type EditorLanguage = 'yaml' | 'json';
+
+// @public (undocumented)
+export type EditorSchema = Readonly<Record<string, unknown>>;
+
+// @public (undocumented)
+export type EditorView = 'source' | 'form' | 'review';
+
+// @public (undocumented)
+export type EditorViewOption = {
+    readonly value: EditorView;
+    readonly label: string;
+    readonly disabledReason?: string | undefined;
+};
+
+// @public
+export function EditorWorkspace(input: EditorWorkspaceProps): JSX.Element;
+
+// @public (undocumented)
+export type EditorWorkspaceProps = {
+    readonly view: EditorView;
+    readonly views: readonly EditorViewOption[];
+    readonly onViewChange: (view: EditorView) => void;
+    readonly children: ReactNode;
+    readonly identity?: string | undefined;
+    readonly onOpenInSheet?: (() => void) | undefined;
+    readonly actions?: ReactNode;
+};
 
 // @public
 export function EmptyBody(input: {
