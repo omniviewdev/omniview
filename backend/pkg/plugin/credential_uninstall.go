@@ -30,6 +30,7 @@ type recordStore interface {
 	Get(ctx context.Context, id string) (credentialstore.Record, error)
 	Put(ctx context.Context, record credentialstore.Record) error
 	Delete(ctx context.Context, id string) error
+	Reset(ctx context.Context, beside ...string) (credentialstore.ResetResult, error)
 }
 
 // CredentialRecords is the host's side of the credential store's records, by plugin. As an uninstall observer it erases
@@ -81,7 +82,9 @@ type recordStore interface {
 // once OnPluginUninstalled has answered nil, nothing writes a record of that plugin until it is installed and bound again. The gate
 // is one for all plugins, not one for each: every call of the store takes the store's own lock for as long as it runs, and a
 // write rewrites the whole sealed file, so that the store lets one call at a time through and a gate for each plugin would keep
-// no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it.
+// no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it. The reset
+// of the store takes it for the whole of its length (credential_reset.go), so that nothing is written while the store is erased, and a
+// write that was under way when it began is finished first and erased with the rest.
 //
 // The bindings of a plugin's connections are writes of its records and obey the same rule (credential_binding.go): a change of one
 // takes the gate and checks under it that the plugin is bound, a clear as well as a set, because a clear that leaves other slots of a
@@ -90,7 +93,8 @@ type recordStore interface {
 // records and the end of the table that described them are one step.
 //
 // Prompts. Only an operation that a person asked for through the credential service (CredentialService: to enter, replace, rename,
-// delete or list a credential, and to set or clear a binding) may let the key custody prompt. A keychain prompts when it is locked or
+// delete or list a credential, to set or clear a binding, and to reset the store, which opens the store without prompts because
+// its erase needs no key) may let the key custody prompt. A keychain prompts when it is locked or
 // does not admit this program, and a prompt waits for as long as the person takes, while the store's lock, this type's and the
 // connection's are held, so that the status, every other plugin's reads, installs and the start of a connection wait behind it.
 // Everything else that reaches the records runs under keycustody.WithoutPrompts, and a custody that would have prompted is a

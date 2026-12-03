@@ -85,7 +85,8 @@ const (
 	// is unlocked, one that did not answer), so that trying again later is right.
 	StoreRecoveryRetry StoreRecovery = "retry"
 	// StoreRecoveryUser: nothing ends it but a person (a build with no keychain, a key that is gone, a file that is damaged or
-	// too new): trying again does not help.
+	// too new): trying again does not help. The reset of the store (ResetCredentialStore) ends the ones that the store's own files
+	// cause, at the price of every stored credential and binding; it does not give a build a keychain that it has not.
 	StoreRecoveryUser StoreRecovery = "user"
 )
 
@@ -100,6 +101,17 @@ type CredentialStoreStatus struct {
 	// Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
 	Recovery StoreRecovery `json:"recovery"`
 }
+
+// CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call
+// that does not name it, in whatever way, erases nothing: the reset is not something that a default or a wrong argument can ask for.
+type CredentialStoreErasure string
+
+const (
+	// CredentialStoreEraseEverything is the only value that ResetCredentialStore accepts: every stored credential and every binding
+	// of every plugin on this installation, and the files that the host keeps beside the store for them. Anything else is refused with
+	// CREDENTIAL_RESET_NOT_CONFIRMED, and erases nothing.
+	CredentialStoreEraseEverything CredentialStoreErasure = "every-stored-credential-and-binding-of-every-plugin" //nolint:gosec // G101: what a person names to ask for the reset, not a credential.
+)
 
 // DeclarationsReason says why a plugin has no declarations to show.
 type DeclarationsReason string

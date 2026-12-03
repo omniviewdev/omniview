@@ -201,6 +201,10 @@ type credentialBinds struct {
 	// change was applied to it, or it was read again), so that a read, or a change, that was overtaken is made again and does not
 	// put back what it saw. They are guarded by mu, and are never reset.
 	dropped, changed map[string]uint64
+	// reset counts the times that the table of every plugin was dropped, by a reset of the credential store (dropAll). A plugin's
+	// marks count its own drops and the resets together, so that a read or a change that began before a reset is overtaken by it
+	// whichever plugin it is for, and one that never had a drop of its own is overtaken as well. It is guarded by mu.
+	reset uint64
 	// writers orders the changes of one connection's bindings and the removals of its record (credential_binding_records.go).
 	writers bindingLocks
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
