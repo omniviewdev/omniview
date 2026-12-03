@@ -27,15 +27,15 @@ const (
 )
 
 type graphPopulation struct {
-	interest   *sourceInterest
-	watermark  sourceReadWatermark
-	target     resourcev2.ReadTarget
-	binding    sourceBinding
-	mode       string
-	changed    <-chan struct{}
-	ledger     *sourceMemberLedger
-	aggregate  *sourceMemberLedger
-	retained   int
+	interest  *sourceInterest
+	watermark sourceReadWatermark
+	target    resourcev2.ReadTarget
+	binding   sourceBinding
+	mode      string
+	changed   <-chan struct{}
+	ledger    *sourceMemberLedger
+	aggregate *sourceMemberLedger
+	retained  int
 }
 
 func (p *graphPopulation) release() {
