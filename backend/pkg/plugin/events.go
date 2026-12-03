@@ -35,6 +35,9 @@ func init() {
 	application.RegisterEvent[StateWriteErrorPayload](EventStateWriteError)
 	application.RegisterEvent[DeprecatedProtocolPayload](EventDeprecatedProtocol)
 	application.RegisterEvent[pluginlog.LogEntry](EventProcessLog)
+	application.RegisterEvent[CredentialChangedPayload](EventCredentialChanged)
+	application.RegisterEvent[CredentialBindingChangedPayload](EventCredentialBindingChanged)
+	application.RegisterEvent[CredentialStoreStatus](EventCredentialStoreStatusChanged)
 }
 
 // Plugin event constants.

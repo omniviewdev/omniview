@@ -110,7 +110,7 @@ func TestAConnectionOfAPluginThatFallsBackIsNeverStartedBecauseTheHostCouldNotFi
 	refused := func(host *bindingChain, row string) {
 		t.Helper()
 		for _, connection := range []string{"conn-1", "conn-3"} {
-			requireCode(t, "UNAUTHORIZED", host.start(connection))
+			requireCode(t, "CREDENTIAL_STORE_UNREADABLE", host.start(connection))
 		}
 		require.Empty(t, host.plugin(), "%s: the plugin made no client, for either connection", row)
 		require.Empty(t, host.observer.attaches(), "%s: and was attached nothing", row)

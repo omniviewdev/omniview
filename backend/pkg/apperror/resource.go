@@ -17,6 +17,17 @@ type Location struct {
 	Unit  string `json:"unit"`
 }
 
+// CodeCredentialStoreUnreadable is the class of a connection start that the host refuses because it cannot read the
+// credential store, and so cannot tell what the connection is bound to, or serve the credentials that it is bound to. The words
+// of the class are the host's own: no provider can put its text under it.
+const CodeCredentialStoreUnreadable = "CREDENTIAL_STORE_UNREADABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialRecordDamaged is the class of a connection start that the host refuses because a record that its credentials need
+// fails authentication: the record of what the connection is bound to, or a credential that it is bound to. The store can be read, and
+// what is damaged is one record, which a person removes (the credential is deleted, or the connection's choice of credential is cleared)
+// and chooses again; the plugin's other connections are not refused for it. The words of the class are the host's own.
+const CodeCredentialRecordDamaged = "CREDENTIAL_RECORD_DAMAGED" //nolint:gosec // G101: the name of an error class, not a credential.
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -64,6 +75,17 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeResourcePartial, 422, "none", "Incomplete result", "The operation could not establish complete coverage."}
 	case "PROVIDER_ERROR":
 		c = resourceClass{TypeResourceProvider, 502, "none", "Provider operation failed", "The provider could not complete the operation."}
+	case CodeCredentialStoreUnreadable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credentials unavailable",
+			"The credential store cannot be read, so the credentials for this plugin are unavailable until it can.",
+		}
+	case CodeCredentialRecordDamaged:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential damaged",
+			"A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. " +
+				"Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+		}
 	default:
 		code = "INTERNAL"
 		c = resourceClass{TypeInternal, 500, "none", "Internal error", "The operation could not be completed."}
@@ -104,6 +126,8 @@ func codeFromType(e *AppError) string {
 		return "CONTINUATION_EXPIRED"
 	case TypeResourceProvider:
 		return "PROVIDER_ERROR"
+	case TypeCredentialStoreUnavailable:
+		return CodeCredentialStoreUnreadable
 	default:
 		return "INTERNAL"
 	}
@@ -115,8 +139,8 @@ func codeFromType(e *AppError) string {
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR and CANCELLED always
-// use the class's text.
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED,
+// CREDENTIAL_STORE_UNREADABLE and CREDENTIAL_RECORD_DAMAGED always use the class's text.
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -168,7 +192,7 @@ func ForResource(err error, requestID string) *AppError {
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
-	if code != "FORBIDDEN" && code != "UNAUTHORIZED" && code != "INTERNAL" && code != "PROVIDER_ERROR" && code != "CANCELLED" {
+	if !classTextOnly(code) { //nolint:nestif // the nesting is the block's own, as it was before its condition grew.
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}
@@ -213,4 +237,14 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 		return ""
 	}
 	return roe.Message
+}
+
+// classTextOnly reports whether the title and the sentence of the class are the only ones that a failure of the code shows,
+// whatever a provider says.
+func classTextOnly(code string) bool {
+	switch code {
+	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged:
+		return true
+	}
+	return false
 }

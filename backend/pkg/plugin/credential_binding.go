@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -36,13 +37,23 @@ import (
 // whether it is bound. The SDK has no notion of a slot that must be served: a plugin whose slot overrides something that it can
 // find for itself would run on that, the host would say that the connection is connected, and nothing would heal it short of a
 // stop. So the controller asks the manager to read the plugin's bindings before it registers a start (LoadCredentialBindings, the
-// optional resource.CredentialBinder), and a start that cannot be told what its connection is bound to is refused with the class of
-// a credential that is required, with nothing attached and the plugin not asked to start the connection:
+// optional resource.CredentialBinder), and a start that cannot be told what its connection is bound to is refused, with nothing
+// attached and the plugin not asked to start the connection. It is refused with the class of a credential that is required
+// (resource.ErrCredentialRequired: the connection's own record is in a layout that the host does not read, or a credential that it
+// is bound to is gone or is of a type that its slot no longer takes), with the class of a damaged record
+// (resource.ErrCredentialRecordDamaged) when the connection's own record, or a credential that it is bound to, fails authentication,
+// and with the class of a credential store that cannot be read (resource.ErrCredentialStoreUnreadable) when the store is what could
+// not be read, so that a person who has only to wait for the store is not asked to sign in, and one who has a record to remove is not
+// asked to wait:
 //
 //	what the host finds                                                        the start
 //	no store file (state Empty, whatever the custody)                          nothing can be bound: attached the empty set, as it was
 //	the records are read, and none that cannot be read is the connection's     attached what it is bound to (a bound set is checked first)
-//	the connection's record is there and cannot be read                        refused: another layout, a damaged secret, another connection's
+//	the connection's record is there and cannot be read                        refused: another layout, a secret that is not one that
+//	                                                                           was made, or another connection's (a credential is required)
+//	the connection's record, or a credential that it is bound to, fails        refused as damaged, and no other connection of the plugin:
+//	authentication                                                             the damaged record is removed by deleting the credential
+//	                                                                           or clearing the connection's binding
 //	the store file cannot be read (no custody, key missing, another custody,   refused, and read again at the next start
 //	damaged, unsupported version), cannot be opened, or the owed list cannot
 //	be read
@@ -123,16 +134,24 @@ type BindingOutcome struct {
 	// plugin answered with a status that is a failure, and not with an error, is told as every start's answer is (the connection's
 	// status events) and is not here.
 	Restart error
+	// StoppedMeanwhile says that the caller asked for the connection to be started again, and that the host took it to be running
+	// when the change was applied but no longer when the restart was due: a stop that a user asked for since, a crash of the plugin
+	// and the retirement of the connection's profile all end the connection in between, and the host does not tell them apart. The
+	// connection was not started again, and takes the binding when it is next started. It is true only with BindingSavedForNextStart.
+	StoppedMeanwhile bool
 }
 
 // CredentialBinding is a binding as it is listed: the ids of a plugin's connection, slot and credential, and nothing that
 // could carry a secret, a handle or a reference. The connection may be one that the plugin no longer lists: a binding of a
-// connection that is gone is kept until the connection is removed, and ignored.
+// connection that is gone is kept until the connection is removed, and ignored. A record of bindings that fails authentication is
+// listed as one entry with Damaged set, the connection that the list was asked for (none when it was asked for every connection of
+// the plugin: the record names its connection by a digest), and no slot and no credential: nothing says what it binds.
 type CredentialBinding struct {
 	Plugin     string                      `json:"plugin"`
 	Connection string                      `json:"connection"`
 	Slot       string                      `json:"slot"`
 	Credential credentialhost.CredentialID `json:"credential"`
+	Damaged    bool                        `json:"damaged"`
 }
 
 // BindingReason is why a binding was refused, as a fixed code and nothing more.
@@ -194,7 +213,7 @@ type bindingWrite struct {
 
 // refusedBinding is the answer of a change that was refused: nothing was changed, and nothing restarted.
 func refusedBinding(err error) (BindingOutcome, error) {
-	return BindingOutcome{Applied: 0, Restart: nil}, err
+	return BindingOutcome{Applied: 0, Restart: nil, StoppedMeanwhile: false}, err
 }
 
 // SetCredentialBinding binds the plugin's credential to the slot of its connection, in place of the one the slot was bound to.
@@ -300,7 +319,7 @@ func (pm *pluginManager) unchangedBinding(
 	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply,
 ) (BindingOutcome, error) {
 	b := &pm.credentialBinds
-	unchanged := BindingOutcome{Applied: BindingUnchanged, Restart: nil}
+	unchanged := BindingOutcome{Applied: BindingUnchanged, Restart: nil, StoppedMeanwhile: false}
 	if apply != BindingApplyNow || b.changes == nil || !b.runsOnAnotherSet(pluginID, connectionID) {
 		return unchanged, nil
 	}
@@ -407,9 +426,12 @@ func (pm *pluginManager) admitCredential(
 	if err != nil {
 		return err
 	}
-	typesOf, err := credentialTypesOf(ctx, view)
+	typesOf, damaged, err := credentialTypesOf(ctx, view)
 	if err != nil {
 		return storedFailure(err)
+	}
+	if _, isDamaged := damaged[id]; isDamaged {
+		return storedFailure(credentialstore.ErrRecordDamaged)
 	}
 	typeID, found := typesOf[id]
 	switch {
@@ -439,9 +461,9 @@ func (pm *pluginManager) applyBinding(
 		// connection's registration, or the controller refused it. The table is made all the same, and the caller is told that the
 		// change is saved.
 		pm.finishLater(ctx, pluginID, connectionID, land, turn.leave())
-		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}, storedFailure(err)
+		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: false}, storedFailure(err)
 	case apply != BindingApplyNow || !running || b.changes == nil:
-		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}, wrote.owed
+		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: false}, wrote.owed
 	}
 	return pm.restartForBinding(ctx, pluginID, connectionID, wrote), wrote.owed
 }
@@ -475,8 +497,9 @@ func (pm *pluginManager) finishLater(
 
 // restartForBinding starts the connection again, which stops it and attaches the set of its new binding first (the controller
 // does both when it finds the attach would replace sources a running client holds), and says how that went. The start is made only
-// if the host still takes the connection to be running when it is due: a stop that was asked for since the change was applied wins,
-// and the binding is applied at the next start. The binding is saved whatever it says. A start that failed after the new set was
+// if the host still takes the connection to be running when it is due: a connection that was stopped since the change was applied
+// (by a user, by a crash, by the retirement of its profile) is not started again, the outcome says so (StoppedMeanwhile), and the
+// binding is applied at the next start. The binding is saved whatever it says. A start that failed after the new set was
 // acknowledged is a restart all the same: the set is attached, and the connection ended up as the binding makes it; one that failed
 // before (the stop did not go through, the attach was refused) left the set that was attached, and the binding for the next start.
 func (pm *pluginManager) restartForBinding(
@@ -485,13 +508,13 @@ func (pm *pluginManager) restartForBinding(
 	declined, err := pm.credentialBinds.changes.RestartRunningConnection(invocation.HostContext(ctx), pluginID, connectionID)
 	switch {
 	case declined:
-		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil}
+		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: true}
 	case err == nil:
-		return BindingOutcome{Applied: BindingRestarted, Restart: nil}
+		return BindingOutcome{Applied: BindingRestarted, Restart: nil, StoppedMeanwhile: false}
 	case pm.attachedAs(pluginID, connectionID, wrote.next):
-		return BindingOutcome{Applied: BindingRestarted, Restart: err}
+		return BindingOutcome{Applied: BindingRestarted, Restart: err, StoppedMeanwhile: false}
 	default:
-		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: err}
+		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: err, StoppedMeanwhile: false}
 	}
 }
 
@@ -519,11 +542,13 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // whether the start may go on (resource.CredentialBinder). The controller calls it before it registers the start, with no lock of its
 // own held, because it calls the credential records: it reads the plugin's bindings if they were not read, and checks what the
 // connection is bound to against the records. A plugin that holds no credential sources, and a manager that has no records, are
-// nothing to read for. It answers resource.ErrCredentialRequired when it cannot say what the connection is bound to (the table above), and
-// when a credential that the connection is bound to is gone, is not the plugin's, or is of a type that its slot no longer takes,
-// and the context's error when the caller gave up, whatever it waits for: the records are read with the turn of the starts
-// (readRecords), and no start is held up past its own deadline by another. A start of a connection whose change a goroutine is making
-// the table of, for a caller that gave up (finishLater), waits for it first, with its own context: the connection is not started
+// nothing to read for. It answers resource.ErrCredentialStoreUnreadable when the store cannot be read (the table above),
+// resource.ErrCredentialRecordDamaged when the connection's own record, or a credential that it is bound to, fails authentication, and
+// resource.ErrCredentialRequired when it cannot say what the connection is bound to for another reason (the connection's own record
+// cannot be read) and when a credential that the connection is bound to is gone, is not the plugin's, or is of a type that its slot
+// no longer takes, and the context's error when the caller gave up, whatever it waits for: the records are read with the turn of the
+// starts (readRecords), and no start is held up past its own deadline by another. A start of a connection whose change a goroutine is
+// making the table of, for a caller that gave up (finishLater), waits for it first, with its own context: the connection is not started
 // on the binding that the table still has by a start that came after its caller was told that the change is saved. A start made from
 // inside a call of its own connection (resource.InsideConnectionCall) does not wait: the goroutine waits for the registration that its
 // call holds, and the controller refuses such a start at once. Nothing is attached by it, and nothing is stopped: a refused start
@@ -551,34 +576,58 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 	if !b.bindingsRead(pluginID) {
 		err := b.readRecords(ctx, func() error { return pm.readBindings(ctx, stored, pluginID) })
 		if err != nil {
-			return pm.refuseStart(ctx, pluginID, err)
+			refusal := resource.ErrCredentialStoreUnreadable
+			if errors.Is(err, errBindingsMoved) {
+				// The store was readable: the plugin's table was overtaken, which no wait for the store ends.
+				refusal = resource.ErrCredentialRequired
+			}
+			return pm.refuseStart(ctx, pluginID, err, refusal)
 		}
 	}
+	if b.damaged(pluginID, connectionID) {
+		// The connection's own record fails authentication: it says nothing of what the connection is bound to, and a person has to
+		// remove it, which a connection that is not bound to anything does not need.
+		return pm.refuseStart(ctx, pluginID, credentialstore.ErrRecordDamaged, resource.ErrCredentialRecordDamaged)
+	}
 	if b.unreadable(pluginID, connectionID) {
-		return pm.refuseStart(ctx, pluginID, errStoredUnreadable)
+		return pm.refuseStart(ctx, pluginID, errStoredUnreadable, resource.ErrCredentialRequired)
 	}
 	desired := b.boundTo(pluginID, connectionID)
 	if len(desired) == 0 {
 		return nil
 	}
 	return b.readRecords(ctx, func() error {
-		if !pm.bindingsAdmitted(ctx, stored, pluginID, process.declarations, desired) {
+		admitted, err := pm.bindingsAdmitted(ctx, stored, pluginID, process.declarations, desired)
+		switch {
+		case err != nil:
+			// A caller that gave up is told so, as readRecords tells it; a credential that fails authentication is told as the
+			// damaged record that it is; the store's refusal is for a store that cannot be read.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			if errors.Is(err, credentialstore.ErrRecordDamaged) {
+				return resource.ErrCredentialRecordDamaged
+			}
+			return resource.ErrCredentialStoreUnreadable
+		case !admitted:
 			return resource.ErrCredentialRequired
 		}
 		return nil
 	})
 }
 
-// refuseStart is the refusal of a start whose connection's bindings could not be read: the class of a credential that is required,
-// the caller's own error when the caller gave up, and a log line that names the plugin and a fixed reason, never a connection or an
-// id.
-func (pm *pluginManager) refuseStart(ctx context.Context, pluginID string, cause error) error {
+// refuseStart is the refusal of a start whose connection's bindings could not be read, as the class that says why (refusal): the
+// store could not be read, or the connection's own record could not. It is the caller's own error when the caller gave up, and
+// logs a line that names the plugin and a fixed reason, never a connection or an id.
+func (pm *pluginManager) refuseStart(
+	ctx context.Context, pluginID string, cause error, refusal resource.CredentialRefusalError,
+) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	pm.logger.Warnw(ctx, "credential bindings of a plugin could not be read, so the start of its connection is refused",
 		"pluginID", pluginID, "reason", string(unavailableReason(cause)))
-	return resource.ErrCredentialRequired
+	return refusal
 }
 
 // ForgetCredentialBindings removes the bindings of a connection that was removed (resource.CredentialBinder): its record, with

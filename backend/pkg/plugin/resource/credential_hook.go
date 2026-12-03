@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -98,8 +99,8 @@ const (
 const unauthorizedCode = "UNAUTHORIZED"
 
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
-// plugin said. The controller fails the start with the error of that class (UNAUTHORIZED or FORBIDDEN, with the text of
-// the class) and never hands the refusal itself on.
+// plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN,
+// CREDENTIAL_STORE_UNREADABLE or CREDENTIAL_RECORD_DAMAGED, with the text of the class) and never hands the refusal itself on.
 type CredentialRefusalError uint8
 
 const (
@@ -108,12 +109,30 @@ const (
 	ErrCredentialRequired CredentialRefusalError = iota + 1
 	// ErrCredentialDenied fails the start as FORBIDDEN: the host refuses to bind the connection.
 	ErrCredentialDenied
+	// ErrCredentialStoreUnreadable fails the start as CREDENTIAL_STORE_UNREADABLE: the host could not read the credential
+	// store, so it cannot say what the connection is bound to, or serve it. Nothing a user can do at the connection ends it: the
+	// store has to be readable again. It is told apart from ErrCredentialRequired, which a credential that is gone, a record
+	// that cannot be read and a plugin that has no source all fail with, so that a person is not asked to sign in to a target
+	// whose credentials are fine.
+	ErrCredentialStoreUnreadable
+	// ErrCredentialRecordDamaged fails the start as CREDENTIAL_RECORD_DAMAGED: a record that the connection needs fails
+	// authentication, the record of what it is bound to or a credential that it is bound to, so that nothing can be said of what it
+	// is bound to or served from it. The store can be read, and the plugin's other connections are not refused for it. A person
+	// ends it by removing the damaged record: it is not a credential that is required, and waiting does not end it.
+	ErrCredentialRecordDamaged
 )
 
 // Error is a fixed sentence of the class.
 func (r CredentialRefusalError) Error() string {
-	if r == ErrCredentialDenied {
+	switch r {
+	case ErrCredentialDenied:
 		return "The credential sources of the connection were refused."
+	case ErrCredentialStoreUnreadable:
+		return "The credential store cannot be read."
+	case ErrCredentialRecordDamaged:
+		return "A credential record of the connection is damaged."
+	case ErrCredentialRequired:
+		return "The credential sources of the connection are not available."
 	}
 	return "The credential sources of the connection are not available."
 }
@@ -185,8 +204,15 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	if refusal == ErrCredentialDenied {
+	switch refusal {
+	case ErrCredentialDenied:
 		return resourcev2.NewError("FORBIDDEN", "")
+	case ErrCredentialStoreUnreadable:
+		return resourcev2.NewError(apperror.CodeCredentialStoreUnreadable, "")
+	case ErrCredentialRecordDamaged:
+		return resourcev2.NewError(apperror.CodeCredentialRecordDamaged, "")
+	case ErrCredentialRequired:
+		return resourcev2.NewError(unauthorizedCode, "")
 	}
 	return resourcev2.NewError(unauthorizedCode, "")
 }

@@ -36,6 +36,9 @@ const (
 	TypeSessionNotFound = "omniview:session/not-found"
 	TypeSessionFailed   = "omniview:session/failed"
 
+	// Credential errors.
+	TypeCredentialStoreUnavailable = "omniview:credential/store-unavailable" //nolint:gosec // G101: the name of an error class, not a credential.
+
 	// General errors.
 	TypeCancelled      = "omniview:cancelled"
 	TypeInternal       = "omniview:internal"

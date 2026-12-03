@@ -40,6 +40,9 @@ declare module "@wailsio/runtime" {
             "connection/status": resource$0.ConnectionStatusPayload;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
+            "credential/changed": plugin$0.CredentialChangedPayload;
+            "credential/store_status_changed": plugin$0.CredentialStoreStatus;
             "mcp/config_changed": string;
             "mcp/confirmation/requested": mcprelay$0.PendingConfirmation;
             "mcp/confirmation/resolved": mcprelay$0.ConfirmationResolved;

@@ -284,6 +284,7 @@ export const ErrorTypes: {
     readonly CONNECTION_FAILED: "omniview:connection/failed";
     readonly SESSION_NOT_FOUND: "omniview:session/not-found";
     readonly SESSION_FAILED: "omniview:session/failed";
+    readonly CREDENTIAL_STORE_UNAVAILABLE: "omniview:credential/store-unavailable";
     readonly CANCELLED: "omniview:cancelled";
     readonly INTERNAL: "omniview:internal";
     readonly VALIDATION: "omniview:validation";

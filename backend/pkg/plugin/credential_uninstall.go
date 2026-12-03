@@ -26,6 +26,7 @@ type recordStore interface {
 	EraseOwner(ctx context.Context, owner string) error
 	State() credentialstore.State
 	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
+	ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	Get(ctx context.Context, id string) (credentialstore.Record, error)
 	Put(ctx context.Context, record credentialstore.Record) error
 	Delete(ctx context.Context, id string) error
@@ -101,6 +102,9 @@ type CredentialRecords struct {
 	// the manager drops what it holds of the plugin's bindings there (SetCredentialRecords). It is set before plugin operations begin,
 	// and is nil for records that no manager holds.
 	erased func(pluginID string)
+	// observed counts the reads of the store's status that could tell (credential_status.go), under mu: the order in which the store
+	// was looked at.
+	observed uint64
 }
 
 // writeGate is the gate that a write of a plugin's records and the erase of them take, one holder at a time, so that they do
@@ -155,12 +159,13 @@ func NewCredentialRecords(
 			}
 			return store, nil
 		},
-		custody: custody,
-		logger:  logger,
-		mu:      sync.Mutex{},
-		owed:    owedList{root: root, fault: nil, unsynced: false},
-		writes:  writeGate{once: sync.Once{}, slot: nil},
-		erased:  nil,
+		custody:  custody,
+		logger:   logger,
+		mu:       sync.Mutex{},
+		observed: 0,
+		owed:     owedList{root: root, fault: nil, unsynced: false},
+		writes:   writeGate{once: sync.Once{}, slot: nil},
+		erased:   nil,
 	}
 }
 

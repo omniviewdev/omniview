@@ -193,7 +193,9 @@ var (
 	ErrUnsupportedVersion = errors.New("credentialstore: the store file has an unsupported format version")
 
 	// ErrRecordDamaged reports a record that failed authentication. The store is
-	// otherwise intact, and no plaintext is returned.
+	// otherwise intact, and no plaintext is returned. Get and List answer it;
+	// ListWithDamaged lists such a record as damaged instead, and Delete removes it
+	// without opening it.
 	ErrRecordDamaged = errors.New("credentialstore: a record failed authentication")
 	// ErrNotFound reports a record that is not in the store.
 	ErrNotFound = errors.New("credentialstore: no such record")

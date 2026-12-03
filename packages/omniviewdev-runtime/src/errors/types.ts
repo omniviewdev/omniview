@@ -72,6 +72,9 @@ export const ErrorTypes = {
   SESSION_NOT_FOUND: 'omniview:session/not-found',
   SESSION_FAILED: 'omniview:session/failed',
 
+  // Credential
+  CREDENTIAL_STORE_UNAVAILABLE: 'omniview:credential/store-unavailable',
+
   // General
   CANCELLED: 'omniview:cancelled',
   INTERNAL: 'omniview:internal',

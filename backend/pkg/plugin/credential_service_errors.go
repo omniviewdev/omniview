@@ -1,0 +1,240 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+)
+
+// The refusals of the credential API, as the frontend is given them: every one is an apperror.AppError, with a type, a stable code,
+// a title and a sentence that says what happened and, where something can be done, what to do next: no sentence names an action that
+// nothing does. Nothing of what a user entered, of a path or of the text of a
+// failure is in any of them: the API's own errors are fixed codes (StoredReason, BindingReason), and each is told here in words that
+// are fixed too. The one thing from outside a table that a sentence holds is the name of a field that the type declares
+// (CredentialInvalidError.Field, which is never a name that the user entered), as the field of a form is named, and it is also the
+// instance of the error, so that a form can mark the field.
+//
+// The codes, by the class that the type says:
+//
+//	omniview:validation (422)                      the credential, the label, a field, a binding or an argument is not valid
+//	omniview:resource/not-found (404)              the plugin has no such credential
+//	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none)
+//	omniview:resource/limit (429)                  the store holds as many records as it can
+//	omniview:credential/store-unavailable (424)    the store cannot be used: one code for each reason of CredentialsUnavailableError
+//	omniview:cancelled, omniview:resource/timeout  the caller gave up, or its deadline passed
+//	omniview:internal (500)                        anything else, with a sentence that says nothing of it
+//
+// TestEveryReasonOfTheCredentialAPIHasWords fails when a StoredReason or a BindingReason is added without a row here, and the lint of
+// exhaustive maps (golangci-lint, exhaustive) does as well.
+
+// credentialText is what a user reads of a refusal: the class, the stable code, the title and the sentence. named is the sentence
+// for a refusal that names a field of the type, with the name where it has %q; it is empty for a refusal that names none.
+type credentialText struct {
+	kind   string
+	status int
+	code   string
+	title  string
+	detail string
+	named  string
+}
+
+// credentialStoreTitle is the title of every refusal of a store that cannot be used.
+const credentialStoreTitle = "Credential store unavailable" //nolint:gosec // G101: a title, not a credential.
+
+// kibibyte is the number of bytes that the limits in the sentences are told in.
+const kibibyte = 1 << 10
+
+// sentence is the sentence of the refusal, naming the field when the refusal names one that it has a sentence for.
+func (t credentialText) sentence(field string) string {
+	if field != "" && t.named != "" {
+		return fmt.Sprintf(t.named, field)
+	}
+	return t.detail
+}
+
+// invalidWords is the words of a refusal of a credential, a label, a binding or an argument.
+func invalidWords(code, title, detail, named string) credentialText {
+	return credentialText{kind: apperror.TypeValidation, status: http.StatusUnprocessableEntity, code: code, title: title, detail: detail, named: named}
+}
+
+// storeWords is the words of a refusal of a store that cannot be used: a class of its own, one code for each reason.
+func storeWords(code, detail string) credentialText {
+	return credentialText{
+		kind: apperror.TypeCredentialStoreUnavailable, status: http.StatusFailedDependency, code: code, title: credentialStoreTitle,
+		detail: detail, named: "",
+	}
+}
+
+// storedReasonWords is the words of every reason of a CredentialInvalidError and of a CredentialsUnavailableError, one row for each
+// StoredReason there is. A reason is told by its own row, whichever of the two errors carries it.
+func storedReasonWords() map[StoredReason]credentialText {
+	fieldLimit := fmt.Sprintf("Omniview keeps at most %d KiB of one field. Shorten it.", maxMaterialFieldBytes/kibibyte)
+	return map[StoredReason]credentialText{
+		StoredReasonType: invalidWords("CREDENTIAL_TYPE_INVALID", "Credential type not accepted",
+			"This plugin does not accept that kind of credential. Choose one of the types that the plugin lists.", ""),
+		StoredReasonLabel: invalidWords("CREDENTIAL_LABEL_INVALID", "Credential name not valid",
+			fmt.Sprintf("A credential's name must be 1 to %d bytes of printable text. Enter another name.", maxStoredLabelBytes), ""),
+		StoredReasonTooManyFields: invalidWords("CREDENTIAL_TOO_MANY_FIELDS", "Too many fields",
+			fmt.Sprintf("The credential has more fields than Omniview keeps (at most %d). Remove the extra fields.", maxMaterialFields), ""),
+		StoredReasonFieldUnknown: invalidWords("CREDENTIAL_FIELD_UNKNOWN", "Unknown field",
+			"The credential has a field that its type does not define. Reload the form and try again.", ""),
+		StoredReasonFieldMissing: invalidWords("CREDENTIAL_FIELD_MISSING", "Field required",
+			"A required field has no value. Enter a value for it.", `The field %q is required. Enter a value for it.`),
+		StoredReasonFieldTooLarge: invalidWords("CREDENTIAL_FIELD_TOO_LARGE", "Value too large",
+			"A value is too large. "+fieldLimit, `The value of %q is too large. `+fieldLimit),
+		StoredReasonTooLarge: invalidWords("CREDENTIAL_TOO_LARGE", "Credential too large",
+			"The credential is larger than Omniview stores. Remove what you do not need.", ""),
+		StoredReasonArgument: invalidWords("CREDENTIAL_ARGUMENT_INVALID", "Not a valid id",
+			"The plugin or credential id is not valid. Reload the list and try again.", ""),
+
+		StoredReasonCustodyLocked: storeWords("CREDENTIAL_KEYCHAIN_LOCKED",
+			"The system keychain is locked, so credentials cannot be read or saved. Unlock it, then try again."),
+		StoredReasonNoCustody: storeWords("CREDENTIAL_NO_KEYCHAIN",
+			"Omniview has no keychain to protect credentials with right now, so they cannot be read or saved."),
+		StoredReasonKeyMissing: storeWords("CREDENTIAL_KEY_MISSING",
+			"The key that protects the stored credentials is missing from the keychain, so the stored credentials "+
+				"cannot be used on this installation until the store is repaired."),
+		StoredReasonKindMismatch: storeWords("CREDENTIAL_KEYCHAIN_MISMATCH",
+			"The credential store was made with another kind of keychain than this installation uses, so the stored "+
+				"credentials cannot be used on this installation until the store is repaired."),
+		StoredReasonDamaged: storeWords("CREDENTIAL_STORE_DAMAGED",
+			"The credential store file is damaged, so the stored credentials cannot be used on this installation "+
+				"until the store is repaired."),
+		StoredReasonUnsupportedVersion: storeWords("CREDENTIAL_STORE_UNSUPPORTED_VERSION",
+			"The credential store was written by a newer version of Omniview and cannot be read by this one. Update Omniview."),
+		StoredReasonErasureOwed: storeWords("CREDENTIAL_ERASURE_OWED",
+			"The credentials of an earlier installation of this plugin are not erased yet, and that cannot finish "+
+				"until the credential store can be read."),
+		StoredReasonOwedListUnreadable: storeWords("CREDENTIAL_ERASURE_LIST_UNREADABLE",
+			"Omniview cannot read the list of credentials that are still to be erased after plugin uninstalls, so no "+
+				"plugin's credentials can be read or saved until it can."),
+		StoredReasonRecordUnreadable: credentialText{
+			kind: apperror.TypeCredentialStoreUnavailable, status: http.StatusFailedDependency, code: "CREDENTIAL_RECORD_UNREADABLE",
+			title:  "Credential unreadable",
+			detail: "This credential's record is damaged or in a form this version cannot read. Delete it and enter the credential again.",
+			named:  "",
+		},
+		StoredReasonIO: storeWords("CREDENTIAL_STORE_IO",
+			"Omniview could not read or write the credential store. The change may or may not have been made: "+
+				"reload the list to check before you try again."),
+		StoredReasonUnavailable: storeWords("CREDENTIAL_STORE_UNAVAILABLE",
+			"The credential store cannot be used right now. Try again; if it keeps failing, restart Omniview."),
+	}
+}
+
+// bindingReasonWords is the words of every reason of a CredentialBindingError, one row for each BindingReason there is.
+func bindingReasonWords() map[BindingReason]credentialText {
+	return map[BindingReason]credentialText{
+		BindingReasonConnection: invalidWords("CREDENTIAL_BINDING_CONNECTION_INVALID", "Connection not valid",
+			"The connection id is empty, too long or not text. Choose a connection from the list.", ""),
+		BindingReasonSlot: invalidWords("CREDENTIAL_BINDING_SLOT_UNKNOWN", "Slot not defined",
+			"The plugin does not define that slot. Reload the plugin's slots and try again.", ""),
+		BindingReasonType: invalidWords("CREDENTIAL_BINDING_TYPE_MISMATCH", "Credential type not accepted",
+			"That slot does not accept this kind of credential. Choose a credential of a type that the slot accepts.", ""),
+		BindingReasonTooManySlots: invalidWords("CREDENTIAL_BINDING_TOO_MANY_SLOTS", "Too many slots",
+			fmt.Sprintf("A connection can be bound to at most %d slots. Clear one first.", maxCredentialSources), ""),
+	}
+}
+
+// otherWords is the words of a refusal that is not one of a reason: the credential that the plugin does not have, the plugin that has
+// no bind, a store that holds as many records as it can, a choice of when a binding applies that is not one, a deadline, and the
+// failure that none of them is, which is told in words that say nothing of it.
+func otherWords(code string) credentialText {
+	switch code {
+	case "CREDENTIAL_NOT_FOUND":
+		return credentialText{
+			kind: apperror.TypeResourceNotFound, status: http.StatusNotFound, code: code, title: "Credential not found",
+			detail: "That credential no longer exists. Reload the list.", named: "",
+		}
+	case "CREDENTIAL_PLUGIN_NOT_BOUND":
+		return credentialText{
+			kind: apperror.TypePluginNotLoaded, status: http.StatusNotFound, code: code, title: "Credential support not available",
+			detail: "The plugin is not running with credential support, so its credentials cannot be created or replaced and its " +
+				"bindings cannot be changed until it is. Uninstalling the plugin removes them.",
+			named: "",
+		}
+	case "CREDENTIAL_STORE_FULL":
+		return credentialText{
+			kind: apperror.TypeResourceLimit, status: http.StatusTooManyRequests, code: code, title: "Credential store full",
+			detail: "Omniview holds as many credentials and bindings as it can. Delete one that you no longer use, then try again.",
+			named:  "",
+		}
+	case "CREDENTIAL_BINDING_APPLY_INVALID":
+		return invalidWords(code, "Apply mode not valid", "Choose whether the change applies now or at the connection's next start.", "")
+	case "CREDENTIAL_TIMEOUT":
+		return credentialText{
+			kind: apperror.TypeResourceTimeout, status: http.StatusRequestTimeout, code: code, title: "Timed out",
+			detail: "The credential operation took too long. Try again.", named: "",
+		}
+	default:
+		return credentialText{
+			kind: apperror.TypeInternal, status: http.StatusInternalServerError, code: "CREDENTIAL_OPERATION_FAILED",
+			title: "Credential operation failed", detail: "The credential operation could not be completed. Try again.", named: "",
+		}
+	}
+}
+
+// credentialAppError is the error of the words, over the failure that it tells: errors.Is and errors.As still find the failure, and it
+// is in no text that the frontend is given. field is the field that the refusal names, or "": it is in the sentence, when the words
+// have one for it, and is the instance of the error.
+func credentialAppError(cause error, text credentialText, field string) *apperror.AppError {
+	app := apperror.WrapWithDetail(cause, text.kind, text.status, text.title, text.sentence(field))
+	app.Code = text.code
+	if field != "" {
+		app = app.WithInstance(field)
+	}
+	return app
+}
+
+// frontendError is the error that the frontend is given for a failure of the credential API: a typed apperror.AppError for each
+// refusal that the API has, and for the caller's own context, and one that says nothing of the failure for any other. It is nil for
+// no failure. The API's own text is never in it.
+func frontendError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var invalid *CredentialInvalidError
+	var unavailable *CredentialsUnavailableError
+	var binding *CredentialBindingError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return apperror.Cancelled()
+	case errors.Is(err, context.DeadlineExceeded):
+		return credentialAppError(err, otherWords("CREDENTIAL_TIMEOUT"), "")
+	case errors.As(err, &invalid):
+		if text, ok := storedReasonWords()[invalid.Reason]; ok {
+			return credentialAppError(err, text, invalid.Field)
+		}
+	case errors.As(err, &unavailable):
+		if text, ok := storedReasonWords()[unavailable.Reason]; ok {
+			return credentialAppError(err, text, "")
+		}
+	case errors.As(err, &binding):
+		if text, ok := bindingReasonWords()[binding.Reason]; ok {
+			return credentialAppError(err, text, "")
+		}
+	case errors.Is(err, ErrCredentialNotFound):
+		return credentialAppError(err, otherWords("CREDENTIAL_NOT_FOUND"), "")
+	case errors.Is(err, ErrCredentialPluginNotBound):
+		return credentialAppError(err, otherWords("CREDENTIAL_PLUGIN_NOT_BOUND"), "")
+	case errors.Is(err, ErrCredentialLimit):
+		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
+	}
+	return credentialAppError(err, otherWords(""), "")
+}
+
+// restartFailure is how the start that a change of a binding asked for failed, as the frontend is told it: the host's own error of
+// that start, with its class and its sentence, and none of what is behind it. The error of a start is always one of the host's
+// resource boundary; one that is not is told in no words of its own.
+func restartFailure(err error) *apperror.AppError {
+	var app *apperror.AppError
+	if errors.As(err, &app) {
+		public := *app
+		public.Err = nil
+		return &public
+	}
+	return credentialAppError(nil, otherWords(""), "")
+}

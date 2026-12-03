@@ -175,6 +175,8 @@ func (s *StoredCredentials) Current(
 func (s *StoredCredentials) Reject(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, handle []byte, revision uint64,
 ) error {
+	var told CredentialChangedPayload
+	defer s.tell(&told)
 	view, err := s.records.OwnerView(ctx, who.Plugin)
 	if err != nil {
 		return rejectFailure(err)
@@ -199,6 +201,7 @@ func (s *StoredCredentials) Reject(
 		return leaseFailure(err)
 	}
 	s.publish(id, credential.Replacement{Revision: next.revision, Status: credential.StatusNeedsInteraction}, false)
+	told = CredentialChangedPayload{PluginID: who.Plugin, CredentialID: id, Change: CredentialChangeNeedsAttention}
 	return err
 }
 
@@ -264,4 +267,23 @@ func (s *StoredCredentials) publish(id credentialhost.CredentialID, next credent
 	if final {
 		delete(s.watching, id)
 	}
+}
+
+// publishGone tells the watchers of a credential whose record could not be decoded when it was deleted, so that the revision that it
+// had is not known, that it is unbound, at the revision after the last that any of them was told of, and ends them. It is called by
+// the writer that holds the gate, as publish is.
+func (s *StoredCredentials) publishGone(id credentialhost.CredentialID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	var last uint64
+	for w := range s.watching[id] {
+		last = max(last, w.last)
+	}
+	next := credential.Replacement{Revision: last + 1, Status: credential.StatusUnbound}
+	for w := range s.watching[id] {
+		w.last = next.Revision
+		w.notify(next)
+	}
+	delete(s.watching, id)
 }

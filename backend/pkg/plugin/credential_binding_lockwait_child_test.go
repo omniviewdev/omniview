@@ -28,7 +28,8 @@ func (l *loadAsked) LoadCredentialBindings(ctx context.Context, pluginID, connec
 	return l.bindingHook.LoadCredentialBindings(ctx, pluginID, connectionID)
 }
 
-// listNoted is a store with a note of the first time that records of a kind are listed from it.
+// listNoted is a store with a note of the first time that records of a kind are listed from it, whether the list that is asked for
+// tells the records that cannot be read or fails for them.
 type listNoted struct {
 	recordStore
 	listed chan struct{}
@@ -38,6 +39,11 @@ type listNoted struct {
 func (s *listNoted) List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
 	s.once.Do(func() { close(s.listed) })
 	return s.recordStore.List(ctx, owner, kind)
+}
+
+func (s *listNoted) ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
+	s.once.Do(func() { close(s.listed) })
+	return s.recordStore.ListWithDamaged(ctx, owner, kind)
 }
 
 // noteFirstList puts a note on the stores that the chain's records are given, which closes the channel that this returns the first time

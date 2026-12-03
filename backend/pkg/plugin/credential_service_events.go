@@ -1,0 +1,64 @@
+package plugin
+
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+)
+
+// The events of the credential service (credential_service.go): what a window that lists credentials, bindings or the state of the
+// store needs to be told to read them again. Each carries ids and fixed codes, and never material, a label, a lease handle or a
+// reference: a window that is told one reads what it needs through the service, as it reads anything else.
+const (
+	// EventCredentialChanged is told when a stored credential is made, replaced, renamed, deleted or marked as needing attention,
+	// by whoever did it: a window, or the plugin whose lease the target rejected.
+	EventCredentialChanged = "credential/changed" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialBindingChanged is told when a binding of a plugin's connection is set or cleared through the service, and when a
+	// call that asked for a binding that was saved already to apply now has the connection started again on it.
+	EventCredentialBindingChanged = "credential/binding_changed" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialStoreStatusChanged is told when the state of the credential store, as GetCredentialStoreStatus says it, is not
+	// what the service last said of it. The host learns of a change when it uses the store (and when a window asks), so a store that
+	// becomes usable or unusable between two uses is told at the next one.
+	EventCredentialStoreStatusChanged = "credential/store_status_changed" //nolint:gosec // G101: the name of an event, not a credential.
+)
+
+// CredentialChangeKind says what was done to a stored credential.
+type CredentialChangeKind string
+
+const (
+	// CredentialChangeCreated: a credential was made.
+	CredentialChangeCreated CredentialChangeKind = "created"
+	// CredentialChangeReplaced: the material of a credential was replaced, and its revision grew. A credential that needed attention
+	// is ready again.
+	CredentialChangeReplaced CredentialChangeKind = "replaced"
+	// CredentialChangeRenamed: a credential was given another label.
+	CredentialChangeRenamed CredentialChangeKind = "renamed"
+	// CredentialChangeDeleted: a credential was removed. A binding that names it is dangling.
+	CredentialChangeDeleted CredentialChangeKind = "deleted"
+	// CredentialChangeNeedsAttention: the plugin reported that the target rejected the credential, and the host marked it as needing
+	// attention: it is not served until the user replaces its material.
+	CredentialChangeNeedsAttention CredentialChangeKind = "needs-attention"
+)
+
+// CredentialChangedPayload is sent with EventCredentialChanged.
+type CredentialChangedPayload struct {
+	PluginID     string                      `json:"pluginID"`
+	CredentialID credentialhost.CredentialID `json:"credentialID"`
+	Change       CredentialChangeKind        `json:"change"`
+}
+
+// BindingChangeKind says what was done to a binding.
+type BindingChangeKind string
+
+const (
+	// BindingChangeSet: a slot of a connection was bound to a credential, in place of the one it was bound to.
+	BindingChangeSet BindingChangeKind = "set"
+	// BindingChangeCleared: a slot of a connection was bound to nothing.
+	BindingChangeCleared BindingChangeKind = "cleared"
+)
+
+// CredentialBindingChangedPayload is sent with EventCredentialBindingChanged.
+type CredentialBindingChangedPayload struct {
+	PluginID     string            `json:"pluginID"`
+	ConnectionID string            `json:"connectionID"`
+	Slot         string            `json:"slot"`
+	Change       BindingChangeKind `json:"change"`
+}
