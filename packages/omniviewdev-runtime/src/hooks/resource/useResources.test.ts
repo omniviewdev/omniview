@@ -209,7 +209,9 @@ function refocus(client: QueryClient) {
   });
 }
 
-const collectionKey = [...resourceQueryKeys.list('provider', request), 'collection', 'ifSupported'];
+const collectionKey = [...resourceQueryKeys.all('provider'), 'collection', {
+  targetId: request.targetId, target: request.request.target, updates: 'ifSupported',
+}, 1];
 /** A complete snapshot of the collection's one row. */
 const complete = () => ({
   viewGeneration: 'g1',
@@ -719,6 +721,32 @@ it('closes a view at once when it is released after its connection generation ch
   later.unmount();
   await settle();
   expect(second.close).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it('does not show the prior collection while a replaced connection generation opens', async () => {
+  const opened = openFreshViews();
+  const { client, wrapper } = setup();
+  const hook = mountCollection(wrapper);
+  await settle();
+  act(() => opened[0].publish(complete()));
+  await waitFor(() => expect(hook.result.current.acquired?.page.records).toEqual([row]));
+
+  act(() => {
+    native.generation++;
+    for (const listener of native.listeners) listener();
+  });
+  expect(hook.result.current.resources.data).toBeUndefined();
+  expect(hook.result.current.acquired).toBeUndefined();
+  await waitFor(() => expect(opened).toHaveLength(2));
+
+  const current = { ...row, key: 'current' };
+  act(() => {
+    opened[0].publish(complete());
+    opened[1].publish({ ...complete(), records: new Map([[current.key, current]]) });
+  });
+  await waitFor(() => expect(hook.result.current.acquired?.page.records).toEqual([current]));
+  hook.unmount();
   client.clear();
 });
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -18,7 +19,9 @@ import (
 )
 
 const (
+	sourceStateFailed             = "failed"
 	sourceStateFollowing          = "following"
+	sourceCountUnknown            = "unknown"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 )
 
@@ -59,6 +62,10 @@ type sourceSession struct {
 }
 
 func (s *sourceSession) updateCount() {
+	// A denied population remains unknown until a new snapshot commits.
+	if !s.hasSnapshot && s.status.Count.Kind == sourceCountUnknown {
+		return
+	}
 	count := strconv.Itoa(len(s.members))
 	s.status.Count = resourcev2.Count{Kind: "exact", Value: &count}
 }
@@ -66,40 +73,71 @@ func (s *sourceSession) emitStateLocked() {
 	s.updateCount()
 	s.coordinator.emitSourceState(s)
 }
+func (s *sourceSession) retireMembersLocked() {
+	for _, member := range s.members {
+		member.release()
+	}
+	s.members = nil
+	s.memberBytes = 0
+	s.hasSnapshot = false
+	s.admission = nil
+	s.admissionContext = nil
+}
+
 func (s *sourceSession) statusLocked(state string, err error) {
 	s.status.State = state
-	if state == "failed" {
+	if state == sourceStateFailed {
 		s.staging = nil
 		s.stagingBytes = 0
 	}
 	s.status.Error = nil
+	accessLost := false
 	if err != nil {
-		if s.coordinator != nil && s.coordinator.ctrl != nil && s.coordinator.ctrl.logger != nil {
-			logCtx := s.ctx
-			if logCtx == nil {
-				logCtx = context.Background()
-			}
-			s.coordinator.ctrl.logger.Warnw(
-				logCtx,
-				"source session failed",
-				"pluginID",
-				s.pluginID,
-				"errorClass",
-				telemetryutil.ErrorClass(err),
-			)
-		}
+		code, denied := sourceFailureClass(err)
+		accessLost = state == sourceStateFailed && denied
 		// Provider error details can contain credentials or resource payloads.
 		// Export only the bounded host classification and host-generated text.
 		s.status.Error = &resourcev2.ResourceOperationError{
-			Code: telemetryutil.ErrorClass(err), Message: "Source session failed.",
-			Err: nil, Title: "", Suggestions: nil,
+			Err: nil, Code: code, Title: "", Message: "Source session failed.", Suggestions: nil,
 		}
 	}
+	if accessLost {
+		// Fence every worker before replacing the view generation. An empty
+		// failed boundary clears the client without claiming an empty population.
+		for _, v := range s.views {
+			v.resetLocked("sourceReset", "Source access was lost.")
+		}
+		s.retireMembersLocked()
+		s.status.Continuity = ""
+		s.status.Coverage = nil
+		s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
+		for _, v := range s.views {
+			v.syncLocked("")
+		}
+	}
+	if err != nil && s.coordinator != nil && s.coordinator.ctrl != nil && s.coordinator.ctrl.logger != nil {
+		logCtx := s.ctx
+		if logCtx == nil {
+			logCtx = context.Background()
+		}
+		s.coordinator.ctrl.logger.Warnw(
+			logCtx,
+			"source session failed",
+			"pluginID",
+			s.pluginID,
+			"errorClass",
+			s.status.Error.Code,
+		)
+	}
 	s.emitStateLocked()
+	if accessLost {
+		return
+	}
 	for _, v := range s.views {
 		v.statusLocked()
 	}
 }
+
 func (s *sourceSession) run() {
 	s.mu.Lock()
 	if s.closed {
@@ -397,11 +435,46 @@ func (s *sourceSession) receiveError(generation string, err error) {
 	if errors.Is(err, io.EOF) && s.status.State == "finished" {
 		return
 	}
-	if resourcev2.ErrorCode(err) == "RESET_REQUIRED" || errors.Is(err, io.EOF) || (s.autoReopening && sourceTransientError(resourcev2.ErrorCode(err))) {
+	code := resourcev2.ErrorCode(err)
+	if code == "RESET_REQUIRED" {
+		if denial := sourceTransportDenial(err); denial != nil {
+			s.statusLocked(sourceStateFailed, denial)
+			return
+		}
+	}
+	if code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || (s.autoReopening && sourceTransientError(code)) {
 		s.resetLocked("Source continuity lost.")
 		return
 	}
 	s.statusLocked("failed", err)
+}
+
+// After Begin, the SDK wraps an RPC close in RESET_REQUIRED. A classified
+// denial inside that wrapper revokes the old rows, not just continuity.
+func sourceTransportDenial(err error) error {
+	var reset *resourcev2.ResourceOperationError
+	if !errors.As(err, &reset) || reset.Err == nil {
+		return nil
+	}
+	cause := reset.Err
+	if _, ok := status.FromError(cause); ok {
+		cause = resourceplugin.ResourceDomainError(cause)
+	}
+	if _, denied := sourceFailureClass(cause); denied {
+		return cause
+	}
+	return nil
+}
+
+func sourceFailureClass(err error) (string, bool) {
+	switch code := resourcev2.ErrorCode(err); code {
+	case errorCodeForbidden, errorCodeDenied, unauthorizedCode, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
+		return code, true
+	default:
+		// Also recognize normalized host and transport errors.
+		code = telemetryutil.ErrorClass(err)
+		return code, code == errorCodeForbidden || code == unauthorizedCode
+	}
 }
 
 func sourceTransientError(code string) bool {
@@ -514,12 +587,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	s.cancel = cancel
 	s.mode = mode
 	s.status.Mode = mode
-	for _, member := range s.members {
-		member.release()
-	}
-	s.members = make(map[string]sourceMember)
-	s.memberBytes = 0
-	s.hasSnapshot = false
+	s.retireMembersLocked()
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
@@ -536,12 +604,7 @@ func (s *sourceSession) rebindFailedLocked(err error) {
 		s.stream = nil
 	}
 	s.generation = uuid.NewString()
-	for _, member := range s.members {
-		member.release()
-	}
-	s.members = make(map[string]sourceMember)
-	s.memberBytes = 0
-	s.hasSnapshot = false
+	s.retireMembersLocked()
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
@@ -571,12 +634,8 @@ func (s *sourceSession) closeWithoutJoin() <-chan struct{} {
 	}
 	stream := s.stream
 	done := s.done
-	for _, member := range s.members {
-		member.release()
-	}
-	s.members = nil
+	s.retireMembersLocked()
 	s.staging = nil
-	s.memberBytes = 0
 	s.stagingBytes = 0
 	s.status.State = "closed"
 	s.emitStateLocked()

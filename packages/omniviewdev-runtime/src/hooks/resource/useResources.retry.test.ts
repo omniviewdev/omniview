@@ -2,10 +2,11 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
-import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MIN_DELIVERY_INTERVAL_MS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
@@ -42,9 +43,22 @@ const request: HostEnumerateRequest = {
     pageSize: 1,
   },
 };
-const collectionKey = [...resourceQueryKeys.list('provider', request), 'collection', 'ifSupported'];
+const collectionKey = [...resourceQueryKeys.all('provider'), 'collection', {
+  targetId: request.targetId, target: request.request.target, updates: 'ifSupported',
+}, 1];
+const scopedRequest: HostEnumerateRequest = {
+  ...request,
+  request: { ...request.request, target: { ...request.request.target, scope: [{ dimension: 'namespace', match: 'oneOf', values: ['other'] }] } },
+};
 const body = { metadata: { name: 'recovered-item' }, spec: { value: 'full-body' }, status: { phase: 'Ready' } };
-const following = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' } } as const;
+const following: HostSourceStatus = {
+  state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' },
+  coverage: { enumeration: 'exhausted', consistency: 'bestEffort', limitations: [] },
+};
+const accessFailure = (code: string) => ({
+  ...following, state: 'failed' as const, count: { kind: 'unknown' as const }, coverage: undefined,
+  error: { code, title: 'Denied', message: 'Access refused' },
+});
 const bodyText = JSON.stringify(body);
 const row: HostRecord = {
   key: 'record-one', addressKey: 'address-one', targetId: 'target', route: { connection: 'c' },
@@ -80,7 +94,8 @@ function Collection({ name = 'Collection' }: { name?: string }) {
 }
 
 let client: QueryClient;
-let emit: (event: { data: HostSourceViewEvent }) => void;
+type NativeViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
+let emit: (event: { data: NativeViewEvent }) => void;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
@@ -141,7 +156,7 @@ it.each([
     const boundary = { viewId: 'view', viewGeneration: 'generation-1', sequence: '3' };
     if (state === 'failed') {
       emit({ data: { ...boundary, kind: 'status', status: {
-        ...following, state, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' },
+        ...following, state, error: { code: 'UNAVAILABLE', title: 'Unavailable', message: 'Source unavailable' },
       } } });
     } else {
       emit({ data: { ...boundary, kind: 'reset', reset: { reason: 'closed', message: 'Source closed' } } });
@@ -158,11 +173,230 @@ it.each([
   });
   expect(result.current.view?.viewGeneration).toBe('generation-1');
   expect(result.current.acquired?.page.records).toBe(held.records);
+  expect(result.current.view?.count).toEqual(held.view?.count);
   expect(result.current.resources.isError).toBe(query === 'errored');
   const cached = client.getQueryState<ResourceView>(collectionKey);
   expect(cached?.data?.records).toBe(held.records);
   expect(cached?.data?.view?.readableGeneration).toBeUndefined();
   expect(cached?.isInvalidated).toBe(true);
+});
+
+it.each(['FORBIDDEN', 'PERMISSION_DENIED', 'UNAUTHORIZED', 'GRANT_DENIED', 'DELEGATION_NOT_ACTIVE'])(
+  'retires the published rows and count after %s', async (code) => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+    await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+    expect(result.current.view?.count).toEqual(following.count);
+    expect(result.current.view?.coverage).toEqual(following.coverage);
+
+    // Reset first so the receipt can be gone by the time the failed boundary arrives.
+    act(() => emit({ data: {
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'reset',
+      reset: { reason: 'sourceReset', message: 'Source reset' },
+    } }));
+    await waitFor(() => expect(result.current.view?.readableGeneration).toBeUndefined());
+    expect(result.current.acquired?.page.records).toEqual([row]);
+    act(() => emit({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '1', kind: 'snapshotEnd', status: accessFailure(code),
+    } }));
+
+    const codeForDisplay = code === 'UNAUTHORIZED' ? code : 'FORBIDDEN';
+    await waitFor(() => expect(result.current.source?.error?.code).toBe(codeForDisplay));
+    expect(result.current.resources.isError).toBe(true);
+    expect(parseAppError(result.current.resources.error)).toMatchObject({
+      code: codeForDisplay, status: code === 'UNAUTHORIZED' ? 401 : 403,
+    });
+    expect(result.current.source?.count).toEqual({ kind: 'unknown' });
+    expect(result.current.source?.coverage).toBeUndefined();
+    const cached = client.getQueryData<ResourceView>(collectionKey);
+    for (const page of [result.current.resources.data, result.current.acquired?.page, cached]) {
+      expect(page?.records).toEqual([]);
+      expect(page?.sourcePage.count).toEqual({ kind: 'unknown' });
+    }
+    for (const view of [result.current.view, cached?.view]) {
+      expect(view?.count).toEqual({ kind: 'unknown' });
+      expect(view?.coverage).toBeUndefined();
+      expect(view?.readableGeneration).toBeUndefined();
+    }
+  },
+);
+
+it('shares one collection across page hints and retires it without revoking other scopes or modes', async () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const useCollection = (input = request, live = true) => useResources({ pluginID: 'provider', request: input, collection: true, live });
+  const first = renderHook(() => useCollection(), { wrapper });
+  await waitFor(() => expect(first.result.current.acquired?.page.records).toEqual([row]));
+  const publishShared = emit;
+  const alias = { ...request, request: { ...request.request, cursor: 'next', pageSize: 2 } };
+  const second = renderHook(() => useCollection(alias), { wrapper });
+  await waitFor(() => expect(second.result.current.acquired?.request).toBe(alias));
+  expect(first.result.current.acquired?.request).toBe(request);
+  expect(first.result.current.resources.data).toBe(second.result.current.resources.data);
+  expect(native.open).toHaveBeenCalledTimes(1);
+
+  const scoped = renderHook(() => useCollection(scopedRequest), { wrapper });
+  await waitFor(() => expect(scoped.result.current.acquired?.page.records).toEqual([row]));
+  native.open.mockResolvedValueOnce({ viewId: 'view', topic: 'resource-view', mode: 'snapshot' });
+  native.sync.mockImplementationOnce(async () => {
+    emit({ data: { viewId: 'view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'finite', sequence: '2', kind: 'snapshotEnd',
+      status: { ...following, mode: 'snapshot', state: 'finished' },
+    } });
+  });
+  const finite = renderHook(() => useCollection(request, false), { wrapper });
+  await waitFor(() => expect(finite.result.current.acquired?.page.records).toEqual([row]));
+  expect(native.open).toHaveBeenCalledTimes(3);
+
+  await act(async () => {
+    publishShared({ data: {
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'changes', upserts: [{ ...row, key: 'queued' }],
+    } });
+    publishShared({ data: {
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '4', kind: 'reset',
+      reset: { reason: 'sourceReset', message: 'Source reset' },
+    } });
+    publishShared({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '1', kind: 'snapshotEnd', status: accessFailure('FORBIDDEN'),
+    } });
+    await vi.advanceTimersByTimeAsync(MIN_DELIVERY_INTERVAL_MS + 20);
+  });
+  for (const { result } of [first, second]) {
+    expect(parseAppError(result.current.resources.error).code).toBe('FORBIDDEN');
+    expect(result.current.resources.data?.records).toEqual([]);
+    expect(result.current.acquired?.page.records).toEqual([]);
+    expect(result.current.acquired?.page.view?.count).toEqual({ kind: 'unknown' });
+  }
+  expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([]);
+  expect(scoped.result.current.resources.data?.records).toEqual([row]);
+  expect(finite.result.current.resources.data?.records).toEqual([row]);
+});
+
+it('remembers a denial when a later transient status arrives before refetch', async () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+
+  await act(async () => {
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'reset',
+      reset: { reason: 'sourceReset', message: 'Source reset' },
+    } });
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '1', kind: 'snapshotEnd', status: accessFailure('FORBIDDEN'),
+    } });
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '2', kind: 'status',
+      status: { ...following, state: 'failed', error: { code: 'UNAVAILABLE', title: '', message: 'Source unavailable' } },
+    } });
+    const refetched = await result.current.resources.refetch();
+    expect(parseAppError(refetched.error).code).toBe('FORBIDDEN');
+    expect(refetched.data?.records).toEqual([]);
+    expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([]);
+  });
+
+  const recovered = { ...row, key: 'recovered-row' };
+  act(() => {
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '3', kind: 'reset',
+      reset: { reason: 'sourceReset', message: 'Source reset' },
+    } });
+    emit({ data: { viewId: 'view', viewGeneration: 'recovered', sequence: '1', kind: 'snapshot', records: [recovered] } });
+    emit({ data: { viewId: 'view', viewGeneration: 'recovered', sequence: '2', kind: 'snapshotEnd', status: following } });
+  });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([recovered]));
+  expect(result.current.resources.isError).toBe(false);
+});
+
+it.each(['open', 'sync'] as const)('does not treat a refused %s command as a source-wide revocation', async (verb) => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const useCollection = (input: HostEnumerateRequest) => useResources({ pluginID: 'provider', request: input, collection: true });
+  const old = renderHook(() => useCollection(request), { wrapper });
+  const { result, rerender } = renderHook(useCollection, { wrapper, initialProps: request });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+  const commandDenied = new Error(JSON.stringify({
+    type: 'omniview:resource/forbidden', status: 403, code: 'FORBIDDEN', title: 'Access denied', detail: 'Access refused',
+  }));
+  native[verb].mockRejectedValueOnce(commandDenied);
+
+  rerender(scopedRequest);
+  await waitFor(() => expect(result.current.resources.isError).toBe(true));
+  expect(parseAppError(result.current.resources.error).code).toBe('FORBIDDEN');
+  expect(result.current.acquired).toBeUndefined();
+  if (verb === 'sync') expect(result.current.resources.error).toBe(commandDenied);
+  expect(old.result.current.resources.data?.records).toEqual([row]);
+  expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([row]);
+});
+
+it.each([
+  { outcome: 'a provider limit replay retains rows', viewSyncFailed: false },
+  { outcome: 'a host delivery failure retires rows', viewSyncFailed: true },
+])('$outcome before recovery', async ({ viewSyncFailed }) => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+  const limit: HostSourceStatus = {
+    ...following, state: 'failed', error: { code: 'RESOURCE_LIMIT', title: '', message: 'Source limit exceeded' },
+  };
+  const send = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<NativeViewEvent>) =>
+    emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...extra } });
+  const reset = { reset: { reason: 'resync', message: 'Source view resynchronized' } } as const;
+
+  act(() => {
+    send('generation-1', '3', 'reset', reset);
+    if (!viewSyncFailed) send('limited', '1', 'snapshot', { records: [row] });
+    send('limited', viewSyncFailed ? '1' : '2', 'snapshotEnd', {
+      status: viewSyncFailed ? { ...limit, count: { kind: 'unknown' }, coverage: undefined, continuity: undefined } : limit,
+      viewSyncFailed: viewSyncFailed ? true : undefined,
+    });
+  });
+  await waitFor(() => expect(result.current.source?.error?.code).toBe('RESOURCE_LIMIT'));
+  expect(result.current.resources.isError).toBe(viewSyncFailed);
+  if (viewSyncFailed) expect(parseAppError(result.current.resources.error).code).toBe('RESOURCE_LIMIT');
+  const count = viewSyncFailed ? { kind: 'unknown' } : following.count;
+  const cached = client.getQueryData<ResourceView>(collectionKey);
+  for (const page of [result.current.resources.data, result.current.acquired?.page, cached]) {
+    expect(page?.records).toEqual(viewSyncFailed ? [] : [row]);
+    expect(page?.sourcePage.count).toEqual(count);
+  }
+  for (const view of [result.current.view, cached?.view]) {
+    expect(view?.count).toEqual(count);
+    expect(view?.coverage).toEqual(viewSyncFailed ? undefined : following.coverage);
+    expect(view?.readableGeneration).toBeUndefined();
+  }
+
+  const recovered = { ...row, key: 'fresh-row' };
+  act(() => {
+    if (!viewSyncFailed) send('limited', '3', 'reset', reset);
+    send('recovered', '1', 'snapshot', { records: [recovered] });
+    send('recovered', '2', 'snapshotEnd', { status: following });
+  });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([recovered]));
+  expect(result.current.resources.isSuccess).toBe(true);
+  expect(result.current.view?.readableGeneration).toBe('recovered');
+});
+
+it('retires cached membership after local sync fails, but not after a denied refresh command', async () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+  const commandDenied = new Error(JSON.stringify({
+    type: 'omniview:resource/forbidden', status: 403, code: 'FORBIDDEN', title: 'Access denied', detail: 'Access refused',
+  }));
+  native.refresh.mockRejectedValueOnce(commandDenied);
+  await act(async () => {
+    await expect(result.current.resources.refetch()).rejects.toBe(commandDenied);
+  });
+  expect(result.current.acquired?.page.records).toEqual([row]);
+  expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([row]);
+
+  native.sync.mockRejectedValueOnce(new Error('The authority channel stopped'));
+  act(() => emit({ data: { viewId: 'view', viewGeneration: 'generation-1', sequence: '4', kind: 'changes' } }));
+  await waitFor(() => expect(result.current.source?.error?.code).toBe('sourceViewSyncFailed'));
+  expect(result.current.resources.isError).toBe(true);
+  expect(result.current.resources.data?.records).toEqual([]);
+  expect(result.current.acquired?.page.records).toEqual([]);
+  expect(client.getQueryData<ResourceView>(collectionKey)?.sourcePage.count).toEqual({ kind: 'unknown' });
 });
 
 it('reattaches to a lingering collection without certifying its retained replay from a healthy status alone', async () => {
@@ -172,14 +406,14 @@ it('reattaches to a lingering collection without certifying its retained replay 
   await waitFor(() => expect(first.result.current.view?.readableGeneration).toBe('generation-1'));
   first.unmount();
 
-  const denied = { ...following, state: 'failed' as const, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' } };
+  const unavailable = { ...following, state: 'failed' as const, error: { code: 'UNAVAILABLE', title: 'Unavailable', message: 'Source unavailable' } };
   const publish = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], fields: Partial<HostSourceViewEvent>) =>
     emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...fields } });
   await act(async () => {
-    publish('generation-1', '3', 'status', { status: denied });
+    publish('generation-1', '3', 'status', { status: unavailable });
     publish('generation-1', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Retry' } });
     publish('replay', '1', 'snapshot', { records: [row] });
-    publish('replay', '2', 'snapshotEnd', { status: denied });
+    publish('replay', '2', 'snapshotEnd', { status: unavailable });
     publish('replay', '3', 'status', { status: following });
     await vi.advanceTimersByTimeAsync(1);
   });
@@ -318,4 +552,21 @@ it('renders the rows of a view kept open in the first commit of a remount, witho
   expect(native.open).toHaveBeenCalledTimes(1);
   expect(native.sync).toHaveBeenCalledTimes(1);
   expect(native.close).not.toHaveBeenCalled();
+
+  act(() => {
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'reset',
+      reset: { reason: 'sourceReset', message: 'Source reset' },
+    } });
+    emit({ data: {
+      viewId: 'view', viewGeneration: 'denied', sequence: '1', kind: 'snapshotEnd', status: accessFailure('FORBIDDEN'),
+    } });
+  });
+  await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
+  await act(async () => {
+    const reset = client.resetQueries({ queryKey: collectionKey, exact: true });
+    expect(client.getQueryData(collectionKey)).toBeUndefined();
+    await reset;
+  });
+  expect(screen.queryByRole('listitem')).toBeNull();
 });

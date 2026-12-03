@@ -75,6 +75,9 @@ type HostSourceViewEvent struct {
 
 	// Aligned with Records or Upserts. These native receipts are never part of the resource.
 	MemberRevisions []string `json:"memberRevisions,omitempty"`
+
+	// ViewSyncFailed marks a host delivery failure, not a provider status.
+	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute      `json:"route"`

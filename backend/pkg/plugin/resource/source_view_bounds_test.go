@@ -112,21 +112,82 @@ func TestSourceViewSnapshotTransientChunkBoundary(t *testing.T) {
 }
 
 func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
-	v := boundedSourceViewFixture(t, 0, 1)
-	arrayCost := 256 + int(unsafe.Sizeof(sourceMember{})) + 32
-	member := v.session.members["0"]
-	member.transient = maxSourceTransientBytes - arrayCost + 1
-	v.session.members["0"] = member
+	for _, action := range []string{"close", "retry", "access loss"} {
+		t.Run(action, func(t *testing.T) {
+			v := boundedSourceViewFixture(t, 0, 1)
+			t.Cleanup(v.close)
+			emitter := newRecordingEmitter()
+			v.ctrl.emitter = emitter
+			s := v.session
+			s.mode = resourcev2.SourceModeSnapshotAndUpdates
+			s.status = HostSourceStatus{State: sourceStateFollowing, Mode: s.mode}
+			arrayCost := 256 + int(unsafe.Sizeof(sourceMember{})) + 32
+			member := s.members["0"]
+			oversized := member
+			oversized.transient = maxSourceTransientBytes - arrayCost + 1
+			s.members["0"] = oversized
 
-	v.syncLocked("")
-	defer v.close()
-	require.False(t, v.synced)
-	require.NotNil(t, v.snapshotStatus)
-	require.Equal(t, "failed", v.snapshotStatus.State)
-	require.Equal(t, "RESOURCE_LIMIT", v.snapshotStatus.Error.Code)
-	require.Equal(t, "Source view record transient exceeds host limits.", v.snapshotStatus.Error.Message)
-	require.Empty(t, v.snapshot)
-	require.Zero(t, v.snapshotArrayBytes)
+			v.syncLocked("")
+			require.False(t, v.synced)
+			require.Empty(t, v.snapshot)
+			require.Zero(t, v.snapshotArrayBytes)
+			wantCode := "RESOURCE_LIMIT"
+			switch action {
+			case "close":
+				v.close()
+			case "retry":
+				s.members["0"] = member
+				v.syncLocked("resync")
+			case "access loss":
+				wantCode = errorCodeForbidden
+				member.release()
+				s.members = nil
+				s.status = HostSourceStatus{
+					State: sourceStateFailed, Mode: s.mode, Count: resourcev2.Count{Kind: sourceCountUnknown},
+					Error: &resourcev2.ResourceOperationError{Code: wantCode, Message: "Source access was lost."},
+				}
+				v.syncLocked("")
+			}
+
+			const topic = "resource/source-view/view"
+			go v.emitLoop()
+			end := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
+				return event.Kind == "snapshotEnd" || event.Reset != nil && event.Reset.Reason == "closed"
+			})
+			require.Equal(t, "snapshotEnd", end.Kind)
+			require.Equal(t, "1", end.Sequence)
+			require.Empty(t, end.Records)
+			require.NotNil(t, end.Status)
+			require.Equal(t, sourceStateFailed, end.Status.State)
+			require.Equal(t, sourceCountUnknown, end.Status.Count.Kind)
+			require.NotNil(t, end.Status.Error)
+			require.Equal(t, wantCode, end.Status.Error.Code)
+
+			payload, err := json.Marshal(end)
+			require.NoError(t, err)
+			var boundary struct {
+				ViewSyncFailed bool `json:"viewSyncFailed"`
+			}
+			require.NoError(t, json.Unmarshal(payload, &boundary))
+			require.Equal(t, action != "access loss", boundary.ViewSyncFailed)
+
+			switch action {
+			case "close":
+				closed := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
+					return event.Reset != nil && event.Reset.Reason == "closed"
+				})
+				require.Equal(t, end.ViewGeneration, closed.ViewGeneration)
+				require.Equal(t, "2", closed.Sequence)
+			case "retry":
+				recovered := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
+					return event.Kind == "snapshotEnd" && event.ViewGeneration != end.ViewGeneration
+				})
+				require.NotNil(t, recovered.Status)
+				require.Equal(t, sourceStateFollowing, recovered.Status.State)
+				require.False(t, recovered.ViewSyncFailed)
+			}
+		})
+	}
 }
 
 func TestSourceViewOversizedSnapshotDoesNotResync(t *testing.T) {
