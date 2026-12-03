@@ -42,15 +42,28 @@ func TestSourceChangesLimitsAreAtomic(t *testing.T) {
 	record := sourceTestRecord(resourcev2.ReadTarget{Provider: "p", Authority: "a", Type: "t"}, "new", "")
 	frame := resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}}}}}
 	t.Run("members", func(t *testing.T) {
-		members := make(map[string]sourceMember, maxSourceSessionMembers)
-		for i := range maxSourceSessionMembers {
-			members[fmt.Sprint(i)] = sourceMember{size: 1}
-		}
-		s := &sourceSession{members: members, memberBytes: len(members)}
-		_, err := s.applyLocked(frame)
+		s := boundedSourceViewFixture(t, 0, 0).session
+		s.pluginID = "p1"
+		s.pluginGeneration = s.coordinator.ctrl.plugins["p1"]
+		s.memberLedger.itemsPerPopulation = 1
+		prior := coverageObservation(s.target, "stale", "", "old")
+		member, key, err := makeTestSourceMember(prior, maxSourceSessionBytes)
+		require.NoError(t, err)
+		require.True(t, s.memberLedger.reserveMembers(member.size, 1))
+		member.attachReserved(&s.memberLedger)
+		s.stale = map[string]sourceMember{key: member}
+		defer s.retireMembersLocked()
+		observation := coverageObservation(s.target, "added", "", "new")
+		upsert := resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}
+		descriptor := canonicalTestCatalog("p1", s.target.Type).Types[0]
+		_, err = s.applyLocked(
+			resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{upsert}}},
+			sourceFrameContext{ctx: s.ctx, target: s.target, descriptor: &descriptor},
+		)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-		require.Len(t, s.members, maxSourceSessionMembers)
-		require.Equal(t, maxSourceSessionMembers, s.memberBytes)
+		require.Empty(t, s.members)
+		require.Same(t, member.ref, s.stale[key].ref)
+		require.Equal(t, 1, sourceCoverageLedgerItems(s))
 	})
 	t.Run("bytes", func(t *testing.T) {
 		s := &sourceSession{members: make(map[string]sourceMember), memberBytes: maxSourceSessionBytes}

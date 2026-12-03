@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"strconv"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ const (
 	sourceStateFollowing          = "following"
 	sourceCountUnknown            = "unknown"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
+	sourceStaleMapCompactRatio    = 4  // Rebuild only when the surviving table is at most a quarter full.
 )
 
 type sourceSession struct {
@@ -38,6 +40,10 @@ type sourceSession struct {
 	closed               bool
 	views                map[string]*sourceView
 	members              map[string]sourceMember
+	stale                map[string]sourceMember // Never used for publication or reference authority.
+	memberPeak           int
+	stalePeak            int
+	provenance           *sourceMemberProvenance // Latest committed source coverage, even with zero members.
 	hasSnapshot          bool
 	memberRevision       uint64
 	memberBytes          int
@@ -54,6 +60,7 @@ type sourceSession struct {
 	stagingBytes          int
 	status                HostSourceStatus
 	generation            string
+	sessionID             string
 	generationCancel      context.CancelFunc
 	stream                resourcev2.SourceStream
 	done                  chan struct{}
@@ -73,22 +80,39 @@ func (s *sourceSession) emitStateLocked() {
 	s.updateCount()
 	s.coordinator.emitSourceState(s)
 }
-func (s *sourceSession) retireMembersLocked() {
-	for _, member := range s.members {
+
+func releaseSourceMembers(members map[string]sourceMember) {
+	for _, member := range members {
 		member.release()
 	}
+}
+
+func (s *sourceSession) discardStagingLocked() {
+	releaseSourceMembers(s.staging)
+	s.staging = nil
+	s.stagingBytes = 0
+}
+
+func (s *sourceSession) retireMembersLocked() {
+	releaseSourceMembers(s.members)
+	releaseSourceMembers(s.stale)
+	s.stale = nil
+	s.memberPeak, s.stalePeak = 0, 0
+	s.provenance.release()
+	s.provenance = nil
 	s.members = nil
 	s.memberBytes = 0
 	s.hasSnapshot = false
 	s.admission = nil
 	s.admissionContext = nil
+	s.status.Coverage = nil
+	s.status.Continuity = ""
 }
 
 func (s *sourceSession) statusLocked(state string, err error) {
 	s.status.State = state
 	if state == sourceStateFailed {
-		s.staging = nil
-		s.stagingBytes = 0
+		s.discardStagingLocked()
 	}
 	s.status.Error = nil
 	accessLost := false
@@ -108,8 +132,6 @@ func (s *sourceSession) statusLocked(state string, err error) {
 			v.resetLocked("sourceReset", "Source access was lost.")
 		}
 		s.retireMembersLocked()
-		s.status.Continuity = ""
-		s.status.Coverage = nil
 		s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
 		for _, v := range s.views {
 			v.syncLocked("")
@@ -158,8 +180,8 @@ func (s *sourceSession) startLocked() {
 	s.generation = generation
 	s.admission = nil
 	s.admissionContext = nil
+	s.discardStagingLocked()
 	s.staging = make(map[string]sourceMember)
-	s.stagingBytes = 0
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.generationCancel = cancel
 	done := make(chan struct{})
@@ -169,6 +191,7 @@ func (s *sourceSession) startLocked() {
 	s.statusLocked("opening", nil)
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	req := resourcev2.SourceOpenRequest{SessionID: uuid.NewString(), Generation: generation, Target: s.target, Mode: s.mode, Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate}, Limits: resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems}, Binding: resourcev2.RepresentationBinding{Representation: binding.Representation}}
+	s.sessionID = req.SessionID
 	go s.receive(ctx, req, done, s.opener, s.pluginGeneration)
 }
 
@@ -498,8 +521,7 @@ func (s *sourceSession) resetLocked(message string) {
 			s.target.Type,
 		)
 	}
-	s.staging = nil
-	s.stagingBytes = 0
+	s.discardStagingLocked()
 	s.statusLocked("resetRequired", nil)
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", message)
@@ -635,8 +657,7 @@ func (s *sourceSession) closeWithoutJoin() <-chan struct{} {
 	stream := s.stream
 	done := s.done
 	s.retireMembersLocked()
-	s.staging = nil
-	s.stagingBytes = 0
+	s.discardStagingLocked()
 	s.status.State = "closed"
 	s.emitStateLocked()
 	for _, v := range s.views {
@@ -735,6 +756,184 @@ func (s *sourceSession) prevalidateFrameMember(frame sourceFrameContext, key str
 	return s.prevalidateFrameReference(frame, member.header.reference)
 }
 
+func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *resourcev2.SourceSnapshotEnd) error {
+	exhausted := end.Coverage.Enumeration == resourcev2.EnumerationExhausted
+	if err := s.prevalidateSnapshotLocked(frame, exhausted); err != nil {
+		return err
+	}
+	identity := sourceProvenanceIdentity{
+		bindingKey: s.key, pluginGeneration: s.pluginGeneration.generationID, sessionID: s.sessionID, generation: s.generation,
+	}
+	provenance, err := reserveSourceProvenance(&s.memberLedger, identity, end.Coverage)
+	if err != nil {
+		return err
+	}
+	c := s.coordinator.ctrl
+	ctx := s.ctx
+	if frame.descriptor != nil {
+		ctx = frame.ctx
+	}
+	c.pluginsMu.RLock()
+	if err = c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration); err != nil {
+		c.pluginsMu.RUnlock()
+		provenance.release()
+		return err
+	}
+	previous := s.provenance
+	defer previous.release()
+	s.replaceSnapshotLocked(exhausted, provenance)
+	c.pluginsMu.RUnlock()
+	s.status.Coverage = &provenance.coverage
+	s.status.Continuity = end.Continuity
+	if s.mode == resourcev2.SourceModeSnapshot {
+		s.statusLocked("finished", nil)
+	} else {
+		s.statusLocked(sourceStateFollowing, nil)
+	}
+	for _, v := range s.views {
+		v.syncLocked("resync")
+	}
+	return nil
+}
+
+// Validate the staged rows and bound the resulting committed population in one pass.
+func (s *sourceSession) prevalidateSnapshotPopulationLocked(frame sourceFrameContext, exhausted bool) error {
+	if s.stagingBytes > defaultSourceStagingBytes {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
+	}
+	nextItems := len(s.staging)
+	if !exhausted {
+		nextItems += len(s.members) + len(s.stale)
+	}
+	validatedBytes := 0
+	for key, member := range s.staging {
+		if member.size < 0 || member.size > s.stagingBytes-validatedBytes {
+			return resourcev2.NewError("PROVIDER_ERROR", "Source membership accounting changed.")
+		}
+		if err := s.prevalidateFrameMember(frame, key, member); err != nil {
+			return err
+		}
+		validatedBytes += member.size
+		// Incomplete enumeration preserves unseen committed addresses.
+		if !exhausted {
+			if _, current := s.members[key]; current {
+				nextItems--
+			} else if _, stale := s.stale[key]; stale {
+				nextItems--
+			}
+		}
+	}
+	if validatedBytes != s.stagingBytes {
+		return resourcev2.NewError("PROVIDER_ERROR", "Source membership accounting changed.")
+	}
+	if nextItems > s.memberLedger.populationItemLimit() {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
+	}
+	return nil
+}
+
+func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exhausted bool) error {
+	if err := s.prevalidateSnapshotPopulationLocked(frame, exhausted); err != nil {
+		return err
+	}
+	if exhausted {
+		for key, member := range s.members {
+			if _, ok := s.staging[key]; ok {
+				continue
+			}
+			if member.header == nil {
+				return resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
+			}
+			if err := s.prevalidateFrameReference(frame, member.header.reference); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *sourceMemberProvenance) {
+	if exhausted {
+		releaseSourceMembers(s.members)
+		releaseSourceMembers(s.stale)
+		s.stale = nil
+		s.stalePeak = 0
+	} else {
+		s.keepUnseenSnapshotLocked()
+	}
+	for _, member := range s.staging {
+		member.stamp(provenance)
+	}
+	s.provenance = provenance
+	s.members = s.staging
+	s.memberPeak = len(s.members)
+	s.memberBytes = s.stagingBytes
+	s.staging = nil
+	s.stagingBytes = 0
+	s.hasSnapshot = true
+	s.autoReopening = false
+}
+
+func (s *sourceSession) keepUnseenSnapshotLocked() {
+	// Reuse the old table only if it will not be mostly empty. When replacing
+	// nearly all current rows, do not insert them into the stale table at all.
+	reuse := len(s.stale) == 0 && len(s.members)-len(s.staging) >= (s.memberPeak+1)/2
+	if reuse {
+		s.stale = s.members
+		s.stalePeak = s.memberPeak
+	}
+	for key := range s.staging {
+		s.stale[key].release()
+		delete(s.stale, key)
+	}
+	if !reuse {
+		for key, member := range s.members {
+			if _, seen := s.staging[key]; seen {
+				member.release()
+				continue
+			}
+			if s.stale == nil {
+				s.stale = make(map[string]sourceMember)
+			}
+			s.stale[key] = member
+		}
+	}
+	switch {
+	case len(s.stale) == 0:
+		s.stale = nil
+		s.stalePeak = 0
+	case len(s.stale)*sourceStaleMapCompactRatio <= s.stalePeak:
+		// Delete does not shrink Go maps. Compact the survivors at a snapshot
+		// boundary, never while applying a sparse changes batch.
+		stale := make(map[string]sourceMember, len(s.stale))
+		maps.Copy(stale, s.stale)
+		s.stale, s.stalePeak = stale, len(stale)
+	default:
+		s.stalePeak = max(s.stalePeak, len(s.stale))
+	}
+}
+
+func (s *sourceSession) sourceRemovalApplies(touched map[string]*sourceMember, key string, incarnation *string) (bool, error) {
+	prior, seen := touched[key]
+	if !seen {
+		old, exists := s.members[key]
+		if !exists {
+			old, exists = s.stale[key]
+		}
+		if exists {
+			prior = &old
+		}
+	}
+	if prior == nil {
+		return true, nil
+	}
+	if prior.header == nil {
+		return false, resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
+	}
+	oldIncarnation := prior.header.reference.Incarnation
+	return oldIncarnation == nil || sameIncarnation(incarnation, oldIncarnation), nil
+}
+
 func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sourceFrameContext) (bool, error) {
 	var frameContext sourceFrameContext
 	if len(frames) != 0 {
@@ -743,7 +942,8 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	// The receipt is independent of provider versions, names and UIDs. An unchanged sibling
 	// retains its receipt. A replacement at the same address and UID cannot replay its predecessor.
 	var receipt string
-	if s.mode == resourcev2.SourceModeSnapshotAndUpdates && (frame.Snapshot != nil || frame.Changes != nil) {
+	if (frame.Snapshot != nil && len(frame.Snapshot.Observations) > 0 || frame.Changes != nil && len(frame.Changes.Changes) > 0) &&
+		s.mode == resourcev2.SourceModeSnapshotAndUpdates {
 		if s.memberRevision == ^uint64(0) {
 			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source member revision exhausted.")
 		}
@@ -790,14 +990,20 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot transient exceeds host limits.")
 		}
 		defer s.transientLedger.release(extra)
+		unassigned := reserved - s.stagingBytes
+		unassignedItems := len(frame.Snapshot.Observations)
+		if !s.memberLedger.reserveMembers(unassigned, unassignedItems) {
+			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
+		}
+		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
+		stagingLimit := s.memberLedger.populationItemLimit()
 		for i, o := range frame.Snapshot.Observations {
 			member, key, err := makeSourceMember(o, costs[i])
 			if err != nil {
 				return true, err
 			}
 			old, exists := s.staging[key]
-			size := s.stagingBytes - old.size + member.size
-			if len(s.staging)+boolInt(!exists) > maxSourceSessionMembers || size > defaultSourceStagingBytes {
+			if !exists && len(s.staging) >= stagingLimit {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
 			}
 			if err := s.validateFrameObservation(frameContext, o); err != nil {
@@ -805,83 +1011,16 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			member.admission = s.memberAdmission()
 			member.header.memberRevision = receipt
+			member.attachReserved(&s.memberLedger)
+			unassigned -= member.size
+			unassignedItems--
+			old.release()
 			s.staging[key] = member
-			s.stagingBytes = size
+			s.stagingBytes += member.size - old.size
 		}
 	case frame.SnapshotEnd != nil:
-		if len(s.staging) > maxSourceSessionMembers || s.stagingBytes > maxSourceSessionBytes {
-			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
-		}
-		stageReservation := s.stagingBytes
-		if !s.memberLedger.reserve(stageReservation) {
-			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				s.memberLedger.release(stageReservation)
-			}
-		}()
-		validatedBytes := 0
-		for key, member := range s.staging {
-			if member.size < 0 || member.size > s.stagingBytes-validatedBytes {
-				return true, resourcev2.NewError("PROVIDER_ERROR", "Source membership accounting changed.")
-			}
-			if err := s.prevalidateFrameMember(frameContext, key, member); err != nil {
-				return true, err
-			}
-			validatedBytes += member.size
-		}
-		if validatedBytes != s.stagingBytes {
-			return true, resourcev2.NewError("PROVIDER_ERROR", "Source membership accounting changed.")
-		}
-		if frame.SnapshotEnd.Coverage.Enumeration == resourcev2.EnumerationExhausted {
-			for key, member := range s.members {
-				if _, ok := s.staging[key]; !ok {
-					if member.header == nil {
-						return true, resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
-					}
-					if err := s.prevalidateFrameReference(frameContext, member.header.reference); err != nil {
-						return true, err
-					}
-				}
-			}
-		}
-		c := s.coordinator.ctrl
-		c.pluginsMu.RLock()
-		ctx := s.ctx
-		if frameContext.descriptor != nil {
-			ctx = frameContext.ctx
-		}
-		if err := c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration); err != nil {
-			c.pluginsMu.RUnlock()
+		if err := s.commitSnapshotLocked(frameContext, frame.SnapshotEnd); err != nil {
 			return true, err
-		}
-		for key, member := range s.staging {
-			member.attachReserved(&s.memberLedger)
-			s.staging[key] = member
-		}
-		for _, member := range s.members {
-			member.release()
-		}
-		committed = true
-		s.members = s.staging
-		s.memberBytes = s.stagingBytes
-		s.staging = nil
-		s.stagingBytes = 0
-		s.hasSnapshot = true
-		s.autoReopening = false
-		c.pluginsMu.RUnlock()
-		coverage := frame.SnapshotEnd.Coverage
-		s.status.Coverage = &coverage
-		s.status.Continuity = frame.SnapshotEnd.Continuity
-		if s.mode == resourcev2.SourceModeSnapshot {
-			s.statusLocked("finished", nil)
-		} else {
-			s.statusLocked(sourceStateFollowing, nil)
-		}
-		for _, v := range s.views {
-			v.syncLocked("resync")
 		}
 		return s.mode == resourcev2.SourceModeSnapshot, nil
 	case frame.Changes != nil:
@@ -889,6 +1028,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		// built. Old members remain live through prevalidation and commit.
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.memberBytes
+		unassignedItems := 0
 		transient, err := sourceFrameEnvelopeTransientEstimate(frame, maxSourceTransientBytes)
 		if err != nil {
 			return true, err
@@ -907,6 +1047,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			costs[i] = sourceMemberCost{retained: size, transient: cost}
 			reserved += size
+			unassignedItems++
 			// The admitted frame and all newly packed members coexist.
 			transient += 2 * cost
 		}
@@ -916,12 +1057,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		defer s.transientLedger.release(extra)
 		unassigned := reserved - s.memberBytes
-		if !s.memberLedger.reserve(unassigned) {
+		if !s.memberLedger.reserveMembers(unassigned, unassignedItems) {
 			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 		}
-		defer func() { s.memberLedger.release(unassigned) }()
-		nextCount := len(s.members)
-		nextBytes := s.memberBytes
+		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
+		// Resolve operation order only at the touched addresses. A remove
+		// can retire stale evidence, but a different known incarnation cannot.
 		touched := make(map[string]*sourceMember)
 		for i, change := range frame.Changes.Changes {
 			var key string
@@ -943,34 +1084,16 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			} else {
 				continue
 			}
-			previous, seen := touched[key]
-			if !seen {
-				if member, ok := s.members[key]; ok {
-					copy := member
-					previous = &copy
+			if change.Reference != nil && change.Reference.Incarnation != nil {
+				matches, removeErr := s.sourceRemovalApplies(touched, key, change.Reference.Incarnation)
+				if removeErr != nil {
+					return true, removeErr
 				}
-			}
-			if change.Reference != nil && previous != nil && change.Reference.Incarnation != nil {
-				if previous.header == nil {
-					return true, resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
-				}
-				prior := previous.header.reference.Incarnation
-				if prior != nil && !sameIncarnation(change.Reference.Incarnation, prior) {
+				if !matches {
 					continue
 				}
 			}
-			if previous != nil {
-				nextCount--
-				nextBytes -= previous.size
-			}
-			if next != nil {
-				nextCount++
-				nextBytes += next.size
-			}
 			touched[key] = next
-		}
-		if nextCount > maxSourceSessionMembers || nextBytes > defaultSourceStagingBytes {
-			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 		}
 		// Validate every input, including an upsert replaced again within this
 		// batch, before issuing certificates or changing committed membership.
@@ -981,8 +1104,17 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 			}
 		}
+		nextBytes := s.memberBytes
+		nextItems := len(s.members) + len(s.stale)
 		for key, next := range touched {
-			if old, existed := s.members[key]; existed {
+			old, existed := s.members[key]
+			if existed {
+				nextBytes -= old.size
+			} else {
+				old, existed = s.stale[key]
+			}
+			if existed {
+				nextItems--
 				if old.header == nil {
 					return true, resourcev2.NewError("PROVIDER_ERROR", "Source removal has no admitted identity.")
 				}
@@ -991,11 +1123,16 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 			}
 			if next != nil {
+				nextItems++
+				nextBytes += next.size
 				next.admission = s.memberAdmission()
 				if err := s.prevalidateFrameMember(frameContext, key, *next); err != nil {
 					return true, err
 				}
 			}
+		}
+		if nextBytes > defaultSourceStagingBytes || nextItems > s.memberLedger.populationItemLimit() {
+			return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 		}
 		headerScratch := 0
 		for key := range touched {
@@ -1020,6 +1157,14 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		defer s.transientLedger.release(preparedBytes)
 		var upserts []sourceMember
 		var removes []resourcev2.ResourceReference
+		provenance := s.provenance
+		if coverage := frame.Changes.Coverage; coverage != nil && !provenance.matches(*coverage) {
+			provenance, err = reserveSourceProvenance(&s.memberLedger, provenance.sourceProvenanceIdentity, *coverage)
+			if err != nil {
+				return true, err
+			}
+		}
+		previous := s.provenance
 		c := s.coordinator.ctrl
 		c.pluginsMu.RLock()
 		ctx := s.ctx
@@ -1028,36 +1173,48 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		if err := c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration); err != nil {
 			c.pluginsMu.RUnlock()
+			if provenance != previous {
+				provenance.release()
+			}
 			return true, err
 		}
 		for key, next := range touched {
 			old, existed := s.members[key]
+			s.stale[key].release()
+			delete(s.stale, key)
 			if existed && (next == nil || !sameIncarnation(old.header.reference.Incarnation, next.header.reference.Incarnation)) {
 				removes = append(removes, copySourceReference(old.header.reference))
 			}
 			if next == nil {
 				if existed {
 					old.release()
-					s.memberBytes -= old.size
 					delete(s.members, key)
 				}
 			} else {
 				next.attachReserved(&s.memberLedger)
+				next.stamp(provenance)
 				unassigned -= next.size
+				unassignedItems--
 				if existed {
 					old.release()
-					s.memberBytes -= old.size
 				}
 				s.members[key] = *next
-				s.memberBytes += next.size
+				s.memberPeak = max(s.memberPeak, len(s.members))
 				upserts = append(upserts, *next)
 			}
+		}
+		if len(s.stale) == 0 {
+			s.stale = nil
+			s.stalePeak = 0
+		}
+		if provenance != previous {
+			defer previous.release()
+			s.provenance = provenance
 		}
 		s.memberBytes = nextBytes
 		c.pluginsMu.RUnlock()
 		if frame.Changes.Coverage != nil {
-			coverage := *frame.Changes.Coverage
-			s.status.Coverage = &coverage
+			s.status.Coverage = &provenance.coverage
 		}
 		s.emitStateLocked()
 		for _, v := range s.views {

@@ -23,10 +23,12 @@ type queuedSourceViewEvent struct {
 	target     resourcev2.ReadTarget
 	binding    resourcev2.Representation
 	generation string
+	provenance *sourceMemberProvenance
 }
 
 type sourceViewSnapshotStatus struct {
 	HostSourceStatus
+	provenance   *sourceMemberProvenance
 	syncFailed   bool
 	syncDeferred bool
 }
@@ -231,6 +233,7 @@ func (item queuedSourceViewEvent) release(ledger *sourceTransientLedger) {
 	for _, member := range item.members {
 		member.release()
 	}
+	item.provenance.release()
 	ledger.release(item.transient)
 }
 
@@ -238,6 +241,10 @@ func (item queuedSourceViewEvent) release(ledger *sourceTransientLedger) {
 // all decode/output scratch remain charged through synchronous delivery.
 func (item queuedSourceViewEvent) materialize(owner, targetID string) (HostSourceViewEvent, error) {
 	event := item.event
+	if event.Status != nil && event.Status.Coverage != nil {
+		status := event.Status.copyCoverage()
+		event.Status = &status
+	}
 	if len(item.members) == 0 {
 		return event, nil
 	}
@@ -270,13 +277,17 @@ func (item queuedSourceViewEvent) materialize(owner, targetID string) (HostSourc
 	return event, nil
 }
 
-// releaseSnapshotLocked drops the view's references to un-emitted members.
+// releaseSnapshotLocked drops references to un-emitted members and coverage.
 func (v *sourceView) releaseSnapshotLocked() {
 	for i := range v.snapshot {
 		v.snapshot[i].release()
 	}
 	v.snapshot = nil
 	v.snapshotEnds = nil
+	if status := v.snapshotStatus; status != nil {
+		status.provenance.release()
+		status.provenance = nil
+	}
 	if v.snapshotArrayBytes > 0 {
 		v.transientLedger.release(v.snapshotArrayBytes)
 		v.snapshotArrayBytes = 0
@@ -415,6 +426,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 		},
+		provenance:   nil,
 		syncFailed:   true,
 		syncDeferred: false,
 	}
@@ -580,12 +592,15 @@ func (v *sourceView) syncLocked(reason string) {
 	if len(v.snapshot) > chunkStart {
 		v.snapshotEnds = append(v.snapshotEnds, len(v.snapshot))
 	}
-	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, syncFailed: false, syncDeferred: false}
+	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, provenance: nil, syncFailed: false, syncDeferred: false}
 	base.Kind = "snapshotEnd"
 	base.Status = &status.HostSourceStatus
 	if _, fits := sourceViewSize(base, sourceViewQueueBytes); !fits {
 		v.failSnapshotLocked("Source view status exceeds host limits.")
 		return
+	}
+	if status.Coverage != nil {
+		status.provenance = v.session.provenance.retain()
 	}
 	v.snapshotStatus = status
 	v.synced = !v.retirementPendingLocked()
@@ -618,6 +633,9 @@ func (v *sourceView) statusLocked() {
 		v.resetLocked("overflow", "Source view queue overflowed.")
 		v.syncLocked("")
 		return
+	}
+	if status.Coverage != nil {
+		v.queue[len(v.queue)-1].provenance = v.session.provenance.retain()
 	}
 	v.mu.Unlock()
 }
@@ -863,6 +881,8 @@ func (v *sourceView) emitLoop() {
 					item.event.Kind = "snapshotEnd"
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.ViewSyncFailed = v.snapshotStatus.syncFailed
+					item.provenance = v.snapshotStatus.provenance
+					v.snapshotStatus.provenance = nil
 					v.releaseSnapshotLocked()
 					v.snapshotBinding = resourcev2.Representation{}
 					v.snapshotTarget = resourcev2.ReadTarget{}
