@@ -40,11 +40,23 @@ type PageLoad = {
   readonly prefix: string;
   readonly registry: PageRegistry;
   readonly stop: AbortController;
-  readonly signal: AbortSignal;
+  readonly unlink: (() => void) | undefined;
 };
 
 const pageLoads = new Map<string, PageLoad>();
 const sharedModules = new Set(SHARED_SPECIFIERS_V1.map(sharedId));
+
+/** Relays a live source; the load or request removes the listener when it ends. */
+function forwardAbort(source: AbortSignal, target: AbortController): () => void {
+  const abort = () => {
+    target.abort(source.reason);
+  };
+
+  source.addEventListener('abort', abort, { once: true });
+  return () => {
+    source.removeEventListener('abort', abort);
+  };
+}
 
 async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
   const runtime = await SHARED_V1[UI_RUNTIME_V1]() as typeof Runtime;
@@ -55,7 +67,20 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<type
       throw Object.assign(new Error('A page can resolve schemas only for its own plugin.'), { code: 'FORBIDDEN', title: 'Access denied' });
     }
 
-    return runtime.resolveResourceSchema({ pluginID, target, representation, signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal });
+    if (requestSignal === undefined) {
+      return runtime.resolveResourceSchema({ pluginID, target, representation, signal });
+    }
+
+    requestSignal.throwIfAborted();
+    const stop = new AbortController();
+    const unlinkOwner = forwardAbort(signal, stop);
+    const unlinkRequest = forwardAbort(requestSignal, stop);
+    try {
+      return await runtime.resolveResourceSchema({ pluginID, target, representation, signal: stop.signal });
+    } finally {
+      unlinkOwner();
+      unlinkRequest();
+    }
   };
 
   return Object.freeze({ ...runtime, resolveResourceSchema });
@@ -168,20 +193,21 @@ async function within<Value>(work: Promise<Value>, milliseconds: number, signal:
 async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal?: AbortSignal): Promise<unknown> {
   pluginSignal?.throwIfAborted();
   let page = pageLoads.get(pluginID);
-  if (page?.prefix !== prefix || page.signal.aborted) {
+  if (page?.prefix !== prefix || page.stop.signal.aborted) {
     if (page) {
       clearBundle(pluginID);
     }
 
     const stop = new AbortController();
-    const signal = pluginSignal ? AbortSignal.any([pluginSignal, stop.signal]) : stop.signal;
-    page = { prefix, stop, signal, registry: pageRegistry(pluginID, prefix, signal) };
+    const registry = pageRegistry(pluginID, prefix, stop.signal);
+    page = { prefix, stop, registry, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
     pageLoads.set(pluginID, page);
   }
 
+  const { signal } = page.stop;
   try {
-    const result = await within(page.registry.import(url), timeoutMs, page.signal);
-    page.signal.throwIfAborted();
+    const result = await within(page.registry.import(url), timeoutMs, signal);
+    signal.throwIfAborted();
     return result;
   } catch (error) {
     if (pageLoads.get(pluginID) === page) {
@@ -214,6 +240,7 @@ export function clearBundle(id: string): void {
   const page = pageLoads.get(id);
   if (page) {
     pageLoads.delete(id);
+    page.unlink?.();
     page.stop.abort();
   }
 }

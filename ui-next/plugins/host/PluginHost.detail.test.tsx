@@ -10,7 +10,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '..
 import type { ConnectionsApi } from './connections';
 import { describeDetail } from './contributions';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import { unusedVerbs } from './homeTesting';
+import { pluginSource, readyEntry, unusedVerbs } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
@@ -358,6 +358,29 @@ describe('a detail page local draft', () => {
     close();
     await user.click(await screen.findByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('tab', { name: /alpha · Sprocket/ })).toBeNull();
+  });
+
+  it('closes a hidden draft without a question after its owner unloads', async () => {
+    const source = pluginSource([...catalog, readyEntry('neighbor', 'Neighbor')]);
+    const { user } = mount({ link: deep('alpha'), plugins: source });
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+    const draft = screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ });
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    expect(draft).toHaveAccessibleName(/unsaved changes/);
+
+    act(() => {
+      source.set(catalog);
+    });
+    expect(draft).toHaveAccessibleName(/unsaved changes/);
+
+    act(() => {
+      source.set([]);
+    });
+    expect(draft).not.toHaveAccessibleName(/unsaved changes/);
+    fireEvent(draft, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    expect(draft).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
   });
 
   it('keeps the draft when a connection switch is cancelled and navigates only after Discard', async () => {

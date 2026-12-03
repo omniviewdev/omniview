@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify } from './failure';
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
+import { SHARED_V1, UI_RUNTIME_V1 } from './shared';
 
 // The loader against the real SystemJS and a faked `fetch`: SystemJS fetches the plugin's file through the hook the loader installs, the host reads what
 // the bundle imports, and only then does SystemJS evaluate it. What the Go host serves (the allow-list, `no-store`, status 400 for a file it cannot read)
@@ -17,6 +18,10 @@ const schemaOptions: Runtime.ResolveResourceSchemaOptions = {
   },
 };
 type SchemaPage = { schema: typeof Runtime.resolveResourceSchema };
+
+const absentSchema: Runtime.EditorSchemaResult = {
+  type: 'items', target: { representation: schemaOptions.representation }, observation: 'read', status: 'absent',
+};
 
 type Served = { readonly status?: number; readonly body: string } | 'hang';
 
@@ -38,10 +43,14 @@ async function respond(url: string): Promise<Response> {
 beforeEach(() => {
   files = {};
   vi.stubGlobal('fetch', vi.fn(async (url: string) => respond(url)));
+  vi.stubGlobal('AbortSignal', new Proxy(AbortSignal, {
+    get: (target, key, receiver): unknown => key === 'any' ? undefined : Reflect.get(target, key, receiver),
+  }));
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(window, '__ran');
 });
 
@@ -59,13 +68,61 @@ describe('importBundle', () => {
     const id = schemaOptions.pluginID;
     files[entryUrl(id)] = { body: 'System.register(["./schema.js"],function(e){return{setters:[function(m){e("schema",m.schema)}],execute:function(){}}});' };
     files[new URL('./schema.js', entryUrl(id)).href] = { body: SCHEMA };
-    const first = await importBundle(id) as SchemaPage;
+    const owner = new AbortController();
+    const added = vi.spyOn(owner.signal, 'addEventListener');
+    const removed = vi.spyOn(owner.signal, 'removeEventListener');
+    const first = await importBundle(id, undefined, owner.signal) as SchemaPage;
     await expect(first.schema({ ...schemaOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     clearBundle(id);
+    expect(added).toHaveBeenCalledWith('abort', expect.any(Function), { once: true });
+    expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0]?.[1]);
     const next = await importBundle(id) as SchemaPage;
     await expect(first.schema(schemaOptions)).rejects.toMatchObject({ name: 'AbortError' });
     await expect(next.schema(schemaOptions)).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
     clearBundle(id);
+  });
+
+  it.each(['request', 'plugin'] as const)('cancels an in-flight schema read when the %s ends without AbortSignal.any', async (source) => {
+    const { pluginID } = schemaOptions;
+    const pending = Promise.withResolvers<void>();
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({
+      resolveResourceSchema: async ({ signal }: Runtime.ResolveResourceSchemaOptions) => {
+        await pending.promise;
+        signal?.throwIfAborted();
+        return absentSchema;
+      },
+    });
+    files[entryUrl(pluginID)] = { body: SCHEMA };
+    const owner = new AbortController();
+    const request = new AbortController();
+    const reason = new DOMException('Schema read stopped', 'AbortError');
+    try {
+      const page = await importBundle(pluginID, undefined, owner.signal) as SchemaPage;
+      const rejected = expect(page.schema({ ...schemaOptions, signal: request.signal })).rejects.toBe(reason);
+      (source === 'request' ? request : owner).abort(reason);
+      pending.resolve();
+      await rejected;
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('detaches both abort sources when the schema read settles', async () => {
+    const { pluginID } = schemaOptions;
+    const read = vi.fn<typeof Runtime.resolveResourceSchema>().mockResolvedValue(absentSchema);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({ resolveResourceSchema: read });
+    files[entryUrl(pluginID)] = { body: SCHEMA };
+    const owner = new AbortController();
+    const request = new AbortController();
+    try {
+      const page = await importBundle(pluginID, undefined, owner.signal) as SchemaPage;
+      await expect(page.schema({ ...schemaOptions, signal: request.signal })).resolves.toEqual(absentSchema);
+      request.abort();
+      owner.abort();
+      expect(read.mock.lastCall?.[0].signal?.aborted).toBe(false);
+    } finally {
+      clearBundle(pluginID);
+    }
   });
 
   it('does not link a page to assets in another loaded plugin', async () => {

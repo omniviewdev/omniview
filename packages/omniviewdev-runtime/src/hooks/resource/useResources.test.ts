@@ -1372,6 +1372,16 @@ it('reuses a target admission across remounts within five minutes of resolving i
 });
 
 describe('curated resource editor schema', () => {
+  beforeEach(() => {
+    vi.stubGlobal('AbortSignal', new Proxy(AbortSignal, {
+      get: (target, key, receiver): unknown => key === 'any' ? undefined : Reflect.get(target, key, receiver),
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const schema = (revision: string, root = '#/definitions/n1'): EditorSchemaResult => ({
     type: 'items', target: { representation: { id: 'raw', revision } },
     observation: revision, status: 'available', root,
@@ -1468,6 +1478,28 @@ describe('curated resource editor schema', () => {
     };
     await expect(second).resolves.toMatchObject(intact);
     await expect(resolveResourceSchema(options)).resolves.toMatchObject(intact);
+    hook.unmount();
+    client.clear();
+  });
+
+  it('cancels the transport and releases its connection listener when the last caller aborts', async () => {
+    const { client, wrapper } = setup();
+    const hook = mountTarget(wrapper);
+    await waitFor(() => expect(hook.result.current.data).toBeDefined());
+    const held = Promise.withResolvers<EditorSchemaResult>();
+    const cancel = vi.fn(async () => {});
+    native.schema.mockReturnValueOnce(Object.assign(held.promise, { cancel }));
+    const subscriptions = native.listeners.size;
+    const caller = new AbortController();
+    const reason = new DOMException('Editor closed', 'AbortError');
+    const representation = { id: 'raw', revision: 'cancelled-schema' };
+    const read = resolveResourceSchema({ pluginID: 'provider', target: hook.result.current.data!, representation, signal: caller.signal });
+    const cancelled = expect(read).rejects.toBe(reason);
+    caller.abort(reason);
+    await cancelled;
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(native.listeners.size).toBe(subscriptions);
+    held.resolve(schema(representation.revision));
     hook.unmount();
     client.clear();
   });

@@ -876,6 +876,27 @@ const DELETE_PENDING: PageOperation = {
   title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
 };
 
+/** Owner loss discards its drafts, including the ones in hidden Activity slots. */
+function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
+  let entries = plugins.getSnapshot();
+  return plugins.subscribe(() => {
+    const before = entries;
+    const next = plugins.getSnapshot();
+    entries = next;
+    for (const id of tabs.getSnapshot().order) {
+      const tab = tabs.getSnapshot().tabs[id];
+      if (!tab?.flags.unsaved) {
+        continue;
+      }
+
+      const owner = before.find(entry => entry.id === tab.location.route.plugin);
+      if (owner?.phase === 'ready' && !next.includes(owner)) {
+        tabs.setUnsaved(id, false);
+      }
+    }
+  });
+}
+
 function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location'], unsaved: boolean | undefined): void {
   useLayoutEffect(() => {
     if (typeof unsaved === 'boolean' && tabs.getSnapshot().tabs[tabId]?.location === location) {
@@ -1648,6 +1669,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
   const { open: openView, selection, dialog: navigationDialog, userTabs } = useViewNavigation(tabs, host.notices.store, host.navigation);
+  useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
   const hostConnections = host.connections;

@@ -59,10 +59,15 @@ async function readSchema(lease: TargetLease, representation: Representation, si
   const { pluginID, connection, generation, type, provider, authority, catalogRevision } = lease;
   const { id, revision } = representation;
   const current = () => isConnectionReadinessCurrent(pluginID, connection, generation);
-  const invalidated = new AbortController();
-  const lifetime = AbortSignal.any([signal, invalidated.signal]);
+  signal.throwIfAborted();
+  const controller = new AbortController();
+  const { signal: lifetime } = controller;
+  const abort = () => {
+    controller.abort(signal.reason);
+  };
+  signal.addEventListener('abort', abort, { once: true });
   const unsubscribe = connectionReadinessStore(pluginID, connection).subscribe(() => {
-    if (!current() && !lifetime.aborted) invalidated.abort(staleTarget());
+    if (!current() && !lifetime.aborted) controller.abort(staleTarget());
   });
   try {
     lifetime.throwIfAborted();
@@ -96,6 +101,7 @@ async function readSchema(lease: TargetLease, representation: Representation, si
       if (cancel) lifetime.removeEventListener('abort', cancel);
     }
   } finally {
+    signal.removeEventListener('abort', abort);
     unsubscribe();
   }
 }
