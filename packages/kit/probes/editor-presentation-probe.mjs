@@ -123,10 +123,30 @@ async function exerciseFixedSplit(page) {
   await page.evaluate(() => window.presentationProbe.setLayout(undefined));
   await frames(page);
   assert.ok((await panes()).modified > fixed.modified, 'Removing the fixed layout restores automatic inline');
+
+  await page.evaluate(() => {
+    document.getElementById('root').setAttribute('data-wide', '');
+    window.presentationProbe.setLayout('inline');
+  });
+  await frames(page);
+  const fixedInline = await panes();
+  assert.ok(fixedInline.width > 900 && fixedInline.modified > fixedInline.width * 0.9, 'Explicit inline stays inline on a wide pane');
+  await page.evaluate(() => window.presentationProbe.setLayout(undefined));
+  await frames(page);
+  const automatic = await panes();
+  assert.ok(automatic.original > 100 && automatic.offset >= automatic.original, 'Removing fixed inline restores automatic split on a wide pane');
+
+  await more(page, 'Show changes inline', 'menuitemcheckbox');
+  await page.evaluate(() => window.presentationProbe.setLayout('split'));
+  await frames(page);
+  assert.ok((await panes()).modified < fixedInline.modified, 'Fixed split overrides a manual inline choice');
+  await page.evaluate(() => window.presentationProbe.setLayout(undefined));
+  await frames(page);
+  assert.equal((await panes()).modified, fixedInline.modified, 'Removing the override restores the prior manual inline choice');
 }
 
 async function exercisePeerToolbar(page, editor) {
-  await page.getByRole('button', { name: 'Go to problem' }).waitFor();
+  await page.getByRole('button', { name: 'Document diagnostics' }).waitFor();
   await page.evaluate(() => window.presentationProbe.setPeerOpen(true));
   const peer = page.locator('[data-peer] .monaco-editor');
   await peer.locator('.view-line').first().waitFor();
@@ -135,16 +155,39 @@ async function exercisePeerToolbar(page, editor) {
   await peer.locator('.find-widget.visible').waitFor();
   await page.keyboard.press('Escape');
 
+  await page.evaluate(() => window.presentationProbe.reportDiagnostic());
+  await editor.locator('.squiggly-warning, .squiggly-error').first().waitFor({ state: 'attached' });
+  await find.click();
+  const peerSearch = peer.locator('.find-widget.visible');
+  await peerSearch.getByRole('textbox', { name: /^Find/ }).fill('ToolbarPeer');
+  await peerSearch.locator('.matchesCount').filter({ hasText: '1 of 1' }).waitFor();
+  await page.keyboard.press('Escape');
+
   await page.getByRole('button', { name: 'More editor actions' }).click();
   const oldCommand = page.getByRole('menuitem', { name: 'Go to line or column' });
   await oldCommand.waitFor();
   await page.evaluate(() => window.presentationProbe.setPeerOpen(false));
   await peer.waitFor({ state: 'detached' });
   await oldCommand.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Go to problem' }).waitFor();
   await find.click();
   const search = editor.locator('.find-widget.visible');
   await search.getByRole('textbox', { name: /^Find/ }).fill('example.test/api:1');
   await search.locator('.matchesCount').filter({ hasText: '1 of 1' }).waitFor();
+}
+
+async function exerciseReviewState(page, editor) {
+  await page.evaluate(() => window.presentationProbe.setView('review'));
+  const review = page.locator('[data-review] .monaco-diff-editor');
+  await review.locator('.editor.modified .view-line').first().waitFor();
+  await more(page, 'Wrap lines', 'menuitemcheckbox');
+  await page.evaluate(() => window.presentationProbe.setView('source'));
+  await line(editor, /^apiVersion:/).waitFor();
+
+  await page.evaluate(() => window.presentationProbe.setView('review'));
+  await review.locator('.editor.modified .view-line').first().waitFor();
+  await page.getByRole('button', { name: 'More editor actions' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Wrap lines', checked: true }).waitFor();
 }
 
 async function inputFrames(page, target) {
@@ -303,8 +346,17 @@ try {
 
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
+      await page.addInitScript(() => {
+        if (!new URLSearchParams(location.search).has('review-state')) return;
+        // Exercise the Review lifecycle with the WeakMap key rules of older engines.
+        const set = WeakMap.prototype.set;
+        WeakMap.prototype.set = function (key, value) {
+          if (typeof key === 'symbol') throw new TypeError('Invalid value used as weak map key');
+          return set.call(this, key, value);
+        };
+      });
       for (const variant of regression ? [regression] : [
-        'activity', 'fixed-split', 'toolbar-peer', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
+        'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
       ]) {
         await page.goto(new URL(`${fixture}?${variant}`, url).href);
         const editor = page.locator(source);
@@ -316,6 +368,8 @@ try {
           await exerciseFixedSplit(page);
         } else if (variant === 'toolbar-peer') {
           await exercisePeerToolbar(page, editor);
+        } else if (variant === 'review-state') {
+          await exerciseReviewState(page, editor);
         } else if (variant === 'peer') {
           const peer = page.locator('[data-peer]');
           await peer.locator('.view-line').first().waitFor({ state: 'attached' });

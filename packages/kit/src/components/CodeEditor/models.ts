@@ -83,7 +83,7 @@ function localSchema(schema: EditorSchema | undefined): EditorSchema | undefined
 }
 
 export function createModels(updateSchemas: (language: EditorLanguage, schemas: SchemaAssociation[]) => void) {
-  const workspaces = new Map<symbol, Map<string, ModelEntry>>();
+  const workspaces = new Map<object, Map<string, ModelEntry>>();
   const dirty = new Set<EditorLanguage>();
   const pending = new Set<ModelEntry>();
   const applied: Record<EditorLanguage, SchemaAssociation[]> = { yaml: [], json: [] };
@@ -139,7 +139,7 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
     }
   }
 
-  function acquire(scope: symbol, role: ModelRole, uri: string, language: EditorLanguage, value: string): ModelLease {
+  function acquire(scope: object, role: ModelRole, uri: string, language: EditorLanguage, value: string): ModelLease {
     let entries = workspaces.get(scope);
     if (!entries) {
       entries = new Map();

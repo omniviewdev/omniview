@@ -33,7 +33,7 @@ type Slot = 'source' | 'review';
 type Registration = { owner: string; controls: EditorControls };
 type WorkspaceLink = {
   readonly view: EditorView;
-  readonly scope: symbol;
+  readonly scope: object;
   readonly publish: (slot: Slot, owner: string, controls: EditorControls | null) => void;
 };
 
@@ -58,20 +58,19 @@ const descriptions = {
 
 /** One command lane for source, optional form and review. Editor children publish only capabilities, never source. */
 export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
-  const [scope] = useState(() => Symbol());
+  const [scope] = useState<object>(() => ({}));
   const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));
   const publish = useCallback<WorkspaceLink['publish']>((slot, owner, controls) => {
     setRegistered((current) => {
       const previous = current[slot];
-      if (controls === null && !previous.some((registration) => registration.owner === owner)) {
-        return current;
+      const index = previous.findIndex((registration) => registration.owner === owner);
+      if (controls === null) {
+        return index < 0 ? current : { ...current, [slot]: previous.filter((registration) => registration.owner !== owner) };
       }
 
-      const next = previous.filter((registration) => registration.owner !== owner);
-      if (controls !== null) {
-        next.push({ owner, controls });
-      }
-
+      const next = previous.slice();
+      // Publishing new diagnostics must not change which editor owns the toolbar.
+      next[index < 0 ? next.length : index] = { owner, controls };
       return { ...current, [slot]: next };
     });
   }, []);

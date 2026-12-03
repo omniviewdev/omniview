@@ -58,7 +58,7 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
-export function createSource(container: HTMLElement, scope: symbol, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
+export function createSource(container: HTMLElement, scope: object, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, model: null });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
@@ -282,14 +282,14 @@ type ReviewState = {
   readonly uri: string;
   readonly editable: boolean;
   readonly wrapping: boolean;
-  readonly inline: boolean;
+  readonly preferInline: boolean;
   readonly view: editor.IDiffEditorViewState;
 };
 // A comparison can unmount while the source is active. Retain only its view state, not the
 // baseline or diff worker, and let the workspace scope own the snapshot's lifetime.
-const reviewStates = new WeakMap<symbol, ReviewState>();
+const reviewStates = new WeakMap<object, ReviewState>();
 
-export function createDiff(container: HTMLElement, scope: symbol, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
+export function createDiff(container: HTMLElement, scope: object, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
   const widget = editor.createDiffEditor(container, {
     ...sharedOptions,
     folding: false,
@@ -312,18 +312,18 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
   let modifiedContent: IDisposable | undefined;
   let active = false;
   let wrapping = false;
-  let inline = false;
+  let preferInline = false;
   let hasChanges = false;
   let disposed = false;
   let composing = false;
 
   function toggleLayout() {
-    if (disposed || !active) {
+    if (disposed || !active || input?.layout !== undefined) {
       return;
     }
 
-    inline = !inline;
-    widget.updateOptions({ renderSideBySide: !inline });
+    preferInline = !preferInline;
+    widget.updateOptions({ renderSideBySide: !preferInline });
     publish();
   }
 
@@ -345,7 +345,11 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
   }
 
   function publish() {
-    onControls({ run, wrapping, hasChanges, composing, inline, toggleLayout: input?.layout === undefined ? toggleLayout : undefined });
+    const layout = input?.layout;
+    onControls({
+      run, wrapping, hasChanges, composing, inline: layout === undefined ? preferInline : layout === 'inline',
+      toggleLayout: layout === undefined ? toggleLayout : undefined,
+    });
   }
 
   function invalidateDiff() {
@@ -434,15 +438,11 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
       if (modelChanged || next.layout !== previous?.layout) {
         if (modelChanged) {
           wrapping = restored?.wrapping ?? false;
-          inline = restored?.inline ?? false;
-        }
-
-        if (next.layout !== undefined) {
-          inline = next.layout === 'inline';
+          preferInline = restored?.preferInline ?? false;
         }
 
         widget.updateOptions({
-          renderSideBySide: !inline,
+          renderSideBySide: next.layout === undefined ? !preferInline : next.layout === 'split',
           useInlineViewWhenSpaceIsLimited: next.layout === undefined,
           diffWordWrap: wrapping ? 'on' : 'off',
         });
@@ -489,7 +489,7 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
     dispose() {
       const view = widget.saveViewState();
       if (input && view) {
-        reviewStates.set(scope, { uri: input.uri, editable: input.onChange !== undefined, inline, wrapping, view });
+        reviewStates.set(scope, { uri: input.uri, editable: input.onChange !== undefined, preferInline, wrapping, view });
       }
 
       disposed = true;

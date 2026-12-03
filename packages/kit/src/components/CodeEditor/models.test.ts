@@ -46,8 +46,8 @@ describe('editor leases', () => {
   it('isolates equal filenames across workspaces and removes only the released schema root', async () => {
     const update = vi.fn();
     const models = createModels(update);
-    const one = models.acquire(Symbol(), 'source', '*.yaml', 'yaml', 'retries: wrong');
-    const two = models.acquire(Symbol(), 'source', '*.yaml', 'yaml', 'enabled: wrong');
+    const one = models.acquire({}, 'source', '*.yaml', 'yaml', 'retries: wrong');
+    const two = models.acquire({}, 'source', '*.yaml', 'yaml', 'enabled: wrong');
     expect(one.configure('yaml', first)).toBe(true);
     expect(two.configure('yaml', second)).toBe(true);
     expect(one.text()).toBe('retries: wrong');
@@ -57,7 +57,7 @@ describe('editor leases', () => {
     const a = expect.objectContaining({ fileMatch: [one.model.uri.toString()], schema: first });
     const b = expect.objectContaining({ fileMatch: [two.model.uri.toString()], schema: second });
     expect(update.mock.calls).toEqual([['yaml', [a, b]]]);
-    const transient = models.acquire(Symbol(), 'source', 'hidden.yaml', 'yaml', '');
+    const transient = models.acquire({}, 'source', 'hidden.yaml', 'yaml', '');
     transient.configure('yaml', first);
     transient.release();
     await Promise.resolve();
@@ -74,7 +74,7 @@ describe('editor leases', () => {
 
   it('retains the source model only while an owner remains and does not reread a controlled echo', () => {
     const models = createModels(vi.fn());
-    const scope = Symbol();
+    const scope = {};
     const source = models.acquire(scope, 'source', 'file:///name.yaml', 'yaml', 'retries: 1');
     const review = models.acquire(scope, 'source', 'file:///name.yaml', 'yaml', 'retries: 1');
     const model = source.model;
@@ -98,7 +98,7 @@ describe('editor leases', () => {
 
   it('does not register a network ref from a subschema and does not treat example data as a schema', async () => {
     const update = vi.fn();
-    const model = createModels(update).acquire(Symbol(), 'source', 'document.json', 'json', '{}');
+    const model = createModels(update).acquire({}, 'source', 'document.json', 'json', '{}');
     expect(model.configure('json', { allOf: [{ $ref: 'https://example.invalid/schema' }] })).toBe(false);
     await Promise.resolve();
     expect(update).not.toHaveBeenCalled();

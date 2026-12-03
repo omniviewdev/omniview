@@ -6,6 +6,7 @@
     <style>
       #root { width: min(740px, 90vw); height: 540px; margin: 16px auto; }
       #root[data-narrow] { width: min(340px, 90vw); }
+      #root[data-wide] { width: min(1120px, 90vw); }
       [data-source], [data-review], [data-peer] { height: 100%; }
       [data-concurrent] { height: 240px; }
     </style>
@@ -21,6 +22,7 @@
 
       const params = new URLSearchParams(location.search);
       const root = document.getElementById('root');
+      const toolbarPeer = params.has('toolbar-peer');
       const wrap = params.has('wrap');
       if (params.has('narrow')) root.setAttribute('data-narrow', '');
       const rows = params.has('large') ? 640 : 8;
@@ -54,7 +56,7 @@
 
       function Fixture() {
         const [saved, setSaved] = useState({ text: original, revision: 0 });
-        const [value, setValue] = useState(original);
+        const [value, setValue] = useState(() => toolbarPeer ? original.replace('operation: Invalid', 'operation: Update') : original);
         const [view, setView] = useState('source');
         const [mode, setMode] = useState('off');
         const [snap, setSnap] = useState();
@@ -75,7 +77,7 @@
         const presentation = {
           value: snap ?? value,
           documentKey: 'visit',
-          initialFolds: wrap || value !== saved.text || ((params.has('late') || params.has('late-scroll')) && !unsafeFolds) ? undefined : [{
+          initialFolds: wrap || toolbarPeer || value !== saved.text || ((params.has('late') || params.has('late-scroll')) && !unsafeFolds) ? undefined : [{
             id: 'managed',
             startLineNumber: params.has('parent') ? managed + 2 : managed,
             endLineNumber: params.has('inexact') ? last - 1 : last,
@@ -85,6 +87,9 @@
         const input = { uri, value, language: 'yaml', schema, onChange: setValue };
         window.presentationProbe = {
           setView, setMode, setSnap, setUnsafeFolds, setLayout, setPeerOpen, setSourceMounted, setSourceVisibility, status,
+          reportDiagnostic() {
+            setValue(original);
+          },
           reopenSource() {
             setValue(original);
             setSourceVisibility('visible');
@@ -106,7 +111,7 @@
         if (!open) return null;
         const source = h('div', { 'data-source': '', hidden: view !== 'source' },
           h(CodeEditor, { ...input, accessibleLabel: 'Source fixture', presentation }));
-        const peerInput = params.has('toolbar-peer')
+        const peerInput = toolbarPeer
           ? { uri: 'toolbar-peer.yaml', language: 'yaml', value: 'kind: ToolbarPeer\n' }
           : input;
         return h(EditorWorkspace, { view, views: viewModes, onViewChange: setView },

@@ -3,7 +3,7 @@ import { EditorWorkspaceContext } from '../EditorWorkspace/EditorWorkspace';
 import type { EditorControls, EditorSurface } from './editorState';
 import type * as EditorRuntime from './runtime';
 
-type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: symbol, publish: (controls: EditorControls) => void) => EditorSurface<T>;
+type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: object, publish: (controls: EditorControls) => void) => EditorSurface<T>;
 
 export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create: Create<T>, autoFocus?: boolean) {
   const container = useRef<HTMLDivElement>(null);
@@ -17,7 +17,7 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
   const scope = workspace?.scope;
   const active = workspace?.view === slot;
   const wantsFocus = useEffectEvent(() => autoFocus === true);
-  const mount = useEffectEvent((runtime: typeof EditorRuntime, element: HTMLElement, modelScope: symbol, notify: (controls: EditorControls) => void, canFocus: boolean) => {
+  const mount = useEffectEvent((runtime: typeof EditorRuntime, element: HTMLElement, modelScope: object, notify: (controls: EditorControls) => void, canFocus: boolean) => {
     const mounted = create(runtime, element, modelScope, notify);
     try {
       mounted.update(input, active, canFocus);
