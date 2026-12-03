@@ -1,5 +1,5 @@
 import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { EditorCommand, EditorControls } from '../CodeEditor/editorState';
+import type { EditorCommand, EditorControls, EditorScope } from '../CodeEditor/editorState';
 import editorStyles from '../CodeEditor/Editor.module.css';
 import { EditorProblemIndicator } from '../CodeEditor/EditorStatus';
 import type { IconName } from '../Icon';
@@ -33,7 +33,7 @@ type Slot = 'source' | 'review';
 type Registration = { owner: string; controls: EditorControls };
 type WorkspaceLink = {
   readonly view: EditorView;
-  readonly scope: object;
+  readonly scope: EditorScope;
   readonly publish: (slot: Slot, owner: string, controls: EditorControls | null) => void;
 };
 
@@ -58,7 +58,7 @@ const descriptions = {
 
 /** One command lane for source, optional form and review. Editor children publish only capabilities, never source. */
 export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
-  const [scope] = useState<object>(() => ({}));
+  const [scope] = useState<EditorScope>(() => ({}));
   const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));
   const publish = useCallback<WorkspaceLink['publish']>((slot, owner, controls) => {
     setRegistered((current) => {

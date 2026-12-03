@@ -1,5 +1,5 @@
 import { editor, KeyCode, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
-import type { CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorSurface } from './editorState';
+import type { CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorScope, EditorSurface } from './editorState';
 import type { ModelLease } from './models';
 import { models, mountAppearance, sharedOptions } from './platform';
 import { createPresentation, type SourcePresentation } from './presentation';
@@ -58,7 +58,7 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
-export function createSource(container: HTMLElement, scope: object, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
+export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, model: null });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
@@ -287,9 +287,9 @@ type ReviewState = {
 };
 // A comparison can unmount while the source is active. Retain only its view state, not the
 // baseline or diff worker, and let the workspace scope own the snapshot's lifetime.
-const reviewStates = new WeakMap<object, ReviewState>();
+const reviewStates = new WeakMap<EditorScope, ReviewState>();
 
-export function createDiff(container: HTMLElement, scope: object, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
+export function createDiff(container: HTMLElement, scope: EditorScope, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
   const widget = editor.createDiffEditor(container, {
     ...sharedOptions,
     folding: false,

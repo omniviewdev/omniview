@@ -1,9 +1,9 @@
 import { useContext, useEffect, useEffectEvent, useId, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditorWorkspaceContext } from '../EditorWorkspace/EditorWorkspace';
-import type { EditorControls, EditorSurface } from './editorState';
+import type { EditorControls, EditorScope, EditorSurface } from './editorState';
 import type * as EditorRuntime from './runtime';
 
-type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: object, publish: (controls: EditorControls) => void) => EditorSurface<T>;
+type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: EditorScope, publish: (controls: EditorControls) => void) => EditorSurface<T>;
 
 export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create: Create<T>, autoFocus?: boolean) {
   const container = useRef<HTMLDivElement>(null);
@@ -17,7 +17,7 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
   const scope = workspace?.scope;
   const active = workspace?.view === slot;
   const wantsFocus = useEffectEvent(() => autoFocus === true);
-  const mount = useEffectEvent((runtime: typeof EditorRuntime, element: HTMLElement, modelScope: object, notify: (controls: EditorControls) => void, canFocus: boolean) => {
+  const mount = useEffectEvent((runtime: typeof EditorRuntime, element: HTMLElement, modelScope: EditorScope, notify: (controls: EditorControls) => void, canFocus: boolean) => {
     const mounted = create(runtime, element, modelScope, notify);
     try {
       mounted.update(input, active, canFocus);
@@ -71,6 +71,7 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
         publish?.(slot, owner, next);
       }
     };
+
     // Wait until this effect survives StrictMode's discarded setup before creating an editor.
     void import('./runtime').then(async (runtime) => {
       await runtime.waitForStyles();

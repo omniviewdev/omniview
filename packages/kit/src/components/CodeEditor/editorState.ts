@@ -1,5 +1,6 @@
 export type EditorLanguage = 'yaml' | 'json';
 export type EditorSchema = Readonly<Record<string, unknown>>;
+export type EditorScope = Readonly<Record<string, never>>;
 export type EditorCommand = 'find' | 'symbols' | 'previous' | 'next' | 'line' | 'fold' | 'unfold' | 'wrap' | 'annotations' | 'commands';
 
 export type EditorControls = {
