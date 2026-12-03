@@ -22,7 +22,7 @@ import (
 const credentialSentinel = "credential-record-sentinel-3f9a61c07b2e"
 
 // plantCredentialStore makes a credential store with a record in the state root, under the development custody, and
-// the list of erasures owed that the host keeps beside it, and returns the files they and the custody made there.
+// the lists of erasures and of removals owed that the host keeps beside it, and returns the files they and the custody made there.
 func plantCredentialStore(t *testing.T, root string) []string {
 	t.Helper()
 	before := files(t, root)
@@ -57,6 +57,13 @@ func plantCredentialStore(t *testing.T, root string) []string {
 	if err = os.WriteFile(filepath.Join(root, "credentials.owed"), []byte(list), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The list of removals of bindings that are owed is written beside it in the same form, by the same package and under the same
+	// terms: its name is here, and the tests there pin it.
+	const unbind = "omniview-credentials-unbind 1\np1 bind-000102030405060708090a0b0c0d0e0f1011121314151617\n"
+	unbindDigest := sha256.Sum256([]byte(unbind))
+	if err = os.WriteFile(filepath.Join(root, "credentials.unbind"), []byte(unbind+"sha256 "+hex.EncodeToString(unbindDigest[:])+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var made []string
 	for _, name := range files(t, root) {
 		if !slices.Contains(before, name) {
@@ -66,8 +73,8 @@ func plantCredentialStore(t *testing.T, root string) []string {
 	return made
 }
 
-// Neither the credential store nor a key nor the list of erasures owed travels to another profile: a file that the
-// allow-list does not name is not carried, and none of the files the store, the development custody and the list make
+// Neither the credential store nor a key nor the lists of erasures and of removals owed travel to another profile: a file that the
+// allow-list does not name is not carried, and none of the files the store, the development custody and the lists make
 // is named. A change that names one fails here, and so does a change that carries a directory that holds them.
 func TestSwitchSeedCarriesNoCredentialStoreAndNoKeyFile(t *testing.T) {
 	source := seedSource(t)

@@ -62,8 +62,9 @@ type CredentialBinder interface {
 
 	// ForgetCredentialBindings removes the bindings of a connection that was removed. The controller calls it once the removal
 	// is made and the profile lock is let go, with no lock of the controller held, and with a context that does not end with
-	// the caller's. It answers nothing: a binding that could not be removed stays, and is ignored by everything but a start of
-	// the connection it names.
+	// the caller's. It answers nothing: a removal that cannot be made now (the credential store cannot be read) is owed, and is
+	// made before the host starts a connection of that ID again or reads or changes the plugin's bindings, so that a connection
+	// created under the ID never starts on what the removed one was bound to.
 	ForgetCredentialBindings(ctx context.Context, pluginID, connectionID string)
 
 	// LoadCredentialBindings makes the host's bindings of the connection known to the start that is about to be made of it, and

@@ -198,8 +198,8 @@ func TestTheStartOfAConnectionReadsItsBindingsWithoutPrompts(t *testing.T) {
 
 // A connection that is removed is removed by a caller whose context never ends (the controller runs it so, because the removal was
 // made whatever the caller does), so that a keychain that prompted would be waited for as long as it took, with the connection's
-// lock and the writes' gate held. It never prompts, and a keychain that would have is a custody that is locked: the binding stays.
-func TestRemovingAConnectionNeverLetsTheKeychainPromptAndAKeychainThatWouldHaveLeavesItsBinding(t *testing.T) {
+// lock held. It never prompts, and a keychain that would have is a custody that is locked: the removal of the record is owed.
+func TestRemovingAConnectionNeverLetsTheKeychainPromptAndAKeychainThatWouldHaveOwesTheRemoval(t *testing.T) {
 	cf := newCredentialStoreFixtureFor(t)
 	notes := &promptNotes{}
 	f := &bindingFixture{t: t, cf: cf, custody: notedCustody{Custody: cf.custody, notes: notes}, fakes: make(map[string]*credentialClientFake)}
@@ -216,12 +216,12 @@ func TestRemovingAConnectionNeverLetsTheKeychainPromptAndAKeychainThatWouldHaveL
 	notes.require(t, false, true)
 	require.Empty(t, f.listed(bindingPluginA, one), "the binding of a connection that was removed is removed")
 
-	// A custody that would have prompted answers locked, and the binding is kept, which nothing else removes until the plugin is
-	// uninstalled: the removal is not tried again.
+	// A custody that would have prompted answers locked, and the removal is owed: the next read of the plugin's bindings that the store
+	// allows makes it.
 	two := bindingConnection("two")
 	f.set(bindingPluginA, two, api, token)
 	cf.custody.fail(keycustody.ErrLocked)
 	f.pm.ForgetCredentialBindings(context.Background(), bindingPluginA, two)
 	cf.custody.fail(nil)
-	require.Len(t, f.listed(bindingPluginA, two), 1)
+	require.Empty(t, f.listed(bindingPluginA, two))
 }

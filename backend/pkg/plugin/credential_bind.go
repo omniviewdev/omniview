@@ -216,6 +216,11 @@ type credentialBinds struct {
 	// registration (credential_binding.go), what ends when the table is made: the starts of the connection wait for it. It is guarded
 	// by mu.
 	finishing map[string]chan struct{}
+	// owing is, for each plugin, the connections that were removed in this run and whose record the store has not yet been seen to remove
+	// (credential_unbind.go): the start of one of them has the removal made first. It is a hint of what the credential records owe, which
+	// they keep, and a connection is in it only once they have its removal written down, so that a settlement that covers the hint covers
+	// the removal. It is guarded by mu.
+	owing map[string]map[string]struct{}
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {

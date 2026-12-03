@@ -85,6 +85,9 @@ import (
 //
 // Both need a writer of the state root, who can also read the store file and delete the key. The reset of a store, when
 // there is one, deletes the list with the store's files.
+//
+// A second list, of the records of bindings that are owed a removal, is written in this form and kept beside this one
+// (credential_unbind.go): what differs is the file, the first line and what an entry is (listForm).
 const (
 	// owedFile is the name of the list, in the state root.
 	owedFile = "credentials.owed"
@@ -138,15 +141,18 @@ var (
 	ErrErasureOwed = errors.New("plugin: the erasure owed for the plugin's credential records is not settled")
 	// ErrOwedListUnreadable refuses access to the credential records of every plugin: the list of erasures owed cannot
 	// be read, or is not the form that the host writes, or what it says is not known to be on the disk, so what is owed is
-	// not known.
+	// not known. The list of the removals of bindings that are owed (credential_unbind.go) refuses the same way, and then
+	// what it refuses is the records of bindings of every plugin and no other record.
 	ErrOwedListUnreadable = errors.New("plugin: the list of erasures owed for credential records cannot be relied on")
 
 	errOwedNotWritten = errors.New("plugin: the erasure owed for the plugin's credential records could not be recorded")
 	errStoreNotReady  = errors.New("plugin: the credential store cannot be read now")
 )
 
-// owedList is the list of owners whose credential records are owed an erasure. It does no locking: the holder,
-// CredentialRecords, has one lock for the list and for the settlements, and calls it with the lock held.
+// owedList is a list in the state root of what the host owes: the owners whose credential records are owed an erasure or, when
+// bindings is set, the records of bindings that are owed a removal (credential_unbind.go). The two are written alike, and differ
+// in the file, the first line and what an entry is (listForm). It does no locking: the holder, CredentialRecords, has one lock for
+// the lists and for the settlements, and calls it with the lock held.
 type owedList struct {
 	root *appstate.ScopedRoot
 	// fault is called before each step that changes a file, and may stop it there by returning an error. Tests use it
@@ -154,6 +160,32 @@ type owedList struct {
 	fault func(step string) error
 	// unsynced says that the directory may hold a change of the list that is not on the disk.
 	unsynced bool
+	// bindings says that the list is of the records of bindings that are owed a removal, and not of the owners that are owed an
+	// erasure.
+	bindings bool
+}
+
+// listForm is what a kind of list is: its file, the file that the next list is written to, its first line, what an entry is, and
+// the most entries and bytes that a list of the kind has.
+type listForm struct {
+	file, temp, header string
+	valid              func(entry string) bool
+	max, maxBytes      int
+}
+
+// ownersForm is the form of the list of the owners whose erasure is owed.
+func ownersForm() listForm {
+	return listForm{
+		file: owedFile, temp: owedTemp, header: owedHeader, valid: validOwedOwner, max: maxOwed, maxBytes: maxOwedBytes,
+	}
+}
+
+// form is the form of the list.
+func (l *owedList) form() listForm {
+	if l.bindings {
+		return unbindForm()
+	}
+	return ownersForm()
 }
 
 func (l *owedList) step(name string) error {
@@ -173,17 +205,18 @@ func (l *owedList) read() ([]string, error) {
 	if err != nil || !found {
 		return nil, err
 	}
-	return parseOwed(data)
+	return parseList(data, l.form())
 }
 
 // load returns the bytes of the list file, and says whether there is one. A name that is not a plain file is never
 // opened: the open of a FIFO waits for a writer, and nothing can end that wait.
 func (l *owedList) load() ([]byte, bool, error) {
+	form := l.form()
 	directory, err := l.root.OpenRoot(".")
 	if err != nil {
 		return nil, false, ErrOwedListUnreadable
 	}
-	info, err := directory.Lstat(owedFile)
+	info, err := directory.Lstat(form.file)
 	_ = directory.Close()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -191,7 +224,7 @@ func (l *owedList) load() ([]byte, bool, error) {
 	case err != nil || !info.Mode().IsRegular():
 		return nil, false, ErrOwedListUnreadable
 	}
-	file, _, err := l.root.OpenPrivateFile(owedFile, os.O_RDONLY)
+	file, _, err := l.root.OpenPrivateFile(form.file, os.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
@@ -201,48 +234,54 @@ func (l *owedList) load() ([]byte, bool, error) {
 	defer file.Close()
 	// One byte more than the longest list is read, so that a file that goes on after a list as long as the longest is
 	// not taken for the list: whatever is after the last byte of a list is more than the list is.
-	data, err := io.ReadAll(io.LimitReader(file, int64(maxOwedBytes)+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(form.maxBytes)+1))
 	if err != nil {
 		return nil, false, ErrOwedListUnreadable
 	}
 	return data, true, nil
 }
 
-// parseOwed reads a list: the owners it names, in order and each once. The lines are parsed, and then the bytes are
-// compared with what encodeOwed makes of the owners that were parsed, the digest included, so that nothing is a list
-// that the host did not write in just this form: a bit turned anywhere, a cut, an owner out of order or named twice, a
+// parseOwed reads a list of owners: the owners it names, in order and each once (parseList).
+func parseOwed(data []byte) ([]string, error) { return parseList(data, ownersForm()) }
+
+// parseList reads a list of the form: the entries it names, in order and each once. The lines are parsed, and then the bytes are
+// compared with what encodeList makes of the entries that were parsed, the digest included, so that nothing is a list
+// that the host did not write in just this form: a bit turned anywhere, a cut, an entry out of order or named twice, a
 // line end of another system, something after the digest.
-func parseOwed(data []byte) ([]string, error) {
+func parseList(data []byte, form listForm) ([]string, error) {
 	const digestLine = len(owedDigestLabel) + owedDigestHex + 1
-	if len(data) < len(owedHeader)+digestLine || !bytes.HasPrefix(data, []byte(owedHeader)) {
+	if len(data) < len(form.header)+digestLine || !bytes.HasPrefix(data, []byte(form.header)) {
 		return nil, ErrOwedListUnreadable
 	}
-	text := string(data[len(owedHeader) : len(data)-digestLine])
-	if strings.Count(text, "\n") > maxOwed {
+	text := string(data[len(form.header) : len(data)-digestLine])
+	if strings.Count(text, "\n") > form.max {
 		return nil, ErrOwedListUnreadable
 	}
-	owners := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	for i, owner := range owners {
-		if !validOwedOwner(owner) || (i > 0 && owners[i-1] >= owner) {
+	entries := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i, entry := range entries {
+		if !form.valid(entry) || (i > 0 && entries[i-1] >= entry) {
 			return nil, ErrOwedListUnreadable
 		}
 	}
-	if !bytes.Equal(encodeOwed(owners), data) {
+	if !bytes.Equal(encodeList(entries, form), data) {
 		return nil, ErrOwedListUnreadable
 	}
-	return owners, nil
+	return entries, nil
 }
 
 // encodeOwed is the bytes of the list of these owners, which must be valid, in order and each once.
-func encodeOwed(owners []string) []byte {
-	size := len(owedHeader) + len(owedDigestLabel) + owedDigestHex + 1
-	for _, owner := range owners {
-		size += len(owner) + 1
+func encodeOwed(owners []string) []byte { return encodeList(owners, ownersForm()) }
+
+// encodeList is the bytes of the list of these entries, which must be valid, in order and each once.
+func encodeList(entries []string, form listForm) []byte {
+	size := len(form.header) + len(owedDigestLabel) + owedDigestHex + 1
+	for _, entry := range entries {
+		size += len(entry) + 1
 	}
 	data := make([]byte, 0, size)
-	data = append(data, owedHeader...)
-	for _, owner := range owners {
-		data = append(data, owner...)
+	data = append(data, form.header...)
+	for _, entry := range entries {
+		data = append(data, entry...)
 		data = append(data, '\n')
 	}
 	digest := sha256.Sum256(data)
@@ -272,20 +311,21 @@ func isOwedOwnerByte(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
 }
 
-// add puts an owner on the list. It answers nil only when the list, with the owner on it, is on the disk.
-func (l *owedList) add(owner string) error {
-	owners, err := l.read()
+// add puts an entry on the list. It answers nil only when the list, with the entry on it, is on the disk.
+func (l *owedList) add(entry string) error {
+	form := l.form()
+	entries, err := l.read()
 	if err != nil {
 		return err
 	}
-	at, found := slices.BinarySearch(owners, owner)
+	at, found := slices.BinarySearch(entries, entry)
 	if found {
 		return l.flush()
 	}
-	if len(owners) >= maxOwed || !validOwedOwner(owner) {
+	if len(entries) >= form.max || !form.valid(entry) {
 		return errOwedNotWritten
 	}
-	return l.write(slices.Insert(owners, at, owner))
+	return l.write(slices.Insert(entries, at, entry))
 }
 
 // remove takes an owner off the list. It answers nil only when the list, without the owner, is on the disk.
@@ -299,6 +339,19 @@ func (l *owedList) remove(owner string) error {
 		return l.flush()
 	}
 	return l.write(slices.Delete(owners, at, at+1))
+}
+
+// removeIf takes off the list the entries that drop says go. It answers nil only when the list, without them, is on the disk.
+func (l *owedList) removeIf(drop func(entry string) bool) error {
+	entries, err := l.read()
+	if err != nil {
+		return err
+	}
+	kept := slices.DeleteFunc(entries, drop)
+	if len(kept) == len(entries) {
+		return nil
+	}
+	return l.write(kept)
 }
 
 // flush makes what the list says known to be on the disk: the flush that a change ends with, for the case where the
@@ -327,15 +380,16 @@ func (l *owedList) write(owners []string) error {
 // replace writes the owners to the temporary file, flushes it, and renames it over the list. A temporary file that a
 // write that did not finish left is removed first and never opened or followed.
 func (l *owedList) replace(owners []string) error {
-	data := encodeOwed(owners)
+	form := l.form()
+	data := encodeList(owners, form)
 	err := l.step(owedStepCreate)
 	if err != nil {
 		return err
 	}
-	if err = l.root.Remove(owedTemp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err = l.root.Remove(form.temp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	file, err := l.root.OpenFile(owedTemp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, owedFileMode)
+	file, err := l.root.OpenFile(form.temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, owedFileMode)
 	if err != nil {
 		return err
 	}
@@ -355,10 +409,10 @@ func (l *owedList) replace(owners []string) error {
 		err = l.step(owedStepRename)
 	}
 	if err == nil {
-		err = l.root.Rename(owedTemp, owedFile)
+		err = l.root.Rename(form.temp, form.file)
 	}
 	if err != nil {
-		_ = l.root.Remove(owedTemp)
+		_ = l.root.Remove(form.temp)
 		return err
 	}
 	l.unsynced = true
@@ -370,7 +424,7 @@ func (l *owedList) erase() error {
 	if err := l.step(owedStepRemove); err != nil {
 		return err
 	}
-	if err := l.root.Remove(owedFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := l.root.Remove(l.form().file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	l.unsynced = true
@@ -531,33 +585,37 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 	}
 }
 
-// settleOwed erases what every owner on the list owes, at the start of the host. An owner leaves the list when the store
-// has erased it; the others stay, and the answer joins what went wrong with them. A store that cannot be read leaves the
-// list as it is, and is not an error here.
+// settleOwed erases what every owner on the list owes, and removes the records of bindings that are owed a removal, at the start of
+// the host. An owner leaves the list when the store has erased it, and a record when the store has removed it; the others stay, and
+// the answer joins what went wrong with them. A store that cannot be read leaves the lists as they are, and is not an error here.
 func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 	// Not a person's request: it never prompts, and what cannot be erased now stays owed (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	owners, err := c.owed.read()
-	if err != nil || len(owners) == 0 {
+	if err != nil {
 		return err
+	}
+	removals, listErr := c.unbindOwnersLocked()
+	if len(owners) == 0 && len(removals) == 0 {
+		return listErr
 	}
 	store, err := c.storeFor(ctx)
 	if err != nil {
 		return err
 	}
-	var errs []error
+	errs := []error{listErr}
 	for _, owner := range owners {
 		err = c.settleLocked(ctx, store, owner)
 		if errors.Is(err, errStoreNotReady) {
-			break
+			return errors.Join(errs...)
 		}
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.settleRemovalsLocked(ctx, store, removals))...)
 }
 
 // settleOwner erases what the owner owes, if it is on the list.
@@ -585,7 +643,13 @@ func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore,
 	err := store.EraseOwner(ctx, owner)
 	switch {
 	case err == nil, errors.Is(err, credentialstore.ErrInvalid):
-		return c.owed.remove(owner)
+		if err = c.owed.remove(owner); err != nil {
+			return err
+		}
+		// The removals that the owner was owed end with its records: none is left to remove. An entry that cannot be taken off the list
+		// is a duplicate, which the next settlement finds no record for.
+		_ = c.endUnbindsLocked(owner)
+		return nil
 	case errors.Is(err, credentialstore.ErrLocked):
 		return errors.Join(errStoreNotReady, err)
 	default:
@@ -597,8 +661,11 @@ func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore,
 // been erased, and refuses when it cannot be: with ErrOwedListUnreadable when the list cannot be relied on, whoever the
 // owner is, and with ErrErasureOwed when the owner is on the list and the store could not erase it. The store is the one
 // for this attempt: the one the host holds while it can be used, else one opened now, so that a store that became
-// readable since an uninstall settles here before the first access.
-func (c *CredentialRecords) settled(ctx context.Context, owner string) (recordStore, error) {
+// readable since an uninstall settles here before the first access. A read or a write of the owner's records of bindings
+// (bindings) has the removals that the owner is owed made as well (credential_unbind.go), and refuses, with the store's own
+// error or with ErrOwedListUnreadable, where they cannot be made: no record of a removed connection is read or written over,
+// and no other record is held up by them.
+func (c *CredentialRecords) settled(ctx context.Context, owner string, bindings bool) (recordStore, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	owners, err := c.owed.read()
@@ -612,6 +679,11 @@ func (c *CredentialRecords) settled(ctx context.Context, owner string) (recordSt
 	if slices.Contains(owners, owner) {
 		if err = c.settleLocked(ctx, store, owner); err != nil {
 			return nil, errors.Join(ErrErasureOwed, err)
+		}
+	}
+	if bindings {
+		if err = c.settleUnbindsLocked(ctx, store, owner); err != nil {
+			return nil, err
 		}
 	}
 	return store, nil
@@ -634,7 +706,7 @@ func (c *CredentialRecords) OwnerView(ctx context.Context, owner string) (*Owner
 		// An empty owner matches every owner in the store's List.
 		return nil, fmt.Errorf("%w: owner", credentialstore.ErrInvalid)
 	}
-	if _, err := c.settled(ctx, owner); err != nil {
+	if _, err := c.settled(ctx, owner, false); err != nil {
 		return nil, err
 	}
 	return &OwnerRecords{records: c, owner: owner}, nil
@@ -652,7 +724,7 @@ type OwnerRecords struct {
 
 // List returns the owner's records of a kind, in order of id, without their secrets. An empty kind matches every kind.
 func (o *OwnerRecords) List(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
-	store, err := o.records.settled(ctx, o.owner)
+	store, err := o.records.settled(ctx, o.owner, listsBindings(kind))
 	if err != nil {
 		return nil, err
 	}
@@ -662,7 +734,7 @@ func (o *OwnerRecords) List(ctx context.Context, kind credentialstore.Kind) ([]c
 // ListWithDamaged is List for a reader that has to see a record that cannot be authenticated, to say it is damaged and to remove it
 // (Delete): such a record is listed with Damaged set, and with nothing else of it but its id and its kind, where List fails for it.
 func (o *OwnerRecords) ListWithDamaged(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
-	store, err := o.records.settled(ctx, o.owner)
+	store, err := o.records.settled(ctx, o.owner, listsBindings(kind))
 	if err != nil {
 		return nil, err
 	}
@@ -671,7 +743,7 @@ func (o *OwnerRecords) ListWithDamaged(ctx context.Context, kind credentialstore
 
 // Get returns the owner's record with the id. A record of another owner is not found, and nothing of it is returned.
 func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Record, error) {
-	store, err := o.records.settled(ctx, o.owner)
+	store, err := o.records.settled(ctx, o.owner, isBindingID(id))
 	if err != nil {
 		return credentialstore.Record{}, err
 	}
@@ -688,7 +760,7 @@ func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Reco
 
 // Put stores a record as the owner's, whatever owner the record names.
 func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) error {
-	store, err := o.records.settled(ctx, o.owner)
+	store, err := o.records.settled(ctx, o.owner, record.Kind == credentialstore.KindBinding)
 	if err != nil {
 		return err
 	}
@@ -704,10 +776,15 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 // is, and is the owner's if the store lists it among the owner's (it keeps the owner in the clear): it is removed all the same,
 // which is the one way out of a record that nothing can read.
 func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
-	store, err := o.records.settled(ctx, o.owner)
+	store, err := o.records.settled(ctx, o.owner, isBindingID(id))
 	if err != nil {
 		return err
 	}
+	return o.deleteIn(ctx, store, id)
+}
+
+// deleteIn is Delete in a store that the owner's records have settled.
+func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id string) error {
 	record, err := store.Get(ctx, id)
 	if errors.Is(err, credentialstore.ErrRecordDamaged) {
 		return o.deleteDamaged(ctx, store, id)

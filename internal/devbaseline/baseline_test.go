@@ -65,7 +65,7 @@ func TestSeedCopiesOnlySafePreferencesAndInactiveInventory(t *testing.T) {
 	home, source, p := fixture(t)
 	before := sourceSettings(t, source)
 	require.NoError(t, os.WriteFile(filepath.Join(source, "plugin_state.json"), []byte(`[{"id":"example","metadata":{"id":"example","version":"1.2.3","stateIsolation":{"version":1}},"enabled":true,"devMode":true,"devPath":"/private/source","lastError":"secret"}]`), 0600))
-	for _, name := range []string{"plugin_pids.json", "devserver_pids.json", ".devinfo.json", "control.token", "connections.json", "settings.gob", "logs", "credentials.store", "credentials.store.lock", "credentials.owed", "devkey-0123456789abcdef0123456789abcdef"} {
+	for _, name := range []string{"plugin_pids.json", "devserver_pids.json", ".devinfo.json", "control.token", "connections.json", "settings.gob", "logs", "credentials.store", "credentials.store.lock", "credentials.owed", "credentials.unbind", "devkey-0123456789abcdef0123456789abcdef"} {
 		require.NoError(t, os.WriteFile(filepath.Join(source, name), []byte("secret PID 1234"), 0600))
 	}
 	b, err := Snapshot(context.Background(), SnapshotOptions{SourceRoot: source, SourceVersion: "1.2.3", TemporaryRoot: home})

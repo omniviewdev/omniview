@@ -671,13 +671,13 @@ func TestTheBindingsOfAConnectionThatWasRemovedAreCleanedAndThoseOfOthersAreNot(
 	require.Len(t, f.listed(bindingPluginA, kept), 1)
 	require.NoError(t, f.pm.LoadCredentialBindings(t.Context(), bindingPluginA, kept), "a start of a connection reads the plugin's bindings")
 
-	// A removal that cannot be made leaves the binding, says so by a fixed reason, and is ignored by everything but a start of
-	// the connection it names.
+	// A removal that cannot be made is owed, and says so by a fixed reason: the connection is bound to nothing from then on, and its
+	// record goes by the first read of the plugin's bindings that the store allows (credential_unbind_test.go has the rest).
 	f.cf.custody.fail(keycustody.ErrLocked)
 	f.pm.ForgetCredentialBindings(t.Context(), bindingPluginA, kept)
 	f.cf.custody.fail(nil)
-	require.Len(t, f.listed(bindingPluginA, kept), 1)
-	require.True(t, f.pm.BindsCredentialSources(bindingPluginA, kept))
+	require.False(t, f.pm.BindsCredentialSources(bindingPluginA, kept))
+	require.Empty(t, f.listed(bindingPluginA, kept))
 	var said []string
 	for _, record := range f.cf.sink.Records() {
 		said = append(said, record.Message+" "+fmt.Sprint(record.Fields))
