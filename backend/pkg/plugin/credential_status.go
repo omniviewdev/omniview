@@ -30,6 +30,8 @@ import (
 // which the store was looked at, so that a caller that tells what it read can tell which of two reads is the later. It answers false
 // when the caller's context ended before it could tell, which is no answer and not a state of the store.
 func (c *CredentialRecords) status(ctx context.Context) (CredentialStoreStatus, uint64, bool) {
+	// Not a person's request: it never prompts (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	status, ok := c.statusLocked(ctx)

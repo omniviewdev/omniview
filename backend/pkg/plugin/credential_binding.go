@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -554,6 +555,8 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // call holds, and the controller refuses such a start at once. Nothing is attached by it, and nothing is stopped: a refused start
 // leaves a client that runs as it was.
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
+	// Not a person's request: it never prompts, and the start is refused as it is for a locked store (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	b := &pm.credentialBinds
 	b.mu.Lock()
 	process, bound := b.processes[pluginID]
@@ -631,9 +634,13 @@ func (pm *pluginManager) refuseStart(
 }
 
 // ForgetCredentialBindings removes the bindings of a connection that was removed (resource.CredentialBinder): its record, with
-// nothing of the controller held, and then its entry in the table, under the connection's registration. A binding that cannot be
-// removed is kept, ignored by every start but one of that connection, and logged by a fixed reason.
+// nothing of the controller held, and then its entry in the table, under the connection's registration. It never lets the keychain
+// prompt: a keychain that would have (locked, or not admitting this program) is a store that cannot be read, and the binding is kept,
+// ignored by every start but one of that connection, and logged by a fixed reason. No later pass removes it: the removal is made
+// once, and the record goes when the plugin is uninstalled, or when a binding of that same connection is changed.
 func (pm *pluginManager) ForgetCredentialBindings(ctx context.Context, pluginID, connectionID string) {
+	// Not a person's request, and its context never ends: it never prompts (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	stored := pm.credentialBinds.stored
 	if stored == nil {
 		return

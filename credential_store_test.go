@@ -107,9 +107,9 @@ func TestCredentialCustodyFollowsTheKindOfTheInstance(t *testing.T) {
 		profile instance.Profile
 		want    keycustody.Kind
 	}{
-		"a stable production instance":          {resolveProduction(t, home, "stable"), keycustody.KindUnavailable},
-		"a nightly production instance":         {resolveProduction(t, home, "nightly"), keycustody.KindUnavailable},
-		"a feature-channel production instance": {resolveProduction(t, home, "feature-abc"), keycustody.KindUnavailable},
+		"a stable production instance":          {resolveProduction(t, home, "stable"), productionCustodyKind},
+		"a nightly production instance":         {resolveProduction(t, home, "nightly"), productionCustodyKind},
+		"a feature-channel production instance": {resolveProduction(t, home, "feature-abc"), productionCustodyKind},
 		"a development instance":                {resolveDevelopment(t, home), keycustody.KindDevelopmentFile},
 	}
 	for name, c := range cases {
@@ -170,7 +170,12 @@ func TestAProductionInstanceNeverGetsTheDevelopmentCustody(t *testing.T) {
 
 					custody, _ := credentialCustody(descriptor, root)
 
-					assert.Equal(t, keycustody.KindUnavailable, custody.Kind(),
+					want := keycustody.KindUnavailable
+					if kind == "production" && workspace == "" && stateRoot == production.Descriptor.StateRoot &&
+						(channel == "stable" || channel == "nightly" || channel == "feature-abc") {
+						want = productionCustodyKind // The one shape that instance.Resolve makes of a production instance.
+					}
+					assert.Equal(t, want, custody.Kind(),
 						"kind %q, channel %q, workspace %q, state root %q", kind, channel, workspace, stateRoot)
 				}
 			}
@@ -398,8 +403,9 @@ func TestTheObserverLooksAgainAtAStoreThatWasLockedAtTheStart(t *testing.T) {
 	assert.Equal(t, map[string]string{"other": "locked-key-missing"}, leftBehind(sink), "and the second uninstall left nothing")
 }
 
-// A production instance has no custody. A store file that a development instance keyed is then a store that this
-// build cannot open: the uninstall completes without erasing, and the file is as it was.
+// A production instance has no custody that opens a store file that a development instance keyed: a build with no
+// keystore has none, and one with the keychain finds the file keyed by another kind of custody. Either way the build cannot
+// open it: the uninstall completes without erasing, and the file is as it was.
 func TestAProductionInstanceCannotOpenAStoreKeyedByTheDevelopmentCustody(t *testing.T) {
 	home := t.TempDir()
 	production := resolveProduction(t, home, "stable")
@@ -415,10 +421,10 @@ func TestAProductionInstanceCannotOpenAStoreKeyedByTheDevelopmentCustody(t *test
 	wireCredentialStore(context.Background(), spy, production.Descriptor, root, logger)
 
 	require.Len(t, spy.observers, 1)
-	assert.Equal(t, []string{"locked-no-custody"}, unavailableReasons(sink))
+	assert.Equal(t, []string{developmentStoreInProduction}, unavailableReasons(sink))
 	require.NoError(t, spy.observers[0].OnPluginUninstalled(context.Background(), "flux"),
 		"a build with no custody completes the uninstall of a plugin whose records it cannot open")
-	assert.Equal(t, map[string]string{"flux": "locked-no-custody"}, leftBehind(sink))
+	assert.Equal(t, map[string]string{"flux": developmentStoreInProduction}, leftBehind(sink))
 	after, err := root.ReadFile("credentials.store")
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(before, after), "the store file is as it was")
