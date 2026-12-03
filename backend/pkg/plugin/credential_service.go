@@ -22,7 +22,7 @@ import (
 //  1. GetCredentialDeclarations says what a plugin lets a user enter, with the fields of each type, and the slots of its connections.
 //     A plugin that is not loaded, or declares nothing, has none, and says why: that is not an error.
 //  2. GetCredentialStoreStatus says whether a credential can be entered at all, and if it cannot why, and whether that clears by
-//     itself. A build with no keychain says so, which is every build today.
+//     itself. A production instance on a build with no keychain says so, which is every build but a macOS one with cgo.
 //  3. CreateCredential, ReplaceCredentialMaterial, RenameCredential and DeleteCredential change what is stored, ListCredentials says
 //     what is.
 //  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
@@ -30,7 +30,7 @@ import (
 //
 // Events (credential_service_events.go) say when to read again.
 //
-// With nothing stored and no store file, which is every host today, every list is empty, the status says that there is no keychain,
+// On a build with no keychain, with nothing stored and no store file, every list is empty, the status says that there is no keychain,
 // CreateCredential is refused with the code of that, and nothing is written to the disk by any of it.
 //
 // What the service is not: a surface for the plugins (they read their credentials as leases, through the registry that the bind

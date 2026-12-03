@@ -14,7 +14,9 @@ import (
 
 // credentialStoreStartTimeout is how long the start waits to open the credential store. What it waits for is the
 // store's lock file, which nothing but a foreign process holds. When it is spent the host runs without the store, and
-// an uninstall opens one for the attempt that needs it.
+// an uninstall opens one for the attempt that needs it. The start opens it without prompts (keycustody.WithoutPrompts):
+// it never waits for a person, and never holds up the window for one. A keychain that is locked then leaves the store
+// locked (the state locked-custody-locked) and the host running, and the next attempt, which is a person's own, may ask.
 const credentialStoreStartTimeout = 5 * time.Second
 
 // The fixed reasons the start records when the credential store is not usable. A locked store gives the name of its
@@ -36,19 +38,32 @@ type credentialStoreManager interface {
 // keeps its key in a private file in the instance's state root (keycustody.DevelopmentFile). The marker that its
 // constructor demands comes from keycustody.DevelopmentFrom, which accepts a descriptor of Kind "development" on the
 // "local" channel with a workspace, and instance.Resolve makes one only for a workspace launch: a production instance
-// (Kind "production", on a release or a feature channel) never has one. Every other instance gets
-// keycustody.Unavailable, because the operating-system keystores do not exist yet: never a fallback, and never the
+// (Kind "production", on a release or a feature channel) never has one. A production instance gets the keystore of the
+// platform (productionCustody), and every other instance gets keycustody.Unavailable: never a fallback, and never the
 // development custody. The second result is the fixed reason the development custody was refused, or "".
 func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate.ScopedRoot) (keycustody.Custody, string) {
 	marker, err := keycustody.DevelopmentFrom(descriptor)
 	if err != nil {
-		return keycustody.Unavailable{}, ""
+		return productionCustody(descriptor), ""
 	}
 	custody, err := keycustody.NewDevelopmentFile(root, marker)
 	if err != nil {
 		return keycustody.Unavailable{}, credentialStoreCustodyRefused
 	}
 	return custody, ""
+}
+
+// productionCustody is the key custody of a production instance: the login keychain on macOS, in a build that has cgo and is
+// not the server build, and keycustody.Unavailable in every other build (keycustody.ForProduction). The marker that it
+// demands comes from keycustody.ProductionFrom, which accepts a descriptor of Kind "production" on a release or a feature
+// channel, and refuses every other, the descriptor of a development instance among them: the descriptor that is none of
+// the two gets keycustody.Unavailable.
+func productionCustody(descriptor devcontract.InstanceDescriptor) keycustody.Custody {
+	marker, err := keycustody.ProductionFrom(descriptor)
+	if err != nil {
+		return keycustody.Unavailable{}
+	}
+	return keycustody.ForProduction(marker)
 }
 
 // wireCredentialStore opens the credential store in root, the state root of the instance, with the custody that the
@@ -69,7 +84,8 @@ func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate
 // waits for it) or is locked is logged with a fixed reason, and is not held: the records take the store from here for
 // each attempt, the one opened at the start while it can be used (Empty or Ready), and another opened for the attempt
 // when it cannot. A locked store stays locked until it is opened again, so each attempt looks again: a custody that
-// was unlocked, or a key that was put back, since the start is seen by the next uninstall.
+// was unlocked, or a key that was put back, since the start is seen by the next uninstall. The start looks without
+// prompts, as credentialStoreStartTimeout says, and an attempt may prompt.
 //
 // Opening creates the store's lock file in root, an empty private file, and nothing else: no store file and no key
 // before a first write. The list of erasures owed is made by the first uninstall that owes one, and by nothing else.
@@ -92,7 +108,7 @@ func wireCredentialStoreWith(
 		return credentialstore.Open(openCtx, root, custody, time.Now)
 	}
 
-	startCtx, cancel := context.WithTimeout(ctx, credentialStoreStartTimeout)
+	startCtx, cancel := context.WithTimeout(keycustody.WithoutPrompts(ctx), credentialStoreStartTimeout)
 	defer cancel()
 	held, err := open(startCtx)
 	switch {

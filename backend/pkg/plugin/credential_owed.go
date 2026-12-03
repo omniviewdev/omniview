@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 )
 
 // The erasures that uninstalls left owed.
@@ -534,6 +535,8 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 // has erased it; the others stay, and the answer joins what went wrong with them. A store that cannot be read leaves the
 // list as it is, and is not an error here.
 func (c *CredentialRecords) settleOwed(ctx context.Context) error {
+	// Not a person's request: it never prompts, and what cannot be erased now stays owed (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	owners, err := c.owed.read()
@@ -559,6 +562,8 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 
 // settleOwner erases what the owner owes, if it is on the list.
 func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error {
+	// Not a person's request: it never prompts, and an install goes on with the erasure left owed (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	owners, err := c.owed.read()

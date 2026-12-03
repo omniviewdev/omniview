@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -56,6 +57,12 @@ import (
 // material replaced (ACTIVE), the credential marked as needing attention (NEEDS_INTERACTION) and the credential deleted
 // (UNBOUND, after which nothing more is sent). A notification carries a revision greater than every one before it, and is made
 // only once the store has the write that it reports.
+//
+// No dialog. A plugin's call is not something that a person asked of the credentials, so every read that is made for a plugin
+// (Lease, Current, the snapshot of Subscribe, and what Reject reads and writes) runs under keycustody.WithoutPrompts: a keychain that
+// would have to ask the user for the key, because it is locked or does not admit this program, is a custody that is locked here,
+// which a plugin is told as ErrSignInRequired. The user ends it from the credentials page, where a dialog may be raised
+// (CredentialRecords).
 
 // storedLeaseIssuer is the name of the issuer that a lease of a stored credential gives, under the plugin's own ID. It is the one
 // place that the name is defined: the bind refuses a plugin that declares an issuer under it (declaresReservedIssuer).
@@ -103,6 +110,8 @@ func rejectFailure(err error) error {
 // read returns the plugin's stored credential that the id names, which the caller wipes. Whatever the door or the store
 // answers with is returned as it is, for leaseFailure to classify.
 func (s *StoredCredentials) read(ctx context.Context, pluginID string, id credentialhost.CredentialID) (*storedCredential, error) {
+	// A plugin's call is not a person's request: it never prompts, and a keychain that would have is a custody that is locked (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	view, err := s.records.OwnerView(ctx, pluginID)
 	if err != nil {
 		return nil, err
@@ -175,6 +184,8 @@ func (s *StoredCredentials) Current(
 func (s *StoredCredentials) Reject(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, handle []byte, revision uint64,
 ) error {
+	// A plugin's call is not a person's request: it never prompts (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	var told CredentialChangedPayload
 	defer s.tell(&told)
 	view, err := s.records.OwnerView(ctx, who.Plugin)

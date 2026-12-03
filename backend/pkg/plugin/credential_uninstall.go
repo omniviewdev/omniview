@@ -88,6 +88,17 @@ type recordStore interface {
 // connection bound writes its record again. What the manager holds of them in memory, which a writer reads under the gate, is dropped
 // under the gate too, right after the store's erase and whatever it answered (erased), so that to a writer the erase of a plugin's
 // records and the end of the table that described them are one step.
+//
+// Prompts. Only an operation that a person asked for through the credential service (CredentialService: to enter, replace, rename,
+// delete or list a credential, and to set or clear a binding) may let the key custody prompt. A keychain prompts when it is locked or
+// does not admit this program, and a prompt waits for as long as the person takes, while the store's lock, this type's and the
+// connection's are held, so that the status, every other plugin's reads, installs and the start of a connection wait behind it.
+// Everything else that reaches the records runs under keycustody.WithoutPrompts, and a custody that would have prompted is a
+// custody that is locked: the open of the store at the start of the host, the status, the settle of erasures that are owed (at the
+// start and before an install), the uninstall observer (which serves the rollback of an install as well), the read of a
+// connection's bindings at its start, the removal of the bindings of a connection that was removed, and every read that a plugin
+// makes of its own credentials (Lease, Current, Subscribe and Reject of StoredCredentials, which answer
+// credentialhost.ErrSignInRequired). A new way into the records is of the second kind unless a person's request reaches it.
 type CredentialRecords struct {
 	storeFor func(ctx context.Context) (recordStore, error)
 	custody  keycustody.Kind
@@ -174,6 +185,8 @@ func NewCredentialRecords(
 // gate of the writes, so that a write of the plugin's records that is under way is finished first; a wait for the gate that
 // the context ends is an error, and keeps the uninstall incomplete as a store that cannot be had does.
 func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID string) error {
+	// Not a person's request: it never prompts, and an erasure that cannot be made now is owed (see CredentialRecords).
+	ctx = keycustody.WithoutPrompts(ctx)
 	store, err := c.storeFor(ctx)
 	if err != nil {
 		return err

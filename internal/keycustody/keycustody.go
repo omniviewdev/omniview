@@ -7,11 +7,14 @@
 // to be rid of it.
 //
 // A custody never falls back to another. A build or session that has none uses
-// [Unavailable], whose every answer is [ErrUnavailable]; the operating-system
-// keystores of later releases are further implementations of the same interface.
-// [DevelopmentFile], which keeps a key in a private file, exists for development
-// instances only: its constructor needs a [DevelopmentMarker], which only a
-// development instance's descriptor yields.
+// [Unavailable], whose every answer is [ErrUnavailable]. A production instance on a
+// platform whose keystore this package drives gets it from [ForProduction]: the
+// login keychain on macOS ([KindMacOSKeychain]), for a build that has cgo and is not
+// the server build; every other build gets [Unavailable]. [DevelopmentFile], which
+// keeps a key in a private file, exists for development instances only: its
+// constructor needs a [DevelopmentMarker], which only a development instance's
+// descriptor yields, and a keystore's needs a [ProductionMarker], which only a
+// production instance's descriptor does.
 //
 // Key bytes never appear in an error, a log or a formatted value. A [Key] renders
 // as a placeholder in every fmt verb, in JSON, in slog and in gob, and its bytes
@@ -29,8 +32,8 @@ import (
 // Kind names a custody. A store file records the kind of the custody that keyed
 // it, and only a custody of the same kind opens that file again, so a store keyed
 // in development is never read in production and the reverse. Each custody has
-// one constant: the operating-system keystores add macos-keychain,
-// windows-credential-manager and linux-secret-service when they exist.
+// one constant: the operating-system keystores that are still to come add
+// windows-credential-manager and linux-secret-service.
 type Kind string
 
 const (
@@ -38,6 +41,9 @@ const (
 	KindUnavailable Kind = "unavailable"
 	// KindDevelopmentFile is the kind of [DevelopmentFile].
 	KindDevelopmentFile Kind = "development-file"
+	// KindMacOSKeychain is the kind of the custody that keeps its keys in the user's
+	// login keychain on macOS ([ForProduction]).
+	KindMacOSKeychain Kind = "macos-keychain"
 )
 
 const (
@@ -57,9 +63,13 @@ var (
 	// ErrKeyExists reports that Create found a key for the scope. It never replaces one.
 	ErrKeyExists = errors.New("keycustody: a key for the scope exists")
 	// ErrUnavailable reports that there is no custody on this build or in this session,
-	// or that it cannot be reached.
+	// or that it cannot be reached, or that it answered with something this package does
+	// not tell apart. It says nothing about the key: a caller that gets it tries again
+	// later, and never takes it for a key that is gone.
 	ErrUnavailable = errors.New("keycustody: no key custody is available")
-	// ErrLocked reports a custody that is present but locked, or that refuses access.
+	// ErrLocked reports a custody that is present but locked, or that refuses access, or
+	// whose prompt a person declined: the custody may answer when a person has unlocked it
+	// or allowed the access, so that trying again later is right.
 	ErrLocked = errors.New("keycustody: the key custody is locked or access is denied")
 	// ErrDamaged reports a stored key that cannot be trusted: it has the wrong size, is
 	// all zeros, or sits in a file that is not private to the user.
@@ -74,6 +84,9 @@ var (
 	// marker is missing, or the key directory is not in the development instance's
 	// state root.
 	ErrNotDevelopment = errors.New("keycustody: the development key custody requires a development instance")
+	// ErrNotProduction reports a refusal to name a production instance: the descriptor
+	// is not that of a production instance on a release channel with an absolute state root.
+	ErrNotProduction = errors.New("keycustody: the key custody of a platform requires a production instance")
 )
 
 // KeyID names the scope of one key. It is random, so that Create never meets a
@@ -120,6 +133,12 @@ func (id KeyID) String() string { return string(id) }
 // KeyID, and the context's error when the context is done before it starts.
 // Callers pass what they get through errors.Is: an implementation answers with the
 // errors above and nothing else, and no answer carries a key.
+//
+// A keystore of the operating system may have to wait for a person, to unlock itself
+// or to allow the access, and cannot be stopped while it does. Such a custody gives
+// the context's error as soon as the context is done, and lets the call it began run
+// out on its own; and it does not wait for a person at all under a context that
+// [WithoutPrompts] made, but answers [ErrLocked].
 type Custody interface {
 	// Kind names the custody.
 	Kind() Kind
@@ -133,9 +152,28 @@ type Custody interface {
 	Delete(ctx context.Context, scope KeyID) error
 }
 
+type promptsKey struct{}
+
+// WithoutPrompts returns a context under which a custody does not wait for a person: a keystore that is locked, or that wants the
+// user's say before it hands a key over, answers ErrLocked at once instead of asking. A call that waits for a person waits for as
+// long as the person takes, and cannot be stopped, so which calls may is for their caller to say: the credential records say it
+// (plugin.CredentialRecords), and the start of the host opens its store without prompts. [DevelopmentFile] and [Unavailable] never
+// wait for a person, and answer as they do under any context.
+func WithoutPrompts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, promptsKey{}, false)
+}
+
+// PromptsAllowed reports whether a custody may wait for a person under the context: it may
+// unless the context, or one it derives from, came from [WithoutPrompts].
+func PromptsAllowed(ctx context.Context) bool {
+	allowed, ok := ctx.Value(promptsKey{}).(bool)
+	return !ok || allowed
+}
+
 // Unavailable is the custody of a build or session that has none: it answers
-// ErrUnavailable to everything. Production builds use it until a platform custody
-// exists, so that nothing a store needs a key for is ever kept without one.
+// ErrUnavailable to everything. A build of a platform whose keystore this package does
+// not drive uses it for production instances, so that nothing a store needs a key for
+// is ever kept without one.
 type Unavailable struct{}
 
 var _ Custody = Unavailable{}
