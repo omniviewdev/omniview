@@ -31,3 +31,18 @@ References: `docs/ui-next/optimisations.md` §6 and MNR-E1–E5; `docs/ui-next/d
 The [mock catalog](rich-editor-mock-catalog.md) separates working controls from decorative settings and simulated cluster behavior. It records source paths for each feature.
 
 Kit revision `1c691f5089`: Chromium and WebKit each completed 40 open/close cycles with zero remaining models. Reopening did not restore discarded edits through Redo. A 291,700-byte YAML document required 80 full-text reads for 80 edits. This measures buffer access, not end-to-end typing latency. The production entry contained no editor modules; the eager-import negative control failed as intended. Native WKWebView was not exercised in these measurements.
+
+## Final integrated verification
+
+2026-12-03: Verified host `860a5a5031` with Kubernetes `1d0edce45a` in the dedicated `rich-editor-preview` workspace. Real browser-mode host, installed Kubernetes plugin, `kind-kind` connection, live CoreDNS Pod. No cluster mutations. A real launch caught a missing audit-gateway classification; the fixed policy denies audit-gateway access to the new owner-bound method.
+
+| Final browser run | Chromium, 1440×900 | WebKit, 1280×800 |
+|---|---:|---:|
+| Editor asset requests / workers on Overview | 0 / 0 | 0 / 0 |
+| Editor click to rendered source and enabled Find | 1,323 ms | 1,380 ms |
+| Diff height, panel closed → open | 605 → 335 px | 505 → 280 px |
+| Toolbar height / Find target height | 40 / 28 px | 40 / 28 px |
+
+Each timing is a single development-server observation, not a production latency distribution. Host load averages: 8.17, 10.16, 9.80. Both engines flagged the two deliberately mistyped Pod fields, offered `containers` under `spec`, navigated a diff hunk, and retained the draft when returning from Overview. Fresh navigation loaded no editor worker. The kit's separate lifecycle probe covered model disposal; it did not measure long-session heap growth.
+
+Astra reviews covered owner-bound schema access, lossless YAML, cross-document isolation, clean-baseline undo history, and dirty navigation. Sol corrections were checked with native schema/audit tests, generated binding parity, runtime and kit API checks, focused Pod tests, builds, lint and typechecks. The final icon pass also exercised keyboard focus and tooltip access. No full suite or native application-window proof was run. Drafts are local and volatile: closing the window, quitting, or reloading the plugin can discard them.
