@@ -1,0 +1,244 @@
+@layer ov.shell {
+  .editor,
+  .appliedKeys,
+  .key {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .appliedCaption {
+    margin: 0;
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+  }
+
+  .key {
+    /* Keep an ellipsis lane even when the controls need to scroll. */
+    grid-template-columns: minmax(1em, 1fr) minmax(0, max-content);
+    padding: var(--ov-spacing-4);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .key > :not(.keyName, .operators) {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+  }
+
+  .keyName,
+  .label,
+  .operand {
+    min-inline-size: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .keyName {
+    font-weight: 600;
+  }
+
+  .key > .keyName {
+    align-self: center;
+    max-block-size: 1lh;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+
+  .keyPrefix {
+    color: var(--ov-fg-muted);
+    font-weight: 400;
+  }
+
+  .operators {
+    display: flex;
+    align-items: center;
+    justify-content: safe end;
+    gap: var(--ov-spacing-4);
+    overflow-x: auto;
+  }
+
+  .operators > button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .options {
+    max-block-size: min(12 * var(--ov-row-target), 30dvh);
+    overflow: auto;
+  }
+
+  .option {
+    box-sizing: border-box;
+    min-block-size: var(--ov-row-target);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .optionText {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .optionText > .label {
+    flex: none;
+    max-inline-size: 100%;
+  }
+
+  .description {
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  button.option:not(.addKey) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .addKey > svg {
+    color: var(--ov-fg-muted);
+  }
+
+  .option input {
+    margin: 0;
+    accent-color: var(--ov-accent);
+  }
+
+  .counted {
+    border-radius: var(--ov-radius-control);
+  }
+
+  /* The sibling count is an accessible description, not part of the name.
+     It sits over the full-width native control so the count lane is clickable. */
+  .counted:has(> .count) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .counted:has(> .count) > .option {
+    grid-area: 1 / 1 / 2 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .counted:has(> .count) > button.option > span {
+    grid-column: 1 / 3;
+  }
+
+  .counted > .count {
+    grid-area: 1 / 3;
+    pointer-events: none;
+  }
+
+  /* The kit owns the panel's size container; its generated name is module-local. */
+  @container (inline-size < 24em) {
+    .operators {
+      gap: var(--ov-spacing-2);
+    }
+  }
+
+  .options > .option:hover,
+  .counted:has(> .option:hover) {
+    background-color: var(--ov-hover-row);
+  }
+
+  .counted:has(> .option[aria-pressed='true']) {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .counted:has(> .option > input:checked) {
+    background-color: var(--ov-selection-active);
+  }
+
+  .option:has(> input:checked) .description,
+  .counted:has(> .option > input:checked) > .count {
+    color: var(--ov-fg);
+  }
+
+  .option:has(> input:checked) > .optionText > .label {
+    font-weight: 600;
+  }
+
+  .option:focus-visible,
+  .option:has(> input:focus-visible) {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .option:has(> input:checked:focus-visible) {
+    outline-color: var(--ov-fg);
+  }
+
+  @media (forced-colors: active) {
+    .option:focus-visible,
+    .option:has(> input:focus-visible) {
+      outline-style: dashed;
+    }
+  }
+
+  .count,
+  .status {
+    color: var(--ov-fg-muted);
+  }
+
+  .count {
+    margin-inline-end: var(--ov-spacing-8);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .applied {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .operand {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    padding-inline: var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-editor);
+    font-size: var(--ov-fs-12);
+  }
+
+  .status,
+  .problem {
+    margin: 0;
+  }
+
+  .problem {
+    color: var(--ov-error-fg);
+  }
+}

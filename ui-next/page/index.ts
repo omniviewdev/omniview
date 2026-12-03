@@ -2,7 +2,20 @@
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
-export type { ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState, MenuOutlet, RowDetail } from './definition';
+export type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState, MenuOutlet, RowDetail } from './definition';
+export {
+  EMPTY_LIST_FILTER,
+  checkListFilterMemory,
+  clearListFilterMemory,
+  compileListFilter,
+  isListFilterCatalog,
+  listFilterValueLabel,
+  matchListFilter,
+  prepareListFilterMemory,
+  restoreListFilterMemory,
+  startListFilterOptions,
+} from './listFilters';
+export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
 export { DetailPage } from './DetailPage';
 export type { DetailPageProps } from './DetailPage';
 export type {

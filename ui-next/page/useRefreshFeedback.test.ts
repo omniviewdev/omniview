@@ -139,6 +139,26 @@ describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the p
     expect(result.current.announcement).toBe('');
   });
 
+  it('does not revive a completed read during its felt wait when returning to its scope', async () => {
+    const { result, rerender } = renderHook((scope: string) => useRefreshFeedback({
+      title: 'Items', refresh: instant, failed: false, scope,
+    }), { initialProps: 'east' });
+    await act(async () => {
+      result.current.ask();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.felt).toBe(true);
+
+    rerender('west');
+    expect(result.current.operation).toBeNull();
+    rerender('east');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(result.current.operation).toBeNull();
+    expect(result.current.announcement).toBe('');
+  });
+
   it('leaves no timer and no update behind when the page goes away mid-refresh', async () => {
     const read = deferred();
     const { result, unmount } = setup(read.read);

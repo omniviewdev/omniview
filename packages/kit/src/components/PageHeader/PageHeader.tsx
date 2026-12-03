@@ -92,6 +92,8 @@ export type PageHeaderProps = {
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
+  /** Change when open command menus belong to a retired scope. Dismisses them without remounting the header. */
+  readonly menuRevision?: string | undefined;
   /**
    * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
    * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
@@ -119,19 +121,21 @@ type OverflowProps = {
   readonly entries: readonly OverflowEntry[];
   readonly visible: ReadonlySet<string>;
   readonly extend: PageHeaderProps['extendMenu'];
+  readonly menuRevision: PageHeaderProps['menuRevision'];
 };
 
 /** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible, extend }: OverflowProps) {
+function Overflow({ title, entries, visible, extend, menuRevision }: OverflowProps) {
   const name = `More actions for ${title}`;
   const latest = useRef({ entries, visible });
   useLayoutEffect(() => {
     latest.current = { entries, visible };
   }, [entries, visible]);
 
-  // An open menu is dismissed when what it draws changes: the header's own entries (the items of a submenu among them), and whether the caller has anything to add.
+  // Invalidate an open snapshot when the drawn entries, extension availability, or owning scope changes.
   const revision = JSON.stringify([
     title,
+    menuRevision,
     extend?.present === true,
     entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore, items }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true, items ?? null]),
   ]);
@@ -161,12 +165,17 @@ const hasTargets = (command: PageHeaderCommand): command is PageHeaderCommand & 
 const NO_TARGETS: readonly MenuItem[] = [];
 
 /** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
-function Labelled({ command, variant, tone }: { readonly command: PageHeaderCommand; readonly variant: 'primary' | 'secondary'; readonly tone?: 'danger' }) {
+function Labelled({ command, variant, tone, menuRevision }: {
+  readonly command: PageHeaderCommand;
+  readonly variant: 'primary' | 'secondary';
+  readonly tone?: 'danger';
+  readonly menuRevision: PageHeaderProps['menuRevision'];
+}) {
   const targets = hasTargets(command) ? command.menu : undefined;
   // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. An empty reason is no reason, as the button reads it.
   const opens = targets !== undefined && (command.disabledReason?.trim() ?? '') === '';
-  // An open menu is dismissed when what it draws changes: the command's name and its items, at any depth.
-  const id = useMenu(targets ?? NO_TARGETS, targets === undefined ? undefined : JSON.stringify([command.label, targets]));
+  // Dismiss the snapshotted targets when their presentation or owning scope changes.
+  const id = useMenu(targets ?? NO_TARGETS, targets === undefined ? undefined : JSON.stringify([command.label, targets, menuRevision]));
   return (
     <Button
       {...dataAttributes(opens ? menuTrigger(id) : {})}
@@ -204,7 +213,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, extendMenu, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -324,11 +333,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
-            {primary === undefined ? null : <Labelled command={primary} variant="primary" />}
+            {primary === undefined ? null : <Labelled command={primary} variant="primary" menuRevision={menuRevision} />}
             {drawn.map((command) => (
-              <Labelled key={command.id} command={command} variant="secondary" />
+              <Labelled key={command.id} command={command} variant="secondary" menuRevision={menuRevision} />
             ))}
-            {danger === undefined ? null : <Labelled command={danger} variant="secondary" tone="danger" />}
+            {danger === undefined ? null : <Labelled command={danger} variant="secondary" tone="danger" menuRevision={menuRevision} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}
@@ -339,7 +348,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} /> : null}
+            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} menuRevision={menuRevision} /> : null}
           </div>
         ) : null}
       </div>

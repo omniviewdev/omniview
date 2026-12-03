@@ -1,4 +1,4 @@
-// The synthetic feed keeps the contract of the runtime's stream (packages/omniviewdev-runtime/src/logStream.ts), which the view is written against: the
+// The synthetic feed keeps the contract of the runtime's session (packages/omniviewdev-runtime/src/logSession.ts), which the view is written against: the
 // listener runs for every change of the status, whether or not lines are held, and the feed never holds more than `maxHeld` lines, whatever the reader does.
 import { describe, expect, it, vi } from 'vitest';
 import type { LogFeedLine } from '../../log/types';
@@ -49,7 +49,7 @@ describe('a change of state reaches the listeners (the runtime publishes every o
   });
 
   // The runtime's stream: a pause is the reader's and `paused` stays "whatever `state` says"; a session that ends or fails while paused is still held, and `read` returns nothing
-  // until the pause is lifted (logStream.ts: `read` returns nothing when `closed || paused`, `resume` leaves `ended` and `failed` as they are).
+  // until the pause is lifted (logSession.ts: `read` returns nothing when `closed || paused`, `resume` leaves `ended` and `failed` as they are).
   it('keeps a pause through an end and a failure, as the runtime stream does, and holds its lines until the pause is lifted', () => {
     const feed = new SyntheticFeed();
     feed.pause();

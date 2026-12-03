@@ -1,5 +1,7 @@
 /** The attribute a trigger carries for the host: the key of its card, which the host's `render` turns into content. */
 export const CARD_ATTRIBUTE = 'data-ov-card';
+/** A trigger key bound to the host by `useHoverCard`, separate from resolver keys. */
+export const CARD_BINDING_ATTRIBUTE = 'data-ov-card-binding';
 /** `"down"` on a trigger whose card can be reached with the Down arrow: it opens the card at once and moves the focus into it. */
 export const CARD_ARROW_ATTRIBUTE = 'data-ov-card-arrow';
 /** On the ancestor of a trigger that the card is placed against and never covers (a tab with its close button), when it is not the trigger itself. */
@@ -8,6 +10,7 @@ export const CARD_ANCHOR_ATTRIBUTE = 'data-ov-card-anchor';
 /** The data attributes of a card trigger: spread them on any element, or on a part, whose only pass-through is `data-*`. */
 export type HoverCardAttributes = {
   readonly 'data-ov-card'?: string;
+  readonly 'data-ov-card-binding'?: string;
   readonly 'data-ov-card-arrow'?: 'down';
 };
 

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { CARD_BINDING_ATTRIBUTE, type HoverCardAttributes } from './card';
 import { createHoverCards } from './controller';
 import styles from './HoverCard.module.css';
 
@@ -25,13 +26,34 @@ export type HoverCardHostProps = {
    * the host renders and to ask whether a card exists: it must not call hooks. What in the card changes by itself is a component in `content`
    * that subscribes to its own store, never `render` being called again.
    */
-  readonly render: (key: string) => HoverCardContent | undefined;
+  readonly render?: ((key: string) => HoverCardContent | undefined) | undefined;
+  /** The window's tree. A trigger that uses `useHoverCard` must be a descendant of this host. */
+  readonly children?: ReactNode;
 };
 
+const HoverCardBindings = createContext<((key: string, content: HoverCardContent | undefined) => void) | null>(null);
+
 /**
- * The one hover card of the window: mount it once, at the application root, beside the `ThemeProvider` and the `TooltipHost`. It renders a
- * single popover element (`role="dialog"`, in the top layer) and listens on the document for the triggers of the whole page, however many
- * there are: `{...hoverCard('key')}` on an element, and `{...hoverCardAnchor()}` on the ancestor the card is placed against.
+ * Binds a read-only preview to the enclosing window's `HoverCardHost`. Spread the result onto a focusable trigger. The preview opens on
+ * hover or keyboard focus, leaves the trigger's commands alone and closes when content becomes `undefined` or the trigger unmounts.
+ * Keep essential information available without hovering, e.g. in the trigger's accessible description or a disclosure.
+ */
+export function useHoverCard(content: HoverCardContent | undefined): HoverCardAttributes {
+  const bind = useContext(HoverCardBindings);
+  const key = useId();
+  // Updating content must not run the unmount cleanup: an open preview stays open.
+  useLayoutEffect(() => () => bind?.(key, undefined), [bind, key]);
+  useLayoutEffect(() => {
+    bind?.(key, content);
+  }, [bind, key, content]);
+
+  return bind === null || content === undefined ? {} : { [CARD_BINDING_ATTRIBUTE]: key };
+}
+
+/**
+ * The one hover card of the window: wrap the application's tree once, under the theme and any providers its cards need. It renders one
+ * popover element (`role="dialog"`, in the top layer) and listens on the document for every trigger. Use `useHoverCard` for a read-only
+ * preview or `{...hoverCard('key')}` with a `render` resolver. `{...hoverCardAnchor()}` marks the ancestor the card is placed against.
  *
  * A card opens when the pointer rests on a trigger (500 ms) or keyboard focus reaches it, stays while the pointer or the focus is on the
  * trigger or the card, and never takes the focus on its own: the Down arrow on a trigger made with `{ arrow: 'down' }` moves it in, Escape
@@ -39,15 +61,33 @@ export type HoverCardHostProps = {
  *
  * A second host in one window throws, as a second tooltip host does: the whole point is one popup.
  */
-export function HoverCardHost({ render }: HoverCardHostProps): ReactElement {
+export function HoverCardHost({ render, children }: HoverCardHostProps): ReactElement {
   const popover = useRef<HTMLDivElement>(null);
   const region = useRef<HTMLDivElement>(null);
-  const [cards] = useState(createHoverCards);
-  const card = useSyncExternalStore(cards.subscribe, cards.getSnapshot, getNone);
-  const content = card === null ? undefined : render(card.key);
+  const [{ cards, bind }] = useState(() => {
+    const bindings = new Map<string, HoverCardContent>();
+    const cards = createHoverCards((key) => bindings.get(key));
+    const bind = (key: string, content: HoverCardContent | undefined) => {
+      if (bindings.get(key) === content) {
+        return;
+      }
 
-  useEffect(() => {
-    cards.setAvailability((key) => render(key) !== undefined);
+      if (content === undefined) {
+        bindings.delete(key);
+      } else {
+        bindings.set(key, content);
+      }
+
+      cards.bindingChanged(key, content);
+    };
+
+    return { cards, bind };
+  });
+  const card = useSyncExternalStore(cards.subscribe, cards.getSnapshot, getNone);
+  const content = card === null ? undefined : card.attribute === CARD_BINDING_ATTRIBUTE ? card.preview : render?.(card.key);
+
+  useLayoutEffect(() => {
+    cards.setAvailability((key) => render?.(key) !== undefined);
   }, [cards, render]);
 
   useEffect(() => {
@@ -70,16 +110,17 @@ export function HoverCardHost({ render }: HoverCardHostProps): ReactElement {
   });
 
   return (
-    <>
-      <div ref={popover} role="dialog" popover="manual" aria-label={content?.label} className={styles.root} data-ov-part="hover-card">
+    <HoverCardBindings value={bind}>
+      {children}
+      <div ref={popover} role="dialog" popover="manual" hidden={content === undefined} aria-label={content?.label} className={styles.root} data-ov-part="hover-card">
         {card === null || content === undefined ? null : (
-          <div key={card.key} className={styles.body}>
+          <div key={`${card.attribute}:${card.key}`} className={styles.body}>
             {content.content}
           </div>
         )}
       </div>
-      <div ref={region} role="status" aria-live="polite" className={styles.status} />
-    </>
+      <div ref={region} aria-live="polite" aria-atomic="true" className={styles.status} />
+    </HoverCardBindings>
   );
 }
 

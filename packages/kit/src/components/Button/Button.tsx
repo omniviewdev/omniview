@@ -23,6 +23,12 @@ export type ButtonProps = {
   readonly chevron?: boolean | undefined;
   /** The command's own request is in flight: `aria-busy` at once; after a second the icon becomes the loader. The label never changes and input is not blocked. */
   readonly busy?: boolean | undefined;
+  /** A toggle owns its pressed state. A disclosure can be open without applying a choice. */
+  readonly pressed?: boolean | undefined;
+  readonly 'aria-expanded'?: boolean | undefined;
+  readonly 'aria-controls'?: string | undefined;
+  /** A short description in addition to the label. An unavailable command describes its reason instead. */
+  readonly description?: string | undefined;
   /** Why the command is unavailable. The button stays focusable with `aria-disabled`, does nothing, and has this as its description. Print the same reason where the user reads the page (design 14 P2, 04 DR1). */
   readonly disabledReason?: string | undefined;
   /** A dropdown trigger declares its menu through `menuTrigger`. The host owns expanded and controls state. */
@@ -34,8 +40,9 @@ export type ButtonProps = {
  * A command in a native button: a label, an optional icon before it and chevron after it, three variants, a danger tone, three sizes. Props are closed: no
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
  */
-export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, disabledReason, 'aria-haspopup': hasPopup, onClick, ...rest }: ButtonProps) {
+export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, ...rest }: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
+  const detail = command.reason ?? description;
   return (
     <button
       {...dataAttributes(rest)}
@@ -46,16 +53,19 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
       data-ov-size={size}
       aria-disabled={command.reason === undefined ? undefined : 'true'}
       aria-haspopup={hasPopup}
+      aria-pressed={pressed}
+      aria-expanded={expanded}
+      aria-controls={controls}
       aria-busy={busy === true ? 'true' : undefined}
-      aria-describedby={command.reason === undefined ? undefined : command.reasonId}
+      aria-describedby={detail === undefined ? undefined : command.reasonId}
       onClick={command.onClick}
     >
       {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />}
       {children}
       {chevron === true ? <Icon name="chevron-down" size={12} data-ov-chevron="" /> : null}
-      {command.reason === undefined ? null : (
+      {detail === undefined ? null : (
         <span id={command.reasonId} hidden>
-          {command.reason}
+          {detail}
         </span>
       )}
     </button>

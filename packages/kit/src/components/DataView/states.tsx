@@ -54,6 +54,14 @@ export function CardsLoadingBody({ label }: { readonly label: string }) {
   );
 }
 
+function BodyAction({ action }: { readonly action: FormAction }) {
+  return (
+    <Button icon={action.icon} busy={action.busy} disabledReason={action.disabledReason} onClick={action.onSelect}>
+      {action.label}
+    </Button>
+  );
+}
+
 /**
  * The one line when there is nothing to list ("No Items", "No Items match"), with an optional hint and the one action that leads out of it: under the table's header, or alone for cards. It is a
  * polite status: it appears in answer to a search. The command that clears a search is the toolbar's (plan E9), not this line's.
@@ -64,27 +72,22 @@ export function EmptyBody({ title, hint, action }: { readonly title: string; rea
       <Icon name="search-x" />
       <b>{title}</b>
       {hint === undefined ? null : <span>{hint}</span>}
-      {action === undefined ? null : (
-        <Button
-          icon={action.icon}
-          busy={action.busy}
-          disabledReason={action.disabledReason}
-          onClick={() => {
-            action.onSelect();
-          }}
-        >
-          {action.label}
-        </Button>
-      )}
+      {action === undefined ? null : <BodyAction action={action} />}
     </div>
   );
 }
 
 /**
- * A failure that leaves no rows: one error notice in place of them, an alert that says what could not be loaded and, when the runtime sent one,
- * why, with one Retry when there is a way to try again (plan 1.4; 15 5.8, 17 K18, K24). It is said once: the footer repeats nothing.
+ * A failure that leaves no rows: one alert explaining what failed and why, with one recovery action.
+ * This defaults to Retry when there is a way to try again (plan 1.4; 15 5.8, 17 K18, K24).
  */
-export function ErrorBody({ title, message, onRetry }: { readonly title: string; readonly message?: string | undefined; readonly onRetry?: (() => void) | undefined }) {
+export function ErrorBody({ title, message, onRetry, action }: {
+  readonly title: string;
+  readonly message?: string | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly action?: FormAction | undefined;
+}) {
+  const recovery = action ?? (onRetry === undefined ? undefined : { label: 'Retry', onSelect: onRetry });
   return (
     <div className={styles.failure}>
       <div className={styles.notice} role="alert">
@@ -98,9 +101,9 @@ export function ErrorBody({ title, message, onRetry }: { readonly title: string;
             </>
           )}
         </div>
-        {onRetry === undefined ? null : (
+        {recovery === undefined ? null : (
           <div className={styles.noticeAction}>
-            <Button onClick={onRetry}>Retry</Button>
+            <BodyAction action={recovery} />
           </div>
         )}
       </div>

@@ -1,12 +1,12 @@
 import { ConfirmDialog, KindTile, ListRows, Stack, Status, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError, type ResourceReference } from '@omniviewdev/runtime/ui/v1';
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey, type ResourceDeleteOutcome } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import type { ListSelectionAction, ListSelectionOptions } from '../../page/selection';
 import type { NoticesStore } from '../../shell';
 import { line } from '../../shell/core/notices/text';
-import type { ResourceDeleteTargetV1, ScopeSelectionV1 } from '../contract/v1';
+import type { ResourceDeleteTargetV1 } from '../contract/v1';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 import styles from './resourceDelete.module.css';
@@ -28,7 +28,7 @@ type DeleteSelection = {
 type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
 type PageEvidence = {
   readonly ready: boolean;
-  readonly scope?: readonly ScopeSelectionV1[] | undefined;
+  readonly scope?: object | undefined;
   readonly key?: string | undefined;
   readonly verifySelection?: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
   readonly refresh: () => Promise<void>;
@@ -214,6 +214,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
   // Keep recent acknowledgments keyed by plugin load, connection and incarnation, not by a page or a name.
   const requested = new WeakMap<Owner, Set<string>>();
   let open: OpenDelete | null = null;
+  let submitting = false;
   let unwatch: (() => void) | undefined;
   const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
@@ -230,13 +231,15 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     unwatch = undefined;
   }
 
-  function close() {
-    if (open === null || open.phase === 'pending') {
-      return;
-    }
-
+  function dismiss() {
     stopWatching();
     publish(null);
+  }
+
+  function close() {
+    if (open !== null && open.phase !== 'pending') {
+      dismiss();
+    }
   }
 
   function refuse(detail: string) {
@@ -244,7 +247,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (open !== null || !origin.current() || input.length === 0) {
+    if (open !== null || submitting || !origin.current() || input.length === 0) {
       return;
     }
 
@@ -288,11 +291,22 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
 
     const question: OpenDelete = { origin, targets, phase: 'question' };
     unwatch = origin.watch(() => {
-      if (open === question && !origin.current()) {
-        close();
+      if (open?.origin === origin && !origin.current()) {
+        dismiss();
       }
     });
     publish(question);
+  }
+
+  function finish(origin: DeleteOrigin, result: OpenDelete | null) {
+    submitting = false;
+    if (open?.origin === origin) {
+      if (result === null || !origin.current()) {
+        dismiss();
+      } else {
+        publish(result);
+      }
+    }
   }
 
   async function run({ origin, targets }: OpenDelete) {
@@ -300,7 +314,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     try {
       outcomes = await execute({ pluginID: origin.owner.id, route: { connection: origin.connection }, targets });
     } catch (cause) {
-      publish({ origin, targets, phase: 'result', outcomes: [], error: parseAppError(cause) });
+      finish(origin, { origin, targets, phase: 'result', outcomes: [], error: parseAppError(cause) });
       return;
     }
 
@@ -350,10 +364,12 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     }
 
     if (accepted === targets.length) {
-      publish(null);
-      notices.notify({ title: 'Deletion requested', severity: 'info', initiator: 'user', detail: targets.length === 1 ? targets[0].name : `${targets.length} resources`, source: origin.owner.id });
+      const name = targets.length === 1 && open?.origin === origin && origin.current() ? targets[0].name : undefined;
+      finish(origin, null);
+      notices.notify({ title: 'Deletion requested', severity: 'info', initiator: 'user',
+        detail: name ?? `${targets.length} ${targets.length === 1 ? 'resource' : 'resources'}`, source: origin.owner.id });
     } else {
-      publish({ origin, targets, phase: 'result', outcomes });
+      finish(origin, { origin, targets, phase: 'result', outcomes });
     }
   }
 
@@ -393,7 +409,8 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
         return;
       }
 
-      stopWatching();
+      // Losing the visible dialog does not release the submission slot.
+      submitting = true;
       publish({ ...question, phase: 'pending' });
       void run(question);
     },
@@ -405,12 +422,12 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
 export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
-  const bind = useCallback((evidence: PageEvidence) => {
+  const onEvidence = useRef<(() => void) | undefined>(undefined);
+  const bind = useCallback((evidence: PageEvidence | null) => {
     held.current = evidence;
-    return () => {
-      held.current = null; 
-    };
+    onEvidence.current?.();
   }, []);
+  useLayoutEffect(() => () => bind(null), [bind]);
   const ask = useCallback<AskPageResourceDelete>((targets, selection) => {
     const evidence = held.current;
     const place = placeNow({ entry, route, tabs, tabId, connections }, false);
@@ -429,8 +446,9 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     const listed = () => connections?.getSnapshot().connections.find(row => row.plugin === entry.id && row.key === connection);
     const stillBound = () => {
       const row = listed();
-      return held.current !== null && plugins.getSnapshot().includes(entry) && row?.state === 'connected' && row.busy === undefined &&
-        getConnectionReadinessGeneration(entry.id, connection) === generation;
+      const latest = held.current;
+      return latest !== null && latest.scope === evidence.scope && plugins.getSnapshot().includes(entry) &&
+        row?.state === 'connected' && row.busy === undefined && getConnectionReadinessGeneration(entry.id, connection) === generation;
     };
 
     const current = () => stillBound() && place.current() && tabs.getSnapshot().tabs[tabId]?.location === location;
@@ -454,14 +472,17 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     deletes.ask({
       owner: entry, connection, name: line(listed()?.name, 200) || 'the current connection', current, stillReady, selection,
       watch(notify) {
+        onEvidence.current = notify;
         const offPlace = place.watch(notify);
         const offPlugins = plugins.subscribe(notify);
         return () => {
-          offPlace(); offPlugins(); 
+          onEvidence.current = undefined;
+          offPlace();
+          offPlugins();
         };
       },
       refresh() {
-        if (stillBound() && held.current?.scope === evidence.scope) {
+        if (stillBound()) {
           // A failed follow-up read belongs to the source, not to the already-sent mutation.
           const refresh = held.current?.refresh;
           if (refresh) {

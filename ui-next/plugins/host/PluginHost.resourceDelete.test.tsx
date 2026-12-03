@@ -9,7 +9,7 @@ import { createNoticesStore } from '../../shell/core/notices';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
-import type { ContextV1, DetailPageV1, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, FilterListPageV1, ListFilterField, ListFilterSource, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -62,6 +62,14 @@ function resourceState<T>(initial: T) {
   };
 }
 
+const READABLE_FILTERING = { contextKey: 'widgets/north', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } as const;
+const DENIED_FILTERING = { ...READABLE_FILTERING, access: 'denied', received: 'none', enumeration: 'unknown' } as const;
+
+type Filters = {
+  readonly useFiltering: () => ListFilterSource<Widget>['filtering'];
+  readonly keyMode?: Extract<ListFilterField<Widget>, { kind: 'keyed' }>['keyMode'];
+};
+
 type ListOptions = {
   readonly deletion?: 'current' | 'legacy' | 'none';
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
@@ -70,10 +78,11 @@ type ListOptions = {
   readonly selectionIdentity?: ListPageViewV1<Widget>['selectionIdentity'];
   readonly resolveDelete?: (row: Row) => ResourceDeleteTargetV1 | undefined;
   readonly captureTabs?: boolean;
+  readonly filters?: Filters;
 };
 
 function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], options: ListOptions = {}) {
-  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false } = options;
+  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false, filters } = options;
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
   const refresh = vi.fn<() => Promise<void>>(async () => undefined);
@@ -111,6 +120,25 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
       }),
     };
   });
+  const definition = { ...widgets.definition, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) };
+  const { quickFilters: _legacy, ...structured } = definition;
+  const filtered: FilterListPageV1<Widget> | undefined = filters === undefined ? undefined : {
+    kind: 'filter-list',
+    definition: {
+      ...structured,
+      filters: { fields: [{
+        id: 'labels', label: 'Labels', kind: 'keyed',
+        keys: () => ({ names: ['track'], complete: true }),
+        read: row => row.key === 'a' ? 'stable' : 'canary',
+        keyMode: filters.keyMode ?? (() => 'values'),
+      }] },
+    },
+    usePage(context) {
+      const filtering = filters.useFiltering();
+      const view = widgets.usePage(context);
+      return { ...view, source: { ...view.source, filtering } };
+    },
+  };
   const widget: DetailPageV1 = {
     kind: 'detail',
     definition: { kind: 'Widget', tile: { icon: 'box' }, list: { page: 'widgets', label: 'Widgets' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
@@ -139,7 +167,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     id: 'acme', name: 'Acme', phase: 'ready',
     contribution: admitOrThrow({ contributionV1: acme({ pages: {
       ...acme().pages,
-      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) } },
+      widgets: filtered ?? { ...widgets, definition },
       widget,
     } }) }),
   };
@@ -258,13 +286,14 @@ describe('plugin list selection commands', () => {
     expect(await navigator.clipboard.readText()).toBe('alpha');
   });
 
-  it('retries a rejected command against the latest observation of the same selection', async () => {
+  it.each(['legacy', 'filtered'] as const)('retries a rejected command against the latest %s observation of the same selection', async kind => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const copy = vi.fn(async (rows: readonly Widget[]) => {
       await navigator.clipboard.writeText(rows.map(widget => (widget as Row).revision ?? widget.name).join('\n'));
     }).mockRejectedValueOnce(new Error('Clipboard was unavailable'));
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], {
       selectionActions: [{ ...copyNames, onSelect: copy }],
+      ...(kind === 'filtered' ? { filters: { useFiltering: () => READABLE_FILTERING } } : {}),
     });
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
@@ -276,6 +305,32 @@ describe('plugin list selection commands', () => {
     await user.click(retry);
     expect(await navigator.clipboard.readText()).toBe('revised alpha');
     report.mockRestore();
+  });
+
+  it('does not revive a selection Retry when the filter list regains read access', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+      const copy = vi.fn<(rows: readonly Widget[]) => Promise<void>>().mockRejectedValueOnce(new Error('Clipboard was unavailable'));
+      const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+        filters: { useFiltering: filtering.useValue },
+        selectionActions: [{ ...copyNames, onSelect: copy }],
+      });
+      await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+      await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+
+      act(() => filtering.set(DENIED_FILTERING));
+      expect(screen.queryByRole('checkbox', { name: 'Select alpha' })).toBeNull();
+      act(() => filtering.set(READABLE_FILTERING));
+      expect(selected('alpha')).toBeVisible();
+      await user.click(retry);
+
+      expect(await screen.findByText('The selection is no longer current. Select the rows again.')).toBeVisible();
+      expect(copy).toHaveBeenCalledTimes(1);
+    } finally {
+      report.mockRestore();
+    }
   });
 
   it('keeps a retired failure separate from another invocation’s Retry, and refuses stale Retry presses', async () => {
@@ -679,6 +734,94 @@ describe('confirmed resource deletion in the window', () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
       expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '8' }),
     ] });
+  });
+
+  it.each([
+    ['presence', 'selection'],
+    ['hidden', 'selection'],
+    ['hidden', 'page request'],
+  ] as const)('refuses confirmation after value policy changes to %s without new rows (%s)', async (revoked, origin) => {
+    installPopover();
+    let mode: 'values' | typeof revoked = 'values';
+    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
+      filters: { useFiltering: () => READABLE_FILTERING, keyMode: () => mode },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add filter' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    await user.click(panel.getByRole('button', { name: 'Labels' }));
+    await user.click(await within(panel.getByRole('group', { name: 'Labels keys' })).findByRole('button', { name: 'track' }));
+    const editor = within(panel.getByRole('group', { name: 'Labels: track' }));
+    await user.click(editor.getByRole('button', { name: 'Any of' }));
+    await user.click(await editor.findByRole('checkbox', { name: 'stable' }));
+    await user.click(panel.getByRole('button', { name: 'Close filter fields' }));
+    expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
+
+    if (origin === 'selection') {
+      await user.click(selected('alpha'));
+      await user.click(bulk());
+    } else {
+      act(() => deleteFromList(rowTarget(ALPHA.name, ALPHA.incarnation)));
+    }
+
+    const confirm = within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByRole('button', { name: 'Delete' });
+    mode = revoked;
+    fireEvent.click(confirm);
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
+  });
+
+  it.each([
+    ['read access is denied', DENIED_FILTERING],
+    ['the readable scope changes', { ...READABLE_FILTERING, contextKey: 'widgets/elsewhere' }],
+  ] as const)('withdraws an open question immediately when %s', async (_, next) => {
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByText('Bay 2')).toBeVisible();
+
+    act(() => {
+      filtering.set(next);
+    });
+
+    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('hides a submitted prompt on denial without starting another request or restoring the withdrawn result', async () => {
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
+    const release = Promise.withResolvers<void>();
+    execute.mockImplementationOnce(async ({ targets }) => {
+      await release.promise;
+      return targets.map(target => ({ target, status: 'failed', error: {
+        type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'Permission was withdrawn.',
+      } }));
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    expect(execute).toHaveBeenCalledOnce();
+
+    act(() => {
+      filtering.set(DENIED_FILTERING);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      filtering.set(READABLE_FILTERING);
+    });
+    await user.click(selected('beta'));
+    expect(bulk()).not.toHaveAttribute('aria-disabled', 'true');
+    await user.click(bulk());
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      release.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it.each(['current', 'legacy'] as const)('bounds %s header selection before resolving delete targets', async deletion => {

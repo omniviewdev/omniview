@@ -26,7 +26,7 @@ import { after, before, test } from 'node:test';
 import { isAgreement, diffNames, ParityError } from './oracle.mjs';
 import { checkCounts, checkDeploymentDetail, checkDeploymentGone, checkDetail, checkForward, checkLogs, checkLogsRate, checkLogsTwice, checkOverview, checkParity, checkSort, checkUnavailableGroup, expectedLane, kubectl, launchBrowser, openPods, openWindow, oraclePods, settle } from './parity.mjs';
 import { compareDrawn, compareLane, readDrawn } from './lane.mjs';
-import { compareTabName } from './logs.mjs';
+import { compareEnded, compareTabName } from './logs.mjs';
 import { compareFacts } from './unavailable.mjs';
 import { opposite } from './sort.mjs';
 
@@ -241,17 +241,19 @@ if (mode === 'control-fixture-absent') {
   });
 
   // The first real log stream of the new stack (P1b-3b): the Logs command of a Pod's page opens a session in the host's Logs tool, whose rows are the lines `kubectl logs --timestamps` prints, and closing its tab
-  // closes the SDK's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its stream ends at once. P1b-3d (A22, SCT1): a session alone in the tool draws no scope (no `<pod> · <connection>`), and a tab's
-  // accessible name carries the state of a session that is not running, so the tab reads `<pod>, ended`: both parts are asserted, as the one exact name (compareTabName, with its controls in logs.test.mjs).
-  test('the Logs command of a Pod opens a session with the lines kubectl logs prints, and closing its tab closes the SDK session', async () => {
+  // closes the host's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its source ends at once. P1b-3d (A22): a session alone in the tool draws no scope (no `<pod> · <connection>`). LOGS-MS (log contract v2,
+  // docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4): the session outlives its sources, so after the Job's source has ended the tab is still named for the Pod alone (it read `<pod>, ended` when the whole session ended) and
+  // the strip says "Every source has ended"; both are asserted, the name as the one exact name (compareTabName, compareEnded, with their controls in logs.test.mjs).
+  test('the Logs command of a Pod opens a session with the lines kubectl logs prints, and closing its tab closes the host\'s session', async () => {
     const { read, pod } = await checkLogs({ browser, baseURL, kubeconfig });
     assert.ok(read.rows.length > 0, 'the session has lines');
-    assert.deepEqual(compareTabName(read.tabs[0], pod.name, 'ended'), [], `the session's tab is named for the Pod, then its state: ${JSON.stringify(read.tabs)}`);
+    assert.deepEqual(compareTabName(read.tabs[0], pod.name, 'running'), [], `the session's tab is named for the Pod alone, its session stays open: ${JSON.stringify(read.tabs)}`);
+    assert.deepEqual(compareEnded(read.status), [], `every source of the session has ended: ${JSON.stringify(read.status)}`);
   });
 
-  // P1b-3d (A22: a session is its plugin and its target): the Logs command of a RUNNING Pod, pressed twice, shows its one session: one tab, named for the Pod, one SDK session more and not two (logs.mjs, `compareRepress`,
+  // P1b-3d (A22: a session is its plugin and its target): the Logs command of a RUNNING Pod, pressed twice, shows its one session: one tab, named for the Pod, one log session more and not two (logs.mjs, `compareRepress`,
   // with its controls in logs.test.mjs; parity.mjs, `checkLogsTwice`). The first proof of a re-activation against a real cluster. Parity mode only; last, because it makes a Pod of its own.
-  test('the Logs command of a running Pod pressed twice shows its one session: one tab, one SDK session', async () => {
+  test('the Logs command of a running Pod pressed twice shows its one session: one tab, one log session', async () => {
     const { found } = await checkLogsTwice({ browser, baseURL, kubeconfig });
     assert.equal(found.second.tabs.length, 1, 'the second press shows the session, it opens no other');
   });

@@ -77,7 +77,6 @@ describe('admit', () => {
     ['a sidebar naming another owner’s point', contribution({ sidebar: sidebar({ outlet: 'peer/tools' }) }), 'sidebar.outlet is not a local extension point ID'],
     ['a home that is not a page', contribution({ home: 'gadgets' }), 'home "gadgets" is not one of the pages'],
     ['no pages', contribution({ pages: {} }), 'pages is not an object with a page in it'],
-    ['a page of a kind this version does not draw', contribution({ pages: { widgets: page({ kind: 'dashboard' }) } }), 'pages.widgets.kind is "dashboard", and this version draws "list", "detail", "overview" and "custom" pages'],
     ['a page without a data hook', contribution({ pages: { widgets: page({ usePage: undefined }) } }), 'pages.widgets.usePage is not a function'],
     ['a page without a title', contribution({ pages: { widgets: page({ definition: definition({ title: '' }) }) } }), 'pages.widgets.definition.title is not a non-empty string'],
     ['a page without nouns', contribution({ pages: { widgets: page({ definition: definition({ nouns: { one: 'Widget' } }) }) } }), 'pages.widgets.definition.nouns needs "one" and "other"'],
@@ -262,8 +261,10 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     expect(admission.ok && admission.contribution).toBe(before);
   });
 
-  it('words a kind this version does not draw with the three kinds it does', () => {
-    expect(problemsOf(contribution({ pages: { widgets: page({ kind: 'dashboard' }) } }))).toContain('pages.widgets.kind is "dashboard", and this version draws "list", "detail", "overview" and "custom" pages');
+  it('names an unsupported page kind when refusing the bundle', () => {
+    expect(problemsOf(contribution({ pages: { widgets: page({ kind: 'dashboard' }) } }))).toEqual([
+      expect.stringContaining('pages.widgets.kind is "dashboard"'),
+    ]);
   });
 
   it.each([
@@ -310,6 +311,45 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
   });
 });
 
+describe('admit: the filter list', () => {
+  const field = {
+    kind: 'string', id: 'node', label: 'Node', suggest: 'observed',
+    visual: { icon: 'server', tone: 'blue' }, description: 'Filter widgets by placement.',
+    read: () => {
+      throw new Error('Not a row read');
+    },
+  };
+  const filtered = (patch: Loose) => page({ kind: 'filter-list', definition: definition({ filters: { fields: [field], primary: 'node' }, ...patch }) });
+
+  it('admits the filter list as home and as the list of its detail page without calling its field reader', () => {
+    const value = contribution({ pages: { widgets: filtered({}), widget: detailPage() } });
+    expect(admitOrThrow(exportsOf(value))).toBe(value);
+    expect(openable([{ id: 'widgets', label: 'Widgets', icon: 'box' }], value.pages as Loose)).toHaveLength(1);
+  });
+
+  it.each([
+    { filters: undefined },
+    { filters: { fields: [field, field] } },
+    { filters: { fields: [{ ...field, read: 'node' }] } },
+    { filters: { fields: [{
+      kind: 'choice', id: 'site', label: 'Site', read: field.read,
+      options: [{ value: 'east', label: 'East', visual: { role: 'running', queued: true } }],
+    }] } },
+  ])('refuses the whole bundle if a filter list has an invalid catalog', (patch) => {
+    const value = contribution({ pages: { widgets: page(), filtered: filtered(patch) } });
+    expect(problemsOf(value)).toEqual([expect.stringContaining('pages.filtered.definition.filters')]);
+    expect(() => admitOrThrow(exportsOf(value))).toThrow(ContractError);
+  });
+
+  it('refuses two catalogs on a new list, and refuses a filter list as a plugin-scoped landing', () => {
+    const value = contribution({ landing: 'widgets', pages: { widgets: filtered({ quickFilters: { label: 'Legacy', filters: [] } }) } });
+    expect(problemsOf(value)).toEqual(expect.arrayContaining([
+      expect.stringContaining('pages.widgets.definition.quickFilters'),
+      expect.stringContaining('landing "widgets" is a filter-list page'),
+    ]));
+  });
+});
+
 // The overview page was added to contract version 1 as a minor addition (HM3; the rule is at the head of `v1.ts`): the page of a SCOPE (a connection), where the detail page is the page of an object. What a bundle written
 // before it said is read as before (the tests above are unchanged), and what a host that lacks it meets is a refusal by name: that host reads `kind` as `list` or `detail` only, so a bundle that writes `overview` is refused at
 // admission, in the words its own check had: `pages.<id>.kind is "overview", and this version draws "list" and "detail" pages`, which is what the first test below prints when it runs against that host's admission.
@@ -348,9 +388,6 @@ describe('admit: the overview page (a minor addition to version 1)', () => {
     expect(problemsOf(value)).toEqual([]);
   });
 
-  it('words a page of another kind with the four kinds this version draws', () => {
-    expect(problemsOf(contribution({ pages: { widgets: page({ kind: 'dashboard' }) } }))).toEqual(['pages.widgets.kind is "dashboard", and this version draws "list", "detail", "overview" and "custom" pages']);
-  });
 
   it.each([
     ['an overview page without a title', overviewPage({ definition: overviewDefinition({ title: ' ' }) }), 'pages.overview.definition.title is not a non-empty string'],

@@ -217,6 +217,40 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
     expect(within(lane).getAllByRole('button').map(nameOf)).toEqual(['Scale', 'Edit', 'Restart', 'Delete', 'Refresh items', 'More actions for orders-api']);
   });
 
+  it.each([
+    { trigger: 'Open', item: 'replica a' },
+    { trigger: 'More actions for orders-api', item: 'Edit labels' },
+  ])('retires an open $trigger menu on a scope change without remounting Refresh', ({ trigger, item }) => {
+    const previous = vi.fn();
+    const current = vi.fn();
+    const refresh = vi.fn();
+    const scopedHeader = (menuRevision: string, onSelect: () => void) => header({
+      menuRevision,
+      commands: {
+        primary: menuCommand({ a: onSelect, b: noop, w: noop }, noop),
+        menu: [{ id: 'labels', label: 'Edit labels', onSelect }],
+        utility: { id: 'refresh', label: 'Refresh items', onSelect: refresh },
+      },
+    });
+    const { rerender } = render(scopedHeader('previous-scope', previous));
+    const refreshButton = screen.getByRole('button', { name: 'Refresh items' });
+    const triggerButton = screen.getByRole('button', { name: trigger });
+    fireEvent.click(triggerButton);
+    expect(screen.getByRole('menuitem', { name: item })).toBeTruthy();
+
+    rerender(scopedHeader('current-scope', current));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(triggerButton);
+    expect(screen.getByRole('button', { name: 'Refresh items' })).toBe(refreshButton);
+    fireEvent.click(refreshButton);
+    expect(refresh).toHaveBeenCalledOnce();
+
+    fireEvent.click(triggerButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+    expect(previous).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledOnce();
+  });
+
   it('paints the primary filled, the secondaries bordered, the danger bordered with a red label and never filled', () => {
     render(header({ commands: full }));
     const attribute = (name: string, key: string) => screen.getByRole('button', { name }).getAttribute(key);

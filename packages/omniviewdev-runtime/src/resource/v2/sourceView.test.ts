@@ -122,6 +122,7 @@ describe('source views', () => {
     event('other', '3', 'status', { status });
     expect(mocks.sync).toHaveBeenCalledTimes(2);
     expect(view.getSnapshot().status?.state).toBe('following');
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
     event('two', '1', 'snapshotEnd', { status });
     event('two', '3', 'changes');
     event('three', '1', 'snapshotEnd', { status });
@@ -155,11 +156,60 @@ describe('source views', () => {
     event('one', '2', 'snapshotEnd', { status });
     event('one', '5', 'reset', { reset: { reason: 'overflow', message: 'overflow' } });
     expect(view.getSnapshot().event?.kind).toBe('reset');
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
     event('two', '1', 'snapshot', { records: [record('new')] });
     expect([...view.getSnapshot().records.keys()]).toEqual(['old']);
     event('two', '2', 'snapshotEnd', { status });
     expect([...view.getSnapshot().records.keys()]).toEqual(['new']);
     expect(view.getSnapshot().viewGeneration).toBe('two');
+    view.close();
+  });
+
+  it('does not authorize a retained replay after denial until a healthy snapshot ends', async () => {
+    const view = await openSourceView('plugin', request);
+    event('initial', '1', 'snapshot', { records: [record('retained')] });
+    event('initial', '2', 'snapshotEnd', { status });
+    expect(view.getSnapshot().readableGeneration).toBe('initial');
+
+    const denied = { ...status, state: 'failed' as const, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' } };
+    event('initial', '3', 'status', { status: denied });
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    event('initial', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Retry' } });
+    event('replay', '1', 'snapshot', { records: [record('retained')] });
+    expect(view.getSnapshot().viewGeneration).toBe('initial');
+    event('replay', '2', 'snapshotEnd', { status: denied });
+    event('replay', '3', 'status', { status: { ...status, state: 'snapshotting' } });
+    event('replay', '4', 'status', { status });
+    const replay = view.getSnapshot();
+    expect(replay.status?.state).toBe('following');
+    expect(replay.viewGeneration).toBe('replay');
+    expect([...replay.records.keys()]).toEqual(['retained']);
+    expect(replay.readableGeneration).toBeUndefined();
+    event('replay', '5', 'changes', { upserts: [record('patch-without-boundary')] });
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+
+    event('replay', '6', 'reset', { reset: { reason: 'resync', message: 'New snapshot' } });
+    event('fresh', '1', 'snapshot', { records: [record('fresh')] });
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    event('fresh', '2', 'snapshotEnd', { status });
+    const fresh = view.getSnapshot();
+    expect(fresh.readableGeneration).toBe('fresh');
+    expect([...fresh.records.keys()]).toEqual(['fresh']);
+    event('fresh', '3', 'changes', { upserts: [record('healthy-delta')] });
+    expect(view.getSnapshot().readableGeneration).toBe('fresh');
+    expect([...view.getSnapshot().records.keys()]).toEqual(['fresh', 'healthy-delta']);
+    view.close();
+  });
+
+  it('certifies a healthy finite empty snapshot, not a status-only empty set', async () => {
+    mocks.open.mockResolvedValueOnce({ viewId: 'view', topic: 'topic', mode: 'snapshot' });
+    const view = await openSourceView('plugin', request);
+    const finished = { state: 'finished', mode: 'snapshot', count: { kind: 'exact', value: '0' } } as const;
+    event('finite', '1', 'status', { status: finished });
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    event('finite', '1', 'snapshotEnd', { status: finished });
+    expect(view.getSnapshot().readableGeneration).toBe('finite');
+    expect(view.getSnapshot().records.size).toBe(0);
     view.close();
   });
 

@@ -53,6 +53,10 @@ export type ButtonProps = {
     readonly icon?: IconName | undefined;
     readonly chevron?: boolean | undefined;
     readonly busy?: boolean | undefined;
+    readonly pressed?: boolean | undefined;
+    readonly 'aria-expanded'?: boolean | undefined;
+    readonly 'aria-controls'?: string | undefined;
+    readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
     readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
@@ -296,8 +300,10 @@ export type DataViewProps<TRow> = {
     readonly header?: ReactNode;
     readonly quickFilters?: QuickFiltersProps | undefined;
     readonly toolbar?: ReactNode;
+    readonly toolbarLayout?: 'compact' | undefined;
     readonly applied?: DataViewApplied | undefined;
     readonly footer: CollectionFooterProps;
+    readonly hideFooter?: boolean | undefined;
     readonly state?: DataViewState | undefined;
 } & DataAttributes & ({
     readonly table: Omit<DataTableProps<TRow>, 'label'>;
@@ -314,14 +320,18 @@ export type DataViewState = {
     readonly kind: 'loading';
 } | {
     readonly kind: 'empty';
+    readonly title?: string | undefined;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
 } | {
     readonly kind: 'no-match';
+    readonly title?: string | undefined;
 } | {
     readonly kind: 'error';
+    readonly title?: string | undefined;
     readonly message?: string | undefined;
     readonly onRetry?: (() => void) | undefined;
+    readonly action?: FormAction | undefined;
 };
 
 // @public (undocumented)
@@ -380,6 +390,7 @@ export function ErrorBody(input: {
     readonly title: string;
     readonly message?: string | undefined;
     readonly onRetry?: (() => void) | undefined;
+    readonly action?: FormAction | undefined;
 }): JSX.Element;
 
 // @public
@@ -392,6 +403,20 @@ export type ExpandState = {
     readonly defaultOpen?: boolean | undefined;
     readonly onOpenChange?: ((open: boolean) => void) | undefined;
 };
+
+// @public
+export function FacetLabel(input: FacetLabelProps): JSX.Element;
+
+// @public (undocumented)
+export type FacetLabelProps = {
+    readonly children: string;
+    readonly visual?: FacetVisual | undefined;
+} & DataAttributes;
+
+// Warning: (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type FacetVisual = Pick<KindTileProps, 'icon' | 'tone'> | StatusIndicator;
 
 // @public
 export function Field(input: FieldProps): JSX.Element;
@@ -499,6 +524,7 @@ export function hoverCardAnchor(): {
 // @public
 export type HoverCardAttributes = {
     readonly 'data-ov-card'?: string;
+    readonly 'data-ov-card-binding'?: string;
     readonly 'data-ov-card-arrow'?: 'down';
 };
 
@@ -514,7 +540,8 @@ export function HoverCardHost(input: HoverCardHostProps): ReactElement;
 
 // @public (undocumented)
 export type HoverCardHostProps = {
-    readonly render: (key: string) => HoverCardContent | undefined;
+    readonly render?: ((key: string) => HoverCardContent | undefined) | undefined;
+    readonly children?: ReactNode;
 };
 
 // @public
@@ -695,6 +722,52 @@ export type LinkProviderProps = {
 export type LinkTarget = {
     readonly page: string;
     readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+// @public
+export function ListFilterBar(props: ListFilterBarProps): JSX.Element;
+
+// @public (undocumented)
+export type ListFilterBarField = {
+    readonly id: string;
+    readonly label: string;
+    readonly aliases?: readonly string[] | undefined;
+    readonly visual?: FacetVisual | undefined;
+    readonly description?: string | undefined;
+    readonly readSelection?: (() => {
+        readonly rules: readonly ListFilterBarRule[];
+    } | {
+        readonly withheld: number;
+        readonly onWithheld?: (() => void) | undefined;
+    }) | undefined;
+};
+
+// @public (undocumented)
+export type ListFilterBarProps = {
+    readonly label: string;
+    readonly search: ReactNode;
+    readonly fields: readonly ListFilterBarField[];
+    readonly primary?: string | undefined;
+    readonly pinned: readonly string[];
+    readonly onPinnedChange: (ids: readonly string[]) => void;
+    readonly appliedOrder?: readonly string[] | undefined;
+    readonly renderEditor: (id: string) => ReactNode;
+    readonly onRemoveField: (id: string) => void;
+    readonly onClear: () => void;
+    readonly panelMessage?: string | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type ListFilterBarRule = {
+    readonly key?: string | undefined;
+    readonly op: 'anyOf';
+    readonly values: ReadonlyArray<{
+        readonly label: string;
+        readonly visual?: FacetVisual | undefined;
+    }>;
+} | {
+    readonly key: string;
+    readonly op: 'present' | 'missing';
 };
 
 // Warning: (ae-forgotten-export) The symbol "ListRowCells" needs to be exported by the entry point index.d.ts
@@ -1251,6 +1324,7 @@ export type PageHeaderProps = {
     readonly facts?: readonly PageHeaderFact[] | undefined;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
+    readonly menuRevision?: string | undefined;
     readonly extendMenu?: ({
         readonly present: boolean;
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
@@ -1557,11 +1631,9 @@ export type StackProps = {
 export function Status(input: StatusProps): string | JSX.Element;
 
 // Warning: (ae-forgotten-export) The symbol "StatusWord" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "StaticRole" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "ProgressRole" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type StatusProps = StatusWord & (StaticRole | ProgressRole);
+export type StatusProps = StatusWord & StatusIndicator;
 
 // @public
 export type StatusRole = 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info';
@@ -1862,6 +1934,9 @@ export function useAge(value: string | number | Date | null | undefined, formatt
 
 // @public
 export const useField: () => FieldContextValue | undefined;
+
+// @public
+export function useHoverCard(content: HoverCardContent | undefined): HoverCardAttributes;
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;

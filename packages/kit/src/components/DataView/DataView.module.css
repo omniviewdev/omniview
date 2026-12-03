@@ -68,6 +68,11 @@
     max-width: 280px;
   }
 
+  .compactToolbar {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
   /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
   .applied {
     display: flex;

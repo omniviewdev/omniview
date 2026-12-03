@@ -168,6 +168,7 @@ function pageFromSnapshot(snapshot: SourceViewSnapshot): ResourceView {
     sourcePage: { count: status?.count ?? { kind: 'unknown' }, coverage: { kind: 'unknown', paths: [] }, consistency: 'unknown' },
     view: snapshot.viewGeneration ? {
       viewGeneration: snapshot.viewGeneration,
+      readableGeneration: snapshot.readableGeneration,
       continuity: status?.continuity ?? 'notApplicable',
       coverage: status?.coverage,
       count: status?.count ?? { kind: 'unknown' },
@@ -291,19 +292,30 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
         const update = () => {
           if (!current()) return;
           const snapshot = client.getSnapshot();
+          const terminal = snapshot.status?.state === 'failed' || snapshot.status?.state === 'closed';
+          if (snapshot.complete || terminal) {
+            // Update the cached records and receipt before publishing the sampled source status.
+            const state = queryClient.getQueryState<ResourceView>(queryKey);
+            const cached = state?.data;
+            if (terminal) {
+              if (cached?.view?.readableGeneration !== undefined) {
+                // Retire the receipt without replacing the last-known rows or marking the query successful.
+                queryClient.getQueryCache().find<ResourceView>({ queryKey })?.setState({
+                  data: { ...cached, view: { ...cached.view, readableGeneration: undefined } },
+                });
+              }
+            } else {
+              // An errored or invalidated entry is written even when equal: recovery clears it.
+              const held = state?.status === 'success' && !state.isInvalidated ? cached : undefined;
+              const page = sharePage(held, pageFromSnapshot(snapshot)) as ResourceView;
+              if (page !== held) queryClient.setQueryData(queryKey, page);
+            }
+          }
           // Avoid dispatching even an equal state: React may render once before bailing out.
           if (!hasPublishedStatus || publishedStatus !== snapshot.status) {
             hasPublishedStatus = true;
             publishedStatus = snapshot.status;
             setSourceSnapshot({ key: viewKey, status: snapshot.status });
-          }
-          if (snapshot.complete && snapshot.status?.state !== 'failed' && snapshot.status?.state !== 'closed') {
-            // A cache write notifies every observer, so a page equal to the healthy one held is not written.
-            // An errored or invalidated entry is written even then: a source that recovered clears it.
-            const state = queryClient.getQueryState<ResourceView>(queryKey);
-            const held = state?.status === 'success' && !state.isInvalidated ? state.data : undefined;
-            const page = sharePage(held, pageFromSnapshot(snapshot)) as ResourceView;
-            if (page !== held) queryClient.setQueryData(queryKey, page);
           }
         };
         unsubscribe = client.subscribe(update);

@@ -12,7 +12,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -173,6 +173,7 @@ const rowLabel = vi.fn<(row: Row) => unknown>((row) => row.name);
 
 type Options = {
   readonly header?: boolean; readonly commands?: boolean; readonly outlet?: boolean; readonly menu?: boolean; readonly connected?: boolean;
+  readonly filterList?: boolean;
   /** The owner has a sidebar and the contributor a tool to open in it. */
   readonly tool?: boolean;
   /** The board asks at render. */
@@ -187,7 +188,7 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
   let rows = ROWS;
@@ -229,7 +230,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     });
   };
 
-  const list: ListPageV1<Row> = {
+  const list = {
     kind: 'list',
     definition: {
       title: 'Items',
@@ -245,10 +246,18 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
       rowLabel: (row: Row) => rowLabel(row) as string | undefined,
     },
     usePage,
+  } satisfies ListPageV1<Row>;
+  const filtered: FilterListPageV1<Row> = {
+    kind: 'filter-list',
+    definition: { ...list.definition, filters: { fields: [{ id: 'tag', label: 'Tag', kind: 'string', suggest: 'observed', read: (row) => row.tag }] } },
+    usePage: () => {
+      const view = usePage();
+      return { ...view, source: { ...view.source, filtering: { contextKey: 'west', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } } };
+    },
   };
   const board: CustomPageV1 = eager ? { ...boardPage, Body: EagerBoard } : boardPage;
   const contribution = acme({
-    pages: { ...acme().pages, items: list, board, landing: landingPage, item: itemPage(tabPoints) },
+    pages: { ...acme().pages, items: filterList ? filtered : list, board, landing: landingPage, item: itemPage(tabPoints) },
     home: 'items',
     landing: kind === 'landing' ? 'landing' : undefined,
     ...(tool ? { sidebar: { label: 'Owner navigation', title: 'Owner', outlet: 'tools', nodes: SIDEBAR_NODES, useNodes: () => SIDEBAR_NODES } } : {}),
@@ -343,8 +352,8 @@ const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2
 const openCard = (name: string) => fireEvent.contextMenu(screen.getByRole('button', { name }), { button: 2 });
 const more = (title: string) => screen.getByRole('button', { name: `More actions for ${title}` });
 
-it('adds what contributors offer to the menu of a row after the page\'s own items, for the facts of that row, and asks for nothing until the menu opens', async () => {
-  const { authority } = await mount('list');
+it.each([false, true])('extends a row menu with the row’s facts only at opening (filter-list: %s)', async (filterList) => {
+  const { authority } = await mount('list', { filterList });
   const place = vi.spyOn(authority, 'setPlacement');
   expect(rowOutlet).not.toHaveBeenCalled();
   expect(rowLabel).not.toHaveBeenCalled();
@@ -715,8 +724,8 @@ it('places the facts of the row again when they change under its open menu, and 
   expect(drawn()).toEqual(['Copy name', 'Always item']);
 });
 
-it('keeps an open row menu while the rows change but its own facts do not, and ends it with its row', async () => {
-  const { set } = await mount('list');
+it.each([false, true])('keeps menus open across changes to other rows, but closes on removal (filter-list: %s)', async (filterList) => {
+  const { set } = await mount('list', { filterList });
   openRow('alpha');
   set([ROWS[0], { ...ROWS[1], tag: 'on' }, ROWS[2]]);
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
@@ -724,8 +733,16 @@ it('keeps an open row menu while the rows change but its own facts do not, and e
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
-it('keeps the menu of a row for that row\'s facts when the rows are put in another order under it', async () => {
-  const { set } = await mount('list');
+it('releases a filter-list menu when its own row object is replaced at the same key', async () => {
+  const { set } = await mount('list', { filterList: true });
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  set([{ ...ROWS[0] }, ROWS[1], ROWS[2]]);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it.each([false, true])('keeps menus tied to their row across reordering (filter-list: %s)', async (filterList) => {
+  const { set } = await mount('list', { filterList });
   openRow('gamma');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
   // The first row is now beta, whose facts do not allow the gated item: a menu that took the first row's facts for gamma's would end.
@@ -779,8 +796,8 @@ it('makes the rows of a list triggers for the contributors\' items alone when it
   expect(drawn()).toEqual(['Always item', 'Gated item']);
 });
 
-it('adds the contributors\' items to the header menu of a list after its own', async () => {
-  await mount('list', { header: true });
+it.each([false, true])('adds contributors after the owner in the header menu (filter-list: %s)', async (filterList) => {
+  await mount('list', { header: true, filterList });
   await userEvent.setup().click(more('Items'));
   expect(drawn()).toEqual(['Export items', 'Always item', 'Gated item']);
 });

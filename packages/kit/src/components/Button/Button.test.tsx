@@ -32,6 +32,17 @@ describe('Button', () => {
     expect(button.hasAttribute('aria-haspopup')).toBe(false);
   });
 
+  it('distinguishes a selected command from opening its editor', () => {
+    const { rerender } = render(<Button pressed>Present</Button>);
+    const toggle = screen.getByRole('button', { name: 'Present', pressed: true });
+    expect(toggle.hasAttribute('aria-expanded')).toBe(false);
+
+    rerender(<><Button aria-expanded aria-controls="values" description="Applied">Any of</Button><div id="values">Values</div></>);
+    const editor = screen.getByRole('button', { name: 'Any of', expanded: true, description: 'Applied' });
+    expect(editor.hasAttribute('aria-pressed')).toBe(false);
+    expect(document.getElementById(editor.getAttribute('aria-controls') ?? '')?.textContent).toBe('Values');
+  });
+
   it('never submits a form: it is a command, not a submitter', () => {
     const onSubmit = vi.fn((event: { preventDefault: () => void }) => {
       event.preventDefault();

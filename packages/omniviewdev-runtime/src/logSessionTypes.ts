@@ -6,8 +6,74 @@
 // of several sources needs: the sources and their states, the counts of the session, what its resource declares, and the calls that page its catalog and change its selection.
 
 import type { AppError } from './errors/types';
-import type { LogBatch, LogSourceReplay, LogStreamState, LogStreamStats } from './logStream';
 import type { AccessRoute, ResourceReference, Value } from './resource/v2/domain';
+
+/** How serious a line is, as the BACKEND says. The SDK has the field and sets it for no line today: a consumer that wants a level detects one from the text. */
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+
+/** `previous` is output kept from an earlier instance of the source, `system` a message of the log engine itself. */
+export type LogLineOrigin = 'current' | 'previous' | 'system';
+
+/** One line of a log. Immutable: a consumer may keep the object and compare it by identity. */
+export interface LogLine {
+  /** The line's number in this session, from 1, in arrival order. A jump is a gap: the session dropped the lines between. */
+  readonly seq: number;
+  /** The id of the source the line came from (for a Pod, `pod/container`); '' when the backend names none. The same string for every line of a source. */
+  readonly source: string;
+  /** When the backend says the line was written, as the RFC 3339 text it sent; '' when it has no time for it. */
+  readonly timestamp: string;
+  /** The line as the backend sent it, with its ANSI escapes. */
+  readonly text: string;
+  /** The level the backend gave the line; undefined when it gave none (it gives none today). */
+  readonly level: LogLevel | undefined;
+  /** Where the backend says the line comes from; `current` for every line today. */
+  readonly origin: LogLineOrigin;
+  /**
+   * True when the backend flags the line as part of its source's replay: one of the lines the source already held when its stream opened. Only the backend's flag, as it sent it: false for a line it did
+   * not flag, and for every line of a session without markers, where it says nothing of replay. A flag on a line of a source that is not `live` is not a fact about
+   * the line either: a plugin that cannot count a source's replay flags every line of that opening, the live ones too, and never says it is over.
+   */
+  readonly replay: boolean;
+}
+
+/** What one `read` returns. */
+export interface LogBatch {
+  /** At most the `max` asked for, oldest first. Empty while the session is paused or closed, or when nothing is held. */
+  readonly lines: readonly LogLine[];
+  /** How many lines the session dropped, for want of room, since the previous batch that was not paused: they sat between that batch and `lines[0]`. */
+  readonly dropped: number;
+  /** How many lines are still held after this batch. A consumer that stopped at `max` reads again while this is above 0. */
+  readonly held: number;
+}
+
+/**
+ * `starting` until the backend says the sources are connected or a line arrives; `streaming`; `paused` while `pause()` holds reads (the backend still
+ * sends); `ended` when the session is over, which a finite read does by itself and `close()` does by hand; `failed` with a `cause`.
+ */
+export type LogStreamState = 'starting' | 'streaming' | 'paused' | 'ended' | 'failed';
+
+/**
+ * Where a source stands in the replay of the lines it already held when its stream opened, as the BACKEND says it (never as the session works it out): `replaying` while markers will come for the session
+ * and the source's word that its replay is over is not in yet; `live` from that word (SOURCE_CAUGHT_UP) on; `unknown` when the backend will say nothing about it. A source that reopens is `replaying` again
+ * from the word that it did, and `live` again at its next marker; a source that is never marked stays `replaying` (it is not turned `live` by waiting).
+ */
+export type LogSourceReplay = 'replaying' | 'live' | 'unknown';
+
+/** Counters of the buffer. Read them when a frame draws: they change with every batch and are not part of the snapshot. */
+export interface LogStreamStats {
+  /** Lines accepted since the session opened, dropped ones included. */
+  readonly received: number;
+  /** Lines dropped because the buffer was full. */
+  readonly dropped: number;
+  /** Lines held now, waiting for `read`. */
+  readonly held: number;
+  /**
+   * The lines a rate may be made of, counted when the session accepted them (dropped ones included, and whether or not anyone has read them): those the backend did NOT flag as replay and that came from a
+   * source it has said is `live`. It only goes up. `undefined` while no source that is still going is `live`: the backend has said nothing that makes a rate (no source has finished its replay, or the
+   * session has no markers at all), and the session does not guess one.
+   */
+  readonly live: number | undefined;
+}
 
 /** A resource whose sources a session reads: for a workload, its own record and the plugin's key for its kind. A session takes exactly one origin while the host does. */
 export interface LogSessionOrigin {

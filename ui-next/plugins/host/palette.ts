@@ -82,6 +82,8 @@ export type HostPaletteDeps = {
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: (() => void) | undefined;
+  /** The Add filter control of the active, readable and visible list. */
+  readonly filterButton?: (() => HTMLButtonElement | undefined) | undefined;
   /**
    * The Terminal tool's screen reader mode: `toggle` flips the window's one choice and answers what it is now, and `say` tells a person who cannot see the screen what it came to, through the window's live region.
    * Absent: the window has no Terminal tool, and the command is not offered.
@@ -428,7 +430,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
+function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -441,6 +443,23 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
     unavailable: tabRows[id].unavailable,
     run: () => outcomeOf(tabRows[id].run()),
   }));
+  const add = filterButton?.();
+  if (add !== undefined) {
+    commands.push({
+      id: 'host.list.addFilter', title: 'Add filter', context: 'List', icon: 'list-filter',
+      run: () => {
+        // The modal returns focus on close. Open the native control afterwards, only if it still belongs to this list.
+        setTimeout(() => {
+          if (filterButton?.() === add) {
+            add.focus({ preventScroll: true });
+            add.click();
+          }
+        }, 0);
+        return true;
+      },
+    });
+  }
+
   if (panel !== undefined) {
     commands.push({
       id: 'host.panel.maximize',
@@ -907,6 +926,9 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         refresh();
       }),
       nodes.subscribe(refresh),
+      ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
+        refresh(); 
+      })]),
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
       ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),

@@ -11,6 +11,15 @@ export const entries = {
       'Keep labels short. Chip text can ellipsize, so supply a tooltip yourself if the full label needs to be visible.',
     ],
   },
+  FacetLabel: {
+    category: 'Primitives',
+    summary: 'Pair a filter field or choice with an optional glyph without changing its text or its matching rules.',
+    guidance: [
+      'Keep the full label as text. Give a field an identity glyph and an optional kit tone; use a semantic status role for a choice that denotes a state.',
+      'Reuse the same visual in the table, filter picker and selection preview. The glyph is decorative and color is never the only indication.',
+      'Omit visual when no glyph adds meaning. Put interaction and an accessible name on the enclosing control, not on the label.',
+    ],
+  },
   Icon: {
     category: 'Primitives',
     summary: 'A decorative SVG from Kit’s glyph registry, available at 12, 16, and 20 pixels.',
