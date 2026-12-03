@@ -94,6 +94,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     if (tabs.getSnapshot().tabs[id]?.flags.unsaved) {
       return { status: 'refused', reason: 'unavailable', message: 'Discard the local draft before moving this tab.' };
     }
+
     const tab = tabs.serialise().tabs.find((saved) => saved.id === id);
     if (tab === undefined) {
       return { status: 'noop' };

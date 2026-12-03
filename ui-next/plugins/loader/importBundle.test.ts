@@ -249,7 +249,7 @@ describe('importDevBundle', () => {
     const { origin, entry } = leased();
     const pending = Promise.withResolvers<Response>();
     const started = Promise.withResolvers<void>();
-    vi.mocked(fetch).mockImplementationOnce(() => {
+    vi.mocked(fetch).mockImplementationOnce(async () => {
       started.resolve();
       return pending.promise;
     });

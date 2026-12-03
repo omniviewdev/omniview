@@ -28,7 +28,7 @@ function firstHiddenRange(hidden: readonly IRange[], line: number) {
   let high = hidden.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (hidden[middle]!.endLineNumber < line) {
+    if (hidden.at(middle)!.endLineNumber < line) {
       low = middle + 1;
     } else {
       high = middle;
@@ -257,7 +257,7 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
         detach(false);
       }
 
-      if (!lease || !input || input.value !== lease.text()) {
+      if (!input || input.value !== lease?.text()) {
         invalidate();
         return;
       }
@@ -299,6 +299,7 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       const fit = ({ height }: editor.EditorLayoutInfo) => {
         node.style.maxBlockSize = `${Math.min(240, height - 16)}px`;
       };
+
       fit(widget.getLayoutInfo());
       resizeDetails = widget.onDidLayoutChange(fit);
       overlay = {

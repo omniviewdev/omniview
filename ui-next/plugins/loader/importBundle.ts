@@ -54,8 +54,10 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<type
     if (requested !== pluginID) {
       throw Object.assign(new Error('A page can resolve schemas only for its own plugin.'), { code: 'FORBIDDEN', title: 'Access denied' });
     }
+
     return runtime.resolveResourceSchema({ pluginID, target, representation, signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal });
   };
+
   return Object.freeze({ ...runtime, resolveResourceSchema });
 }
 
@@ -87,21 +89,30 @@ async function devServerRefusal(response: Response): Promise<DevServerError> {
 function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): PageRegistry {
   const Constructor = systemJs.constructor as new () => PageRegistry;
   const registry = new Constructor();
-  registerShared(registry, () => ownerRuntime(pluginID, signal));
+  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal));
   const instantiate = registry.instantiate.bind(registry);
   const development = !prefix.startsWith(root(pluginID));
   registry.instantiate = async (url, parent, metadata) => {
     signal.throwIfAborted();
-    if (sharedModules.has(url)) return instantiate(url, parent, metadata);
+    if (sharedModules.has(url)) {
+      return instantiate(url, parent, metadata);
+    }
 
     const asset = new URL(url);
-    if (!asset.href.startsWith(prefix)) throw new IncompatibleBundleError(['an asset outside this plugin']);
+    if (!asset.href.startsWith(prefix)) {
+      throw new IncompatibleBundleError(['an asset outside this plugin']);
+    }
+
     const response = await fetch(asset.href, { credentials: 'same-origin', redirect: 'error', signal });
     signal.throwIfAborted();
     if (!response.ok) {
-      if (development) throw await devServerRefusal(response);
+      if (development) {
+        throw await devServerRefusal(response);
+      }
+
       throw new Error(`${String(response.status)} ${response.statusText}, loading ${asset.href}`);
     }
+
     const contentType = response.headers.get('content-type');
     if (!contentType || !/^(text|application)\/(x-)?javascript(;|$)/.test(contentType)) {
       throw new Error(`Unknown Content-Type "${contentType}", loading ${asset.href}`);
@@ -117,22 +128,37 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): Pa
         return true;
       }
     });
-    if (unserved.length > 0) throw new IncompatibleBundleError(unserved);
+    if (unserved.length > 0) {
+      throw new IncompatibleBundleError(unserved);
+    }
+
     // Register against this load, not the global System used by SystemJS's default indirect eval.
     new Function('System', source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`)(registry);
     return registry.getRegister(url);
   };
+
   return registry;
 }
 
 async function within<Value>(work: Promise<Value>, milliseconds: number, signal: AbortSignal): Promise<Value> {
-  const cancelled = Promise.withResolvers<never>();
-  const abort = () => cancelled.reject(signal.reason);
+  let rejectCancelled!: (reason: unknown) => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    rejectCancelled = reject;
+  });
+  const abort = () => {
+    rejectCancelled(signal.reason);
+  };
+
   signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) abort();
-  const timer = setTimeout(() => cancelled.reject(new BundleTimeoutError(milliseconds)), milliseconds);
+  if (signal.aborted) {
+    abort();
+  }
+
+  const timer = setTimeout(() => {
+    rejectCancelled(new BundleTimeoutError(milliseconds));
+  }, milliseconds);
   try {
-    return await Promise.race([work, cancelled.promise]);
+    return await Promise.race([work, cancelled]);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', abort);
@@ -142,19 +168,26 @@ async function within<Value>(work: Promise<Value>, milliseconds: number, signal:
 async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal?: AbortSignal): Promise<unknown> {
   pluginSignal?.throwIfAborted();
   let page = pageLoads.get(pluginID);
-  if (!page || page.prefix !== prefix || page.signal.aborted) {
-    if (page) clearBundle(pluginID);
+  if (page?.prefix !== prefix || page.signal.aborted) {
+    if (page) {
+      clearBundle(pluginID);
+    }
+
     const stop = new AbortController();
     const signal = pluginSignal ? AbortSignal.any([pluginSignal, stop.signal]) : stop.signal;
     page = { prefix, stop, signal, registry: pageRegistry(pluginID, prefix, signal) };
     pageLoads.set(pluginID, page);
   }
+
   try {
     const result = await within(page.registry.import(url), timeoutMs, page.signal);
     page.signal.throwIfAborted();
     return result;
   } catch (error) {
-    if (pageLoads.get(pluginID) === page) clearBundle(pluginID);
+    if (pageLoads.get(pluginID) === page) {
+      clearBundle(pluginID);
+    }
+
     throw error;
   }
 }

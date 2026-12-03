@@ -440,7 +440,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     icon: tabRows[id].icon,
     shortcut: tabRows[id].shortcut,
     unavailable: tabRows[id].unavailable,
-    run: () => {
+    run: (): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
       const result = tabRows[id].run();
       const answered = result.status === 'confirm' ? tabNavigation?.answered(result) : undefined;
       return answered ? answered.then(applied => applied === undefined ? { keepOpen: true } : outcomeOf(applied)) : outcomeOf(result);
@@ -734,13 +734,21 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     open: (destination, options) => {
       const remember = (id: string) => {
         const route = tabs.getSnapshot().tabs[id]?.location.route;
-        if (route !== undefined && route.kind !== 'extension-view') store.record({ route, kind: 'page' });
+        if (route !== undefined && route.kind !== 'extension-view') {
+          store.record({ route, kind: 'page' });
+        }
       };
+
       const result = tabs.open(destination, options);
-      if (result.status === 'done') remember(result.id);
+      if (result.status === 'done') {
+        remember(result.id);
+      }
+
       if (result.status === 'confirm') {
         void deps.tabNavigation?.answered(result)?.then(applied => {
-          if (applied?.status === 'done' && 'id' in applied) remember(applied.id);
+          if (applied?.status === 'done' && 'id' in applied) {
+            remember(applied.id);
+          }
         });
       }
 

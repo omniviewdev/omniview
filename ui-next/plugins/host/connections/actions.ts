@@ -81,9 +81,16 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
   };
 
   const afterDiscard = (result: OpenResult | TabResult, retry: () => ActionResult): ActionResult | Promise<ActionResult> => {
-    if (result.status !== 'confirm' || !askDiscard) return answerOf(result);
+    if (result.status !== 'confirm' || !askDiscard) {
+      return answerOf(result);
+    }
+
     return new Promise<ActionResult>(resolve => {
-      askDiscard(result, () => resolve(retry()), () => resolve({ ok: false, reason: 'Navigation cancelled.', cancelled: true }));
+      askDiscard(result, () => {
+        resolve(retry());
+      }, () => {
+        resolve({ ok: false, reason: 'Navigation cancelled.', cancelled: true });
+      });
     });
   };
 
@@ -114,21 +121,36 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     try {
       const outcome = await connections.connect(from.plugin, key);
       // A newer choice for this tab supersedes the first, including while it asks to discard.
-      if (latest.get(tab) !== token) return { ok: true };
-      if (outcome.status === 'failed') return { ok: false, reason: outcome.reason };
+      if (latest.get(tab) !== token) {
+        return { ok: true };
+      }
+
+      if (outcome.status === 'failed') {
+        return { ok: false, reason: outcome.reason };
+      }
 
       // Apply the change to the latest place in this plugin after the connection starts.
       const now = tabs.getSnapshot().tabs[tab]?.location.route;
-      if (now?.plugin !== from.plugin) return { ok: true };
+      if (now?.plugin !== from.plugin) {
+        return { ok: true };
+      }
+
       const entry = readyEntry(from.plugin);
-      if (!entry) return { ok: false, reason: NOT_AVAILABLE };
+      if (!entry) {
+        return { ok: false, reason: NOT_AVAILABLE };
+      }
 
       let route: TabRoute;
       if (from.kind === 'extension-view') {
         route = { ...from, connection: key };
-        if (!connected(from.plugin, key) || viewBinding?.(route) !== witness) return { ok: false, reason: 'View unavailable.' };
+        if (!connected(from.plugin, key) || viewBinding?.(route) !== witness) {
+          return { ok: false, reason: 'View unavailable.' };
+        }
       } else {
-        if (now.kind === 'extension-view' || connectionOf(now) === key) return { ok: true };
+        if (now.kind === 'extension-view' || connectionOf(now) === key) {
+          return { ok: true };
+        }
+
         route = targetOf(entry, now, key);
       }
 
@@ -136,13 +158,24 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
       const options = { history: 'replace' as const, source: 'connection', reuse: true, origin };
       const result = tabs.navigate(tab, { route }, options);
       return await afterDiscard(result, () => {
-        if (latest.get(tab) !== token) return { ok: true };
-        if (readyEntry(from.plugin) !== entry || !connected(from.plugin, key)) return { ok: false, reason: NOT_AVAILABLE };
-        if (route.kind === 'extension-view' && viewBinding?.(route) !== witness) return { ok: false, reason: 'View unavailable.' };
+        if (latest.get(tab) !== token) {
+          return { ok: true };
+        }
+
+        if (readyEntry(from.plugin) !== entry || !connected(from.plugin, key)) {
+          return { ok: false, reason: NOT_AVAILABLE };
+        }
+
+        if (route.kind === 'extension-view' && viewBinding?.(route) !== witness) {
+          return { ok: false, reason: 'View unavailable.' };
+        }
+
         return answerOf(tabs.navigate(tab, { route }, { ...options, confirmed: true }));
       });
     } finally {
-      if (latest.get(tab) === token) latest.delete(tab);
+      if (latest.get(tab) === token) {
+        latest.delete(tab);
+      }
     }
   };
 
@@ -158,12 +191,18 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const entry = readyEntry(plugin);
-    if (!entry) return { ok: false, reason: NOT_AVAILABLE };
+    if (!entry) {
+      return { ok: false, reason: NOT_AVAILABLE };
+    }
+
     const route = homeIn(entry, key);
     const result = tabs.open({ route }, options);
     const origin = result.status === 'confirm' ? options.origin ?? navigationOrigin(tabs.getSnapshot()) : undefined;
     return afterDiscard(result, () => {
-      if (readyEntry(plugin) !== entry || !connected(plugin, key)) return { ok: false, reason: NOT_AVAILABLE };
+      if (readyEntry(plugin) !== entry || !connected(plugin, key)) {
+        return { ok: false, reason: NOT_AVAILABLE };
+      }
+
       return answerOf(tabs.open({ route }, { ...options, origin, confirmed: true }));
     });
   };

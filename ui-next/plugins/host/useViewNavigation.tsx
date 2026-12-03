@@ -23,8 +23,11 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
   const listeners = new Set<() => void>();
   const publish = (next: DiscardQuestion | null) => {
     currentQuestion = next;
-    for (const listener of listeners) listener();
+    for (const listener of listeners) {
+      listener();
+    }
   };
+
   const ask: AskDiscard = (result, run, declined) => {
     currentQuestion?.cancel();
     const before = tabs.getSnapshot();
@@ -32,28 +35,48 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
     const question = {
       action: result.action,
       accept: () => {
-        if (currentQuestion !== question) return;
+        if (currentQuestion !== question) {
+          return;
+        }
+
         publish(null);
         const current = tabs.getSnapshot();
         if (visits.every(visit => {
-          if (!visit?.flags.unsaved) return false;
+          if (!visit?.flags.unsaved) {
+            return false;
+          }
+
           const now = current.tabs[visit.id];
           return now?.location === visit.location && now.flags === visit.flags;
-        })) run();
-        else declined?.();
+        })) {
+          run();
+        } else {
+          declined?.();
+        }
       },
       cancel: () => {
-        if (currentQuestion !== question) return;
+        if (currentQuestion !== question) {
+          return;
+        }
+
         publish(null);
         declined?.();
       },
     };
     publish(question);
   };
+
   const pending = new WeakMap<Confirm, Promise<TabAction | undefined>>();
   const askFor = (result: Confirm, run: () => TabAction | undefined) => {
-    pending.set(result, new Promise(resolve => ask(result, () => resolve(run()), () => resolve(undefined))));
+    pending.set(result, new Promise(resolve => {
+      ask(result, () => {
+        resolve(run());
+      }, () => {
+        resolve(undefined);
+      });
+    }));
   };
+
   const userTabs: TabsStore = (() => {
     function one<Result extends CloseResult | TabResult>(id: TabId | undefined, run: (id: TabId | undefined, confirmed?: true) => Result): Result {
       const before = id === undefined ? navigationOrigin(tabs.getSnapshot()) : undefined;
@@ -62,6 +85,7 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
       if (result.status === 'confirm') {
         askFor(result, () => staleOrigin(tabs.getSnapshot(), before) ? undefined : run(target, true));
       }
+
       return result;
     }
 
@@ -73,11 +97,15 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
           const at = options?.origin ?? navigationOrigin(tabs.getSnapshot());
           askFor(result, () => tabs.open(destination, { ...options, origin: at, confirmed: true }));
         }
+
         return result;
       },
       navigate: (id, destination, options) => {
         const result = tabs.navigate(id, destination, options);
-        if (result.status === 'confirm') askFor(result, () => tabs.navigate(id, destination, { ...options, confirmed: true }));
+        if (result.status === 'confirm') {
+          askFor(result, () => tabs.navigate(id, destination, { ...options, confirmed: true }));
+        }
+
         return result;
       },
       close: (id, options) => one(id, (tab, confirmed) => tabs.close(tab, confirmed ? { ...options, confirmed } : options)),
@@ -88,17 +116,23 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
         const before = tabs.getSnapshot();
         const target = id ?? before.active ?? undefined;
         const result = tabs.closeMany(scope, target, options);
-        if (result.status === 'confirm') askFor(result, () => {
-          const current = tabs.getSnapshot();
-          // Bulk close cannot pick up new visits or newly dirty tabs while the question is open.
-          if (current.order !== before.order || current.order.some(key => {
-            const was = before.tabs[key];
-            const now = current.tabs[key];
-            return now?.location !== was?.location || now?.flags.pinned !== was?.flags.pinned ||
-              (now?.flags.unsaved && now.flags !== was?.flags);
-          })) return;
-          return tabs.closeMany(scope, target, { ...options, confirmed: true });
-        });
+        if (result.status === 'confirm') {
+          askFor(result, () => {
+            const current = tabs.getSnapshot();
+            // Bulk close cannot pick up new visits or newly dirty tabs while the question is open.
+            if (current.order !== before.order || current.order.some(key => {
+              const was = before.tabs[key];
+              const now = current.tabs[key];
+              return now?.location !== was?.location || now?.flags.pinned !== was?.flags.pinned ||
+                (now?.flags.unsaved && now.flags !== was?.flags);
+            })) {
+              return;
+            }
+
+            return tabs.closeMany(scope, target, { ...options, confirmed: true });
+          });
+        }
+
         return result;
       },
     };
@@ -106,11 +140,13 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
   return {
     tabs: userTabs,
     ask,
-    answered: result => pending.get(result),
+    answered: (result): Promise<TabAction | undefined> | undefined => pending.get(result),
     getSnapshot: () => currentQuestion,
     subscribe: listener => {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }
@@ -132,7 +168,9 @@ export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, naviga
         ? tabs.navigate(origin.id, { route }, { ...options, history: 'push', reuse: false })
         : tabs.open({ route }, { ...options, how: how === 'here' ? 'new' : how });
       if (result.status === 'confirm') {
-        ask(result, () => dispatch(true));
+        ask(result, () => {
+          dispatch(true);
+        });
       } else if (result.status === 'refused') {
         notices.notify({ severity: 'error', title: 'Couldn\'t open view', detail: result.message, initiator: 'user' });
       } else if (arrived && result.status === 'done') {

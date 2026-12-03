@@ -52,7 +52,10 @@ describe('load', () => {
     const started = Promise.withResolvers<AbortSignal>();
     const answers = [pending.promise, Promise.resolve(good())];
     const loader = deps(async (_id, _dev, signal) => {
-      if (answers.length === 2) started.resolve(signal);
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
       return answers.shift();
     });
     const store = new PluginStore(loader);
@@ -215,7 +218,10 @@ describe('retry', () => {
     const started = Promise.withResolvers<AbortSignal>();
     const answers = [first, second];
     const store = new PluginStore(deps(async (_id, _dev, signal) => {
-      if (answers.length === 2) started.resolve(signal);
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
       return answers.shift()!.promise;
     }));
 
@@ -309,7 +315,7 @@ const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t lo
 /** A store with these plugins loaded and ready. `read` changes what the bundles answer from then on. */
 async function loaded(...ids: readonly string[]) {
   let reading: LoaderDeps['importBundle'] = async () => good();
-  const loader = deps((id, dev, signal) => reading(id, dev, signal));
+  const loader = deps(async (id, dev, signal) => reading(id, dev, signal));
   const store = new PluginStore(loader);
   for (const id of ids) {
     await store.load(descriptor(id));

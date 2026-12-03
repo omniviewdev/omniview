@@ -307,12 +307,21 @@ export class PluginStore {
   private async run(descriptor: PluginDescriptor, life: AbortController): Promise<void> {
     await this.acquire();
     try {
-      if (life.signal.aborted) return;
+      if (life.signal.aborted) {
+        return;
+      }
+
       const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true, life.signal);
-      if (life.signal.aborted) return;
+      if (life.signal.aborted) {
+        return;
+      }
+
       this.set({ ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
     } catch (error) {
-      if (life.signal.aborted) return;
+      if (life.signal.aborted) {
+        return;
+      }
+
       life.abort();
       const failure = classify(error);
       this.deps.log(`plugin "${descriptor.id}" did not load (${failure.kind})`, { failure, error });

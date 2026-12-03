@@ -288,7 +288,9 @@ describe('a detail page local draft', () => {
         source: { ...original.source, view: {
           ...detail,
           tabs: { ...detail.tabs, notes: { kind: 'custom', fill: true,
-            content: <textarea aria-label="Local draft" value={draft} onChange={event => setDraft(event.currentTarget.value)} />,
+            content: <textarea aria-label="Local draft" value={draft} onChange={event => {
+              setDraft(event.currentTarget.value);
+            }} />,
           } },
         } },
       };
@@ -331,6 +333,7 @@ describe('a detail page local draft', () => {
     for (let index = 0; index < 6; index++) {
       await user.click(screen.getByRole('button', { name: 'New tab' }));
     }
+
     const dirty = screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ });
     await user.click(dirty);
     expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('keep me');
@@ -377,6 +380,7 @@ describe('a detail page local draft', () => {
         await user.click(await screen.findByRole('button', { name: 'Connection: north' }));
         await user.click(await screen.findByRole('option', { name: /south/ }));
       };
+
       await switchToSouth();
       await user.click(await screen.findByRole('button', { name: 'Cancel' }));
       expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');

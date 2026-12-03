@@ -229,6 +229,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
           if (!current.muted) {
             edited = true;
           }
+
           presentation?.invalidate();
           if (active && !current.muted && !input?.readOnly && input?.onChange) {
             input.onChange(current.text());
@@ -255,6 +256,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
           }
         });
       }
+
       const snapshot = next.presentation;
       presentation?.update(snapshot, active && snapshot?.value === next.value ? lease : undefined, !edited && !composing);
 
