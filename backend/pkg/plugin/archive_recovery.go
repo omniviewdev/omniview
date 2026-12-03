@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -31,17 +32,17 @@ const archiveCommittedOffset = len("{\"committed\":")
 // it never establishes ownership from a newly observed canonical or child path.
 // Directory moves and disposal belong exclusively to the transaction caller.
 type archiveRecovery struct {
-	Version           int                            `json:"version"`
-	ProfileRoot       string                         `json:"profileRoot"`
-	ProfileIdentity   appstate.FilesystemIdentity    `json:"profileIdentity"`
-	PluginsIdentity   appstate.FilesystemIdentity    `json:"pluginsIdentity"`
-	StageIdentity     appstate.FilesystemIdentity    `json:"stageIdentity"`
-	PreviousIdentity  appstate.FilesystemIdentity    `json:"previousIdentity"`
-	CandidateIdentity appstate.FilesystemIdentity    `json:"candidateIdentity"`
-	ID                string                         `json:"id"`
-	Stage             string                         `json:"stage"`
-	Previous          *plugintypes.PluginStateRecord `json:"previous"`
-	Candidate         config.PluginMeta              `json:"candidate"`
+	Version           int                         `json:"version"`
+	ProfileRoot       string                      `json:"profileRoot"`
+	ProfileIdentity   appstate.FilesystemIdentity `json:"profileIdentity"`
+	PluginsIdentity   appstate.FilesystemIdentity `json:"pluginsIdentity"`
+	StageIdentity     appstate.FilesystemIdentity `json:"stageIdentity"`
+	PreviousIdentity  appstate.FilesystemIdentity `json:"previousIdentity"`
+	CandidateIdentity appstate.FilesystemIdentity `json:"candidateIdentity"`
+	ID                string                      `json:"id"`
+	Stage             string                      `json:"stage"`
+	Previous          *recoveryPluginState        `json:"previous"`
+	Candidate         config.PluginMeta           `json:"candidate"`
 	markerIdentity    appstate.FilesystemIdentity
 	committed         bool
 }
@@ -211,9 +212,13 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 	if previous == nil && err == nil {
 		return nil, errors.New("refusing to adopt an existing canonical plugin without previous inventory")
 	}
+	var snapshot *recoveryPluginState
+	if previous != nil {
+		snapshot = &recoveryPluginState{PluginStateRecord: *previous, LastLoadAt: time.Time{}}
+	}
 	recovery := &archiveRecovery{Version: 1, ProfileRoot: profile, ProfileIdentity: profileIdentity,
 		PluginsIdentity: pluginsIdentity, StageIdentity: stageIdentity, PreviousIdentity: previousIdentity,
-		CandidateIdentity: candidateIdentity, ID: id, Stage: stage, Previous: previous, Candidate: candidate}
+		CandidateIdentity: candidateIdentity, ID: id, Stage: stage, Previous: snapshot, Candidate: candidate}
 	if err = pm.validateArchiveRecoveryRecord(recovery, id); err != nil {
 		return nil, err
 	}
@@ -496,7 +501,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 		}
 		record := plugintypes.NewPluginRecord(recovery.ID, recovery.Candidate, lifecycle.PhaseFailed)
 		if recovery.Previous != nil && !recovery.committed {
-			state := recovery.Previous
+			state := &recovery.Previous.PluginStateRecord
 			record.Metadata = state.Metadata
 			record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 			record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt

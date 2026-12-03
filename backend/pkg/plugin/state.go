@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
@@ -16,6 +17,13 @@ const stateFileName = "plugin_state.json"
 
 // stateFilePerm is the permission of the state files the manager writes.
 const stateFilePerm os.FileMode = 0o644
+
+// recoveryPluginState is the inventory snapshot embedded in strict recovery
+// journals. Retain a legacy load time in the proof, not in restored inventory.
+type recoveryPluginState struct {
+	types.PluginStateRecord
+	LastLoadAt time.Time `json:"installedAt,omitzero"`
+}
 
 // writePluginStateJSON atomically persists plugin records as JSON.
 // Write to .tmp file then rename for POSIX atomicity.

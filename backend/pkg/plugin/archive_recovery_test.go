@@ -39,7 +39,7 @@ func archiveRecoveryFixture(t *testing.T, previous bool) (*pluginManager, *archi
 
 // Capture the exact version-1 shape written before archiveInstalledAt existed.
 // Ownership evidence and the commit/disposal byte still come from the real writer.
-func writeLegacyRecoveryMarker(t *testing.T, pm *pluginManager, name string) string {
+func writeLegacyRecoveryMarker(t *testing.T, pm *pluginManager, name string) []byte {
 	t.Helper()
 	current, err := pm.stateRoot.ReadFile(name)
 	require.NoError(t, err)
@@ -53,8 +53,9 @@ func writeLegacyRecoveryMarker(t *testing.T, pm *pluginManager, name string) str
 	}
 	require.Contains(t, legacy, oldKey)
 	require.NotContains(t, legacy, newKey)
-	require.NoError(t, pm.stateRoot.WriteFile(name, []byte(legacy), 0600))
-	return legacy
+	wire := []byte(legacy)
+	require.NoError(t, pm.stateRoot.WriteFile(name, wire, 0600))
+	return wire
 }
 
 func TestArchiveRecovery_ValidatesMovedAndRemovedOwnedDirectories(t *testing.T) {
@@ -270,7 +271,7 @@ func TestArchiveRecovery_PrepareRefusesUnknownCanonicalAndExistingMarker(t *test
 	pm, recovery := archiveRecoveryFixture(t, true)
 	proof, err := pm.stateRoot.ReadFile(".archive-recovery-flux.json")
 	require.NoError(t, err)
-	_, err = pm.prepareArchiveRecovery("flux", recovery.Stage, recovery.Previous, recovery.Candidate)
+	_, err = pm.prepareArchiveRecovery("flux", recovery.Stage, &recovery.Previous.PluginStateRecord, recovery.Candidate)
 	assert.Error(t, err, "a transaction must never adopt an existing recovery marker")
 	after, err := pm.stateRoot.ReadFile(".archive-recovery-flux.json")
 	require.NoError(t, err)

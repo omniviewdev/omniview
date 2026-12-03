@@ -267,10 +267,10 @@ func (pm *pluginManager) retireInactiveArchiveRuntime(recovery *archiveRecovery)
 func (pm *pluginManager) restoreArchiveRuntime(
 	ctx context.Context, recovery *archiveRecovery, original *plugintypes.PluginRecord, wasManaged, unloaded bool,
 ) (err error) {
-	previous := recovery.Previous
-	if previous == nil {
+	if recovery.Previous == nil {
 		return nil
 	}
+	previous := &recovery.Previous.PluginStateRecord
 	ctx, span := installSpanChild(ctx, "plugin.archive.recover", recovery.ID,
 		attribute.Bool("was_managed", wasManaged),
 		attribute.Bool("previous_running", previous.Phase == lifecycle.PhaseRunning))
@@ -395,7 +395,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	if record == nil || record.Backend == nil {
 		record = plugintypes.NewPluginRecord(recovery.ID, recovery.Candidate, lifecycle.PhaseFailed)
 		if recovery.Previous != nil {
-			restoreArchiveRecordFields(record, recovery.Previous, "")
+			restoreArchiveRecordFields(record, &recovery.Previous.PluginStateRecord, "")
 		}
 	}
 	record.Phase = lifecycle.PhaseFailed
