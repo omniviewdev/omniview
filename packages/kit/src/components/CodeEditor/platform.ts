@@ -197,6 +197,8 @@ export const sharedOptions = {
   accessibilitySupport: 'auto',
   autoDetectHighContrast: false,
   automaticLayout: true,
+  // Overflow widgets measure themselves before they settle. Keep that measurement out of the host scrollport.
+  fixedOverflowWidgets: true,
   folding: true,
   fontLigatures: false,
   links: false,

@@ -28,7 +28,28 @@ export function editorAssets(): Plugin {
     transform(code, id) {
       // Vendor rules belong to the same layer as other kit parts, below the shell.
       if (id.includes('/node_modules/monaco-editor/') && id.endsWith('.css')) {
-        return { code: `@layer ov.components {\n${code}\n}`, map: null };
+        let adjustment = '';
+        if (id.endsWith('/editor/contrib/find/browser/findWidget.css')) {
+          // Restore Monaco's 22px targets under the host's border-box reset. Center the
+          // absolute Close target in the same 25px row (starting 3px from the top).
+          adjustment = `
+            .monaco-editor .find-widget :is(.find-actions > .button, .replace-actions > .button, .button.codicon-widget-close) {
+              box-sizing: content-box;
+            }
+            .monaco-editor .find-widget > .button.codicon-widget-close {
+              top: calc(3px + (25px - 22px) / 2);
+              font-size: 22px;
+            }`;
+        } else if (id.endsWith('/editor/contrib/hover/browser/hover.css')) {
+          // Show the content hover as one opaque surface. Fading its backdrop and
+          // text together makes the document underneath flash through the new text.
+          adjustment = `
+            .monaco-editor [widgetid="editor.contrib.resizableContentHoverWidget"] > .monaco-hover {
+              animation: none;
+            }`;
+        }
+
+        return { code: `@layer ov.components {\n${code}${adjustment}\n}`, map: null };
       }
 
       if (id.endsWith('/monaco-editor/esm/vs/editor/browser/widget/diffEditor/diffEditorViewModel.js')) {

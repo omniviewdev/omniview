@@ -1,0 +1,441 @@
+// pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/editor-probe.mjs
+// EDITOR_KIT_DIST points to a separately built kit. REPORT retains every frame, not just the summary.
+// Timings are observations, not machine-dependent pass/fail budgets.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { build } from 'vite';
+import { ENGINES } from './probe-lib.mjs';
+import { repo, serve } from './serve.mjs';
+
+const fixture = 'packages/kit/probes/editor-fixture.html';
+const editorSelector = '[data-ov-editor-input] .monaco-editor[role="code"]';
+const hoverSelector = '[widgetid="editor.contrib.resizableContentHoverWidget"] > .monaco-hover';
+const shownHover = `${hoverSelector}:not(.hidden)`;
+const editorThumb = '.editor-scrollable > .scrollbar.vertical > .slider';
+const descriptionStart = 'List of ports to expose from the container.';
+const descriptionEnd = 'Cannot be updated.';
+const viewports = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const away = { x: 1, y: 1 };
+const controls = {
+  'hover-fade': {
+    check: 'hover-opaque',
+    css: `.monaco-editor ${hoverSelector} {
+      animation: fadein 100ms linear;
+    }`,
+  },
+  'hover-thumb-frame': { check: 'hover-thumb-frame' },
+  'find-small-close-glyph': {
+    check: 'find-glyph',
+    css: '.monaco-editor .find-widget > .button.codicon-widget-close { font-size: 16px; }',
+  },
+};
+const control = process.env.NEGATIVE_CONTROL;
+if (control && !Object.hasOwn(controls, control)) throw new Error(`Unknown negative control: ${control}`);
+
+const frames = (page, count) => page.evaluate((n) => new Promise((resolve) => {
+  const tick = () => (--n ? requestAnimationFrame(tick) : resolve());
+  requestAnimationFrame(tick);
+}), count);
+
+async function foldManagedFields(page, editor) {
+  const line = editor.locator('.view-lines > .view-line').filter({ hasText: /^\s*managedFields:/ });
+  const bounds = await line.boundingBox();
+  const icon = await (await page.waitForFunction(({ selector, y }) => {
+    for (const target of document.querySelectorAll(`${selector} .codicon-folding-expanded`)) {
+      const box = target.getBoundingClientRect();
+      if (box.top <= y && y < box.bottom) return { x: box.x + box.width / 2, y };
+    }
+    return null;
+  }, { selector: editorSelector, y: bounds.y + bounds.height / 2 }, { timeout: 5000 })).jsonValue();
+  await page.mouse.move(icon.x, icon.y);
+  await page.mouse.click(icon.x, icon.y);
+  await line.locator('.inline-folded').waitFor({ state: 'attached' });
+  await page.mouse.move(away.x, away.y);
+  await frames(page, 4);
+  return bounds;
+}
+
+function captureFrames({ selector, hoverSelector, prefix, shrinkThumb }) {
+  const editor = document.querySelector(selector);
+  const viewport = editor.parentElement;
+  const scrollport = editor.closest('.scrollport');
+  const documentScroll = document.scrollingElement;
+  const scrollable = editor.querySelector('.editor-scrollable');
+  // Monaco renders its logical scrollHeight as this layer's height (capped at 1,000,000px).
+  const margin = editor.querySelector('.margin-view-overlays');
+  // The hover owns a separate scrollbar. Do not accidentally switch to that track.
+  const track = scrollable.querySelector(':scope > .scrollbar.vertical');
+  const thumb = track.querySelector('.slider');
+  const rect = (node) => {
+    const box = node.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height];
+  };
+  const capture = { frames: [], enter: null, leave: null };
+  const move = (event) => {
+    if (event.target.closest('.view-line')?.textContent.trimStart().startsWith('ports:')) {
+      capture.enter ??= performance.now();
+    } else if (capture.enter !== null && !editor.contains(event.target)) {
+      capture.leave ??= performance.now();
+    }
+  };
+  document.addEventListener('mousemove', move, true);
+  let raf;
+  let thumbScale;
+  const tick = (timestamp) => {
+    const hover = editor.querySelector(hoverSelector);
+    const box = hover && rect(hover);
+    const shown = box && box[2] > 0 && box[3] > 0 && getComputedStyle(hover).visibility === 'visible';
+    const schema = !!shown && hover.textContent.includes(prefix);
+    const content = shown && hover.querySelector('.monaco-hover-content');
+    const hoverTrack = shown && hover.querySelector('.scrollbar.vertical');
+    capture.frames.push({
+      timestamp, time: performance.now(), editor: rect(editor), viewport: rect(viewport),
+      scrollHeight: Number.parseInt(margin.style.height, 10),
+      document: [innerWidth, innerHeight, documentScroll.scrollHeight, documentScroll.scrollTop],
+      scrollable: [scrollable.clientWidth, scrollable.clientHeight, scrollable.scrollHeight, scrollable.scrollTop],
+      scrollport: [scrollport.clientWidth, scrollport.clientHeight, scrollport.scrollWidth, scrollport.scrollHeight],
+      track: rect(track), thumb: rect(thumb), trackOpacity: getComputedStyle(track).opacity,
+      hover: shown ? box : null, schema,
+      hoverScroll: content ? [content.clientWidth, content.clientHeight, content.scrollWidth, content.scrollHeight] : null,
+      hoverThumb: hoverTrack ? rect(hoverTrack.querySelector('.slider')) : null,
+      hoverThumbOpacity: hoverTrack ? getComputedStyle(hoverTrack).opacity : null,
+      hoverOpacity: shown ? getComputedStyle(hover).opacity : null,
+    });
+    // Plant an actual one-frame paint change, not a fake measurement.
+    if (thumbScale !== undefined) {
+      thumb.style.scale = thumbScale;
+      thumbScale = undefined;
+    } else if (shrinkThumb && schema) {
+      thumbScale = thumb.style.scale;
+      thumb.style.scale = '1 0.5';
+      shrinkThumb = false;
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  window.editorCapture = capture;
+  window.stopEditorCapture = () => {
+    cancelAnimationFrame(raf);
+    document.removeEventListener('mousemove', move, true);
+    return capture;
+  };
+}
+
+async function hoverSample(page, anchor) {
+  await page.evaluate(captureFrames, {
+    selector: editorSelector, hoverSelector: shownHover, prefix: descriptionStart, shrinkThumb: control === 'hover-thumb-frame',
+  });
+  await frames(page, 6);
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.waitForFunction(() => window.editorCapture.frames.at(-1)?.schema, null, { timeout: 5000 });
+  const text = await page.locator(`${editorSelector} ${shownHover}`).innerText();
+  await frames(page, 8);
+  await page.mouse.move(away.x, away.y);
+  await page.waitForFunction(() => window.editorCapture.leave !== null && !window.editorCapture.frames.at(-1)?.hover, null, { timeout: 5000 });
+  await frames(page, 8);
+  return { text, ...await page.evaluate(() => window.stopEditorCapture()) };
+}
+
+async function exerciseHoverScroll(page, editor, anchor, verify) {
+  await page.mouse.move(anchor.x, anchor.y);
+  const popup = editor.locator(shownHover);
+  const description = popup.filter({ hasText: descriptionEnd });
+  await description.waitFor();
+  const readable = await description.evaluate((node) => {
+    const { left, right, top, height } = node.getBoundingClientRect();
+    return [left + 4, right - 4].every((x) => node.contains(document.elementFromPoint(x, top + height / 2)));
+  });
+  verify('hover is not clipped at its edges', readable);
+  const { y } = await editor.locator(editorThumb).boundingBox();
+  await page.mouse.wheel(0, 120);
+  await page.waitForFunction(({ selector, y }) => document.querySelector(selector).getBoundingClientRect().y > y,
+    { selector: `${editorSelector} ${editorThumb}`, y }, { timeout: 5000 });
+  await popup.waitFor({ state: 'hidden', timeout: 5000 });
+  await page.mouse.move(away.x, away.y);
+}
+
+async function exerciseOuterScroll(browser, url, verify) {
+  const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+  try {
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?outer-scroll`);
+    const editor = page.locator(editorSelector);
+    await editor.locator('.view-line').first().waitFor();
+    await foldManagedFields(page, editor);
+    const policy = editor.locator('.view-line').filter({ hasText: /^\s*imagePullPolicy:\s*$/ });
+    const box = await policy.boundingBox();
+    await page.mouse.click(box.x + 220, box.y + box.height / 2);
+    await page.keyboard.press('Control+Space');
+    const suggestion = editor.locator('.suggest-widget.visible');
+    await suggestion.filter({ hasText: 'IfNotPresent' }).waitFor({ timeout: 5000 });
+
+    // Wheel over the kit toolbar, not the editor. This must change the outer scrollport.
+    const toolbar = await page.locator('[data-ov-editor-toolbar]').boundingBox();
+    await page.mouse.move(toolbar.x + 8, toolbar.y + 8);
+    const before = await suggestion.boundingBox();
+    if (!before) throw new Error('Suggestion disappeared before the outer scroll');
+    const lineBefore = await policy.boundingBox();
+    const scrollport = page.locator('.scrollport');
+    const start = await scrollport.evaluate((node) => node.scrollTop);
+    await page.mouse.wheel(0, 64);
+    await page.waitForFunction((top) => document.querySelector('.scrollport').scrollTop > top, start, { timeout: 5000 });
+    await frames(page, 3);
+    const scrollTop = await scrollport.evaluate((node) => node.scrollTop);
+    const after = await suggestion.isVisible() ? await suggestion.boundingBox() : null;
+    const lineAfter = await policy.boundingBox();
+    const aligned = !after || (lineAfter && Math.min(
+      Math.abs(after.y - lineAfter.y - lineAfter.height),
+      Math.abs(after.y + after.height - lineAfter.y),
+    ) <= 2);
+    verify('outer scroll dismisses or keeps the suggestion anchored to its line', aligned);
+    await page.keyboard.press('Escape');
+    await suggestion.waitFor({ state: 'hidden', timeout: 5000 });
+    return { scrollDelta: scrollTop - start, before, after, lineBefore, lineAfter };
+  } finally {
+    await page.context().close();
+  }
+}
+
+const rounded = (n) => Math.round(n * 10) / 10;
+const span = (points) => [Math.min(...points), Math.max(...points)].map(rounded);
+
+function recap(sample) {
+  const { frames: captured, enter, leave } = sample;
+  const first = captured.findIndex((frame) => frame.schema);
+  const visible = captured.filter((frame) => frame.hover);
+  const opaque = visible.find((frame) => Number(frame.hoverOpacity) >= 0.99);
+  const gone = captured.find((frame, index) => index > first && frame.time >= leave && !frame.hover);
+  const gap = (start, end) => Math.max(0, ...captured.flatMap((frame, index) => (
+    index > 0 && frame.time >= start && captured[index - 1].time <= end
+      ? [frame.timestamp - captured[index - 1].timestamp] : []
+  )));
+  return {
+    frameCount: captured.length, firstHoverMs: rounded(captured[first].time - enter), dismissMs: rounded(gone.time - leave),
+    firstOpaqueMs: opaque ? rounded(opaque.time - enter) : null,
+    idleMaxGapMs: rounded(gap(0, enter)), hoverMaxGapMs: rounded(gap(enter, captured[first].time)),
+    shownMaxGapMs: rounded(gap(captured[first].time, leave)), dismissMaxGapMs: rounded(gap(leave, gone.time)),
+    editor: captured[0].editor, viewport: captured[0].viewport,
+    scrollHeight: span(captured.map((frame) => frame.scrollHeight)),
+    thumbHeight: span(captured.map((frame) => frame.thumb[3])),
+    hover: captured[first].hover, hoverContent: captured[first].hoverScroll, hoverThumbOpacity: span(visible.map((frame) => Number(frame.hoverThumbOpacity))),
+    document: captured[0].document, editorClient: captured[0].scrollable.slice(0, 2),
+    scrollport: captured[0].scrollport,
+  };
+}
+
+async function findGeometry(page, find) {
+  const names = ['previous', 'next', 'widget-close'];
+  const selectors = names.map((name) => `.codicon-${name === 'widget-close' ? name : `find-${name}-match`}`);
+  const metrics = await find.evaluate((node, targets) => {
+    const fill = getComputedStyle(node).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+    return targets.map((css) => {
+      const button = node.querySelector(css);
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x, y, width, height, fill, role: button.getAttribute('role'), label: button.getAttribute('aria-label'), tabIndex: button.tabIndex };
+    });
+  }, selectors);
+  const x = Math.floor(Math.min(...metrics.map((target) => target.x)));
+  const y = Math.floor(Math.min(...metrics.map((target) => target.y)));
+  const right = Math.ceil(Math.max(...metrics.map((target) => target.x + target.width)));
+  const bottom = Math.ceil(Math.max(...metrics.map((target) => target.y + target.height)));
+  const png = await page.screenshot({ clip: { x, y, width: right - x, height: bottom - y } });
+  const ink = await page.evaluate(async ({ base64, x, y, targets }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    return targets.map((target) => {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (let row = Math.ceil(target.y - y); row < target.y + target.height - y; row++) {
+        for (let col = Math.ceil(target.x - x); col < target.x + target.width - x; col++) {
+          const offset = (row * image.width + col) * 4;
+          if (!target.fill.some((channel, i) => Math.abs(channel - data[offset + i]) > 56)) continue;
+          x0 = Math.min(x0, col);
+          y0 = Math.min(y0, row);
+          x1 = Math.max(x1, col);
+          y1 = Math.max(y1, row);
+        }
+      }
+      return Number.isFinite(x0) ? [x + x0, y + y0, x1 - x0 + 1, y1 - y0 + 1] : null;
+    });
+  }, { base64: png.toString('base64'), x, y, targets: metrics });
+  return Object.fromEntries(names.map((name, i) => [name, { ...metrics[i], ink: ink[i] }]));
+}
+
+async function exerciseFind(page, editor, verify) {
+  const find = editor.locator('.find-widget');
+  const visible = editor.locator('.find-widget.visible');
+  const open = async () => {
+    await page.getByRole('button', { name: 'Find', exact: true }).click();
+    await visible.waitFor();
+    await page.mouse.move(away.x, away.y);
+    await find.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+    await frames(page, 2);
+  };
+  await open();
+  const field = find.getByRole('textbox', { name: /^Find/ });
+  await field.fill('containerPort');
+  await find.locator('.matchesCount').filter({ hasText: /of 2/ }).waitFor();
+  const data = await findGeometry(page, find);
+  const close = find.getByRole('button', { name: /^Close/ });
+  const next = find.getByRole('button', { name: /^Next Match/i });
+  const previous = find.getByRole('button', { name: /^Previous Match/i });
+  const count = find.locator('.matchesCount');
+  const match = await count.innerText();
+  await next.click();
+  const advanced = await count.innerText();
+  verify('Find next changes match', advanced !== match);
+  await previous.click();
+  verify('Find previous restores match', (await count.innerText()) === match);
+  await find.getByRole('button', { name: /^Toggle Replace/i }).click();
+  const replacePart = find.locator('.replace-part');
+  const replacement = replacePart.getByRole('textbox', { name: /^Replace/i });
+  await replacement.fill('servicePort');
+  const replace = replacePart.getByRole('button', { name: /^Replace(?: \(|$)/ });
+  const replaceAll = replacePart.getByRole('button', { name: /^Replace All/ });
+  const [replaceBox, allBox] = await Promise.all([replace.boundingBox(), replaceAll.boundingBox()]);
+  verify('expanded Find actions have matching 22px targets', [replaceBox, allBox].every((box) => box?.width === 22 && box.height === 22) &&
+    Math.abs(replaceBox.y - allBox.y) <= 0.5);
+  data.expanded = { navigation: await findGeometry(page, find), replace: replaceBox, replaceAll: allBox };
+  await replace.click();
+  await count.filter({ hasText: /of 1/ }).waitFor();
+  await replaceAll.click();
+  await count.filter({ hasText: 'No results' }).waitFor();
+  await close.click();
+  await visible.waitFor({ state: 'hidden' });
+  await open();
+  await close.focus();
+  await page.keyboard.press('Enter');
+  await visible.waitFor({ state: 'hidden' });
+  await open();
+  await page.keyboard.press('Escape');
+  await visible.waitFor({ state: 'hidden' });
+  return data;
+}
+
+const failures = [];
+const detected = [];
+const report = {};
+const output = mkdtempSync(path.join(tmpdir(), 'kit-editor-probe-'));
+const kit = path.resolve(process.env.EDITOR_KIT_DIST ?? path.join(repo, 'packages/kit/dist'));
+let listener;
+try {
+  await build({
+    root: repo, configFile: false, publicDir: false, logLevel: 'warn',
+    resolve: { alias: [
+      { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
+      { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
+    ], dedupe: ['react', 'react-dom'] },
+    build: { outDir: output, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) } },
+  });
+  const { url, server } = await serve(output);
+  listener = server;
+  for (const engine of (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',')) {
+    const browser = await ENGINES[engine].launch(engine === 'chromium'
+      ? { args: ['--font-render-hinting=none'], ignoreDefaultArgs: ['--hide-scrollbars'] }
+      : {});
+    try {
+      const defaultSizes = control ? '1440x900' : Object.keys(viewports).join(',');
+      for (const size of (process.env.VIEWPORTS ?? defaultSizes).split(',')) {
+        const key = `${engine}/${size}`;
+        const verify = (message, pass, check) => {
+          if (control && controls[control].check === check) {
+            if (pass) failures.push(`${key}: negative control ${control} escaped ${message}`);
+            else detected.push(`${key}: ${message}`);
+          } else if (!pass) {
+            failures.push(`${key}: ${message}`);
+          }
+        };
+        const page = await browser.newPage({ viewport: viewports[size], deviceScaleFactor: 1 });
+        try {
+          page.on('pageerror', (error) => failures.push(`${key}: ${error.message}`));
+          await page.goto(new URL(fixture, url).href);
+          if (control && controls[control].css) await page.addStyleTag({ content: controls[control].css });
+          const editor = page.locator(editorSelector);
+          await editor.locator('.view-line').first().waitFor();
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          const folded = await foldManagedFields(page, editor);
+          const ports = editor.locator('.view-line').filter({ hasText: /^\s*ports:/ });
+          const anchor = await ports.evaluate((line) => {
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+              const offset = text.nodeValue.indexOf('ports');
+              if (offset < 0) continue;
+              const range = document.createRange();
+              range.setStart(text, offset);
+              range.setEnd(text, offset + 5);
+              const box = range.getBoundingClientRect();
+              return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            }
+            throw new Error('Could not find ports token');
+          });
+          const data = { browser: browser.version(), hover: {}, find: null };
+          report[key] = data;
+          for (const phase of ['first', 'warm']) {
+            const sample = await hoverSample(page, anchor);
+            const summary = recap(sample);
+            data.hover[phase] = { summary, ...sample };
+            verify(`${phase} hover shows whole description`, sample.text.includes(descriptionStart) && sample.text.includes(descriptionEnd));
+            const onScreen = sample.frames.filter((frame) => frame.hover);
+            const first = onScreen[0];
+            verify(`${phase} hover overlaps the folded row`, first.hover[1] <= folded.y + folded.height && first.hover[1] + first.hover[3] >= folded.y);
+            verify(`${phase} hover paints opaque from its first frame`, first.schema && Number(first.hoverOpacity) === 1, 'hover-opaque');
+            verify(`${phase} hover settles without another box or a spurious inner scrollbar`, onScreen.every((frame) =>
+              frame.schema && frame.hover.every((edge, i) => edge === first.hover[i]) && frame.hoverThumbOpacity === '0'));
+            verify(`${phase} hover starts with a folded, overflowing editor`, sample.frames[0].scrollHeight > sample.frames[0].scrollable[1] && sample.frames[0].thumb[3] > 0);
+            const base = sample.frames[0];
+            for (const field of ['editor', 'viewport', 'document', 'scrollable', 'scrollport', 'scrollHeight', 'track', 'thumb']) {
+              const expected = JSON.stringify(base[field]);
+              verify(`${phase} hover/dismiss preserves ${field} each frame`,
+                sample.frames.every((frame) => JSON.stringify(frame[field]) === expected),
+                field === 'thumb' ? 'hover-thumb-frame' : undefined);
+            }
+            console.log(`${key} ${phase}`, JSON.stringify(summary));
+          }
+          await exerciseHoverScroll(page, editor, anchor, verify);
+          data.find = await exerciseFind(page, editor, verify);
+          for (const [state, { previous, next, 'widget-close': close }] of [['Find', data.find], ['Expanded Find', data.find.expanded.navigation]]) {
+            const arrows = [previous, next];
+            verify(`${state} buttons stay keyboard reachable`, [...arrows, close].every((target) => target.role === 'button' && target.label && target.tabIndex === 0));
+            verify(`${state} Close target equals and aligns with Prev/Next`, close.width === 22 && close.height === 22 &&
+              arrows.every((target) => target.width === close.width && target.height === close.height && Math.abs(close.y - target.y) <= 0.5));
+            const yCentre = ([, y, , height]) => y + height / 2;
+            verify(`${state} Close glyph matches Prev/Next scale and vertical center`, previous.ink && next.ink && close.ink &&
+              Math.abs(yCentre(close.ink) - (yCentre(previous.ink) + yCentre(next.ink)) / 2) <= 1.5 &&
+              arrows.every(({ ink }) => Math.abs(close.ink[2] - ink[2]) <= 2 && Math.abs(close.ink[3] - ink[3]) <= 2), 'find-glyph');
+          }
+          console.log(`${key} find`, JSON.stringify(data.find));
+        } finally {
+          await page.context().close();
+        }
+      }
+      if (!control) {
+        const key = `${engine}/outer-scroll`;
+        report[key] = await exerciseOuterScroll(browser, url, (message, pass) => {
+          if (!pass) failures.push(`${key}: ${message}`);
+        });
+        console.log(key, JSON.stringify(report[key]));
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify({ measurements: report, failures, detected }, null, 2)}\n`);
+  listener?.close();
+  rmSync(output, { recursive: true, force: true });
+}
+if (detected.length) console.log(`Detected ${control}:\n${detected.join('\n')}`);
+if (failures.length) {
+  console.error(failures.join('\n'));
+  process.exitCode = 1;
+}
