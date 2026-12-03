@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonBytes } from '../shell/core/tabs/json';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from './definition';
 import {
   EMPTY_LIST_FILTER,
@@ -160,6 +161,33 @@ describe('list filter catalog', () => {
     })).toBe(false);
     expect(visual).not.toHaveBeenCalled();
     expect(tone).not.toHaveBeenCalled();
+  });
+
+  it.each(['id', 'label', 'kind', 'read'])('rejects an accessor for field %s without invoking it', member => {
+    const get = vi.fn(() => {
+      throw new Error('Field getter was invoked');
+    });
+    const field = Object.defineProperty({ ...site }, member, { get });
+    expect(isListFilterCatalog({ fields: [field] })).toBe(false);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('rejects hidden or accessor preset mappings before migration can read them', () => {
+    const get = vi.fn(() => {
+      throw new Error('Preset getter was invoked');
+    });
+    const mapping = { field: 'site', value: 'West' };
+    for (const legacy of [
+      Object.defineProperty({}, 'retired', { value: undefined }),
+      Object.defineProperty({}, 'retired', { enumerable: true, get }),
+      { retired: Object.defineProperty({ ...mapping }, 'field', { get }) },
+      { retired: Object.defineProperty({ ...mapping }, 'value', { get }) },
+      { [Symbol('retired')]: mapping },
+    ]) {
+      expect(isListFilterCatalog({ ...catalog, legacy })).toBe(false);
+    }
+
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('rejects non-data choice arrays without running their iterator or reading an accessor slot', () => {
@@ -475,7 +503,8 @@ describe('open filter options', () => {
 
   function options(source: ListFilterSource<Item>, applied: AppliedListFilter, field: ListFilterField<Item> | undefined, draft = '', key?: string, declared = keyedDefinition) {
     const onResult = vi.fn<(result: ListFilterOptions) => void>();
-    startListFilterOptions({ source, plan: compileListFilter(declared, applied), field, draft, key, signal: new AbortController().signal, onResult });
+    startListFilterOptions({ source, plan: compileListFilter(declared, applied), contextKey: source.filtering.contextKey,
+      field, draft, key, signal: new AbortController().signal, onResult });
     vi.runAllTimers();
     return onResult.mock.calls[0]?.[0];
   }
@@ -700,14 +729,45 @@ describe('open filter options', () => {
       .toEqual({ options: [{ value: 'Label-0', label: 'Label-0' }], partial: false, more: false });
   });
 
-  it('omits oversized keys and values without truncating legal operands', () => {
-    const huge = '界'.repeat(2800);
-    const source = sourceOf([
-      { name: 'Oversize', labels: { [huge]: 'cannot select', role: 'x'.repeat(9000) } },
-      { name: 'Fits', labels: { role: 'Worker' } },
-    ]);
-    expect(options(source, EMPTY_LIST_FILTER, labels)?.options).toEqual([{ value: 'role', label: 'role' }]);
-    expect(options(source, EMPTY_LIST_FILTER, labels, '', 'role')?.options).toEqual([{ value: 'Worker', label: 'Worker' }]);
+  it('drops names revoked during iterator cleanup, including the name behind the more indicator', () => {
+    const publicKeys = Array.from({ length: 49 }, (_, index) => `public-${index}`);
+    let closed = false;
+    const field: KeyedField = { ...labels, keys: () => ({
+      complete: true,
+      names: (function* () {
+        try {
+          yield 'withdrawn';
+          yield* publicKeys;
+          yield 'overflow';
+        } finally {
+          closed = true;
+        }
+      })(),
+    }), keyMode: key => !closed ? 'values' : key === 'withdrawn' || key === 'overflow' ? 'hidden' : 'presence' };
+    const declared = { ...keyedDefinition, filters: { fields: [field] } };
+    expect(options(sourceOf([{ name: 'Many keys' }]), EMPTY_LIST_FILTER, field, '', undefined, declared)).toEqual({
+      options: publicKeys.map(value => ({ value, label: value })), partial: false, more: false,
+    });
+  });
+
+  it.each(['scalar value', 'key name', 'key value'] as const)('only suggests a %s that fits a minimal saved query', role => {
+    const contextKey = `${context}/"界"\\`;
+    const key = 'role/"界"\\';
+    const field = role === 'scalar value' ? site : labels;
+    const clause = (operand: string) => role === 'scalar value' ? { field: field.id, values: [operand] }
+      : role === 'key name' ? keyClause(field.id, operand, 'exists') : keyClause(field.id, key, 'oneOf', [operand]);
+    const row = (operand: string): Item => role === 'scalar value' ? { name: operand, site: operand }
+      : { name: operand, labels: role === 'key name' ? { [operand]: '' } : { [key]: operand } };
+    const escaped = '界"\n';
+    const available = 8 * 1024 - jsonBytes({ ...query('', clause(escaped)), contextKey });
+    const fits = escaped + 'x'.repeat(available);
+    const oversized = `${fits}x`;
+
+    expect(prepareListFilterMemory(undefined, keyedCatalog, contextKey, query('', clause(fits))).kind).toBe('ready');
+    expect(prepareListFilterMemory(undefined, keyedCatalog, contextKey, query('', clause(oversized))))
+      .toEqual({ kind: 'rejected', reason: 'limit' });
+    expect(options(sourceOf([row(oversized), row(fits)], { contextKey }), EMPTY_LIST_FILTER, field, '',
+      role === 'key value' ? key : undefined)?.options.map(({ value }) => value)).toEqual([fits]);
   });
 
   it('schedules nothing when closed, not yet published, stale, or denied', () => {
@@ -717,9 +777,9 @@ describe('open filter options', () => {
     const retained = [{ name: 'Retained', site: 'Withheld' }];
     const onResult = vi.fn<(result: ListFilterOptions) => void>();
     const signal = new AbortController().signal;
-    startListFilterOptions({ source: sourceOf(retained), plan, field: undefined, draft: '', signal, onResult });
+    startListFilterOptions({ source: sourceOf(retained), plan, contextKey: context, field: undefined, draft: '', signal, onResult });
     for (const filtering of [{ received: 'none' }, { access: 'denied' }, { access: 'stale' }, { access: 'unavailable' }] as const) {
-      startListFilterOptions({ source: sourceOf(retained, filtering), plan, field, draft: 'Withheld', signal, onResult });
+      startListFilterOptions({ source: sourceOf(retained, filtering), plan, contextKey: context, field, draft: 'Withheld', signal, onResult });
     }
 
     expect(vi.getTimerCount()).toBe(0);
@@ -734,14 +794,14 @@ describe('open filter options', () => {
     const rows = Array.from({ length: 1000 }, (_, index) => ({ name: `row-${index}`, site: 'Old' }));
     const first = new AbortController();
     const onResult = vi.fn<(result: ListFilterOptions) => void>();
-    startListFilterOptions({ source: sourceOf(rows), plan, field, draft: '', signal: first.signal, onResult });
+    startListFilterOptions({ source: sourceOf(rows), plan, contextKey: context, field, draft: '', signal: first.signal, onResult });
     vi.advanceTimersToNextTimer();
     const inspected = read.mock.calls.length;
     expect(inspected).toBeGreaterThan(0);
     expect(inspected).toBeLessThan(rows.length);
     expect(onResult).not.toHaveBeenCalled();
     first.abort();
-    startListFilterOptions({ source: sourceOf([{ name: 'New', site: 'New' }]), plan, field, draft: '', signal: new AbortController().signal, onResult });
+    startListFilterOptions({ source: sourceOf([{ name: 'New', site: 'New' }]), plan, contextKey: context, field, draft: '', signal: new AbortController().signal, onResult });
     vi.runAllTimers();
     expect(read).toHaveBeenCalledTimes(inspected + 1);
     expect(onResult).toHaveBeenCalledTimes(1);
@@ -765,7 +825,7 @@ describe('open filter options', () => {
     const plan = compileListFilter(declared, EMPTY_LIST_FILTER);
     const stale = new AbortController();
     const onResult = vi.fn<(result: ListFilterOptions) => void>();
-    startListFilterOptions({ source: sourceOf([{ name: 'Old' }]), plan, field, draft: '', signal: stale.signal, onResult });
+    startListFilterOptions({ source: sourceOf([{ name: 'Old' }]), plan, contextKey: context, field, draft: '', signal: stale.signal, onResult });
     vi.advanceTimersToNextTimer();
     const inspected = next.mock.calls.length;
     expect(inspected).toBeGreaterThan(0);
@@ -773,11 +833,39 @@ describe('open filter options', () => {
     expect(onResult).not.toHaveBeenCalled();
     stale.abort();
     expect(close).toHaveBeenCalledTimes(1);
-    startListFilterOptions({ source: sourceOf([{ name: 'New', labels: { New: 'visible' } }]), plan, field, draft: '', signal: new AbortController().signal, onResult });
+    startListFilterOptions({ source: sourceOf([{ name: 'New', labels: { New: 'visible' } }]), plan, contextKey: context, field, draft: '', signal: new AbortController().signal, onResult });
     vi.runAllTimers();
     expect(next).toHaveBeenCalledTimes(inspected);
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult).toHaveBeenCalledWith({ options: [{ value: 'New', label: 'New' }], partial: false, more: false });
+  });
+
+  it('drops an unapplied name discovered before policy changes between chunks', () => {
+    let hidden = false;
+    const field: KeyedField = { ...labels, keyMode: key => hidden && key === 'role' ? 'hidden' : 'values' };
+    const declared = { ...keyedDefinition, filters: { fields: [field] } };
+    const source = sourceOf(Array.from({ length: 300 }, (_, index) => ({ name: `Row ${index}`, labels: { role: 'worker', public: 'yes' } })));
+    const plan = compileListFilter(declared, EMPTY_LIST_FILTER);
+    const onResult = vi.fn<(result: ListFilterOptions) => void>();
+    startListFilterOptions({ source, plan, contextKey: context, field, draft: '', signal: new AbortController().signal, onResult });
+    vi.advanceTimersToNextTimer();
+    expect(onResult).not.toHaveBeenCalled();
+    hidden = true;
+    vi.runAllTimers();
+    expect(onResult.mock.calls).toEqual([[{ options: [{ value: 'public', label: 'public' }], partial: false, more: false }]]);
+  });
+
+  it('withholds exact values when the final projection withdraws permission', () => {
+    let valuesAllowed = true;
+    const field: KeyedField = { ...labels, keyMode: () => valuesAllowed ? 'values' : 'presence', read: (row, key) => {
+      valuesAllowed = false;
+      return labels.read(row, key);
+    } };
+    const declared = { ...keyedDefinition, filters: { fields: [field] } };
+    const source = sourceOf([{ name: 'One', labels: { role: 'worker' } }]);
+    const applied = query('', keyClause('labels', 'role', 'exists'));
+    expect(options(source, applied, field, '', 'role', declared))
+      .toEqual({ options: [], partial: true, more: false, fault: 'labels', faultKey: 'role' });
   });
 
   it('withholds pending hints and identifies the active slot if its policy changes between chunks', () => {
@@ -787,7 +875,7 @@ describe('open filter options', () => {
     const source = sourceOf(Array.from({ length: 300 }, (_, index) => ({ name: `Row ${index}`, labels: { tenant: 'team', role: 'worker' } })));
     const plan = compileListFilter(declared, query('', keyClause('labels', 'tenant', 'exists')));
     const onResult = vi.fn<(result: ListFilterOptions) => void>();
-    startListFilterOptions({ source, plan, field, draft: '', signal: new AbortController().signal, onResult });
+    startListFilterOptions({ source, plan, contextKey: context, field, draft: '', signal: new AbortController().signal, onResult });
     vi.advanceTimersToNextTimer();
     expect(onResult).not.toHaveBeenCalled();
     mode = 'hidden';

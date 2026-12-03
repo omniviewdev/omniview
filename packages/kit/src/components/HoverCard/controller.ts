@@ -204,7 +204,10 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       allowed(trigger) && attributeOf(trigger) === attribute && trigger.getAttribute(attribute) === key;
 
     const stopWatching = () => {
-      if (!watching) return;
+      if (!watching) {
+        return;
+      }
+
       watching = false;
       observer?.disconnect();
       doc.removeEventListener('pointerdown', onPointerDown, true);
@@ -237,7 +240,10 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     };
 
     const watch = () => {
-      if (watching) return;
+      if (watching) {
+        return;
+      }
+
       watching = true;
       doc.addEventListener('pointerdown', onPointerDown, true);
       observer ??= new win.MutationObserver(check);

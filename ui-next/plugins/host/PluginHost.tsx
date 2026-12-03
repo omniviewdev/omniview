@@ -419,6 +419,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const settings = createSettingsControl({ load: async () => import('../../shell/settings/surface'), openWindow: openSettingsWindow });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
+    if (store.getSnapshot().maximized) {
+      return undefined;
+    }
+
     const { active, tabs: byId } = tabs.getSnapshot();
     const route = active === null ? undefined : byId[active]?.location.route;
     if (route === undefined || route.kind === 'extension-view') {
@@ -739,12 +743,18 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { refresh } = source;
   const target = view.deleteTarget;
   const { getRowKey } = page.definition;
-  const bindDelete = useCallback((rows: readonly TRow[], scope: readonly ScopeSelectionV1[] | undefined) => bind({
-    ready: true,
-    scope,
-    verifySelection: (confirmed, rowKeys) => matchesDeleteSelection(rows, getRowKey, target, confirmed, rowKeys),
-    refresh,
-  }), [bind, getRowKey, target, refresh]);
+  const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: readonly ScopeSelectionV1[] | undefined, verifyFilter: (() => boolean) | undefined) => {
+    bind({
+      ready: rows !== undefined,
+      scope,
+      verifySelection: rows === undefined ? undefined : (confirmed, rowKeys) =>
+        verifyFilter?.() !== false && matchesDeleteSelection(rows, getRowKey, target, confirmed, rowKeys),
+      refresh,
+    });
+  }, [bind, getRowKey, target, refresh]);
+  const clearDelete = useCallback(() => {
+    bind(null); 
+  }, [bind]);
   const deletion = target === undefined || ask === undefined || readIn === undefined ? undefined : {
     target,
     identity: deleteIdentity,
@@ -754,12 +764,14 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     ask,
   };
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
-  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows) => (
+  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
-      {deletion === undefined || visibleRows === undefined ? null : (
-        <ListDeleteBinding key={scope} rows={visibleRows} chosen={chosen} scoped={scope !== undefined} bind={bindDelete} />
+      {deletion === undefined || rows === undefined || (scope === undefined && source.state.kind !== 'ready') ? null : (
+        <ListDeleteBinding key={scope} rows={visibleRows} chosen={chosen} scoped={scope !== undefined}
+          bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
-      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}>
+      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
+        plugins={plugins} context={context} verifyFilter={verifyFilter}>
         {draw}
       </ListWithMenus>
     </>
@@ -781,15 +793,21 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
-function ListDeleteBinding<TRow>({ rows, chosen, scoped, bind }: {
-  readonly rows: readonly TRow[];
+function ListDeleteBinding<TRow>({ rows, chosen, scoped, bind, clear, verifyFilter }: {
+  readonly rows: readonly TRow[] | undefined;
   readonly chosen: readonly ScopeSelectionV1[] | undefined;
   readonly scoped: boolean;
-  readonly bind: (rows: readonly TRow[], scope: readonly ScopeSelectionV1[] | undefined) => () => void;
+  readonly bind: (rows: readonly TRow[] | undefined, scope: readonly ScopeSelectionV1[] | undefined, verifyFilter: (() => boolean) | undefined) => void;
+  readonly clear: () => void;
+  readonly verifyFilter: (() => boolean) | undefined;
 }) {
   // The delete coordinator compares this identity at approval and before refreshing.
   const scope = useMemo(() => scoped ? (chosen === undefined ? [] : chosen.slice()) : chosen, [scoped, chosen]);
-  useLayoutEffect(() => bind(rows, scope), [bind, rows, scope]);
+  // Disable approval during refresh without discarding a still-readable scope.
+  useLayoutEffect(() => clear, [clear]);
+  useLayoutEffect(() => {
+    bind(rows, scope, verifyFilter);
+  }, [bind, rows, scope, verifyFilter]);
   return null;
 }
 
@@ -867,7 +885,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
   const { refresh, refreshing, state, view } = source;
-  useLayoutEffect(() => bind({ ready: state.kind === 'ready' && view !== undefined && !refreshing, scope: chosen, key, refresh }), [bind, state.kind, view, refreshing, chosen, key, refresh]);
+  useLayoutEffect(() => {
+    bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
+  }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
   const guardedCommands = useGuardedHeader(view?.commands, entry.id);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;

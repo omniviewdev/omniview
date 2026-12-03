@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FELT_MS } from '../../page/useRefreshFeedback';
-import type { TabsStore } from '../../shell';
+import { createPanelStore, type PanelStore, type TabsStore } from '../../shell';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
@@ -53,7 +53,7 @@ function entry(page: FilterListPageV1<Widget> | ListPageV1<Widget>, generation: 
   return { id: 'acme', name: 'Acme', phase: 'ready', generation, contribution: admitOrThrow({ contributionV1: contribution }) };
 }
 
-function mount(initial: PluginEntry) {
+function mount(initial: PluginEntry, panel?: PanelStore) {
   const entries = [initial];
   const plugins = pluginSource(entries);
   let store: TabsStore | undefined;
@@ -67,7 +67,7 @@ function mount(initial: PluginEntry) {
   };
   render(
     <MenuHost>
-      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={captured} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={captured} panel={panel} onRetry={vi.fn()} onRetryInventory={vi.fn()}
         terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
     </MenuHost>,
   );
@@ -91,8 +91,45 @@ async function chooseNode(user: UserEvent, name: string) {
   await user.keyboard('{Escape}');
 }
 
-beforeAll(installPopover);
-afterAll(teardown);
+const READABLE_FILTERING = { contextKey: 'east', received: 'snapshot', enumeration: 'exhausted', access: 'readable' } as const;
+
+function liveFiltering(initial: ListFilterSource<Widget>['filtering']) {
+  let evidence = initial;
+  const subscribers = new Set<() => void>();
+  const subscribe = (notify: () => void) => {
+    subscribers.add(notify);
+    return () => {
+      subscribers.delete(notify);
+    };
+  };
+
+  const getSnapshot = () => evidence;
+  return {
+    useFiltering: () => useSyncExternalStore(subscribe, getSnapshot),
+    publish(next: typeof initial) {
+      evidence = next;
+      for (const notify of subscribers) {
+        notify();
+      }
+    },
+  };
+}
+
+const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeAll(() => {
+  installPopover();
+  if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    } });
+  }
+});
+afterAll(() => {
+  teardown();
+  if (nativeShowModal === undefined) {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  }
+});
 afterEach(cleanup);
 
 describe('a filter list under contributionV1', () => {
@@ -206,23 +243,9 @@ describe('a filter list under contributionV1', () => {
   it('keeps the real Refresh button and operation slot through handoff, and blocks refresh on denial', async () => {
     vi.useFakeTimers();
     try {
-      const ready: ListFilterSource<Widget>['filtering'] = { contextKey: 'east', received: 'snapshot', enumeration: 'exhausted', access: 'readable' };
-      let evidence = ready;
+      const ready = READABLE_FILTERING;
+      const { publish, useFiltering } = liveFiltering(ready);
       let complete: (() => void) | undefined;
-      const subscribers = new Set<() => void>();
-      const subscribe = (notify: () => void) => {
-        subscribers.add(notify);
-        return () => {
-          subscribers.delete(notify); 
-        };
-      };
-
-      const publish = (next: typeof ready) => {
-        evidence = next;
-        for (const notify of subscribers) {
-          notify();
-        }
-      };
 
       const retry = vi.fn();
       const refresh = vi.fn(async () => {
@@ -236,7 +259,7 @@ describe('a filter list under contributionV1', () => {
         kind: 'filter-list',
         definition: { ...definition, commands: { primary: { id: 'action', label: 'Act on widgets', onSelect: vi.fn() } } },
         usePage(context) {
-          const filtering = useSyncExternalStore(subscribe, () => evidence);
+          const filtering = useFiltering();
           const view = base.usePage(context);
           const state = filtering.access === 'denied' ? { kind: 'failed', retry } as const
             : filtering.received === 'none' ? { kind: 'loading' } as const : view.source.state;
@@ -293,6 +316,77 @@ describe('a filter list under contributionV1', () => {
       cleanup();
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ['same scope', { ...READABLE_FILTERING, received: 'page', enumeration: 'partial' }, 2],
+    ['access denied', { ...READABLE_FILTERING, access: 'denied', received: 'none', enumeration: 'unknown' }, 1],
+    ['new scope', { ...READABLE_FILTERING, contextKey: 'west' }, 1],
+  ] as const)('checks the originating list before retrying a header command: %s', async (_, next, calls) => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { useFiltering, publish } = liveFiltering(READABLE_FILTERING);
+      const command = vi.fn().mockImplementationOnce(() => {
+        throw new Error('Widget command failed');
+      });
+      const definition = filtered().page.definition;
+      const page: FilterListPageV1<Widget> = {
+        kind: 'filter-list',
+        definition: { ...definition, commands: { primary: { id: 'sync', label: 'Sync widgets', onSelect: command } } },
+        usePage(context) {
+          const filtering = useFiltering();
+          const view = base.usePage(context);
+          return { ...view, source: { ...view.source, filtering } };
+        },
+      };
+      const { user } = mount(entry(page, 'new'));
+      await user.click(screen.getByRole('button', { name: 'Sync widgets' }));
+      const toast = await screen.findByRole('alert', { name: 'Error: Operation failed' });
+      act(() => {
+        publish(next);
+      });
+      await user.click(within(toast).getByRole('button', { name: 'Retry' }));
+      expect(command).toHaveBeenCalledTimes(calls);
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it('offers Add filter only while the page is visible and checks visibility again before opening it', async () => {
+    const panel = createPanelStore();
+    const { user } = mount(entry(filtered().page, 'new'), panel);
+    const search = async () => {
+      await user.click(screen.getByRole('button', { name: /^Search/ }));
+      await user.keyboard('>add filter');
+      return within(screen.getByRole('dialog', { name: 'Search' }));
+    };
+
+    const command = { name: /^Command: Add filter/ };
+    const maximize = () => {
+      act(() => {
+        panel.toggleMaximized();
+      });
+    };
+
+    const palette = await search();
+    expect(await palette.findByRole('option', command)).toBeVisible();
+    maximize();
+    expect(palette.queryByRole('option', command)).toBeNull();
+    maximize();
+    expect(await palette.findByRole('option', command)).toBeVisible();
+
+    fireEvent.keyDown(palette.getByRole('combobox'), { key: 'Enter' });
+    expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull();
+    maximize();
+    const turn = Promise.withResolvers<void>();
+    setTimeout(turn.resolve, 0);
+    await act(async () => turn.promise);
+    expect(screen.queryByRole('dialog', { name: 'Filter fields', hidden: true })).toBeNull();
+
+    maximize();
+    const restored = await search();
+    await user.click(await restored.findByRole('option', command));
+    expect(await screen.findByRole('dialog', { name: 'Filter fields' })).toBeVisible();
   });
 
   it('does not broaden a saved legacy predicate that the new catalog cannot migrate', async () => {

@@ -1,5 +1,5 @@
 import type { PageOperation } from '@omniviewdev/kit';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 /** How long a refresh the user asked for is felt at least, even when the read is instant (slice 1a plan 1.4; the mock's `FELT`). */
 export const FELT_MS = 700;
@@ -33,6 +33,8 @@ type Options = {
   readonly refresh: () => Promise<void>;
   /** The source is failed now. Read when the felt time ends, so a failed refresh is not acknowledged as an update. */
   readonly failed: boolean;
+  /** A confirmed scope replaces the previous one. A read gap is undefined; an access denial revokes the scope with null. */
+  readonly scope?: string | null | undefined;
 };
 
 /**
@@ -42,13 +44,19 @@ type Options = {
  *
  * A read that rejects or throws, or that has not answered in `REFRESH_LIMIT_MS`, is said too (S3): the slot says "Refresh did not finish", a failure that stays until it is dismissed, with a Retry that asks again, and the command is available again.
  * The words are the page's own and the plugin's go to the log. The list page and the detail page, and so an overview, draw this one hook, so they all say it. A read that is given up on and answers later changes nothing: what was said stays said.
+ * An acknowledgement belongs to the scope that asked for it. A new confirmed scope retires it, but a provisional receipt gap does not.
  */
-export function useRefreshFeedback({ title, refresh, failed }: Options): RefreshFeedback {
+export function useRefreshFeedback({ title, refresh, failed, scope }: Options): RefreshFeedback {
   const [phase, setPhase] = useState<Phase>('idle');
+  const [scopeInForce, setScopeInForce] = useState(scope);
+  if (scope !== undefined && scope !== scopeInForce) {
+    setScopeInForce(scope);
+    setPhase('idle');
+  }
+
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The wait for the read, which `REFRESH_LIMIT_MS` bounds.
   const limit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const alive = useRef(false);
   // Set in the handler itself: two clicks in one frame both see the phase of the last render.
   const asked = useRef(false);
   // The ask whose read is waited for, by number: each ask is over once, by its answer, its failure or the limit, and what comes after that is a late answer, which is nobody's.
@@ -56,18 +64,16 @@ export function useRefreshFeedback({ title, refresh, failed }: Options): Refresh
   // The latest `failed`, read when the clock fires: the source may have failed after the click.
   const failedNow = useRef(failed);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     failedNow.current = failed;
-  });
+  }, [failed]);
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      clearTimeout(timer.current);
-      clearTimeout(limit.current);
-    };
-  }, []);
+  useLayoutEffect(() => () => {
+    run.current += 1;
+    asked.current = false;
+    clearTimeout(timer.current);
+    clearTimeout(limit.current);
+  }, [scopeInForce]);
 
   const ask = () => {
     if (asked.current) {
@@ -79,7 +85,7 @@ export function useRefreshFeedback({ title, refresh, failed }: Options): Refresh
     const mine = run.current;
     setPhase('running');
     const started = Date.now();
-    // Ends the wait for this ask's read, and says whether it was still the one that was waited for, in a page that is still there.
+    // Only the current ask can end the wait for its read.
     const over = (): boolean => {
       if (run.current !== mine) {
         return false;
@@ -87,7 +93,7 @@ export function useRefreshFeedback({ title, refresh, failed }: Options): Refresh
 
       run.current += 1;
       clearTimeout(limit.current);
-      return alive.current;
+      return true;
     };
 
     const didNotFinish = (said: string, detail?: unknown): void => {

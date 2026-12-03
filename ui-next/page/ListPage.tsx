@@ -49,6 +49,7 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
     draw: (menus: ListMenus<TRow> & { readonly commands?: ListPageDefinition<TRow>['commands'] }) => ReactElement,
     scope: string | undefined,
     visibleRows: readonly TRow[] | undefined,
+    verifyFilter: (() => boolean) | undefined,
   ) => ReactElement) | undefined;
 };
 
@@ -337,8 +338,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       return true;
     }
 
-    // A pin must not copy operands whose owner has since withdrawn them. Use the
-    // in-force plan to offer targeted, unnamed recovery without reading any rows.
+    // Previously accepted operands can lose key authority. Use the in-force plan
+    // to offer targeted, unnamed recovery without reading any rows.
     if (accepted.reason === 'incompatible' && plan !== undefined) {
       for (const slot of plan.clauses) {
         if (slot.key === undefined) {
@@ -466,10 +467,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
       scope={scope}
-      refreshAvailability={access === 'denied' ? 'denied'
-        : refusal === undefined && (failure?.retry !== undefined || access === 'readable' || access === 'stale') ? 'allowed' : 'unavailable'}
-      toolbar={query === undefined || plan === undefined || commit === undefined || keyRevoked || refusal !== undefined ? undefined : (
-        <FilterListToolbar key={scope} title={definition.title} catalog={catalog} publication={publication} applied={query} plan={plan} faultReason={faultReason}
+      verifyFilter={scope === undefined || actionRows === undefined || shell.withMenus === undefined ? undefined
+        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
+      refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
+        : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
+      toolbar={scope === undefined || query === undefined || plan === undefined || commit === undefined || keyRevoked || refusal !== undefined ? undefined : (
+        <FilterListToolbar key={scope} contextKey={scope} title={definition.title} catalog={catalog} publication={publication} applied={query} plan={plan} faultReason={faultReason}
           onActiveHintFault={setHintFault} commit={commit} pinned={pinned} pin={pin} />
       )}
     />
@@ -504,32 +507,48 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly opened: unknown;
     readonly source: ListSource<TRow>;
     readonly settled: boolean;
-    readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied';
+    readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
+    readonly verifyFilter?: (() => boolean) | undefined;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', actionRows, deletion, withMenus, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', verifyFilter, actionRows, deletion, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
   const availability = collection.compact === true ? (actionRows === undefined ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   const sort = sortInForce(definition.columns, chosenSort, definition.defaultSort);
-  const feedback = useRefreshFeedback({ title: definition.title, refresh: source.refresh, failed: source.state.kind === 'failed' || collection.state.kind === 'error' });
+  const feedback = useRefreshFeedback({
+    title: definition.title, refresh: source.refresh,
+    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended',
+    scope: refreshAvailability === 'denied' ? null : scope,
+  });
+  const failedRefresh = feedback.operation?.state === 'failed';
+  const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
   // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh.
   const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading')
-      ?? (refreshAvailability === 'unavailable' ? 'Data is unavailable' : undefined);
-  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && feedback.felt);
+    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading'))
+      ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
+  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
   const utility: PageHeaderCommands['utility'] = {
     id: 'refresh',
     label: `Refresh ${definition.title}`,
     icon: 'refresh',
     onSelect: () => {
       if (disabledReason === undefined) {
-        feedback.ask();
+        (recovery ?? feedback.ask)();
       }
     },
     disabledReason,
   };
+  let operation = showFeedback ? feedback.operation : null;
+  // Structured lists use the same authority and recovery path for both header controls.
+  if (collection.compact === true && operation?.state === 'failed' && (disabledReason !== undefined || recovery !== undefined)) {
+    const retry = operation.actions?.[0];
+    if (retry !== undefined) {
+      operation = { ...operation, actions: [{ ...retry, onSelect: utility.onSelect, disabledReason }] };
+    }
+  }
+
   const sortBy = (next: DataTableSort) => {
     setChosenSort(next);
     memory?.write(keepSort(memory.read(), next));
@@ -550,14 +569,14 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
         ...(actionRows === undefined ? undefined : menus === undefined ? definition.commands : menus.commands),
         utility,
       }}
-      operation={showFeedback ? feedback.operation : null}
+      operation={operation}
       sort={sort}
       onSortChange={sortBy}
     />
   );
   return (
     <div className={styles.page} ref={page} onScrollCapture={actionRows === undefined ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-      {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, deleteRows)}
+      {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, deleteRows, verifyFilter)}
       {/* Always mounted so assistive technology announces refresh updates. */}
       <span className={styles.live} role="status">
         {showFeedback ? feedback.announcement : ''}
@@ -690,7 +709,9 @@ function ListCollection<TRow>({ definition, rows, actionRows, scope, deleteRows,
     return {
       items: 'subscribe' in menu ? menu.items : menu,
       subscribe(update) {
-        const target = { row, deleting, dismiss: () => update(null) };
+        const target = { row, deleting, dismiss: () => {
+          update(null);
+        } };
         opening.current = target;
         const unsubscribe = 'subscribe' in menu ? menu.subscribe(update) : undefined;
         return (selected) => {

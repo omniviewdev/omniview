@@ -327,7 +327,13 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect(screen.queryByRole('table')).toBeNull();
     rerender(scoped('snapshot'));
     expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
     expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }]);
+
+    scrollTo(122, 230);
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
   });
 
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {
@@ -372,8 +378,12 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
 
   it('puts it back as far as the list goes when the list is complete and has become shorter than it was', () => {
     contentHeight = 700;
-    render(page(memoryOf({ scroll: { top: 400, left: 0 } }).memory));
+    const kept = memoryOf({ scroll: { top: 400, left: 0 } });
+    render(page(kept.memory));
     expect(region().scrollTop).toBe(100);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([]);
   });
 
   it('puts nothing back for what is not a position: a negative offset, a text, not a number, a record with none, or nothing at all', () => {

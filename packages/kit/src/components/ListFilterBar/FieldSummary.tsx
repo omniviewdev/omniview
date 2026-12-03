@@ -63,10 +63,10 @@ function sameSelection(left: Selection | undefined, right: Selection | undefined
     return false;
   }
 
-  for (let index = 0; index < rules.length; index += 1) {
-    const rule = rules[index]!;
-    const previous = other[index]!;
-    if (rule.op !== previous.op || rule.key !== previous.key) {
+  let index = 0;
+  for (const rule of rules) {
+    const previous = other.at(index++);
+    if (previous?.op !== rule.op || previous.key !== rule.key) {
       return false;
     }
 
@@ -75,10 +75,10 @@ function sameSelection(left: Selection | undefined, right: Selection | undefined
         return false;
       }
 
-      for (let valueIndex = 0; valueIndex < rule.values.length; valueIndex += 1) {
-        const value = rule.values[valueIndex]!;
-        const before = previous.values[valueIndex]!;
-        if (value.label !== before.label || !sameVisual(value.visual, before.visual)) {
+      let valueIndex = 0;
+      for (const value of rule.values) {
+        const before = previous.values.at(valueIndex++);
+        if (before?.label !== value.label || !sameVisual(value.visual, before.visual)) {
           return false;
         }
       }

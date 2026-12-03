@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeResourceDelete } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { createNoticesStore } from '../../shell/core/notices';
 import { installPopover, teardown } from '../../shell/notices/testing';
-import type { ContextV1, DetailPageV1, ResourceDeleteTargetV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, FilterListPageV1, ListFilterField, ListFilterSource, ResourceDeleteTargetV1 } from '../contract/v1';
 import { acme, answering, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -59,7 +59,15 @@ function resourceState<T>(initial: T) {
   };
 }
 
-function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA]) {
+const READABLE_FILTERING = { contextKey: 'widgets/north', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } as const;
+const DENIED_FILTERING = { ...READABLE_FILTERING, access: 'denied', received: 'none', enumeration: 'unknown' } as const;
+
+type Filters = {
+  readonly useFiltering: () => ListFilterSource<Widget>['filtering'];
+  readonly keyMode?: Extract<ListFilterField<Widget>, { kind: 'keyed' }>['keyMode'];
+};
+
+function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], filters?: Filters) {
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
   const refresh = vi.fn<() => Promise<void>>(async () => undefined);
@@ -81,6 +89,25 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
       },
     };
   });
+  const definition = { ...widgets.definition, rowLabel: (row: Widget) => row.name };
+  const { quickFilters: _legacy, ...structured } = definition;
+  const filtered: FilterListPageV1<Widget> | undefined = filters === undefined ? undefined : {
+    kind: 'filter-list',
+    definition: {
+      ...structured,
+      filters: { fields: [{
+        id: 'labels', label: 'Labels', kind: 'keyed',
+        keys: () => ({ names: ['track'], complete: true }),
+        read: row => row.key === 'a' ? 'stable' : 'canary',
+        keyMode: filters.keyMode ?? (() => 'values'),
+      }] },
+    },
+    usePage(context) {
+      const filtering = filters.useFiltering();
+      const view = widgets.usePage(context);
+      return { ...view, source: { ...view.source, filtering } };
+    },
+  };
   const widget: DetailPageV1 = {
     kind: 'detail',
     definition: { kind: 'Widget', tile: { icon: 'box' }, list: { page: 'widgets', label: 'Widgets' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
@@ -109,7 +136,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     id: 'acme', name: 'Acme', phase: 'ready',
     contribution: acme({ pages: {
       ...acme().pages,
-      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name } },
+      widgets: filtered ?? { ...widgets, definition },
       widget,
     } }),
   };
@@ -378,6 +405,84 @@ describe('confirmed resource deletion in the window', () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
       expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '7' }),
     ] });
+  });
+
+  it.each(['presence', 'hidden'] as const)('refuses confirmation after value policy changes to %s without new rows', async revoked => {
+    installPopover();
+    let mode: 'values' | typeof revoked = 'values';
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      useFiltering: () => READABLE_FILTERING,
+      keyMode: () => mode,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add filter' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    await user.click(panel.getByRole('button', { name: 'Labels' }));
+    await user.click(await within(panel.getByRole('group', { name: 'Labels keys' })).findByRole('button', { name: 'track' }));
+    const editor = within(panel.getByRole('group', { name: 'Labels: track' }));
+    await user.click(editor.getByRole('button', { name: 'Any of' }));
+    await user.click(await editor.findByRole('checkbox', { name: 'stable' }));
+    await user.click(panel.getByRole('button', { name: 'Close filter fields' }));
+    expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
+
+    await user.click(selected('alpha'));
+    await user.click(bulk());
+    const confirm = within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByRole('button', { name: 'Delete' });
+    mode = revoked;
+    fireEvent.click(confirm);
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
+  });
+
+  it.each([
+    ['read access is denied', DENIED_FILTERING],
+    ['the readable scope changes', { ...READABLE_FILTERING, contextKey: 'widgets/elsewhere' }],
+  ] as const)('withdraws an open question immediately when %s', async (_, next) => {
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { useFiltering: filtering.useValue });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByText('Bay 2')).toBeVisible();
+
+    act(() => {
+      filtering.set(next);
+    });
+
+    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('hides a submitted prompt on denial without starting another request or restoring the withdrawn result', async () => {
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { useFiltering: filtering.useValue });
+    const release = Promise.withResolvers<void>();
+    execute.mockImplementationOnce(async ({ targets }) => {
+      await release.promise;
+      return targets.map(target => ({ target, status: 'failed', error: {
+        type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'Permission was withdrawn.',
+      } }));
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    expect(execute).toHaveBeenCalledOnce();
+
+    act(() => {
+      filtering.set(DENIED_FILTERING);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      filtering.set(READABLE_FILTERING);
+    });
+    await user.click(bulk());
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      release.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it('shows the batch limit before confirmation', async () => {

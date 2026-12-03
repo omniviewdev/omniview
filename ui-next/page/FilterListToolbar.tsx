@@ -1,4 +1,4 @@
-import { FacetLabel, Icon, IconButton, ListFilterBar, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
+import { Button, FacetLabel, Icon, IconButton, ListFilterBar, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from './definition';
 import styles from './FilterListToolbar.module.css';
@@ -20,6 +20,8 @@ export type FilterListToolbarProps<TRow> = {
   readonly title: string;
   readonly catalog: ListFilterCatalog<TRow>;
   readonly publication: Pick<ListFilterSource<TRow>, 'rows' | 'filtering'>;
+  /** The persisted scope, including the list owner. */
+  readonly contextKey: string;
   readonly applied: AppliedListFilter;
   readonly plan: CompiledListFilter<TRow>;
   readonly faultReason: string | undefined;
@@ -33,7 +35,7 @@ export type FilterListToolbarProps<TRow> = {
 type Clause = AppliedListFilter['clauses'][number];
 type KeyClause = Extract<Clause, { readonly key: string }>;
 type KeyField<TRow> = Extract<ListFilterField<TRow>, { readonly kind: 'keyed' }>;
-type HintContext<TRow> = Pick<FilterListToolbarProps<TRow>, 'catalog' | 'publication' | 'plan' | 'faultReason' | 'onActiveHintFault'>;
+type HintContext<TRow> = Pick<FilterListToolbarProps<TRow>, 'catalog' | 'publication' | 'contextKey' | 'plan' | 'faultReason' | 'onActiveHintFault'>;
 type ChangeSlot = (before: Clause | undefined, after: Clause | undefined) => string | undefined;
 type ReportRevocation = (field: string, key: string) => void;
 
@@ -147,10 +149,10 @@ function useReportRevokedKey<TRow>(context: HintContext<TRow>, field: string, ke
 }
 
 function useFilterHints<TRow>(context: HintContext<TRow>, field: ListFilterField<TRow>, draft: string, key?: string) {
-  const { publication, plan, faultReason, onActiveHintFault } = context;
+  const { publication, plan, contextKey, faultReason, onActiveHintFault } = context;
   const request = useMemo(() => faultReason === undefined
-    ? { source: publication, plan, field, draft, ...(key === undefined ? {} : { key }) } : undefined,
-  [publication, plan, field, draft, key, faultReason]);
+    ? { source: publication, plan, contextKey, field, draft, ...(key === undefined ? {} : { key }) } : undefined,
+  [publication, plan, contextKey, field, draft, key, faultReason]);
   const [answer, setAnswer] = useState<{ readonly request: NonNullable<typeof request>; readonly result: ListFilterOptions }>();
   // A previous publication, plan or draft must not be visible even before effect cleanup.
   const result = answer?.request === request ? answer?.result : undefined;
@@ -357,14 +359,13 @@ function KeyEditor<TRow>({ context, field, clause, changeSlot, onRemove }: {
   const revoked = mode === undefined || (mode === 'presence' && op === 'oneOf');
   useReportRevokedKey(context, field.id, key, revoked);
   const keyLabel = revoked ? 'Unavailable key' : listFilterValueLabel(field, key);
-  const quoted = !revoked && key !== '' && keyLabel !== key;
   const removeLabel = `Remove key ${keyLabel}`;
   const canUseValues = mode === 'values';
   const [showValues, setShowValues] = useState(false);
   const [problem, setProblem] = useState<string>();
   const valueId = useId();
   const open = canUseValues && showValues;
-  const disabled = context.faultReason !== undefined || revoked;
+  const disabledReason = context.faultReason ?? (revoked ? 'This filter key is no longer available.' : undefined);
   const choose = (next: 'exists' | 'absent') => {
     const refusal = op === next ? undefined : changeSlot(clause, { ...clause, op: next, values: EMPTY });
     setProblem(refusal);
@@ -376,7 +377,7 @@ function KeyEditor<TRow>({ context, field, clause, changeSlot, onRemove }: {
   return (
     <div className={styles.key} role="group" aria-label={`${field.label}: ${keyLabel}`} data-ov-filter-key={revoked ? undefined : key}>
       <strong className={styles.keyName} data-ov-clip=""
-        data-ov-full={quoted ? keyLabel : undefined} data-ov-filter-quoted={quoted ? '' : undefined}>
+        data-ov-full={keyLabel !== key && !revoked && key !== '' ? keyLabel : undefined}>
         {revoked || key === '' ? keyLabel : <bdi data-ov-selectable="">{key}</bdi>}
       </strong>
       <div className={styles.operators} onFocus={({ currentTarget, target }) => {
@@ -384,28 +385,21 @@ function KeyEditor<TRow>({ context, field, clause, changeSlot, onRemove }: {
           target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       }}>
-        <button type="button" className={styles.command} aria-pressed={op === 'exists'} disabled={disabled} onClick={() => {
-          choose('exists');
-        }}>
-          {op === 'exists' ? <Icon name="check" size={12} /> : null}
-          Present
-        </button>
-        <button type="button" className={styles.command} aria-pressed={op === 'absent'} disabled={disabled} onClick={() => {
-          choose('absent');
-        }}>
-          {op === 'absent' ? <Icon name="check" size={12} /> : null}
-          Missing
-        </button>
+        <Button size="row" pressed={op === 'exists'} icon={op === 'exists' ? 'check' : undefined}
+          disabledReason={disabledReason} onClick={() => {
+            choose('exists'); 
+          }}>Present</Button>
+        <Button size="row" pressed={op === 'absent'} icon={op === 'absent' ? 'check' : undefined}
+          disabledReason={disabledReason} onClick={() => {
+            choose('absent'); 
+          }}>Missing</Button>
         {canUseValues ? (
-          <button type="button" className={styles.command} aria-expanded={open} aria-controls={open ? valueId : undefined}
-            aria-description={op === 'oneOf' ? 'Applied' : undefined} data-applied={op === 'oneOf' ? '' : undefined}
-            disabled={disabled && op !== 'oneOf'}
+          <Button size="row" aria-expanded={open} aria-controls={open ? valueId : undefined}
+            description={op === 'oneOf' ? 'Applied' : undefined} icon={op === 'oneOf' ? 'check' : undefined}
+            disabledReason={op === 'oneOf' ? undefined : disabledReason}
             onClick={() => {
-              setShowValues(!showValues);
-            }}>
-            {op === 'oneOf' ? <Icon name="check" size={12} /> : null}
-            Any of
-          </button>
+              setShowValues(!showValues); 
+            }}>Any of</Button>
         ) : null}
         <IconButton icon="close" size="row" variant="ghost" label={removeLabel} {...tip(removeLabel)} onClick={() => {
           setProblem(onRemove());
@@ -424,8 +418,7 @@ function KeyEditor<TRow>({ context, field, clause, changeSlot, onRemove }: {
           {values.map((value) => {
             const label = listFilterValueLabel(field, value);
             return (
-              <li key={value} className={styles.operand}
-                data-ov-filter-quoted={value !== '' && label !== value ? '' : undefined} aria-label={label === value ? undefined : label}>
+              <li key={value} className={styles.operand} aria-label={label === value ? undefined : label}>
                 {value === '' ? label : <bdi data-ov-selectable="">{value}</bdi>}
               </li>
             );
@@ -443,18 +436,20 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
   readonly slots: readonly Clause[];
   readonly changeSlot: ChangeSlot;
 }) {
+  'use no memo';
+  // Owner policy can change without replacing the hint response.
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<{ readonly key?: string } | undefined>(undefined);
   const appliedId = useId();
   const [draft, setDraft] = useState('');
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<{ readonly message: string }>();
   const { hints, reason, pending } = useFilterHints(context, field, draft);
   const navigation = useFilterSuggestionFocus(root, list, 'filter-key-search', pending);
   const { searchInput } = navigation;
   const clauses = useMemo(() => slots === EMPTY ? EMPTY : slots.filter(isKeyClause), [slots]);
-  const keys = useMemo(() => hints?.options.filter(({ value }) =>
-    !clauses.some(({ key }) => key === value) && allowedKeyMode(field, value) !== undefined) ?? EMPTY, [hints, clauses, field]);
+  const keys = hints?.options.filter(({ value }) =>
+    !clauses.some(({ key }) => key === value) && allowedKeyMode(field, value) !== undefined) ?? EMPTY;
   const canUseDraft = draft !== '' && reason === undefined && !clauses.some(({ key }) => key === draft) && allowedKeyMode(field, draft) !== undefined;
   const status = reason ?? (pending ? (clauses.length === 0 || draft !== '' ? 'Loading keys…' : undefined) : hints?.more ? 'More matches · keep typing'
     : keys.length !== 0 ? undefined : hints?.partial ? 'No suggested keys yet'
@@ -481,12 +476,13 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
 
   const choose = (key: string) => {
     if (allowedKeyMode(field, key) === undefined) {
-      setProblem('This filter key is unavailable.');
+      // Each refusal must refresh the visible suggestions, even if its message repeats.
+      setProblem({ message: 'This filter key is unavailable.' });
       return;
     }
 
     const refusal = changeSlot(undefined, { field: field.id, key, op: 'exists', values: EMPTY });
-    setProblem(refusal);
+    setProblem(refusal === undefined ? undefined : { message: refusal });
     if (refusal === undefined) {
       focus.current = { key };
       setDraft('');
@@ -552,7 +548,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
         </>
       ) : null}
       {status === undefined ? null : <p role="status" className={styles.status}>{status}</p>}
-      <Problem message={problem} />
+      <Problem message={problem?.message} />
     </div>
   );
 }

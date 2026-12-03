@@ -1,5 +1,7 @@
 import type { PageMemory } from '../../page';
 import type { LegacyFilterScope } from '../../page/ListPage';
+import { keptSearch } from '../../page/kept';
+import { normalizeSearch } from '../../page/view';
 import type { TabId, TabsStore } from '../../shell';
 import { isPlainObject } from '../../shell/core/tabs/json';
 import { ensurePageStateLineage, pageStateLineage, type PageStateLineage } from '../../shell/core/tabs/resolve';
@@ -17,6 +19,26 @@ function legacyScopeOf(kept: Readonly<Record<string, unknown>>): LegacyFilterSco
   return lineage === undefined ? undefined : legacyScopes.get(lineage);
 }
 
+function canHaveLegacyCriteria(kept: Readonly<Record<string, unknown>>): boolean {
+  const preset = kept.filter ?? undefined;
+  return !Object.hasOwn(kept, 'listFilters') && (preset === undefined || typeof preset === 'string');
+}
+
+function sameLegacyCriteria(before: Readonly<Record<string, unknown>>, next: Readonly<Record<string, unknown>>): boolean {
+  const preset = before.filter ?? undefined;
+  if (!canHaveLegacyCriteria(before) || !canHaveLegacyCriteria(next) || preset !== (next.filter ?? undefined)) {
+    return false;
+  }
+
+  const search = keptSearch(before);
+  const nextSearch = keptSearch(next);
+  if (search === nextSearch) {
+    return search !== '' || preset !== undefined;
+  }
+
+  return search !== '' && nextSearch !== '' && normalizeSearch(search) === normalizeSearch(nextSearch);
+}
+
 function newLegacyScope(): LegacyFilterScope {
   let bound: string | undefined;
   const listeners = new Set<() => void>();
@@ -25,7 +47,7 @@ function newLegacyScope(): LegacyFilterScope {
     subscribe: (notify) => {
       listeners.add(notify);
       return () => {
-        listeners.delete(notify); 
+        listeners.delete(notify);
       };
     },
     bind: (scope) => {
@@ -37,6 +59,18 @@ function newLegacyScope(): LegacyFilterScope {
       }
     },
   };
+}
+
+function ensureLegacyScope(kept: Readonly<Record<string, unknown>>): LegacyFilterScope {
+  const lineage = ensurePageStateLineage(kept);
+  const present = legacyScopes.get(lineage);
+  if (present !== undefined) {
+    return present;
+  }
+
+  const scope = newLegacyScope();
+  legacyScopes.set(lineage, scope);
+  return scope;
 }
 
 /**
@@ -54,32 +88,14 @@ export function pageMemoryOf(tabs: TabsStore, tab: TabId): TabPageMemory {
         return;
       }
 
-      const scope = legacyScopeOf(before);
-      if (scope === undefined) {
-        return;
-      }
-
-      // Clear or a new operand gets a fresh lineage. Older visits still own what they held.
+      // Keep sharing the scope with seeded visits, even before any view has bound it.
       const next = current()?.pageState;
-      if (isPlainObject(next) && before.search === next.search && before.filter === next.filter) {
-        legacyScopes.set(ensurePageStateLineage(next), scope);
+      if (isPlainObject(next) && sameLegacyCriteria(before, next)) {
+        legacyScopes.set(ensurePageStateLineage(next), ensureLegacyScope(before));
       }
     },
     boundLegacyFilterScope: (kept) => isPlainObject(kept) ? legacyScopeOf(kept)?.getSnapshot() : undefined,
-    legacyFilterScope: (kept) => {
-      if (!isPlainObject(kept)) {
-        return undefined;
-      }
-
-      const lineage = ensurePageStateLineage(kept);
-      const present = legacyScopes.get(lineage);
-      if (present !== undefined) {
-        return present;
-      }
-
-      const scope = newLegacyScope();
-      legacyScopes.set(lineage, scope);
-      return scope;
-    },
+    legacyFilterScope: (kept) => isPlainObject(kept) && canHaveLegacyCriteria(kept) &&
+      (typeof kept.filter === 'string' || keptSearch(kept) !== '') ? ensureLegacyScope(kept) : undefined,
   };
 }

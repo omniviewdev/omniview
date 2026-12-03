@@ -38,15 +38,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* Delimit opaque text without adding quotes to the copied operand. */
-  :is(.keyName, .operand)[data-ov-filter-quoted]::before {
-    content: '“';
-  }
-
-  :is(.keyName, .operand)[data-ov-filter-quoted]::after {
-    content: '”';
-  }
-
   .keyName {
     font-weight: 600;
   }
@@ -81,8 +72,7 @@
     overflow: auto;
   }
 
-  .option,
-  .command {
+  .option {
     box-sizing: border-box;
     min-block-size: var(--ov-row-target);
     border: 1px solid transparent;
@@ -165,34 +155,15 @@
     pointer-events: none;
   }
 
-  .command {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--ov-spacing-4);
-    padding: 0 var(--ov-spacing-4);
-    border-color: var(--ov-border-control);
-    white-space: nowrap;
-  }
-
   /* The kit owns the panel's size container; its generated name is module-local. */
   @container (inline-size < 24em) {
     .operators {
       gap: var(--ov-spacing-2);
     }
-
-    .command {
-      padding-inline: var(--ov-spacing-2);
-    }
-  }
-
-  .command > svg {
-    flex: none;
   }
 
   .options > .option:hover,
-  .counted:has(> .option:hover),
-  .command:where(:hover:not(:disabled)) {
+  .counted:has(> .option:hover) {
     background-color: var(--ov-hover-row);
   }
 
@@ -213,30 +184,18 @@
     font-weight: 600;
   }
 
-  .command:disabled {
-    color: var(--ov-fg-muted);
-    cursor: default;
-  }
-
-  .command:is([aria-pressed='true'], [data-applied]) {
-    border-color: var(--ov-border-raised);
-    color: var(--ov-fg);
-    background-color: var(--ov-selection-active);
-  }
-
-  :is(.option, .command):focus-visible,
+  .option:focus-visible,
   .option:has(> input:focus-visible) {
     outline: 2px solid var(--ov-accent);
     outline-offset: -2px;
   }
 
-  .command:is([aria-pressed='true'], [data-applied]):focus-visible,
   .option:has(> input:checked:focus-visible) {
     outline-color: var(--ov-fg);
   }
 
   @media (forced-colors: active) {
-    :is(.option, .command):focus-visible,
+    .option:focus-visible,
     .option:has(> input:focus-visible) {
       outline-style: dashed;
     }

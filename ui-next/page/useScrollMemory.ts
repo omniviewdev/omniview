@@ -44,6 +44,7 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
   // Where the table is to be put back: nothing once it is there, once the person scrolled it, or once the list is complete and it was put back as far as it goes.
   const pending = useRef<Scroll | undefined>(wanted);
   const lastPosition = useRef(wanted);
+  const restored = useRef<(Scroll & { readonly region: HTMLElement }) | undefined>(undefined);
   // The position the table was last seen at and has not been written, and the timer that writes it.
   const latest = useRef<Scroll | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -52,6 +53,7 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
   useLayoutEffect(() => {
     if (availability === 'suspended') {
       pending.current = lastPosition.current;
+      restored.current = undefined;
       return;
     }
 
@@ -90,6 +92,12 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
 
       region.scrollTop = Math.min(target.top, top);
       region.scrollLeft = Math.min(target.left, left);
+      const restoredTop = region.scrollTop;
+      const restoredLeft = region.scrollLeft;
+      if (restoredTop !== 0 || restoredLeft !== 0) {
+        restored.current = { region, top: restoredTop, left: restoredLeft };
+      }
+
       pending.current = undefined;
       return true;
     };
@@ -133,7 +141,17 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
       return;
     }
 
-    const position = { top: Math.round(target.scrollTop), left: Math.round(target.scrollLeft) };
+    const { scrollTop, scrollLeft } = target;
+    const echo = restored.current;
+    if (echo?.region === target) {
+      restored.current = undefined;
+      // The browser delivers restoration's scroll later; only ignore its unchanged offsets.
+      if (echo.top === scrollTop && echo.left === scrollLeft) {
+        return;
+      }
+    }
+
+    const position = { top: Math.round(scrollTop), left: Math.round(scrollLeft) };
     if (pending.current !== undefined) {
       // Not put back yet, so the table is at its start, which is not where the page was left and is not to be written over it. Anywhere else is the person's, and theirs wins.
       if (position.top === 0 && position.left === 0) {

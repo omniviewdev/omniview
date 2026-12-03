@@ -1,6 +1,6 @@
 import { isIconName, type FacetVisual, type StatusRole } from '@omniviewdev/kit';
 import { isTone } from '../shell/core/palette/types';
-import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
+import { fitsUtf8, isPlainObject, jsonBytes } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from './definition';
 import { keptSearch, SEARCH_KEPT_MAX } from './kept';
@@ -55,9 +55,9 @@ const hasMembers = (value: Record<string, unknown>, ...members: string[]): boole
   Object.keys(value).length === members.length && members.every(member => Object.hasOwn(value, member));
 
 // A JSON string adds two quotes and uses at most six bytes per UTF-16 unit.
-function fitsOperand(value: string): boolean {
-  return value.length * 6 + 2 <= MEMBER_MAX_BYTES ||
-    (value.length <= MEMBER_MAX_BYTES && fitsUtf8(JSON.stringify(value), MEMBER_MAX_BYTES));
+function fitsOperand(value: string, maxBytes = MEMBER_MAX_BYTES): boolean {
+  return value.length * 6 + 2 <= maxBytes ||
+    (value.length + 2 <= maxBytes && fitsUtf8(JSON.stringify(value), maxBytes));
 }
 
 function keyModeFor<TRow>(field: KeyedField<TRow>, key: string): KeyMode | undefined {
@@ -159,7 +159,7 @@ export function isListFilterCatalog(value: unknown): boolean {
 
   const domains = new Map<string, ReadonlySet<string> | 'string' | 'keyed'>();
   for (const field of value.fields) {
-    if (!isPlainObject(field) || !isText(field.id) || !isText(field.label) || typeof field.read !== 'function' || domains.has(field.id)) {
+    if (!isPlainObject(field) || !hasDataMember(field, 'kind')) {
       return false;
     }
 
@@ -174,7 +174,8 @@ export function isListFilterCatalog(value: unknown): boolean {
       members.push('aliases');
     }
 
-    if (!hasFacetMembers(field, 'id', 'label', 'kind', 'read', ...members)) {
+    if (!hasFacetMembers(field, 'id', 'label', 'kind', 'read', ...members) ||
+        !isText(field.id) || !isText(field.label) || typeof field.read !== 'function' || domains.has(field.id)) {
       return false;
     }
 
@@ -236,8 +237,15 @@ export function isListFilterCatalog(value: unknown): boolean {
       return false;
     }
 
-    for (const [id, mapping] of Object.entries(value.legacy)) {
-      if (!isText(id) || !isPlainObject(mapping) || !hasMembers(mapping, 'field', 'value') || typeof mapping.field !== 'string' || typeof mapping.value !== 'string') {
+    const mappingMembers = ['field', 'value'];
+    for (const id of Reflect.ownKeys(value.legacy)) {
+      if (!isText(id) || !hasDataMember(value.legacy, id)) {
+        return false;
+      }
+
+      const mapping = value.legacy[id];
+      if (!isPlainObject(mapping) || !hasDataMembers(mapping, mappingMembers) ||
+          typeof mapping.field !== 'string' || typeof mapping.value !== 'string') {
         return false;
       }
 
@@ -260,6 +268,10 @@ type Restored =
   | { readonly kind: 'unavailable'; readonly reason: 'incompatible' | 'context' };
 export type ListFilterMemoryChange = { readonly kind: 'ready'; readonly value: unknown } | { readonly kind: 'rejected'; readonly reason: MemoryProblem };
 const INCOMPATIBLE = { kind: 'unavailable', reason: 'incompatible' } as const;
+
+function scopedQuery(query: AppliedListFilter, contextKey: string): StoredListFilter {
+  return { ...query, contextKey };
+}
 
 function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFilterCatalog<TRow>, contextKey: string): MemoryProblem | undefined {
   if (query.version !== 1 || typeof query.text !== 'string' || !Array.isArray(query.clauses)) {
@@ -401,7 +413,7 @@ function legacyQuery<TRow>(kept: Record<string, unknown>, catalog: ListFilterCat
   }
 
   const query: AppliedListFilter = { version: 1, text, clauses };
-  return queryShapeProblem(query, catalog, contextKey) === undefined && fitsUtf8(JSON.stringify({ ...query, contextKey }), MEMBER_MAX_BYTES) ? query : undefined;
+  return queryShapeProblem(query, catalog, contextKey) === undefined && fitsUtf8(JSON.stringify(scopedQuery(query, contextKey)), MEMBER_MAX_BYTES) ? query : undefined;
 }
 
 /** Gate both list kinds before their data hook runs, without asking owner code about saved keys. */
@@ -498,7 +510,7 @@ export function prepareListFilterMemory<TRow>(kept: unknown, catalog: ListFilter
     return { kind: 'rejected', reason: 'invalid' };
   }
 
-  const stored = { ...query, contextKey };
+  const stored = scopedQuery(query, contextKey);
   if (!fitsUtf8(JSON.stringify(stored), MEMBER_MAX_BYTES)) {
     return { kind: 'rejected', reason: 'limit' };
   }
@@ -748,6 +760,7 @@ export type ListFilterOptions = {
 type OptionsRequest<TRow> = {
   readonly source: FilterInput<TRow>;
   readonly plan: CompiledListFilter<TRow>;
+  readonly contextKey: string;
   readonly field: ListFilterField<TRow> | null | undefined;
   readonly key?: string | undefined;
   readonly draft: string;
@@ -773,8 +786,20 @@ function nextKey(names: Iterator<string, unknown>): string | typeof END_KEYS | t
   }
 }
 
+function hintOperandBudget(field: string, contextKey: string, keyNames: boolean, key: string | undefined): number {
+  if (field.length + contextKey.length + (key?.length ?? 0) > MEMBER_MAX_BYTES) {
+    return 0;
+  }
+
+  const clause: AppliedClause = key !== undefined ? { field, key, op: 'oneOf', values: [''] }
+    : keyNames ? { field, key: '', op: 'exists', values: EMPTY } : { field, values: [''] };
+  const stored = scopedQuery({ ...EMPTY_LIST_FILTER, clauses: [clause] }, contextKey);
+  // Replace the encoded empty operand (two quotes) with the encoded candidate.
+  return MEMBER_MAX_BYTES - jsonBytes(stored) + 2;
+}
+
 /** Scan one open field or key. Abort on close or replacement of any request input. */
-export function startListFilterOptions<TRow>({ source, plan, field, key, draft, signal, onResult }: OptionsRequest<TRow>): void {
+export function startListFilterOptions<TRow>({ source, plan, contextKey, field, key, draft, signal, onResult }: OptionsRequest<TRow>): void {
   if (field == null || signal.aborted || !isReadable(source.filtering) || !plan.definition.filters.fields.includes(field)) {
     return;
   }
@@ -782,6 +807,7 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
   const rows = source.rows;
   const keyed = field.kind === 'keyed' ? field : undefined;
   const keyNames = keyed !== undefined && key === undefined;
+  const keyFits = key === undefined || fitsOperand(key);
   const active = keyNames || field.kind === 'choice' ? undefined : plan.clauses.find(clause => clause.field === field && clause.key === key);
   let activeKeys: Set<string> | undefined;
   if (keyNames) {
@@ -803,8 +829,9 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
   const scan = counts !== undefined || term !== undefined;
 
   let hints: Set<string> | undefined;
+  let operandBudget: number | undefined;
   let partial = source.filtering.enumeration !== 'exhausted';
-  let more = false;
+  let overflow: string | undefined;
   let total = 0;
   let cursor = 0;
   let names: Iterator<string, unknown> | undefined;
@@ -825,14 +852,27 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
 
   const finish = (result: ListFilterOptions) => {
     signal.removeEventListener('abort', cancel);
-    closeNames();
     if (!signal.aborted) {
       onResult(result);
     }
   };
 
   const fail = (fault: FilterFault) => {
+    closeNames();
     finish({ options: EMPTY, more: false, partial: true, ...fault });
+  };
+
+  const requestFault = (): FilterFault | undefined => {
+    const fault = planFault(plan);
+    if (fault !== undefined || key === undefined) {
+      return fault;
+    }
+
+    if (!keyFits || keyed === undefined || keyModeFor(keyed, key) !== 'values') {
+      return keyed === undefined ? { fault: field.id } : { fault: field.id, faultKey: key };
+    }
+
+    return undefined;
   };
 
   const offer = (value: string): boolean => {
@@ -847,7 +887,7 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
       }
     }
 
-    if (!fitsOperand(value)) {
+    if (!fitsOperand(value, operandBudget ??= hintOperandBudget(field.id, contextKey, keyNames, key))) {
       return true;
     }
 
@@ -859,7 +899,7 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
     }
 
     if (hints?.size === MAX_HINTS) {
-      more = true;
+      overflow = value;
     } else {
       (hints ??= new Set()).add(value);
     }
@@ -868,19 +908,14 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
   };
 
   const work = (): void => {
-    const fault = planFault(plan);
+    const fault = requestFault();
     if (fault !== undefined) {
       fail(fault);
       return;
     }
 
-    if (key !== undefined && (keyed === undefined || !fitsOperand(key) || keyModeFor(keyed, key) !== 'values')) {
-      fail(keyed === undefined ? { fault: field.id } : { fault: field.id, faultKey: key });
-      return;
-    }
-
     // A row or a single iterator step uses one unit, even for hidden or nonmatching names.
-    for (let remaining = scan ? WORK_PER_TURN : 0; remaining > 0 && !more && !signal.aborted; remaining -= 1) {
+    for (let remaining = scan ? WORK_PER_TURN : 0; remaining > 0 && overflow === undefined && !signal.aborted; remaining -= 1) {
       if (names !== undefined) {
         const iterator = names;
         // If the owner aborts during next(), wait for it to unwind before closing the iterator.
@@ -1001,13 +1036,25 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
       return;
     }
 
-    if (scan && !more && (cursor < rows.length || names !== undefined)) {
+    if (scan && overflow === undefined && (cursor < rows.length || names !== undefined)) {
       timer = setTimeout(work, 0);
       return;
     }
 
+    // Owner code can withdraw policy in a projection or while closing the iterator.
+    closeNames();
+    if (signal.aborted) {
+      return;
+    }
+
+    const publishFault = requestFault();
+    if (publishFault !== undefined) {
+      fail(publishFault);
+      return;
+    }
+
     if (field.kind === 'choice') {
-      finish({ options: field.options.map(option => ({ ...option, count: counts!.get(option.value)! })), total, partial, more });
+      finish({ options: field.options.map(option => ({ ...option, count: counts!.get(option.value)! })), total, partial, more: false });
     } else {
       const options = [];
       for (const value of activeKeys ?? active?.values ?? EMPTY) {
@@ -1015,6 +1062,23 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
       }
 
       if (hints !== undefined) {
+        if (keyed !== undefined && key === undefined) {
+          for (const name of hints) {
+            if (!allowsKeyOperator(keyModeFor(keyed, name), 'exists')) {
+              hints.delete(name);
+            }
+          }
+
+          if (overflow !== undefined) {
+            if (!allowsKeyOperator(keyModeFor(keyed, overflow), 'exists')) {
+              overflow = undefined;
+            } else if (hints.size < MAX_HINTS) {
+              hints.add(overflow);
+              overflow = undefined;
+            }
+          }
+        }
+
         const offered = keyed !== undefined && hints.size > 1
           ? [...hints].sort((a, b) => metadataHintCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0))
           : hints;
@@ -1023,7 +1087,7 @@ export function startListFilterOptions<TRow>({ source, plan, field, key, draft, 
         }
       }
 
-      finish({ options, partial, more });
+      finish({ options, partial, more: overflow !== undefined });
     }
   };
 

@@ -6,6 +6,7 @@ import { installPopover, teardown } from '../shell/notices/testing';
 import type { ListFilterDefinition, ListFilterSource } from './definition';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
+import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -136,6 +137,124 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('structured list refresh', () => {
+  const page = (publication: ListFilterSource<Item>) => <ListPage kind="filter-list" definition={DEFINITION} source={publication} />;
+
+  it('abandons the previous scope’s refresh and ignores its answer during the next scope’s refresh', async () => {
+    const east = Promise.withResolvers<void>();
+    const west = Promise.withResolvers<void>();
+    const { rerender } = render(page({ ...source(), refresh: async () => east.promise }));
+    press('Refresh Items');
+    expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+
+    rerender(page({ ...source({ contextKey: 'items/west' }, [{ name: 'zeta', state: 'running', node: null }]), refresh: async () => west.promise }));
+    expect(names()).toEqual(['zeta']);
+    expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
+    press('Refresh Items');
+    await act(async () => {
+      east.resolve();
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+    expect(screen.queryByText('Updated')).toBeNull();
+
+    await act(async () => {
+      west.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
+  });
+
+  it('uses the offered source recovery when target resolution failed before a receipt', () => {
+    const refreshItems = vi.fn(async () => undefined);
+    const retry = vi.fn();
+    render(page({
+      ...source({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' }),
+      refresh: refreshItems, state: { kind: 'failed', message: 'Could not resolve target.', retry },
+    }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not resolve target.');
+    press('Refresh Items');
+    expect(retry).toHaveBeenCalledOnce();
+    expect(refreshItems).not.toHaveBeenCalled();
+    expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  describe('after the requested read does not finish', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each(['rejection', 'timeout'] as const)('offers recovery after %s without bringing back unavailable rows', async (failure) => {
+      const read = Promise.withResolvers<void>();
+      const refreshItems = vi.fn(async (): Promise<void> => undefined).mockImplementationOnce(async () => read.promise);
+      const { rerender } = render(page({ ...source(), refresh: refreshItems }));
+      press('Refresh Items');
+      rerender(page({
+        ...source({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' }),
+        refresh: refreshItems, state: { kind: 'failed' },
+      }));
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+
+      await act(async () => {
+        if (failure === 'rejection') {
+          read.reject(new Error('the read failed'));
+        }
+
+        await vi.advanceTimersByTimeAsync(failure === 'timeout' ? REFRESH_LIMIT_MS : 0);
+      });
+      const operation = screen.getByRole('article', { name: 'Error: Refresh Items' });
+      expect(operation).toHaveTextContent('Refresh did not finish');
+      expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain('Items did not refresh');
+      expect(screen.queryByText('alpha/core')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(within(operation).getByRole('button', { name: 'Retry' }));
+      expect(refreshItems).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+      expect(screen.queryByRole('table')).toBeNull();
+    });
+
+    it('disables inline retry while the next scope has no receipt, and removes it on denial', async () => {
+      const read = Promise.withResolvers<void>();
+      const { rerender } = render(page({ ...source(), refresh: async () => read.promise }));
+      press('Refresh Items');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS);
+      });
+      expect(screen.getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled');
+
+      const nextRefresh = vi.fn(async () => undefined);
+      const pending = source({ contextKey: 'pending', received: 'none', enumeration: 'unknown' });
+      rerender(page({ ...pending, refresh: nextRefresh }));
+      const retry = screen.getByRole('button', { name: 'Retry', description: 'Loading' });
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Loading' })).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(retry);
+      expect(nextRefresh).not.toHaveBeenCalled();
+      expect(screen.queryByRole('table')).toBeNull();
+
+      const deniedRetry = vi.fn();
+      rerender(page({
+        ...pending, filtering: { ...pending.filtering, access: 'denied' },
+        refresh: nextRefresh, state: { kind: 'failed', retry: deniedRetry },
+      }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
+      expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Access denied' })).toHaveAttribute('aria-disabled', 'true');
+      press('Refresh Items');
+      expect(nextRefresh).not.toHaveBeenCalled();
+      expect(deniedRetry).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('the filter list through the real toolbar and table', () => {
@@ -733,6 +852,16 @@ describe('the filter list through the real toolbar and table', () => {
     expect(names()).toEqual(['newer']);
   });
 
+  it('does not offer a Node that cannot fit alongside the saved owner scope', () => {
+    const oversized = 'x'.repeat(8000);
+    const rows = [ITEMS[0], { ...ITEMS[1], node: oversized }];
+    render(<ListPage kind="filter-list" definition={DEFINITION} ownerKey={`owner/${'界'.repeat(70)}`} source={source({}, rows)} />);
+    openField('node');
+    expect(values('Node').queryByRole('checkbox', { name: oversized })).toBeNull();
+    fireEvent.click(option('Node', 'Worker-01'));
+    expect(names()).toEqual(['alpha/core']);
+  });
+
   it('finds a field alias and displays a reported empty string without matching a missing value', () => {
     const rows: readonly Item[] = [
       { name: 'reported', state: 'pending', node: '' },
@@ -791,6 +920,33 @@ describe('the filter list through the real toolbar and table', () => {
     fireEvent.keyDown(same, { key: 'Enter' });
     expect(keyEditor('Labels', 'app').getByRole('button', { name: 'Present' })).toHaveAttribute('aria-pressed', 'true');
     expect(names()).toEqual(['alpha/core']);
+  });
+
+  it('removes each unapplied key suggestion after its owner refuses it', () => {
+    const hidden = new Set<string>();
+    const definition: ListFilterDefinition<Item> = { ...METADATA, filters: { ...METADATA.filters,
+      fields: METADATA.filters.fields.map((field) => field.kind === 'keyed' && field.id === 'labels' ? {
+        ...field, keyMode: (key: string) => hidden.has(key) ? 'hidden' : 'values',
+      } : field) } };
+    const rows = [{ ...ITEMS[0], labels: { 'first-private': 'one', 'second-private': 'two', public: 'shown' } }, ITEMS[1]];
+    render(<ListPage kind="filter-list" definition={definition} source={source({}, rows)} />);
+    openField('labels');
+    const keys = within(panel().getByRole('group', { name: 'Labels keys' }));
+    const input = panel().getByRole('searchbox', { name: 'Search Labels keys' });
+    for (const key of ['first-private', 'second-private']) {
+      const suggestion = keys.getByRole('button', { name: key });
+      act(() => {
+        suggestion.focus(); 
+      });
+      hidden.add(key);
+      fireEvent.keyDown(suggestion, { key: 'Enter' });
+      expect(panel().getByText('This filter key is unavailable.')).toBeVisible();
+      expect(keys.queryByRole('button', { name: key })).toBeNull();
+      expect(input).toHaveFocus();
+    }
+
+    expect(keys.getByRole('button', { name: 'public' })).toBeVisible();
+    expect(names()).toEqual(['alpha/core', 'beta/core']);
   });
 
   it('keeps focus on the same operand when exact-entry choices become observed suggestions', () => {

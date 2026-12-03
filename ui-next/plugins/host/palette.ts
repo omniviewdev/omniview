@@ -82,7 +82,7 @@ export type HostPaletteDeps = {
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: (() => void) | undefined;
-  /** The Add filter control of the active, readable list. Never the control of a kept background tab. */
+  /** The Add filter control of the active, readable and visible list. */
   readonly filterButton?: (() => HTMLButtonElement | undefined) | undefined;
   /**
    * The Terminal tool's screen reader mode: `toggle` flips the window's one choice and answers what it is now, and `say` tells a person who cannot see the screen what it came to, through the window's live region.
@@ -926,6 +926,9 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         refresh();
       }),
       nodes.subscribe(refresh),
+      ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
+        refresh(); 
+      })]),
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
       ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
