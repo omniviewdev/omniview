@@ -4036,8 +4036,10 @@ async function checkPluginsPage(browser, engine, binary, work) {
         assert.equal(removing.held(), true, `${engine}: ${leaves} (the call is still held)`);
         assert.deepEqual((await rowsOf(page)).map((entry) => entry.id), remaining.map((entry) => entry.id), `${engine}: ${leaves} (the row)`);
         assert.deepEqual((await railOf(page)).map((entry) => entry.name), ['Seam Fixture'], `${engine}: ${leaves} (the rail's entry)`);
-        assert.equal(await page.locator('[data-pl-part="list-head"]').textContent(), `Installed${String(remaining.length)}`, `${engine}: ${leaves} (the count)`);
-        assert.deepEqual(toldOf(frames, DUP, removeAt).filter((frame) => frame.name !== 'plugin/state_change').map((frame) => [frame.name, frame.data?.cause]), [['plugin/unloaded', 'uninstalled']], `${engine}: ${leaves} (the host's event)`);
+        const source = page.getByRole('radiogroup', { name: 'Plugin source' }).getByRole('radio', { checked: true });
+        assert.equal(await source.getAttribute('aria-label'), `Installed ${String(remaining.length)}`, `${engine}: ${leaves} (the count)`);
+        const lifecycle = toldOf(frames, DUP, removeAt).filter((frame) => frame.name !== 'plugin/state_change' && frame.name !== 'plugin/inventory_changed');
+        assert.deepEqual(lifecycle.map((frame) => [frame.name, frame.data?.cause]), [['plugin/unloaded', 'uninstalled']], `${engine}: ${leaves} (the host's event)`);
         assert.equal(frames.slice(removeAt).some((frame) => frame.name === 'plugin/inventory_changed'), true, `${engine}: ${leaves} (and it says the inventory changed)`);
       },
     );

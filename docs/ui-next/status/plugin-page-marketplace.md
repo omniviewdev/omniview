@@ -11,11 +11,13 @@ Goal: finish the Plugins page against the design-lab Plugins page using host inv
 - Reviews show public ratings and text without reviewer identity. Download totals come from the catalog, not the 30-day stats binding.
 - [registry#5](https://github.com/omniviewdev/registry/pull/5) fixes the default endpoint and provides scoped trust, summary catalogs and release data. The host pins exact commit `3cf677906ee99fa422e9666f90a12c5f41c95ed7`, a Go pseudo-version with no local replacement.
 - [marketplace#23](https://github.com/omniviewdev/marketplace/pull/23) provides `latest_release_at` for the same release as `latest_version` and publishes manifest declarations for public versions. Unknown dates sort last, not by listing edits or reviews.
+- Do not merge the host until both upstream changes land. The pinned SDK resolved in a fresh local Go module cache using the public proxy.
 
 ## Verification
 
 - An isolated release-style Chromium host loaded the public catalog with no browser errors. Search, publisher filters, sort, all six tabs, the version chooser and confirmation worked against the real host. The catalog omitted READMEs; the page used its real empty state. The README and changelog rendering paths are covered with published Markdown in the UI tests.
-- A separate isolated host opened an installed fixture's contribution and settings, then reloaded, disabled, enabled and uninstalled it. The two-window seam trace saw both rows reach Failed after 24.87 s. The unchanged host checks health every 30 s and has 2/4/8-second recovery backoffs. The bounded run ended during those backoffs; scoped recovery tests passed.
+- The reviewed host opened the live public catalog in Chromium, showed 20 versions on the first page and opened a version confirmation. The confirmation was cancelled without installing. Screenshot: `/tmp/ov-plugin-publish-live.25d4oG/`.
+- The 50.0 s Chromium Plugins seam passed on the reviewed host. Two windows followed reload, disable, enable, failed enable, a killed process and uninstall. The second window updated without reload. Log: `/tmp/ov-plugin-publish-seam.5cSkiO/seam.log`.
 - Two confirmed marketplace installs downloaded public artifacts and reached plugin startup. Both returned `UNSUPPORTED`; the host rolled the transactions back and the page showed failure. No successful public install was verified.
 - The Chromium mock probe passed Installed geometry, paint, keyboard and accessibility checks at 1440 × 900 and 1280 × 800. A warm 200-row mount used one page commit. An unselected event changed only its row in one commit, with no detail mutations.
 - The live three-package catalog took 304–475 ms from fresh navigation to visible entries and 27–38 ms to switch back with its cache. These are three local samples, not performance thresholds.
@@ -24,8 +26,8 @@ Goal: finish the Plugins page against the design-lab Plugins page using host inv
 ## Independent review
 
 - Registry cache invalidation survives closing Plugins. Refresh updates active release details. The sidebar labels publication without claiming platform eligibility.
-- Opening a package makes one recommendation request for up to eight releases. In a local 2,000-release HTTP fixture it took about 1 ms. Overview does not crawl history. Versions and Changelog request cancellable pages; an incomplete feature window does not imply stable is the best available choice.
-- In the seeded marketplace API, eight header summaries used 3,355 response bytes versus 37,915 for full releases. Summary keeps platform digests, declarations and pagination without release notes. Older registries may ignore the projection.
+- Opening a package makes one recommendation request for up to eight releases. In a local 2,000-release HTTP fixture it took about 1 ms. Versions and Changelog request cancellable pages; an incomplete feature window does not imply stable is the best available choice. Legacy responses without pagination can continue from a full page, and repeated pages stop.
+- In the final seeded marketplace API, eight header summaries used 3,351 response bytes versus 37,911 for full releases. Summary keeps platform digests, declarations and pagination without release notes. Older registries may ignore the projection.
 - Header fallback keeps both explicit channel pins and host channel follow. Retry appears after a recoverable failure, not after an uncertain or stale selection. Released package actions require a reported checksum.
 - Native file/folder picks show the selected package and reject existing IDs under the host lock. Linked Status refreshes real watcher output. Automated tests did not launch the native file dialog.
 
@@ -34,8 +36,6 @@ Goal: finish the Plugins page against the design-lab Plugins page using host inv
 - Built the workspace Kubernetes `0.21.2` process and bundle from source. Chromium opened the real contribution at 1440 × 900, 1280 × 800 and 640 × 800, with no page errors. The More menu remained reachable at 640 px. The earlier session reached the loopback `v1.34.0` cluster in Overview. Screenshots: `/tmp/ov-kubernetes-reviewed.O3bk8d/`.
 - The managed workspace launch is blocked by unowned dependency/output paths. An independently owned workspace-bound profile refused the source-built binary without trusted fixed-SDK evidence. No trust check was changed; the verified Kubernetes run used an isolated release profile and the same workspace sources.
 - A disposable seeded Fiber endpoint fed unknown, empty and two distinct nonempty declaration lists through the actual registry SDK, Wails and Chromium. Each selected version showed its own declaration list before Cancel. Screenshots: `/tmp/ov-release-wire-browser.7CbXb3/`. This was not a public install.
-
-- Host publication is held for independent re-review and upstream landing. Both release details and catalog dates use reported publication time, not the version record’s creation time.
 
 ## Dev tools
 
