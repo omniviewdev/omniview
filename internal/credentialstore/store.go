@@ -65,6 +65,9 @@ type Store struct {
 	// owed says that a settlement did not finish, or left a record to remove: the next
 	// operation settles again, whatever the directory looks like.
 	owed bool
+	// unfinished is the ids of the keys that a Reset read from the files it was erasing and could not finish: the next Reset deletes
+	// them once the files are gone, which the files can no longer say.
+	unfinished []keycustody.KeyID
 }
 
 // Open returns the store in root, whose key comes from custody and whose records
@@ -94,6 +97,7 @@ func open(
 	store := &Store{
 		root: root, custody: custody, clock: clock, fault: fault, flushFn: nil, writeThrough: renameWritesThrough, maxFile: maxFileBytes,
 		mu: sync.RWMutex{}, state: Empty, image: nil, lockFile: nil, lockSingle: false, unflushed: false, owed: false,
+		unfinished: nil,
 	}
 	for _, option := range options {
 		option(store)
