@@ -13,7 +13,7 @@
   <body>
     <main id="root"></main>
     <script type="module">
-      import { createElement as h, useState } from 'react';
+      import { Activity, createElement as h, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { CodeEditor, DiffEditor, EditorWorkspace, MenuHost, ThemeProvider } from '@omniviewdev/kit';
       import '@omniviewdev/kit/styles.css';
@@ -60,6 +60,10 @@
         const [snap, setSnap] = useState();
         const [open, setOpened] = useState(!params.has('closed'));
         const [unsafeFolds, setUnsafeFolds] = useState(false);
+        const [layout, setLayout] = useState();
+        const [peerOpen, setPeerOpen] = useState(params.has('peer'));
+        const [sourceMounted, setSourceMounted] = useState(true);
+        const [sourceVisibility, setSourceVisibility] = useState('visible');
         const uri = `fixture-${saved.revision}.yaml`;
         const lines = (snap ?? value).split('\n');
         const managed = lines.indexOf('  managedFields:') + 1;
@@ -80,7 +84,12 @@
         };
         const input = { uri, value, language: 'yaml', schema, onChange: setValue };
         window.presentationProbe = {
-          setView, setMode, setSnap, setUnsafeFolds, status,
+          setView, setMode, setSnap, setUnsafeFolds, setLayout, setPeerOpen, setSourceMounted, setSourceVisibility, status,
+          reopenSource() {
+            setValue(original);
+            setSourceVisibility('visible');
+            setSourceMounted(true);
+          },
           setOpen(next) {
             if (next) started = performance.now();
             setOpened(next);
@@ -95,13 +104,17 @@
         };
 
         if (!open) return null;
+        const source = h('div', { 'data-source': '', hidden: view !== 'source' },
+          h(CodeEditor, { ...input, accessibleLabel: 'Source fixture', presentation }));
+        const peerInput = params.has('toolbar-peer')
+          ? { uri: 'toolbar-peer.yaml', language: 'yaml', value: 'kind: ToolbarPeer\n' }
+          : input;
         return h(EditorWorkspace, { view, views: viewModes, onViewChange: setView },
-          h('div', { 'data-source': '', hidden: view !== 'source' },
-            h(CodeEditor, { ...input, accessibleLabel: 'Source fixture', presentation })),
+          params.has('activity') ? sourceMounted && h(Activity, { mode: sourceVisibility }, source) : source,
           view === 'review' ? h('div', { 'data-review': '' },
-            h(DiffEditor, { ...input, accessibleLabel: 'Review fixture', original: saved.text, modified: value })) : null,
-          params.has('peer') ? h('div', { 'data-peer': '' },
-            h(CodeEditor, { ...input, accessibleLabel: 'Peer fixture' })) : null,
+            h(DiffEditor, { ...input, accessibleLabel: 'Review fixture', original: saved.text, modified: value, layout })) : null,
+          peerOpen ? h('div', { 'data-peer': '' },
+            h(CodeEditor, { ...peerInput, accessibleLabel: 'Peer fixture' })) : null,
         );
       }
 

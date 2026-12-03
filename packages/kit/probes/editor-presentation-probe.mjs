@@ -65,6 +65,88 @@ async function frames(page, count = 3) {
   }), count);
 }
 
+async function exerciseActivity(page, editor) {
+  const text = () => page.evaluate(() => window.presentationProbe.value);
+  const field = editor.locator('.inputarea');
+  const original = await text();
+  const edited = `x${original}`;
+  await field.focus();
+  await page.keyboard.press('x');
+  await page.waitForFunction((value) => window.presentationProbe.value === value, edited);
+  for (let index = 0; index < 3; index++) {
+    await page.keyboard.press('Shift+ArrowRight');
+  }
+
+  await page.evaluate(() => window.presentationProbe.setSourceVisibility('hidden'));
+  await editor.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.presentationProbe.setSourceVisibility('visible'));
+  await field.focus();
+  await page.keyboard.insertText('new');
+  await page.waitForFunction((value) => window.presentationProbe.value !== value, edited);
+  assert.equal(await text(), `x${original.replace(/^api/, 'new')}`, 'Typing replaces the selection that existed before Activity hid the tab');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForFunction((value) => window.presentationProbe.value === value, edited);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForFunction((value) => window.presentationProbe.value === value, original);
+
+  await page.keyboard.insertText('# discarded draft\n');
+  await page.waitForFunction((value) => window.presentationProbe.value !== value, original);
+  await page.evaluate(() => window.presentationProbe.setSourceVisibility('hidden'));
+  await editor.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.presentationProbe.setSourceMounted(false));
+  await page.locator('[data-source]').waitFor({ state: 'detached' });
+  await page.evaluate(() => window.presentationProbe.reopenSource());
+  await field.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await frames(page);
+  assert.equal(await text(), original, 'Closing an already hidden editor discards its undo history');
+}
+
+async function exerciseFixedSplit(page) {
+  await page.evaluate(() => {
+    window.presentationProbe.setLayout('split');
+    window.presentationProbe.setView('review');
+  });
+  const review = page.locator('[data-review] .monaco-diff-editor');
+  await review.locator('.editor.modified .view-line').first().waitFor();
+  const panes = () => review.evaluate((root) => {
+    const original = root.querySelector('.editor.original').getBoundingClientRect();
+    const modified = root.querySelector('.editor.modified').getBoundingClientRect();
+    return { width: root.clientWidth, original: original.width, modified: modified.width, offset: modified.x - original.x };
+  });
+  await frames(page);
+  const fixed = await panes();
+  assert.ok(fixed.width <= 900 && fixed.original > 100 && fixed.modified > 100 && fixed.offset >= fixed.original,
+    'Explicit split keeps two visible panes side by side below the auto-inline breakpoint');
+
+  await page.evaluate(() => window.presentationProbe.setLayout(undefined));
+  await frames(page);
+  assert.ok((await panes()).modified > fixed.modified, 'Removing the fixed layout restores automatic inline');
+}
+
+async function exercisePeerToolbar(page, editor) {
+  await page.getByRole('button', { name: 'Go to problem' }).waitFor();
+  await page.evaluate(() => window.presentationProbe.setPeerOpen(true));
+  const peer = page.locator('[data-peer] .monaco-editor');
+  await peer.locator('.view-line').first().waitFor();
+  const find = page.getByRole('button', { name: 'Find', exact: true });
+  await find.click();
+  await peer.locator('.find-widget.visible').waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'More editor actions' }).click();
+  const oldCommand = page.getByRole('menuitem', { name: 'Go to line or column' });
+  await oldCommand.waitFor();
+  await page.evaluate(() => window.presentationProbe.setPeerOpen(false));
+  await peer.waitFor({ state: 'detached' });
+  await oldCommand.waitFor({ state: 'detached' });
+  await find.click();
+  const search = editor.locator('.find-widget.visible');
+  await search.getByRole('textbox', { name: /^Find/ }).fill('example.test/api:1');
+  await search.locator('.matchesCount').filter({ hasText: '1 of 1' }).waitFor();
+}
+
 async function inputFrames(page, target) {
   await target.click({ position: { x: 70, y: 8 } });
   await page.evaluate(() => {
@@ -221,12 +303,20 @@ try {
 
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
-      for (const variant of regression ? [regression] : ['inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review']) {
+      for (const variant of regression ? [regression] : [
+        'activity', 'fixed-split', 'toolbar-peer', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
+      ]) {
         await page.goto(new URL(`${fixture}?${variant}`, url).href);
         const editor = page.locator(source);
         await editor.locator('.codicon-folding-expanded').first().waitFor({ state: 'attached' });
         await frames(page);
-        if (variant === 'peer') {
+        if (variant === 'activity') {
+          await exerciseActivity(page, editor);
+        } else if (variant === 'fixed-split') {
+          await exerciseFixedSplit(page);
+        } else if (variant === 'toolbar-peer') {
+          await exercisePeerToolbar(page, editor);
+        } else if (variant === 'peer') {
           const peer = page.locator('[data-peer]');
           await peer.locator('.view-line').first().waitFor({ state: 'attached' });
           await setMarks(page, 'a', editor.locator(rail).first().waitFor());

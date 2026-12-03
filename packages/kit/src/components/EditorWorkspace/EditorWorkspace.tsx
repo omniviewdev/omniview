@@ -59,17 +59,24 @@ const descriptions = {
 /** One command lane for source, optional form and review. Editor children publish only capabilities, never source. */
 export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
   const [scope] = useState(() => Symbol());
-  const [registered, setRegistered] = useState<Record<Slot, Registration | undefined>>({ source: undefined, review: undefined });
+  const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));
   const publish = useCallback<WorkspaceLink['publish']>((slot, owner, controls) => {
     setRegistered((current) => {
-      if (controls === null && current[slot]?.owner !== owner) {
+      const previous = current[slot];
+      if (controls === null && !previous.some((registration) => registration.owner === owner)) {
         return current;
       }
 
-      return { ...current, [slot]: controls === null ? undefined : { owner, controls } };
+      const next = previous.filter((registration) => registration.owner !== owner);
+      if (controls !== null) {
+        next.push({ owner, controls });
+      }
+
+      return { ...current, [slot]: next };
     });
   }, []);
-  const controls = view === 'form' ? undefined : registered[view]?.controls;
+  const registration = view === 'form' ? undefined : registered[view].at(-1);
+  const controls = registration?.controls;
   const composing = controls?.composing === true;
   const navigation = view === 'source' ? sourceNavigation : view === 'review' ? diffNavigation : noNavigation;
   const lane = useRef<HTMLDivElement>(null);
@@ -174,7 +181,7 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     }
 
     return items;
-  }, `${view}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.hasAnnotations}`);
+  }, `${view}:${registration?.owner}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.toggleLayout !== undefined}:${controls?.hasAnnotations}`);
   const picked = views.find((entry) => entry.value === view);
   const modeLabel = picked ? `Editor view: ${picked.label}` : '';
   return (

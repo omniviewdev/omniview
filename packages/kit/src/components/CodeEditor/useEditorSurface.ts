@@ -1,4 +1,4 @@
-import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useId, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditorWorkspaceContext } from '../EditorWorkspace/EditorWorkspace';
 import type { EditorControls, EditorSurface } from './editorState';
 import type * as EditorRuntime from './runtime';
@@ -8,6 +8,8 @@ type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: symbo
 export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create: Create<T>, autoFocus?: boolean) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<EditorSurface<T> | null>(null);
+  const controls = useRef<EditorControls | null>(null);
+  const connected = useRef(false);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const owner = useId();
   const workspace = useContext(EditorWorkspaceContext);
@@ -25,10 +27,33 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
       throw error;
     }
   });
+  const deactivate = useEffectEvent(() => surface.current?.update(input, false));
+
+  // Activity disconnects layout and passive effects while retaining the editor's DOM.
+  // Use the actual mount lifetime for Monaco's model, undo history, and view state.
+  useInsertionEffect(() => () => {
+    connected.current = false;
+    surface.current?.dispose();
+    surface.current = null;
+    controls.current = null;
+  }, [owner, publish, scope, slot]);
+
+  useLayoutEffect(() => {
+    connected.current = true;
+    if (controls.current) {
+      publish?.(slot, owner, controls.current);
+    }
+
+    return () => {
+      connected.current = false;
+      deactivate();
+      publish?.(slot, owner, null);
+    };
+  }, [owner, publish, scope, slot]);
 
   useEffect(() => {
     const element = container.current;
-    if (!element || !scope) {
+    if (!element || !scope || surface.current) {
       return;
     }
 
@@ -40,11 +65,16 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
     }
 
     let cancelled = false;
-    const notify = (controls: EditorControls) => publish?.(slot, owner, controls);
+    const notify = (next: EditorControls) => {
+      controls.current = next;
+      if (connected.current) {
+        publish?.(slot, owner, next);
+      }
+    };
     // Wait until this effect survives StrictMode's discarded setup before creating an editor.
     void import('./runtime').then(async (runtime) => {
       await runtime.waitForStyles();
-      if (cancelled) {
+      if (cancelled || !connected.current) {
         return;
       }
 
@@ -54,7 +84,8 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
       setPhase('ready');
     }).catch(() => {
       claim?.abort();
-      if (!cancelled) {
+      if (!cancelled && connected.current) {
+        controls.current = null;
         publish?.(slot, owner, null);
         setPhase('error');
       }
@@ -62,9 +93,6 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
     return () => {
       claim?.abort();
       cancelled = true;
-      surface.current?.dispose();
-      surface.current = null;
-      publish?.(slot, owner, null);
     };
   }, [owner, publish, scope, slot]);
 

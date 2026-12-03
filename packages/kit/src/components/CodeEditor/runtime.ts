@@ -298,7 +298,6 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
     originalEditable: false,
     renderOverviewRuler: false,
     renderMarginRevertIcon: false,
-    useInlineViewWhenSpaceIsLimited: true,
   });
   const originalEditor = widget.getOriginalEditor();
   const modifiedEditor = widget.getModifiedEditor();
@@ -442,7 +441,11 @@ export function createDiff(container: HTMLElement, scope: symbol, onControls: Co
           inline = next.layout === 'inline';
         }
 
-        widget.updateOptions({ renderSideBySide: !inline, diffWordWrap: wrapping ? 'on' : 'off' });
+        widget.updateOptions({
+          renderSideBySide: !inline,
+          useInlineViewWhenSpaceIsLimited: next.layout === undefined,
+          diffWordWrap: wrapping ? 'on' : 'off',
+        });
         publish();
       }
 
