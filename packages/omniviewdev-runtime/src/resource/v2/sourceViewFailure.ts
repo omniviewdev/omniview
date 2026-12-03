@@ -44,7 +44,7 @@ export interface SourceMembershipFailure {
   readonly statusError: NonNullable<HostSourceStatus['error']>;
 }
 
-export function membershipFailureFromStatus(status?: HostSourceStatus): SourceMembershipFailure | undefined {
+export function membershipFailureFromStatus(status?: HostSourceStatus, viewSyncFailed = false): SourceMembershipFailure | undefined {
   if ((status?.state !== 'failed' && status?.state !== 'closed') || !status.error) return;
   const code = accessCode(status.error.code);
   if (code) {
@@ -55,7 +55,7 @@ export function membershipFailureFromStatus(status?: HostSourceStatus): SourceMe
       statusError: { code, title: problem.title, message: problem.detail },
     };
   }
-  if (status.error.code === sourceSyncFailure) {
+  if (viewSyncFailed) {
     return { kind: 'sync', error: Object.assign(new Error(status.error.message), { cause: status.error }), statusError: status.error };
   }
 }

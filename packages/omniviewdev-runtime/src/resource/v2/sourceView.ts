@@ -49,6 +49,9 @@ export interface SourceViewClient {
 
 type SyncReason = 'initial' | 'sequence_gap' | 'reset_required' | 'binding_changed' | 'reconnect' | 'exhausted' | 'other';
 
+// Private to the host event stream. The provider only controls its status.
+type NativeSourceViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
+
 const now = (): number => typeof performance !== 'undefined' && typeof performance.now === 'function'
   ? performance.now()
   : Date.now();
@@ -152,9 +155,9 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     }, wait);
   }
 
-  function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset') {
+  function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false) {
     const priorFailure = membershipFailure;
-    const failure = membershipFailureFromStatus(patch.status);
+    const failure = membershipFailureFromStatus(patch.status, viewSyncFailed);
     if (failure && (failure.kind === 'access' || !priorFailure)) membershipFailure = failure;
     const status = patch.status;
     const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
@@ -192,6 +195,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   function fail(message: string, cause: unknown = new Error('source view sync failed')) {
     if (closed || failed) return;
     failed = true;
+    staging = undefined;
     endSync(cause);
     update({ status: {
       ...snapshot.status,
@@ -199,7 +203,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       mode: snapshot.status?.mode ?? opened.mode,
       count: unknownSourceCount,
       error: { code: sourceSyncFailure, title: 'Source view synchronization failed', message },
-    } });
+    } }, undefined, true);
   }
 
   function resync(reason: SyncReason = 'sequence_gap') {
@@ -259,7 +263,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     return draft ?? snapshot.records;
   }
 
-  function accept(event: HostSourceViewEvent) {
+  function accept(event: NativeSourceViewEvent) {
     if (closed || failed || event.viewId !== opened.viewId) return;
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
@@ -310,7 +314,10 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
         const recordCount = staging.size;
         const records = staging;
         staging = undefined;
-        update({ records, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true }, 'snapshotEnd');
+        if (event.viewSyncFailed === true) awaitingGeneration = true;
+        update({
+          records, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true,
+        }, 'snapshotEnd', event.viewSyncFailed === true);
         endSync(undefined, recordCount);
         break;
       }
@@ -329,7 +336,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     }
   }
 
-  const unsubscribe = Events.On(opened.topic, event => accept(event.data as HostSourceViewEvent));
+  const unsubscribe = Events.On(opened.topic, event => accept(event.data as NativeSourceViewEvent));
   const client: SourceViewClient = {
     mode: opened.mode,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

@@ -230,6 +230,7 @@ type sourceFailureCase struct {
 func TestSourceAccessLossAcrossFailurePaths(t *testing.T) {
 	for _, tc := range []sourceFailureCase{
 		{"PROVIDER_ERROR", "frame", false, false},
+		{"RESOURCE_LIMIT", "frame", false, false},
 		{"UNAVAILABLE", "recv", true, false},
 		{"PERMISSION_DENIED", "frame", true, true},
 		{"GRANT_DENIED", "open", false, true},
@@ -315,6 +316,10 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		require.Len(t, retained.Records, 1)
 		require.Equal(t, record.Reference, retained.Records[0].Record.Reference)
 		require.Equal(t, record.Body, retained.Records[0].Record.Body)
+		boundary := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			return e.Kind == "snapshotEnd" && e.ViewGeneration == retained.ViewGeneration
+		})
+		require.False(t, boundary.ViewSyncFailed)
 	}
 	session.mu.Lock()
 	staged, bytes := len(session.staging), session.stagingBytes

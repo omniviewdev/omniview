@@ -143,6 +143,35 @@ describe('source views', () => {
     view.close();
   });
 
+  it('discards a partial replacement when its pending sync rejects', async () => {
+    const view = await openSourceView('plugin', request);
+    const sync = Promise.withResolvers<void>();
+    mocks.sync.mockReturnValueOnce(sync.promise);
+    event('old', '1', 'snapshot', { records: [record('old')] });
+    event('old', '2', 'snapshotEnd', { status });
+    event('old', '4', 'changes');
+    event('partial', '1', 'snapshot', { records: [record('abandoned')], memberRevisions: ['2'] });
+    sync.reject(new Error('Sync command failed'));
+    await Promise.resolve();
+
+    expect(view.getSnapshot().status?.state).toBe('failed');
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+
+    // Refresh re-enables event delivery before the native reset arrives.
+    await view.refresh();
+    event('partial', '2', 'snapshotEnd', { status });
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+
+    event('partial', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source refreshed' } });
+    event('fresh', '1', 'snapshot', { records: [record('fresh')] });
+    event('fresh', '2', 'snapshotEnd', { status });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
+    expect(view.getSnapshot().readableGeneration).toBe('fresh');
+    view.close();
+  });
+
   it('ignores a late sync error after the replacement boundary was accepted', async () => {
     const view = await openSourceView('plugin', request);
     const lateSync = Promise.withResolvers<void>();

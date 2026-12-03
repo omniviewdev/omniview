@@ -94,7 +94,8 @@ function Collection({ name = 'Collection' }: { name?: string }) {
 }
 
 let client: QueryClient;
-let emit: (event: { data: HostSourceViewEvent }) => void;
+type NativeViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
+let emit: (event: { data: NativeViewEvent }) => void;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
@@ -325,6 +326,54 @@ it.each(['open', 'sync'] as const)('does not treat a refused %s command as a sou
   if (verb === 'sync') expect(result.current.resources.error).toBe(commandDenied);
   expect(old.result.current.resources.data?.records).toEqual([row]);
   expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([row]);
+});
+
+it.each([
+  { outcome: 'a provider limit replay retains rows', viewSyncFailed: false },
+  { outcome: 'a host delivery failure retires rows', viewSyncFailed: true },
+])('$outcome before recovery', async ({ viewSyncFailed }) => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([row]));
+  const limit: HostSourceStatus = {
+    ...following, state: 'failed', error: { code: 'RESOURCE_LIMIT', title: '', message: 'Source limit exceeded' },
+  };
+  const send = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<NativeViewEvent>) =>
+    emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...extra } });
+  const reset = { reset: { reason: 'resync', message: 'Source view resynchronized' } } as const;
+
+  act(() => {
+    send('generation-1', '3', 'reset', reset);
+    if (!viewSyncFailed) send('limited', '1', 'snapshot', { records: [row] });
+    send('limited', viewSyncFailed ? '1' : '2', 'snapshotEnd', {
+      status: viewSyncFailed ? { ...limit, count: { kind: 'unknown' }, coverage: undefined, continuity: undefined } : limit,
+      viewSyncFailed: viewSyncFailed ? true : undefined,
+    });
+  });
+  await waitFor(() => expect(result.current.source?.error?.code).toBe('RESOURCE_LIMIT'));
+  expect(result.current.resources.isError).toBe(viewSyncFailed);
+  if (viewSyncFailed) expect(parseAppError(result.current.resources.error).code).toBe('RESOURCE_LIMIT');
+  const count = viewSyncFailed ? { kind: 'unknown' } : following.count;
+  const cached = client.getQueryData<ResourceView>(collectionKey);
+  for (const page of [result.current.resources.data, result.current.acquired?.page, cached]) {
+    expect(page?.records).toEqual(viewSyncFailed ? [] : [row]);
+    expect(page?.sourcePage.count).toEqual(count);
+  }
+  for (const view of [result.current.view, cached?.view]) {
+    expect(view?.count).toEqual(count);
+    expect(view?.coverage).toEqual(viewSyncFailed ? undefined : following.coverage);
+    expect(view?.readableGeneration).toBeUndefined();
+  }
+
+  const recovered = { ...row, key: 'fresh-row' };
+  act(() => {
+    if (!viewSyncFailed) send('limited', '3', 'reset', reset);
+    send('recovered', '1', 'snapshot', { records: [recovered] });
+    send('recovered', '2', 'snapshotEnd', { status: following });
+  });
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([recovered]));
+  expect(result.current.resources.isSuccess).toBe(true);
+  expect(result.current.view?.readableGeneration).toBe('recovered');
 });
 
 it('retires cached membership after local sync fails, but not after a denied refresh command', async () => {
