@@ -40,6 +40,7 @@ import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples'
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
+import * as ratingModule from '../components/Rating/Rating.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
@@ -104,6 +105,7 @@ export const partExamples = {
   PagedPicker: pagedPickerModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
+  Rating: ratingModule,
   ResourceCard: resourceCardModule,
   RovingGroup: rovingGroupModule,
   SearchField: searchFieldModule,

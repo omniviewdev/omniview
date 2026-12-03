@@ -41,6 +41,7 @@ export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/ProgressBar';
 export * from './components/QuickFilters';
+export * from './components/Rating';
 export * from './components/ResourceCard';
 export * from './components/RovingGroup';
 export * from './components/SearchField';

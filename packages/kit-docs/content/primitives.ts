@@ -56,6 +56,15 @@ export const entries = {
       'Pass reason when the cause matters. It becomes part of the accessible name rather than relying on a tooltip.',
     ],
   },
+  Rating: {
+    category: 'Primitives',
+    summary: 'Show a read-only score on a five-star scale, optionally with the total number of ratings.',
+    guidance: [
+      'Use compact for a list, header for a detail header, summary for an aggregate, and stars for an individual rating.',
+      'Pass a real score from 1 to 5. A missing or invalid score is omitted rather than displayed as zero.',
+      'Supply the total only when known. The stars are decorative; assistive technology receives the score and tally once, and the display is not a tab stop.',
+    ],
+  },
   Stack: {
     category: 'Primitives',
     summary: 'A flex container for arranging children in a column or row using Kit spacing.',
