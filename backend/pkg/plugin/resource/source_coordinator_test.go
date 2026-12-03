@@ -346,13 +346,11 @@ func TestSourceCoordinatorSnapshotLimits(t *testing.T) {
 	record := sourceTestRecord(resourcev2.ReadTarget{Provider: "p", Authority: "a", Type: "t"}, "new", "")
 	frame := resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}}
 	t.Run("members", func(t *testing.T) {
-		staging := make(map[string]sourceMember, maxSourceSessionMembers)
-		for i := range maxSourceSessionMembers {
-			staging[time.Unix(int64(i), 0).String()] = sourceMember{size: 1}
-		}
-		session := &sourceSession{staging: staging}
+		session := accountingStagingSession()
+		require.True(t, session.memberLedger.reserveMembers(0, maxSourceSessionMembers))
 		_, err := session.applyLocked(frame)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+		require.Empty(t, session.staging)
 	})
 	t.Run("bytes", func(t *testing.T) {
 		session := &sourceSession{staging: make(map[string]sourceMember), stagingBytes: maxSourceSessionBytes}

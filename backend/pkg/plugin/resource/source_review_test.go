@@ -42,15 +42,15 @@ func TestSourceChangesLimitsAreAtomic(t *testing.T) {
 	record := sourceTestRecord(resourcev2.ReadTarget{Provider: "p", Authority: "a", Type: "t"}, "new", "")
 	frame := resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}}}}}
 	t.Run("members", func(t *testing.T) {
-		members := make(map[string]sourceMember, maxSourceSessionMembers)
-		for i := range maxSourceSessionMembers {
-			members[fmt.Sprint(i)] = sourceMember{size: 1}
-		}
-		s := &sourceSession{members: members, memberBytes: len(members)}
-		_, err := s.applyLocked(frame)
+		member, key, err := makeTestSourceMember(resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}, maxSourceSessionBytes)
+		require.NoError(t, err)
+		s := &sourceSession{memberBytes: member.size}
+		require.True(t, s.memberLedger.reserveMembers(member.size, maxSourceSessionMembers))
+		member.attachReserved(&s.memberLedger)
+		s.members = map[string]sourceMember{key: member}
+		_, err = s.applyLocked(frame)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-		require.Len(t, s.members, maxSourceSessionMembers)
-		require.Equal(t, maxSourceSessionMembers, s.memberBytes)
+		require.Same(t, member.ref, s.members[key].ref)
 	})
 	t.Run("bytes", func(t *testing.T) {
 		s := &sourceSession{members: make(map[string]sourceMember), memberBytes: maxSourceSessionBytes}
