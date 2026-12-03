@@ -185,11 +185,10 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 					return nil, nil, err
 				}
 				defer session.transientLedger.release(member.transient)
-				_, snapshot, err := c.observeSchemaSnapshot(ctx, pluginID, generation, route, catalog)
-				if err != nil {
-					return nil, nil, err
-				}
-				entry, err = snapshot.Target(resourcev2.SchemaRequest{Route: route, Type: reference.Address.Type, Target: resourcev2.SchemaTarget{Representation: &binding.Representation}})
+				entry, err = c.bindSchemaTarget(ctx, pluginID, generation, resourcev2.SchemaRequest{
+					Route: route, Type: reference.Address.Type,
+					Target: resourcev2.SchemaTarget{Representation: &binding.Representation, Auxiliary: nil},
+				}, admission)
 				if err != nil {
 					return nil, nil, err
 				}

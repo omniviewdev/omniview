@@ -34,25 +34,7 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if batch != nil && typ != "" {
 		key = admissionBatchKey{plugin: pluginID, route: route, generation: generation, epoch: captureCatalogAdmission(ctx, generation).epoch, typ: typ}
 		if entry, ok := batch.lookup(key); ok {
-			c.pluginsMu.RLock()
-			err := c.currentGenerationLocked(ctx, pluginID, generation)
-			if err == nil && reference != nil {
-				// A foreign provider is an invalid request, not a retired authority:
-				// judge it before authority currency, as the admission that acquired
-				// this catalog did.
-				err = checkAncillaryProvider(entry.catalog.Provider, reference)
-			}
-			if err == nil && reference != nil && !c.referenceCurrentLocked(pluginID, route, *reference) {
-				err = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
-			}
-			c.pluginsMu.RUnlock()
-			if err != nil {
-				return ctx, entry, err
-			}
-			if err := checkAncillaryReference(entry.catalog, entry.authority, typ, reference); err != nil {
-				return ctx, entry, err
-			}
-			return resourcev2.WithCatalogRevision(ctx, entry.catalog.Revision), entry, nil
+			return c.admitCachedAncillaryCatalog(ctx, pluginID, generation, route, typ, reference, entry)
 		}
 	}
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
@@ -65,7 +47,7 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if err == nil {
 		err = c.currentGeneration(ctx, pluginID, generation)
 	}
-	admission := ancillaryCatalogAdmission{catalog: catalog}
+	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
 	if err != nil {
 		return ctx, admission, err
 	}
@@ -74,7 +56,7 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 		if err != nil {
 			return ctx, admission, err
 		}
-		if err := checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
+		if err = checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
 			return ctx, admission, err
 		}
 		admission.authority = authority.Authority
@@ -83,6 +65,26 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 		}
 	}
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), admission, nil
+}
+
+func (c *controller) admitCachedAncillaryCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, typ string, reference *resourcev2.ResourceReference, entry ancillaryCatalogAdmission) (context.Context, ancillaryCatalogAdmission, error) {
+	c.pluginsMu.RLock()
+	err := c.currentGenerationLocked(ctx, pluginID, generation)
+	if err == nil && reference != nil {
+		// A foreign provider is an invalid request, not a retired authority.
+		err = checkAncillaryProvider(entry.catalog.Provider, reference)
+	}
+	if err == nil && reference != nil && !c.referenceCurrentLocked(pluginID, route, *reference) {
+		err = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
+	}
+	c.pluginsMu.RUnlock()
+	if err != nil {
+		return ctx, entry, err
+	}
+	if err = checkAncillaryReference(entry.catalog, entry.authority, typ, reference); err != nil {
+		return ctx, entry, err
+	}
+	return resourcev2.WithCatalogRevision(ctx, entry.catalog.Revision), entry, nil
 }
 
 func checkAncillaryProvider(catalogProvider string, reference *resourcev2.ResourceReference) error {

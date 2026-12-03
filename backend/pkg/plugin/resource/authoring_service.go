@@ -185,7 +185,7 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 	if err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
-	if err := c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, admitted, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, admitted, resolution.Observation); err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
 	if snapshot.Revision() != catalogRevision {

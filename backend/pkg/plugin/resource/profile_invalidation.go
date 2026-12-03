@@ -118,6 +118,11 @@ func (c *controller) authorityCurrentLocked(pluginID string, route resourcev2.Ac
 	}
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()
+	return c.authorityMatchesLocked(pluginID, route, provider, typ, authority)
+}
+
+// Caller holds finite.mu while reading or committing work for this binding.
+func (c *controller) authorityMatchesLocked(pluginID string, route resourcev2.AccessRoute, provider, typ, authority string) bool {
 	resolver := c.finite.authorities[pluginID]
 	return resolver != nil && resolver.Matches(pluginID, route.Connection, provider, typ, authority)
 }

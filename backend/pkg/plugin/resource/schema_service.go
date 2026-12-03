@@ -101,9 +101,13 @@ func (c *controller) observeSchemaSnapshot(ctx context.Context, pluginID string,
 	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
 		return ctx, nil, err
 	}
+	return ctx, c.schemaSnapshotLocked(ctx, pluginID, generation, route, catalog), nil
+}
+
+func (c *controller) schemaSnapshotLocked(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog) *resourcecatalog.Snapshot {
 	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
 	key := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: generation.generationID, Connection: route.Connection, Epoch: epoch.Epoch}
-	return ctx, c.schemas.Observe(key, catalog), nil
+	return c.schemas.Observe(key, catalog)
 }
 
 func schemaBindingSource(provider ResourceProvider) resourcecatalog.BindingSource {
@@ -158,25 +162,30 @@ func (c *controller) admitSchemaTarget(ctx context.Context, pluginID string, pro
 		return ctx, schemaTargetAdmission{}, err
 	}
 	catalog := admission.catalog
-	if pinned {
-		c.pluginsMu.RLock()
-		matches := catalog.Provider == pin.Provider && catalog.Revision == pin.CatalogRevision &&
-			admission.authority == pin.Authority &&
-			c.authorityCurrentLocked(pluginID, request.Route, pin.Provider, request.Type, pin.Authority)
-		c.pluginsMu.RUnlock()
-		if !matches {
-			return ctx, schemaTargetAdmission{}, resourcev2.NewError("RESET_REQUIRED", "The acquired schema target is no longer current.")
-		}
+	if pinned && (catalog.Provider != pin.Provider || catalog.Revision != pin.CatalogRevision || admission.authority != pin.Authority) {
+		return ctx, schemaTargetAdmission{}, resourcev2.NewError("RESET_REQUIRED", "The acquired schema target is no longer current.")
 	}
-	ctx, snapshot, err := c.observeSchemaSnapshot(ctx, pluginID, generation, request.Route, catalog)
-	if err != nil {
-		return ctx, schemaTargetAdmission{}, err
-	}
-	entry, err := snapshot.Target(request)
+	entry, err := c.bindSchemaTarget(ctx, pluginID, generation, request, admission)
 	if err != nil {
 		return ctx, schemaTargetAdmission{}, err
 	}
 	return ctx, schemaTargetAdmission{entry: entry, provider: catalog.Provider, authority: admission.authority}, nil
+}
+
+// Hold the authority writer's fence across cache selection so delayed admissions
+// cannot replace a newer authority's entry or join its in-flight resolution.
+func (c *controller) bindSchemaTarget(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.SchemaRequest, admission ancillaryCatalogAdmission) (*resourcecatalog.Entry, error) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+		return nil, err
+	}
+	c.finite.mu.Lock()
+	defer c.finite.mu.Unlock()
+	if !c.authorityMatchesLocked(pluginID, request.Route, admission.catalog.Provider, request.Type, admission.authority) {
+		return nil, resourcev2.NewError("RESET_REQUIRED", "Schema authority retired before cache selection.")
+	}
+	return c.schemaSnapshotLocked(ctx, pluginID, generation, request.Route, admission.catalog).Target(request, admission.authority)
 }
 
 // finishSchemaTarget revalidates the original principal and captured lifecycle.
