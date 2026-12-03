@@ -65,6 +65,10 @@ import (
 // it answers nil, so a store that a person reset by hand owes nothing, and the owner may write at once. A store that
 // cannot be read now (locked, or none could be had) leaves the list as it is.
 //
+// Where the host adds to the list besides an uninstall: a first installation that rolls back (eraseFailedInstall), when its
+// erase cannot be made; a first installation whose rollback cannot stop its candidate, which cannot erase at all
+// (oweFailedInstall); and the start, for a first installation that the host died in (settleInterruptedInstall).
+//
 // What the list defends against is damage and a crash: a bit turned in the file, a write cut short, a process that dies
 // at any step between recording an ID and removing it. It does not defend against a writer that has the user's own rights,
 // and two things follow from that, which nothing here can close:
@@ -116,6 +120,14 @@ const (
 	owedReasonListUnreadable = "list-unreadable"
 	owedReasonSettleFailed   = "settle-failed"
 	owedReasonNotRecorded    = "not-recorded"
+)
+
+// failedInstallOwed is the log line of an installation that failed, whose erase of the plugin's records could not be made and
+// is owed instead; its fields are the plugin's ID and the class of the error that kept the erase. failedInstallNotSettled is
+// the line of the start, for an installation the host died in whose records could be neither erased nor recorded as owed.
+const (
+	failedInstallOwed       = "plugin installation failed; the erasure of its stored credentials is owed"
+	failedInstallNotSettled = "plugin installation interrupted; its stored credentials could be neither erased nor recorded as owed"
 )
 
 var (
@@ -377,12 +389,15 @@ func (l *owedList) sync() error {
 }
 
 // owedSettler is what an UninstallObserver implements when it keeps erasures owed (CredentialRecords does): the
-// manager asks it to settle them when the host starts and when a plugin is installed. settleOwed leaves what it could
-// not settle on the list and says what went wrong, which is not that the store cannot be read; settleOwner says that
-// with errStoreNotReady. Either answers a list that cannot be relied on with ErrOwedListUnreadable.
+// manager asks it to settle them when the host starts and when a plugin is installed, and to owe one that a rolled-back
+// installation could not erase, or whose candidate could not be stopped. settleOwed leaves what it could not settle on the
+// list and says what went wrong, which is not that the store cannot be read; settleOwner says that with errStoreNotReady.
+// Either answers a list that cannot be relied on with ErrOwedListUnreadable. record answers nil only when the owner is on the
+// list on the disk.
 type owedSettler interface {
 	settleOwed(ctx context.Context) error
 	settleOwner(ctx context.Context, pluginID string) error
+	record(pluginID string) error
 }
 
 // settleOwedAtStart settles the erasures that earlier uninstalls left owed, with the budget of the start's pass over the
@@ -423,6 +438,96 @@ func (pm *pluginManager) settleOwedBeforeInstall(ctx context.Context, pluginID s
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// eraseFailedInstall erases what a first installation that is rolling back left outside its directory, and answers nil only
+// when none of it is left or what is left is owed. A plugin that does not end up installed owns no credential record: a user
+// could enter a credential for it while its process ran, and an installation of the same ID that follows must not be served
+// it. The observers are the ones an uninstall calls, with the same call (OnPluginUninstalled), so that what an observer erases
+// and what it owes is decided by its one rule, which for the credential store's records is that of CredentialRecords.
+//
+// The caller runs it when the plugin's process is gone and its bind retired, and before any file of the installation is moved,
+// so that a write under way lands first and is erased with the rest, no write lands after it, and a process that dies from here
+// on leaves the recovery marker, which says that the installation never committed, with the erasure done or owed.
+//
+// A rollback cannot stay incomplete the way an uninstall does, to be retried from its marker: an observer that answers an error
+// (a store that could not be had, a custody that did not answer, an erase that failed, a context that ended) has the erasure
+// recorded as owed instead, and settleOwedBeforeInstall and OwnerView hold every installation of the ID back from the records
+// until the store has erased them. An erasure that cannot be recorded either, and the error of an observer that keeps no list,
+// are the error that ends the rollback as one that requires recovery, which keeps the ID from being installed.
+func (pm *pluginManager) eraseFailedInstall(ctx context.Context, pluginID string) error {
+	var errs []error
+	for _, observer := range pm.uninstallObservers {
+		err := observer.OnPluginUninstalled(ctx, pluginID)
+		if err == nil {
+			continue
+		}
+		settler, ok := observer.(owedSettler)
+		if !ok {
+			errs = append(errs, err)
+			continue
+		}
+		if recordErr := settler.record(pluginID); recordErr != nil {
+			errs = append(errs, err, recordErr)
+			continue
+		}
+		pm.installLogger().Warnw(ctx, failedInstallOwed, "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+	return errors.Join(errs...)
+}
+
+// oweFailedInstall records the erasure of what a first installation left outside its directory as owed, for a rollback that cannot
+// stop its candidate and so cannot erase: the plugin's process is gone and its bind retired, but a stop did not complete, and the
+// ID is held as requiring recovery, which a person ends by hand. Nothing else answers for the plugin's records then. Without a
+// record on the list the installation that follows the recovery is served what was entered while the first one loaded; with it,
+// settleOwedBeforeInstall erases them first, before any installation of the ID, archive or development link, and OwnerView
+// refuses them until then. The list needs neither the store nor the process. It answers nil when the erasure is owed, or when no
+// observer keeps a list, and otherwise the error of the list that could not record it, which is the state that this leaves: the
+// plugin's records in the store, neither erased nor owed.
+func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, cause error) error {
+	var errs []error
+	recorded := false
+	for _, observer := range pm.uninstallObservers {
+		settler, ok := observer.(owedSettler)
+		if !ok {
+			continue
+		}
+		if err := settler.record(pluginID); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		recorded = true
+	}
+	if recorded && len(errs) == 0 {
+		pm.installLogger().Warnw(ctx, failedInstallOwed, "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(cause))
+	}
+	return errors.Join(errs...)
+}
+
+// settleInterruptedInstall is what the start does for a first installation that the host died in. Its recovery marker says that
+// the installation never committed (the commit is the inventory and a committed marker), and an inventory with no entry for
+// the plugin says that the commit did not begin, so the plugin is not installed and owns no credential record: they are erased
+// or owed, as when the installation rolls back (eraseFailedInstall). An inventory that lists the plugin, or cannot be read,
+// leaves the records as they are: the installation may have committed, which the marker alone does not say, and what is not
+// known is not erased. What cannot be settled here is logged, and stays for the person who recovers the installation.
+func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
+	if !recovery.firstInstall() || recovery.committed {
+		return
+	}
+	states, err := pm.readPluginStateJSON()
+	if err != nil {
+		return
+	}
+	for _, state := range states {
+		if state.ID == recovery.ID {
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())
+	defer cancel()
+	if err = pm.eraseFailedInstall(ctx, recovery.ID); err != nil {
+		pm.installLogger().Warnw(ctx, failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // settleOwed erases what every owner on the list owes, at the start of the host. An owner leaves the list when the store

@@ -472,7 +472,30 @@ func (pm *pluginManager) rollbackArchive(
 	if candidatePublished {
 		installSpanPhase(ctx, "unload_candidate")
 		if err := pm.unloadArchivePlugin(recovery); err != nil {
+			if recovery.firstInstall() {
+				// The candidate cannot be stopped, so nothing erases what a user entered while it ran, and the rollback ends as one
+				// that requires recovery, which a person ends by hand. The erasure is recorded as owed first, which needs neither the
+				// store nor the process, so that the installation that follows settles it before it reads (oweFailedInstall). What the
+				// manager holds of the plugin's bindings goes with it, as it does for an uninstall.
+				if oweErr := pm.oweFailedInstall(ctx, recovery.ID, err); oweErr != nil {
+					err = errors.Join(err, oweErr)
+				}
+				pm.forgetCredentialBindings(recovery.ID)
+			}
 			return fail("unload_candidate", err)
+		}
+	}
+	if recovery.firstInstall() {
+		// A first installation that rolls back leaves no plugin, and so no credential record of it: a user could enter a credential
+		// for it while its process ran. The process is gone and its bind retired here, and no file is moved yet, so that a crash from
+		// here on finds the erasure done or owed and the marker, which says the installation never committed, still on the disk. What
+		// the manager holds of the plugin's bindings goes after the erase, whatever it came to, as it does for an uninstall
+		// (finishUninstall): a plugin installed again under the ID reads its own. An update has an installation to go back to, whose
+		// records are the user's, and erases none.
+		err := pm.eraseFailedInstall(ctx, recovery.ID)
+		pm.forgetCredentialBindings(recovery.ID)
+		if err != nil {
+			return fail("erase_credentials", err)
 		}
 	}
 	if err := pm.validateArchiveRecovery(recovery); err != nil {

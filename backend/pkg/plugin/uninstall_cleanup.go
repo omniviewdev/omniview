@@ -69,6 +69,13 @@ func (pm *pluginManager) releasePluginState(id string) {
 // start of the host, one with the deadline of the time budget for finishing pending uninstalls. An observer that
 // completes an uninstall with an erasure still owed (CredentialRecords) also settles it: the manager asks it to when
 // the host starts, before any plugin loads, and before a plugin is installed.
+//
+// A first installation that rolls back is told to the observers with the same call, once its plugin's process is gone and before
+// any file of the installation is moved (eraseFailedInstall), because a plugin that does not end up installed keeps nothing outside
+// its directory. The controllers are not called. The manager does not retry the erase of a rollback as it does an uninstall's, so an
+// observer that keeps erasures owed has the erasure owed instead of an error, and any other observer's error makes the rollback one
+// that requires recovery. A rollback that cannot stop its candidate cannot erase: an observer that keeps erasures owed is asked to
+// owe the plugin's records, and no observer is told of an uninstall.
 type UninstallObserver interface {
 	OnPluginUninstalled(ctx context.Context, pluginID string) error
 }

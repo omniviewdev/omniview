@@ -171,6 +171,13 @@ func (pm *pluginManager) readArchiveRecovery(id string) (*archiveRecovery, error
 	return pm.decodeArchiveRecovery(id, file, identity)
 }
 
+// firstInstall says that the transaction is the installation of an ID that is not installed: the manager held no record of the
+// plugin when it began, which is what no Previous says, and prepareArchiveRecovery refuses a canonical directory that has no
+// record. It is the one test of whether an ID owns credential records of its own, and the start of an installation, its rollback
+// and the start of the host all use it, so that a plugin that is installed, whatever its phase, is never treated as one that is
+// not. An update has the record it goes back to.
+func (r *archiveRecovery) firstInstall() bool { return r.Previous == nil }
+
 func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plugintypes.PluginStateRecord, candidate config.PluginMeta) (result *archiveRecovery, err error) {
 	if err := sdkstate.ValidateComponent(id); err != nil {
 		return nil, err
@@ -509,6 +516,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 		pm.records[recovery.ID] = record
 		pm.recordsMu.Unlock()
 		blocked[recovery.ID], blocked[recovery.Stage] = true, true
+		pm.settleInterruptedInstall(recovery)
 	}
 	if builtinErr != nil {
 		return blocked, builtinArchiveRecoveryError{builtinErr}
