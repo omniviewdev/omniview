@@ -46,6 +46,16 @@ var errLockBlocked = errors.New("credentialstore: the lock file is not a regular
 // not cover another process on the state root either; the root lock of the state
 // service excludes that. A done context ends the wait and is the error.
 func (s *Store) lockDirectory(ctx context.Context) (func(), error) {
+	file, err := s.openLockFile()
+	if err != nil {
+		return nil, err
+	}
+	return s.lockOpened(ctx, file, false)
+}
+
+// openLockFile opens the lock file, as lockDirectory does before it asks for the lock, and makes it when it is not there. A name that
+// is not a regular file, before or after the open, is errLockBlocked, and nothing is opened.
+func (s *Store) openLockFile() (*os.File, error) {
 	found, err := s.lstat(lockName)
 	if err != nil {
 		return nil, ErrIO
@@ -64,9 +74,18 @@ func (s *Store) lockDirectory(ctx context.Context) (func(), error) {
 		}
 		return nil, errLockBlocked
 	}
-	if err = waitForLock(ctx, file); err != nil {
-		_ = file.Close()
-		return nil, err
+	return file, nil
+}
+
+// lockOpened takes the lock of the lock file that openLockFile opened, and returns the function that releases it. Held says that the
+// caller has taken the lock already (tryLockFile); otherwise it is waited for, as waitForLock does. The file is closed when the lock
+// is not taken.
+func (s *Store) lockOpened(ctx context.Context, file *os.File, held bool) (func(), error) {
+	if !held {
+		if err := waitForLock(ctx, file); err != nil {
+			_ = file.Close()
+			return nil, err
+		}
 	}
 	s.lockFile, s.lockSingle = file, hasOneName(file)
 	return func() {

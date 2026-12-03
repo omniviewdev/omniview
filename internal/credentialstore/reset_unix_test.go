@@ -152,9 +152,14 @@ func blockers() []blocker {
 // either mode, and nothing that the name pointed at is touched.
 func TestAnyNameThatIsNotARegularFileLeavesTheResetFreeAndTheFilesBesideItOverwritten(t *testing.T) {
 	base := newResetHistory(t, flushModes()[1])
+	n := -1
 	for _, blocked := range blockers() {
 		for _, at := range []string{storeName, oldName, tempName} {
 			for _, beside := range []bool{false, true} {
+				n++
+				if !shortScope(n, 1, 8, 17) { // Under -short: a FIFO at the store file beside whole files, a directory at the old file alone, and a link at the temporary file beside whole files.
+					continue
+				}
 				t.Run(blocked.name+" at "+at+map[bool]string{false: ", alone", true: ", beside whole files"}[beside], func(t *testing.T) {
 					requireTheResetIsFreeOf(t, base.clone(t), blocked, at, beside)
 				})
@@ -237,8 +242,8 @@ func TestANameBesideTheStoreThatIsNotAPrivateRegularFileIsErasedToo(t *testing.T
 }
 
 // keyThatCanBeNamedByTheStoreFile is what a reset answers for the key when the store file is the only file that names it: a file that
-// its mode keeps its owner from reading names none, unless the user who runs the reset can read it all the same (root), which lets the
-// reset read the key's id from it.
+// its mode keeps its owner from reading names none, and the answer says that a key may have been left, unless the user who runs the
+// reset can read it all the same (root), which lets the reset read the key's id from it.
 func keyThatCanBeNamedByTheStoreFile(path string, mode fs.FileMode, old bool, key ResetKey) ResetKey {
 	if mode&0o400 != 0 || old {
 		return key
@@ -270,14 +275,17 @@ func TestAStoreFileThatIsNotPrivateOrIsOverTheSizeBoundIsOverwrittenAndNoLostUnl
 		{"read-only", 0o400, false, false, 0o600, ResetKeyDeleted},
 		{"read-only, beside a whole old file", 0o400, false, true, 0o600, ResetKeyDeleted},
 		{"with no permission at all, beside a whole old file", 0o000, false, true, 0o600, ResetKeyDeleted},
-		{"with no permission at all", 0o000, false, false, 0o600, ResetKeyNone},
+		{"with no permission at all", 0o000, false, false, 0o600, ResetKeyKept},
 		{"over the size bound", 0o600, true, false, 0o600, ResetKeyNone},
 		{"over the size bound, beside a whole old file", 0o600, true, true, 0o600, ResetKeyDeleted},
 		{"over the size bound and readable by others", 0o644, true, true, 0o600, ResetKeyDeleted},
 		{"with the list beside it readable by others", 0o600, false, false, 0o644, ResetKeyDeleted},
 	}
 	base := newResetHistory(t, flushModes()[1])
-	for _, c := range cases {
+	for i, c := range cases {
+		if !shortScope(i, 0, 3, 6, 7) { // Under -short: readable by others, read-only, no permission at all, and over the size bound.
+			continue
+		}
 		t.Run(c.name, func(t *testing.T) {
 			h := base.clone(t)
 			if c.over {

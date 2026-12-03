@@ -42,6 +42,9 @@ type resetHistory struct {
 
 func newResetHistory(t *testing.T, mode flushMode) *resetHistory {
 	t.Helper()
+	if copied := copyOfHistory(t, mode); copied != nil {
+		return copied
+	}
 	f := newFixtureIn(t, mode)
 	h := &resetHistory{f: f}
 	for _, r := range []Record{
@@ -55,6 +58,7 @@ func newResetHistory(t *testing.T, mode flushMode) *resetHistory {
 		h.held = append(h.held, contents(t, f.store))
 	}
 	h.key = f.image().header.keyID
+	rememberHistory(h, mode)
 	return h
 }
 
@@ -255,8 +259,13 @@ func requireFirstRun(t *testing.T, h *resetHistory, deleted bool) {
 }
 
 func TestAResetErasesEveryNameOfTheStoreAndTheKeyWhateverAWriteLeftAndLeavesAFirstRunStore(t *testing.T) {
+	n := -1
 	for _, mode := range flushModes() {
 		for _, shape := range resetShapes() {
+			n++
+			if !shortScope(n, 4, 8, 10, 15) { // Under -short: all three names, junk alone and a damaged store file beside a newer temporary file, and all three names again with a file system that cannot flush a directory.
+				continue
+			}
 			t.Run(mode.name+"/"+shape.name, func(t *testing.T) {
 				h := newResetHistory(t, mode)
 				removed := &wipeLog{dir: h.f.dir, removed: nil}
@@ -381,7 +390,10 @@ func stateRows() []stateRow {
 }
 
 func TestAResetOfEachStateTheStoreCanBeLockedInErasesItAndSaysWhatBecameOfTheKey(t *testing.T) {
-	for _, row := range stateRows() {
+	for i, row := range stateRows() {
+		if !shortScope(i, 0, 2, 6, 8) { // Under -short: ready, another kind of custody, a format that is not known, and a keychain that is locked.
+			continue
+		}
 		t.Run(row.name, func(t *testing.T) {
 			h := newResetHistory(t, flushModes()[0])
 			store := row.lock(t, h)
@@ -475,6 +487,10 @@ func TestAResetErasesTheFilesWhateverTheCustodyAnswersAndSaysThatItLeftTheKey(t 
 	}
 	for name, answer := range answers {
 		for _, everyCall := range []bool{false, true} {
+			representative := (name == "the keychain is locked" && everyCall) || (name == "it fails in a way of its own" && !everyCall)
+			if testing.Short() && !representative {
+				continue // Under -short: a keychain that is locked on every call, and one that fails in a way of its own on the delete.
+			}
 			t.Run(name+map[bool]string{false: ", on the delete", true: ", on every call"}[everyCall], func(t *testing.T) {
 				h := newResetHistory(t, flushModes()[0])
 				if everyCall {
@@ -775,7 +791,7 @@ func runFailures(t *testing.T, cases []crashCase) {
 }
 
 func TestACrashAtAnyStepOfAResetOfASteadyStoreOrOfAllThreeNamesLeavesTheNewestGenerationLockedOrNothing(t *testing.T) {
-	runCrashes(t, compactCrashCases())
+	runCrashes(t, shortCases(compactCrashCases(), 3)) // Under -short: all three names, with a custody that keeps the key.
 }
 
 func TestACrashAtAnyStepOfAResetOfAnyDirectoryAWriteLeavesTheNewestGenerationLockedOrNothingExhaustively(t *testing.T) {
@@ -786,7 +802,7 @@ func TestACrashAtAnyStepOfAResetOfAnyDirectoryAWriteLeavesTheNewestGenerationLoc
 }
 
 func TestAFailureAtAnyStepOfAResetOfASteadyStoreOrOfAllThreeNamesIsATypedErrorAndTheSameCallMadeAgainFinishes(t *testing.T) {
-	runFailures(t, compactCrashCases())
+	runFailures(t, shortCases(compactCrashCases(), 0)) // Under -short: a steady store, with a custody that deletes the key.
 }
 
 func TestAFailureAtAnyStepOfAResetOfAnyDirectoryAWriteLeavesIsATypedErrorAndTheSameCallMadeAgainFinishesExhaustively(t *testing.T) {
@@ -797,8 +813,13 @@ func TestAFailureAtAnyStepOfAResetOfAnyDirectoryAWriteLeavesIsATypedErrorAndTheS
 }
 
 func TestAStoreThatACrashZeroedPartWayIsNotReadableAndTheResetErasesIt(t *testing.T) {
+	n := -1
 	for _, name := range []string{storeName, oldName, tempName} {
 		for _, cut := range []string{"the first byte", "half of it", "all but the last byte"} {
+			n++
+			if !shortScope(n, 1, 3, 8) { // Under -short: the store file zeroed for half of it, the old file for its first byte, and the temporary file for all but its last byte.
+				continue
+			}
 			t.Run(name+"/"+cut, func(t *testing.T) {
 				h := newResetHistory(t, flushModes()[0])
 				data := bytes.Clone(h.bytes[3])
@@ -1035,6 +1056,9 @@ func TestAResetOfAStoreInACustodyThatIsSharedDeletesNoKeyAndTheOtherStoreStillOp
 		},
 	}
 	for name, plant := range cases {
+		if testing.Short() && name != "a copy of the other store's file in the store's name" {
+			continue // Under -short: a copy of the other store's file, which names a key that is not this store's.
+		}
 		t.Run(name, func(t *testing.T) {
 			roots := newSharedRoots(t)
 			store := roots.a.open(nil)
@@ -1202,26 +1226,37 @@ func stackBlocks() []string {
 	}
 }
 
-// waitsInTheStore waits until a goroutine of the test is blocked in the wait for the directory's lock inside the method of a Store
-// that is named, which is what tells an operation that waits for another's lock from one that holds it.
+// parkedIn says that the goroutine of a stack block is blocked in one of the states that runtime.Stack names in the first line of the
+// block ("goroutine 7 [select]:", and "[select, 2 minutes]:" for one that has waited long): a goroutine that is running, or runnable,
+// or is only passing through a function, is in none of them.
+func parkedIn(block string, states ...string) bool {
+	header, _, _ := strings.Cut(block, "\n")
+	return slices.ContainsFunc(states, func(state string) bool {
+		return strings.Contains(header, "["+state+"]") || strings.Contains(header, "["+state+",")
+	})
+}
+
+// waitsInTheStore waits until a goroutine of the test is parked in the wait for the directory's lock inside the method of a Store that
+// is named, which is what tells an operation that waits for another's lock from one that holds it, or that only passed through the
+// wait on its way to a lock that nobody held: the goroutine is in the select of the poll that follows a lock found taken.
 func waitsInTheStore(t *testing.T, method string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		return slices.ContainsFunc(stackBlocks(), func(block string) bool {
-			return strings.Contains(block, "credentialstore.waitForLock") && strings.Contains(block, "(*Store)."+method)
+			return strings.Contains(block, "credentialstore.waitForLock") && strings.Contains(block, "(*Store)."+method) && parkedIn(block, "select")
 		})
 	}, 30*time.Second, time.Millisecond, "a goroutine waits for the directory's lock inside %s", method)
 }
 
-// waitsAtTheRepair waits until a goroutine of the test is blocked in the wait for the repair of a lock name that holds what is not a
+// waitsAtTheRepair waits until a goroutine of the test is parked in the wait for the turn to repair a lock name that holds what is not a
 // regular file, which a reset that found the name blocked does while another reset repairs it.
 func waitsAtTheRepair(t *testing.T) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		return slices.ContainsFunc(stackBlocks(), func(block string) bool {
-			return strings.Contains(block, "(*Store).lockForReset") && strings.Contains(block, "lockSlow")
+			return strings.Contains(block, "(*Store).lockForReset") && strings.Contains(block, "takeRepairTurn") && parkedIn(block, "select")
 		})
-	}, 30*time.Second, time.Millisecond, "a goroutine waits for the repair of the lock name")
+	}, 30*time.Second, time.Millisecond, "a goroutine waits for its turn to repair the lock name")
 }
 
 // parked is a handle whose operation stops at a step until it is released, and says what it saw of the directory when it did.

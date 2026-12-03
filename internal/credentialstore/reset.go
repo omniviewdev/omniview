@@ -1,6 +1,7 @@
 package credentialstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/omniviewdev/omniview/internal/keycustody"
 )
@@ -34,15 +34,18 @@ const (
 type ResetKey string
 
 const (
-	// ResetKeyNone: no file named a key that the custody of this store could hold. Nothing was asked of the custody.
+	// ResetKeyNone: no file named a key that the custody of this store could hold, and every file could be read. Nothing was asked of
+	// the custody.
 	ResetKeyNone ResetKey = "none"
 	// ResetKeyDeleted: the custody deleted every key that the files named.
 	ResetKeyDeleted ResetKey = "deleted"
-	// ResetKeyShared: the custody keeps its keys outside the state root (keycustody.PrivateToStateRoot), so a key that a file names may
-	// be another store's. Reset deleted none, and the key it could name is left in the custody.
+	// ResetKeyShared: the custody keeps its keys outside the state root (keycustody.PrivateToStateRoot), so a key that a file names, or
+	// may name (one that its owner could not read), may be another store's. Reset deleted none, and the key it could name is left in
+	// the custody.
 	ResetKeyShared ResetKey = "shared"
 	// ResetKeyKept: the custody did not delete a key that the files named (it is locked, denies access, holds a key that it will not
-	// touch, did not answer, or the context ended). The key is left in the custody.
+	// touch, did not answer, or the context ended), or a file could not be read by its owner and no other file named a key, so that
+	// the key it names, if any, was not looked for. The key is left in the custody.
 	ResetKeyKept ResetKey = "kept"
 )
 
@@ -69,9 +72,13 @@ type ResetResult struct {
 //  1. It reads the id of the key from each file at the three names that has the structure of a generation of this custody's kind. The
 //     tag is not asked, because the file that fails it is the case that needs a reset; the file is read whatever its mode, and at
 //     most as far as the format allows. A file that is not whole (junk, zeros, cut short, over the size bound, a format that is not
-//     known) names none.
-//  2. It takes away the record of a first write in the lock file when it names one of those keys: that first write finished, or its
-//     file is about to be erased, and a key that sealed erased files must never seal the next store.
+//     known) names none. A file that its mode keeps its owner from reading names none too, and is remembered as one that may have
+//     named a key.
+//  2. It takes away the record of a first write in the lock file when it names one of those keys, when the header of any file at the
+//     three names holds it (a file that is cut short after its header, over the size bound or damaged was sealed by that key all the
+//     same), and when a file could not be read: that first write finished, or its file is about to be erased, and a key that sealed
+//     erased files must never seal the next store. A header that is cut short holds the key when the cut is after the id, and none
+//     when it is before it.
 //  3. It erases the old file, the store file and the temporary file, in that order, which is oldest first, and then the files that the
 //     caller names in beside (the host's list of erasures owed is one, which has nothing to owe once no record is left, and which
 //     stays until then so that a crash never loses an obligation that a record is still held for). A name that is not a plain file
@@ -101,7 +108,9 @@ type ResetResult struct {
 // user and every copy of one: a copy of another store's file, or a header written by hand, would name that store's key. So for such a
 // custody Reset deletes no key at all, and the answer is ResetKeyShared. For a custody that keeps its keys under the root the only
 // keys that exist are this root's, and each id that a whole generation names is deleted once; a custody that fails, is locked,
-// denies access, holds a key that it will not touch (ErrDamaged) or did not answer leaves the key, and the answer is ResetKeyKept. In
+// denies access, holds a key that it will not touch (ErrDamaged) or did not answer leaves the key, and the answer is ResetKeyKept. A
+// file that its owner could not read may have named a key that was not looked for: when no file that could be read named one, the
+// answer is ResetKeyKept for such a custody (a key may be left) and ResetKeyShared for the other, and never ResetKeyNone. In
 // either case the files are gone and the answer is nil. A key that is left is an orphan as far as the files of this store go: random
 // bytes that open nothing of what this reset erased, and no first write reuses it, because the record that names it is gone. It still
 // opens whatever else was sealed under it, a copy of the erased files that another root, a snapshot or a backup keeps among them, so a
@@ -119,6 +128,8 @@ type ResetResult struct {
 //	                       asked to delete like any other.
 //	locked, custody locked kept: the custody refuses, and the files are erased all the same.
 //	locked, damaged        deleted if a whole generation names it; none if none does (a file that is junk names none).
+//	locked, unreadable     kept (shared, for a custody that keeps its keys elsewhere) when no file that could be read names a key: a
+//	                       file that its owner cannot read may have named one. Deleted when one that could be read does.
 //	locked, unsupported    none: a file of a format that this build cannot read names no key that this build can find.
 //
 // A crash, and a failure. Every change that Reset makes is a step that the fault hook of a Store sees, and none can leave a store that
@@ -179,7 +190,7 @@ func (s *Store) Reset(ctx context.Context, beside ...string) (ResetResult, error
 		return begun, err
 	}
 	s.state, s.image, s.unflushed, s.owed, s.unfinished = Empty, nil, false, false, nil
-	begun.Key = s.deleteKeys(ctx, named)
+	begun.Key = s.deleteKeys(ctx, named, unreadable)
 	return begun, nil
 }
 
@@ -195,41 +206,82 @@ func (s *Store) checkBeside(beside []string) error {
 	return nil
 }
 
-// repairing is held by a reset that repairs the lock name of a directory, from the look at the name until it holds the lock of the
-// file that it made there: a second reset that saw the name blocked waits for the first, and then finds a regular file where it saw
-// the blocked name, or nothing, if the first removed it and could not flush the directory, and takes the lock as every operation does.
-// Without it the second would remove the file that the first holds, or one that another Store has made and holds since, and lock
-// another: two resets would hold the directory's lock at once.
-var repairing sync.Mutex //nolint:gochecknoglobals // one lock for the rare repair of a blocked lock name, in every directory.
+// repairing is the turn to repair the lock name of a directory, which one reset in the process has at a time: a reset that finds the
+// name blocked takes it before it looks at the name again, and gives it back once it holds the lock of the file that it made there, or
+// knows that another Store holds that lock. A second reset that saw the name blocked waits for the turn, and then finds a regular file
+// where it saw the blocked name, or nothing, if the first removed it and could not flush the directory, and takes the lock as every
+// operation does. Without it the second would remove the file that the first holds, or one that another Store has made and holds
+// since, and lock another: two resets would hold the directory's lock at once.
+//
+// It is a channel, so that a reset that waits for its turn gives up when its context ends, and it is never held while a reset waits
+// for a lock: another Store may hold the lock of a directory for as long as an operation of its own takes (a keychain that prompts, a
+// rewrite of a large file), and a reset of another directory must not wait for that.
+var repairing = make(chan struct{}, 1) //nolint:gochecknoglobals // one turn for the rare repair of a blocked lock name, in every directory.
+
+// takeRepairTurn waits for the turn to repair a lock name, and gives up when the context ends. A caller whose context has ended has
+// changed nothing: it is the answer whether the caller waited or the turn was free.
+func takeRepairTurn(ctx context.Context) error {
+	select {
+	case repairing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		giveRepairTurn()
+		return err
+	}
+	return nil
+}
+
+// giveRepairTurn gives the turn to repair a lock name back.
+func giveRepairTurn() { <-repairing }
 
 // lockForReset takes the directory's lock, as every operation does, and says whether it changed the directory to do so. A lock name
 // that holds something that is not a regular file is the one case in which the lock file is removed: nothing holds it, because every
 // Store refuses such a name, so no Store can be locking a file that another cannot see. It is unlinked, never opened or followed, and
-// the lock is then taken in a file of its own.
+// the lock is then taken in a file of its own. The turn to repair is held from the look at the name until the new lock file is made
+// and its lock has been asked for once, which is taken at once unless another Store holds it, and is given back before any wait.
 func (s *Store) lockForReset(ctx context.Context) (func(), bool, error) {
 	unlock, err := s.lockDirectory(ctx)
 	if !errors.Is(err, errLockBlocked) {
 		return unlock, false, err
 	}
-	repairing.Lock()
+	if err = takeRepairTurn(ctx); err != nil {
+		return nil, false, err
+	}
 	found, statErr := s.lstat(lockName)
 	if statErr != nil {
-		repairing.Unlock()
+		giveRepairTurn()
 		return nil, false, ErrIO
 	}
 	if !found[0].present || found[0].regular {
-		repairing.Unlock()
+		giveRepairTurn()
 		unlock, err = s.lockDirectory(ctx)
 		return unlock, false, err
 	}
-	defer repairing.Unlock()
 	removed, err := s.unlink(lockName)
 	if err != nil {
+		giveRepairTurn()
 		return nil, removed, err
 	}
-	if unlock, err = s.lockDirectory(ctx); errors.Is(err, errLockBlocked) {
-		return nil, true, LockedDamaged.lockError()
+	file, err := s.openLockFile()
+	if err != nil {
+		giveRepairTurn()
+		if errors.Is(err, errLockBlocked) {
+			return nil, true, LockedDamaged.lockError()
+		}
+		return nil, true, err
 	}
+	held, tryErr := tryLockFile(file)
+	giveRepairTurn()
+	if tryErr != nil {
+		_ = file.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, true, ctxErr
+		}
+		return nil, true, ErrIO
+	}
+	unlock, err = s.lockOpened(ctx, file, held)
 	return unlock, true, err
 }
 
@@ -344,19 +396,41 @@ func (s *Store) openForOverwrite(name string) (*os.File, error) {
 	return s.openRegular(name, os.O_RDWR)
 }
 
-// forgetKeys takes the record of a first write away when it names a key that a file at one of the names names too: the first write it
-// belongs to is done, or its file is about to be erased, and the key that sealed those files must not seal the next store. A record
-// that no file names stays: it is a first write in progress, and its key is the next first write's. It is taken away all the same
-// when a file could not be read, which may be the one that the key sealed.
+// forgetKeys takes the record of a first write away when a file at one of the names was sealed by the key that it names: one that a
+// whole generation names, one whose header holds it whatever else is wrong with the file (cut short after the header, over the size
+// bound, damaged), or, when a file could not be read, any: that file may be the one that the key sealed. The first write it belongs
+// to is done, or its file is about to be erased, and the key that sealed those files must not seal the next store. A record that no
+// file names stays: it is a first write in progress, and its key is the next first write's.
 func (s *Store) forgetKeys(named []keycustody.KeyID, unreadable bool) error {
 	id, recorded := s.pendingKey()
-	if !recorded || (!unreadable && !slices.Contains(named, id)) {
+	if !recorded || (!unreadable && !slices.Contains(named, id) && !s.heldByAFile(id)) {
 		return nil
 	}
 	if s.clearPendingKey() != nil {
 		return ErrIO
 	}
 	return nil
+}
+
+// heldByAFile says whether the header of a file at one of the three names holds the id of a key: the header of a file that is not
+// whole names the key that sealed it all the same, and it is all that is read of the file (the id is within the first
+// maxHeaderBytes). A header that is cut short holds the id when the cut is after it, and the file was sealed by that key all the same,
+// so the record is cleared: the cost is a key that nothing uses, and never one that seals a second store. A name that is not a regular
+// file, and a file that cannot be read by its owner (which the caller knows of), is not looked at; a read that fails says yes, since
+// the file may be the one that the key sealed.
+func (s *Store) heldByAFile(id keycustody.KeyID) bool {
+	for _, name := range slotNames() {
+		file, err := s.openRegular(name, os.O_RDONLY)
+		if err != nil {
+			continue
+		}
+		header, readErr := io.ReadAll(io.LimitReader(file, int64(maxHeaderBytes)))
+		_ = file.Close()
+		if readErr != nil || bytes.Contains(header, []byte(id)) {
+			return true
+		}
+	}
+	return false
 }
 
 // eraseNames erases the three names of the store, oldest first, and then the names beside it, and says nil only when the look at the
@@ -506,15 +580,19 @@ func (s *Store) unlink(name string) (bool, error) {
 
 // deleteKeys deletes the keys that the erased files named, one at a time, if the custody keeps its keys under the state root, and says
 // what became of them. A key that the custody does not delete is left, and that is not a failure of the reset: the files are gone, and
-// the key opens nothing.
-func (s *Store) deleteKeys(ctx context.Context, named []keycustody.KeyID) ResetKey {
-	if len(named) == 0 {
+// the key opens nothing. A file that its owner could not read may have named a key that was not looked for: when no file that could
+// be read named one, that is a key that may be left, and the answer is not that there was none.
+func (s *Store) deleteKeys(ctx context.Context, named []keycustody.KeyID, unreadable bool) ResetKey {
+	if len(named) == 0 && !unreadable {
 		return ResetKeyNone
 	}
 	if !keycustody.PrivateToStateRoot(s.custody.Kind()) {
 		return ResetKeyShared
 	}
 	result := ResetKeyDeleted
+	if len(named) == 0 {
+		result = ResetKeyKept
+	}
 	for _, id := range named {
 		if ctx.Err() != nil || s.step(stepResetKey) != nil || s.custody.Delete(ctx, id) != nil {
 			result = ResetKeyKept
