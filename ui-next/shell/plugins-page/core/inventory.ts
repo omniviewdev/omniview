@@ -51,6 +51,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     id: entry.id,
     name: name === '' ? entry.id : name,
     version: bounded(metadata.version, BOUNDS.version),
+    versionIdentity: metadata.version,
     description: bounded(metadata.description, BOUNDS.description),
     publisher: bounded(metadata.author?.name, BOUNDS.publisher),
     license: bounded(metadata.license, BOUNDS.license),
@@ -60,10 +61,11 @@ export function installedOf(entry: InventoryEntry): Installed {
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
     dependencies: wordsOf(metadata.dependencies, BOUNDS.dependency, BOUNDS.dependencies),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
+    hasSettings: entry.capabilities?.includes('settings') === true,
     builtin: entry.origin === 'builtin',
     enabled: entry.enabled,
     devMode: entry.devMode,
-    releaseChannel: bounded(entry.releaseChannel, BOUNDS.name),
+    releaseChannel: entry.releaseChannel,
     phase: entry.phase,
   };
 }

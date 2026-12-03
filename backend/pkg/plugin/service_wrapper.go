@@ -35,6 +35,9 @@ func (s *ServiceWrapper) InstallPluginFromPath(path string) (*config.PluginMeta,
 func (s *ServiceWrapper) InstallPluginVersion(pluginID, version string) (*config.PluginMeta, error) {
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
+func (s *ServiceWrapper) InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
+	return s.Mgr.InstallMarketplaceRelease(pluginID, selection)
+}
 func (s *ServiceWrapper) LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error) {
 	return s.Mgr.LoadPlugin(id, opts)
 }
@@ -94,4 +97,7 @@ func (s *ServiceWrapper) GetPluginDownloadStats(pluginID string) (*registry.Down
 }
 func (s *ServiceWrapper) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	return s.Mgr.GetPluginReleaseHistory(pluginID)
+}
+func (s *ServiceWrapper) GetMarketplaceReleaseHistory(pluginID, channel string) (MarketplaceReleaseHistory, error) {
+	return s.Mgr.GetMarketplaceReleaseHistory(pluginID, channel)
 }

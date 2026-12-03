@@ -35,9 +35,11 @@ import { useHashLink } from '../../../plugins/host/route';
 import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
+import type { Marketplace } from '../core/catalog';
 import type { PluginActions } from '../core/model';
 import type { InventoryEntry } from '../core/types';
 import { productionDeps } from '../host';
+import { catalogKey } from '../marketplace';
 import { createPluginsPage } from '../PluginsPage';
 import { WORLD, type WorldPlugin } from './world.mjs';
 
@@ -310,7 +312,17 @@ type Commit = { readonly phase: string; readonly actualDuration: number; readonl
 type WindowCommit = Commit & { readonly rows: number };
 const commits: WindowCommit[] = [];
 const pageCommits: Commit[] = [];
-const page = createPluginsPage({ read, actions, events: events.source, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
+const marketplace: Marketplace = {
+  catalog: async () => [],
+  releases: async () => ({ versions: [], effectiveChannel: 'stable' }),
+  channels: async () => [],
+  readme: async () => '',
+  reviews: async () => [],
+  install: async () => {
+    throw new Error('This fixture contains no published packages');
+  },
+};
+const page = createPluginsPage({ read, actions, events: events.source, marketplace, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
 const PluginsPage = page.Page;
 registerHostPage({
   ...page,
@@ -333,6 +345,8 @@ Reflect.set(window, '__commits', commits);
 Reflect.set(window, '__pageCommits', pageCommits);
 
 const queryClient = createQueryClient();
+// This probe isolates inventory work with a warm catalog. Cold registry reads are tested separately.
+queryClient.setQueryData(catalogKey, []);
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>

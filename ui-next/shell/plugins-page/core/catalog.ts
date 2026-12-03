@@ -1,0 +1,316 @@
+import type { RowView } from './model';
+import type { Installed, StateKind } from './types';
+
+export type CatalogPlugin = {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly category: string;
+  readonly tags: readonly string[] | null;
+  readonly license: string;
+  readonly official: boolean;
+  readonly publisher_name: string;
+  readonly repository: string;
+  readonly url: string;
+  readonly download_count: number;
+  readonly average_rating: number;
+  readonly review_count: number;
+  readonly latest_version: string;
+  readonly latest_release_at?: string | null | undefined;
+};
+
+export type Release = {
+  readonly version: string;
+  readonly channel: string;
+  readonly changelog: string;
+  readonly min_ide_version: string;
+  readonly max_ide_version: string;
+  readonly capabilities: readonly string[] | null;
+  readonly created_at: string;
+  readonly compatible: boolean;
+  readonly compatibility_reason: string;
+  readonly artifact_size: number;
+  readonly registry_source: string;
+  readonly platform_available?: boolean | null | undefined;
+};
+
+export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined };
+export type InstalledRelease = { readonly version: string; readonly channel: string };
+export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
+
+export type Marketplace = {
+  readonly catalog: () => Promise<readonly CatalogPlugin[]>;
+  readonly releases: (id: string, channel: string) => Promise<ReleaseHistory>;
+  readonly channels: (id: string) => Promise<readonly string[]>;
+  readonly readme: (id: string) => Promise<string>;
+  readonly reviews: (id: string, page: number) => Promise<readonly Review[]>;
+  readonly install: (id: string, release: Release, explicitChannel: boolean, previous: InstalledRelease | undefined) => Promise<unknown>;
+};
+
+export type Source = 'installed' | 'marketplace';
+export type Sort = 'name' | 'status' | 'downloads' | 'rating' | 'updated';
+export type Facet = 'category' | 'status' | 'publisher' | 'origin';
+export type Filters = Readonly<Partial<Record<Facet, readonly string[]>>>;
+export type ReleaseVerb = 'Install' | 'Update' | 'Downgrade' | 'Reinstall' | 'Switch channel';
+
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const DIGITS = /^\d+$/;
+const integerOrder = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
+/** Compare SemVer precedence, not publication time or lexicographic version strings. */
+function versionOrder(a: string, b: string): number | undefined {
+  const x = SEMVER.exec(a);
+  const y = SEMVER.exec(b);
+  if (x === null || y === null) {
+    return undefined;
+  }
+
+  for (let i = 1; i <= 3; i++) {
+    const order = integerOrder(x[i] ?? '', y[i] ?? '');
+    if (order !== 0) {
+      return order;
+    }
+  }
+
+  if (x[4] === y[4]) {
+    return 0;
+  }
+
+  if (x[4] === undefined) {
+    return 1;
+  }
+
+  if (y[4] === undefined) {
+    return -1;
+  }
+
+  const left = x[4].split('.');
+  const right = y[4].split('.');
+  for (let i = 0; i < left.length; i++) {
+    const l = left[i];
+    const r = right[i];
+    if (r === undefined) {
+      return 1;
+    }
+
+    if (l === undefined || l === r) {
+      continue;
+    }
+
+    const ln = DIGITS.test(l);
+    const rn = DIGITS.test(r);
+    if (ln && rn) {
+      return integerOrder(l, r);
+    }
+
+    if (ln !== rn) {
+      return ln ? -1 : 1;
+    }
+
+    return l < r ? -1 : 1;
+  }
+
+  return left.length - right.length;
+}
+
+export const channelOf = (release: Release): string => release.channel || 'stable';
+export const releaseId = (release: Release): string => `${channelOf(release)}:${release.version}`;
+// The host reports a release channel separately from install provenance.
+export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
+export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available !== false;
+
+export function releaseChangeBlocked(row: RowView | undefined): string | undefined {
+  if (row === undefined) {
+    return undefined;
+  }
+
+  if (row.plugin.builtin || row.plugin.devMode) {
+    return 'This plugin is not managed as a marketplace package.';
+  }
+
+  if (row.op !== null || row.state.busy) {
+    return 'Wait for the current plugin operation to finish.';
+  }
+
+  // An archive install loads the selected package. Never start a disabled plugin by replacing it.
+  return row.plugin.enabled ? undefined : 'Enable the plugin before changing its release.';
+}
+
+export function releaseVerb(installed: Installed | undefined, release: Release): ReleaseVerb {
+  if (installed === undefined) {
+    return 'Install';
+  }
+
+  if (installed.versionIdentity === release.version) {
+    return 'Reinstall';
+  }
+
+  const order = versionOrder(release.version, installed.versionIdentity);
+  return order === undefined || order === 0 ? 'Switch channel' : order < 0 ? 'Downgrade' : 'Update';
+}
+
+const stablePackage = (release: Release): boolean => channelOf(release) === 'stable' && !release.version.split('+', 1)[0]?.includes('-');
+
+/** The registry orders versions within each channel; feature hosts prefer their channel, then stable. */
+export function recommendedRelease(history: ReleaseHistory | undefined): Release | undefined {
+  if (history === undefined) {
+    return undefined;
+  }
+
+  return history.versions.find((release) => channelOf(release) === history.effectiveChannel &&
+    (history.effectiveChannel !== 'stable' || stablePackage(release)) && availableRelease(release))
+    ?? history.versions.find((release) => stablePackage(release) && availableRelease(release));
+}
+
+export function blockedRelease(release: Release): string | undefined {
+  if (!release.compatible) {
+    return release.compatibility_reason || 'This release is incompatible with this version of Omniview.';
+  }
+
+  return release.platform_available === false ? 'No package for this platform.' : undefined;
+}
+
+export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlugin | undefined): boolean {
+  if (row === undefined || plugin === undefined || row.plugin.builtin || row.plugin.devMode) {
+    return false;
+  }
+
+  if (row.plugin.releaseChannel !== '' && row.plugin.releaseChannel !== 'stable') {
+    return false;
+  }
+
+  return !plugin.latest_version.split('+', 1)[0]?.includes('-') && (versionOrder(plugin.latest_version, row.plugin.versionIdentity) ?? 0) > 0;
+}
+
+export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>> = {
+  installed: [{ id: 'name', label: 'Name' }, { id: 'status', label: 'Status' }, { id: 'updated', label: 'Recently updated' }],
+  marketplace: [{ id: 'name', label: 'Name' }, { id: 'downloads', label: 'Most downloaded' }, { id: 'rating', label: 'Highest rated' }, { id: 'updated', label: 'Recently updated' }],
+};
+const FACETS = [{ id: 'category', label: 'Category' }, { id: 'status', label: 'Status' }, { id: 'publisher', label: 'Publisher' }, { id: 'origin', label: 'Origin' }] as const;
+const ATTENTION: Readonly<Partial<Record<StateKind, true>>> = { failed: true, incompatible: true, degraded: true, stopped: true, unknown: true };
+const RANK: Readonly<Partial<Record<StateKind, number>>> = { failed: 0, incompatible: 1, degraded: 2, stopped: 3, starting: 5, stopping: 5, removing: 5, disabled: 6 };
+const BY_NAME = new Intl.Collator('en-US', { sensitivity: 'base' });
+const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+export const compactCount = (count: number): string => COMPACT.format(count);
+export const dateLabel = (value: string): string => {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? DATE.format(timestamp) : '';
+};
+
+export type ListEntry = {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly category: string;
+  readonly publisher: string;
+  readonly tags: readonly string[] | null;
+  readonly installed: RowView | undefined;
+  readonly catalog: CatalogPlugin | undefined;
+};
+
+export function listEntry(id: string, installed: RowView | undefined, catalog: CatalogPlugin | undefined, source: Source): ListEntry {
+  const local = source === 'installed' ? installed?.plugin : undefined;
+  return {
+    id,
+    name: local?.name ?? catalog?.name ?? id,
+    description: local?.description ?? catalog?.description ?? '',
+    category: local?.category ?? catalog?.category ?? '',
+    publisher: local?.publisher ?? catalog?.publisher_name ?? '',
+    tags: local?.tags ?? catalog?.tags ?? null,
+    installed,
+    catalog,
+  };
+}
+
+function statusValues(entry: ListEntry, source: Source): string[] {
+  const result: string[] = [];
+  const row = entry.installed;
+  if (source === 'marketplace') {
+    result.push(row === undefined ? 'Not installed' : 'Installed');
+  } else if (row !== undefined) {
+    if (row.state.kind === 'running') {
+      result.push('Running');
+    }
+
+    if (ATTENTION[row.state.kind] === true) {
+      result.push('Needs attention');
+    }
+
+    if (!row.plugin.enabled) {
+      result.push('Disabled');
+    }
+  }
+
+  if (hasNewerPublication(row, entry.catalog)) {
+    result.push('Newer release published');
+  }
+
+  return result;
+}
+
+export function facetValues(entry: ListEntry, source: Source, facet: Facet): readonly string[] {
+  switch (facet) {
+    case 'category': return entry.category === '' ? [] : [entry.category];
+    case 'publisher': return entry.publisher === '' ? [] : [entry.publisher];
+    case 'origin': return source === 'installed' && entry.installed !== undefined ? [originOf(entry.installed.plugin)] : [];
+    case 'status': return statusValues(entry, source);
+  }
+}
+
+export function facetsOf(entries: readonly ListEntry[], source: Source, filters: Filters) {
+  return FACETS.map(({ id, label }) => {
+    const values = new Set(filters[id]);
+    for (const entry of entries) {
+      for (const value of facetValues(entry, source, id)) {
+        values.add(value);
+      }
+    }
+
+    return { id, label, values: [...values].sort(BY_NAME.compare) };
+  }).filter(({ values }) => values.length !== 0);
+}
+
+export const filterCount = (filters: Filters): number => Object.values(filters).reduce((count, values) => count + values.length, 0);
+
+export function visibleIds(entries: readonly ListEntry[], source: Source, query: string, filters: Filters, sort: Sort): readonly string[] {
+  const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const active = FACETS.filter(({ id }) => (filters[id]?.length ?? 0) !== 0);
+  const visible = entries.filter((entry) => {
+    if (words.length !== 0) {
+      const searchable = [entry.name, entry.id, entry.description, entry.category, entry.publisher, ...(entry.tags ?? [])].join(' ').toLocaleLowerCase();
+      if (words.some((word) => !searchable.includes(word))) {
+        return false;
+      }
+    }
+
+    return active.every(({ id }) => facetValues(entry, source, id).some((value) => filters[id]?.includes(value)));
+  });
+  const rank = (entry: ListEntry): number => {
+    const kind = entry.installed?.state.kind;
+    return (kind === undefined ? undefined : RANK[kind]) ?? (hasNewerPublication(entry.installed, entry.catalog) ? 4 : 9);
+  };
+
+  const publishedAt = (entry: ListEntry): number => {
+    const catalog = entry.catalog;
+    if (catalog === undefined || (source === 'installed' && entry.installed?.plugin.versionIdentity !== catalog.latest_version)) {
+      return Number.NEGATIVE_INFINITY;
+    }
+
+    const timestamp = Date.parse(catalog.latest_release_at ?? '');
+    return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+  };
+
+  const compare = (a: ListEntry, b: ListEntry): number => {
+    switch (sort) {
+      case 'status': return rank(a) - rank(b);
+      case 'downloads': return (b.catalog?.download_count ?? -1) - (a.catalog?.download_count ?? -1);
+      case 'rating': return (b.catalog?.average_rating ?? -1) - (a.catalog?.average_rating ?? -1);
+      case 'updated': return publishedAt(b) - publishedAt(a);
+      case 'name': return 0;
+    }
+  };
+
+  visible.sort((a, b) => compare(a, b) || BY_NAME.compare(a.name, b.name) || BY_NAME.compare(a.id, b.id));
+  return visible.map(({ id }) => id);
+}

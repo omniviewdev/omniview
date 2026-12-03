@@ -190,7 +190,14 @@ async function buildBundle(id, variant, directory, rail) {
       rollupOptions: {
         input: old ? OLD_ENTRY : path.join(here, ENTRIES[variant] ?? 'src/entry.tsx'),
         external,
-        output: { entryFileNames: 'assets/entry.js', chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name].[ext]', format: 'system' },
+        output: {
+          entryFileNames: 'assets/entry.js',
+          chunkFileNames: 'assets/[name].js',
+          assetFileNames: 'assets/[name].[ext]',
+          format: 'system',
+          // Keep the duplicate-kit control a single file even when the kit loads a document lazily.
+          inlineDynamicImports: variant === 'duplicate',
+        },
         preserveEntrySignatures: 'exports-only',
       },
     },

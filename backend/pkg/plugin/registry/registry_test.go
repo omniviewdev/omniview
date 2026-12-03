@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,9 +47,14 @@ func TestRegistryBaseURLChange(t *testing.T) {
 
 func TestConnectionMetadataPluginRemainsDiscoverable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("summary") != "true" {
+			t.Error("the host loaded catalog bodies it does not use")
+		}
 		plugins := []map[string]string{}
 		if semver.Compare("v"+r.URL.Query().Get("ide_version"), "v0.13.0") >= 0 {
-			plugins = append(plugins, map[string]string{"id": "kubernetes", "latest_version": "0.10.0"})
+			plugins = append(plugins, map[string]string{
+				"id": "kubernetes", "latest_version": "0.10.0", "latest_release_at": "2026-11-13T12:00:00Z", "updated_at": "2026-12-01T13:00:00Z",
+			})
 		}
 		if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": plugins}); err != nil {
 			t.Errorf("writing compatible plugin list: %v", err)
@@ -60,7 +66,8 @@ func TestConnectionMetadataPluginRemainsDiscoverable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plugins) != 1 || plugins[0].ID != "kubernetes" || plugins[0].LatestVer != "0.10.0" {
+	if len(plugins) != 1 || plugins[0].ID != "kubernetes" || plugins[0].LatestVer != "0.10.0" ||
+		plugins[0].LatestReleaseAt != "2026-11-13T12:00:00Z" {
 		t.Fatalf("connection-metadata plugin hidden by advertised host compatibility: %v", plugins)
 	}
 }
@@ -204,7 +211,8 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 		w.Header().Set("X-Omniview-Incompatible-Versions", "true")
 		body := `{"success":true,"data":[{"version":"0.9.0","min_ide_version":"0.20.0"}],"pagination":{"page":1,"total_pages":2}}`
 		if r.URL.Query().Get("page") == "2" {
-			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0"},{"version":"0.14.0","min_ide_version":"0.24.0"}],"pagination":{"page":2,"total_pages":2}}`
+			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0","artifacts":{}},{"version":"0.14.0","min_ide_version":"0.24.0","artifacts":{"` +
+				regclient.CurrentPlatform() + `":{"size":2048}}}],"pagination":{"page":2,"total_pages":2}}`
 		}
 		if _, err := w.Write([]byte(body)); err != nil {
 			t.Error(err)
@@ -220,6 +228,39 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 	}
 	if versions[0].Compatible || !versions[1].Compatible || !versions[1].DiscoverySupported {
 		t.Fatalf("incorrect compatibility evidence: %#v", versions)
+	}
+	if versions[0].PlatformAvailable == nil || *versions[0].PlatformAvailable ||
+		versions[1].PlatformAvailable == nil || !*versions[1].PlatformAvailable || versions[1].ArtifactSize != 2048 ||
+		versions[2].PlatformAvailable != nil {
+		t.Fatalf("incorrect platform evidence: %#v", versions)
+	}
+}
+
+func TestMarketplaceSelectionCannotCrossRegistry(t *testing.T) {
+	t.Parallel()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"1.0.0"}]}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer first.Close()
+	var requests atomic.Int32
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "the selected registry was different", http.StatusInternalServerError)
+	}))
+	defer second.Close()
+	client := NewClient(first.URL)
+	versions, err := client.GetPluginVersions(t.Context(), "sample", "stable")
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("reading selected release: %v, %v", versions, err)
+	}
+	client.SetBaseURL(second.URL)
+	if _, _, err = client.DownloadPluginFromSource(t.Context(), "sample", versions[0].Version, versions[0].RegistrySource); !errors.Is(err, ErrMarketplaceChanged) {
+		t.Fatalf("expected stale registry selection, got %v", err)
+	}
+	if calls := requests.Load(); calls != 0 {
+		t.Fatalf("the other registry received %d requests for a stale selection", calls)
 	}
 }
 

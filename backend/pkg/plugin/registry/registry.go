@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -30,25 +32,26 @@ import (
 // AvailablePlugin represents a plugin from the marketplace, enriched with
 // local install status for the desktop app frontend.
 type AvailablePlugin struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	IconURL       string   `json:"icon_url"`
-	Category      string   `json:"category"`
-	Tags          []string `json:"tags"`
-	License       string   `json:"license"`
-	Official      bool     `json:"official"`
-	Featured      bool     `json:"featured"`
-	DownloadCount int64    `json:"download_count"`
-	AverageRating float64  `json:"average_rating"`
-	ReviewCount   int64    `json:"review_count"`
-	Repository    string   `json:"repository"`
-	URL           string   `json:"url"`
-	PublisherName string   `json:"publisher_name"`
-	Installed     bool     `json:"installed"`
-	InstalledVer  string   `json:"installed_version"`
-	LatestVer     string   `json:"latest_version"`
-	UpdateAvail   bool     `json:"update_available"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	IconURL         string   `json:"icon_url"`
+	Category        string   `json:"category"`
+	Tags            []string `json:"tags"`
+	License         string   `json:"license"`
+	Official        bool     `json:"official"`
+	Featured        bool     `json:"featured"`
+	DownloadCount   int64    `json:"download_count"`
+	AverageRating   float64  `json:"average_rating"`
+	ReviewCount     int64    `json:"review_count"`
+	Repository      string   `json:"repository"`
+	URL             string   `json:"url"`
+	PublisherName   string   `json:"publisher_name"`
+	Installed       bool     `json:"installed"`
+	InstalledVer    string   `json:"installed_version"`
+	LatestVer       string   `json:"latest_version"`
+	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
+	UpdateAvail     bool     `json:"update_available"`
 }
 
 // VersionInfo represents a plugin version for the frontend.
@@ -64,6 +67,9 @@ type VersionInfo struct {
 	Compatible          bool     `json:"compatible"`
 	CompatibilityReason string   `json:"compatibility_reason"`
 	DiscoverySupported  bool     `json:"discovery_supported"`
+	ArtifactSize        int64    `json:"artifact_size"`
+	PlatformAvailable   *bool    `json:"platform_available,omitempty"`
+	RegistrySource      string   `json:"registry_source"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -95,13 +101,14 @@ type Client struct {
 	mu                 sync.RWMutex
 	inner              *regclient.Client
 	baseURL            string // tracks the current API URL so we can detect changes
+	source             string // opaque identity of the current client, not the configured URL
 	logger             logging.Logger
 	hostReleaseChannel string
 }
 
 // NewClient creates a new registry client.
 func NewClient(baseURL string) *Client {
-	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, logger: nil}
+	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, source: uuid.NewString(), logger: nil}
 	c.inner = newRegistryClient(baseURL, c)
 	return c
 }
@@ -131,6 +138,7 @@ func (c *Client) SetBaseURL(baseURL string) {
 	}
 	c.baseURL = baseURL
 	c.inner = newRegistryClient(baseURL, c)
+	c.source = uuid.NewString()
 }
 
 // BaseURL returns the current marketplace API URL.
@@ -144,6 +152,14 @@ func (c *Client) snapshot() *regclient.Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.inner
+}
+
+// marketplaceSnapshot identifies the same origin as the returned immutable client.
+// The origin itself may contain credentials and does not cross the binding.
+func (c *Client) marketplaceSnapshot() (*regclient.Client, string) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.inner, c.source
 }
 
 func newRegistryClient(baseURL string, owner *Client) *regclient.Client {
@@ -279,26 +295,31 @@ const (
 
 // toAvailablePlugin converts a registry Plugin to the frontend-facing AvailablePlugin.
 func toAvailablePlugin(p regclient.Plugin) AvailablePlugin {
+	publishedAt := ""
+	if p.LatestReleaseAt != nil {
+		publishedAt = p.LatestReleaseAt.UTC().Format(time.RFC3339Nano)
+	}
 	return AvailablePlugin{
-		ID:            p.ID,
-		Name:          p.Name,
-		Description:   p.Description,
-		IconURL:       p.IconURL,
-		Category:      p.Category,
-		Tags:          p.Tags,
-		License:       p.License,
-		Official:      p.Official,
-		Featured:      p.Featured,
-		DownloadCount: p.DownloadCount,
-		AverageRating: p.AverageRating,
-		ReviewCount:   p.ReviewCount,
-		Repository:    p.Repository,
-		URL:           p.URL,
-		PublisherName: p.PublisherName,
-		LatestVer:     p.LatestVersion,
-		Installed:     false,
-		InstalledVer:  "",
-		UpdateAvail:   false,
+		ID:              p.ID,
+		Name:            p.Name,
+		Description:     p.Description,
+		IconURL:         p.IconURL,
+		Category:        p.Category,
+		Tags:            p.Tags,
+		License:         p.License,
+		Official:        p.Official,
+		Featured:        p.Featured,
+		DownloadCount:   p.DownloadCount,
+		AverageRating:   p.AverageRating,
+		ReviewCount:     p.ReviewCount,
+		Repository:      p.Repository,
+		URL:             p.URL,
+		PublisherName:   p.PublisherName,
+		LatestVer:       p.LatestVersion,
+		LatestReleaseAt: publishedAt,
+		Installed:       false,
+		InstalledVer:    "",
+		UpdateAvail:     false,
 	}
 }
 
@@ -320,6 +341,7 @@ func (c *Client) ListPlugins(ctx context.Context) (plugins []AvailablePlugin, er
 		Search:         "",
 		Category:       "",
 		Featured:       false,
+		Summary:        true,
 	})
 }
 
@@ -375,6 +397,7 @@ func (c *Client) SearchPlugins(
 		Search:         query,
 		Category:       category,
 		Featured:       false,
+		Summary:        true,
 	}
 	if sort != "" {
 		opts.OrderField = sort
@@ -410,12 +433,13 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 	}()
 	discovery := &versionDiscovery{}
 	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner := c.snapshot()
+	inner, source := c.marketplaceSnapshot()
 	opts := &regclient.ListOptions{Page: 1, PerPage: pluginsPageSize}
 	if channel != "stable" {
 		opts.Channel = channel
 	}
 	versions = make([]VersionInfo, 0)
+	platform := regclient.CurrentPlatform()
 	for {
 		result, err := inner.ListVersions(ctx, pluginID, opts)
 		if err != nil {
@@ -430,6 +454,11 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 			if c.HostReleaseChannel() != "nightly" {
 				reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
 			}
+			var platformAvailable *bool
+			artifact, available := v.Artifacts[platform]
+			if v.Artifacts != nil {
+				platformAvailable = &available
+			}
 			versions = append(versions, VersionInfo{
 				Version:             v.Version,
 				Channel:             v.Channel,
@@ -442,6 +471,9 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 				Compatible:          reason == "",
 				CompatibilityReason: reason,
 				DiscoverySupported:  discovery.supported,
+				ArtifactSize:        artifact.Size,
+				PlatformAvailable:   platformAvailable,
+				RegistrySource:      source,
 			})
 		}
 		if result.Pagination == nil || opts.Page >= int(result.Pagination.TotalPages) {
@@ -546,17 +578,35 @@ func (c *Client) GetPluginDownloadStats(ctx context.Context, pluginID string) (s
 	return stats, nil
 }
 
-// DownloadPlugin returns the temporary archive and the digest authenticated by the
-// registry download. Neither the destination path nor a registry version is a pin.
+// ErrMarketplaceChanged reports that a selection came from a different registry.
+var ErrMarketplaceChanged = errors.New("marketplace changed")
+
+// DownloadPlugin returns the temporary archive and the digest authenticated by the registry download.
+func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (string, string, error) {
+	return c.DownloadPluginFromSource(ctx, pluginID, version, "")
+}
+
+// DownloadPluginFromSource optionally requires the registry that listed the selected release.
+// Both the comparison and signed download use one immutable client.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (path, digest string, err error) {
+func (c *Client) DownloadPluginFromSource(ctx context.Context, pluginID, version, expectedSource string) (path, digest string, err error) {
 	ctx, span := startSpan(ctx, "registry.DownloadPlugin",
 		attribute.String("plugin_id", pluginID), attribute.String("version", version))
 	defer func() { endSpan(span, err) }()
+	var inner *regclient.Client
+	if expectedSource == "" {
+		inner = c.snapshot()
+	} else {
+		var source string
+		inner, source = c.marketplaceSnapshot()
+		if source != expectedSource {
+			return "", "", ErrMarketplaceChanged
+		}
+	}
 	artifact := &artifactRequest{url: "", digest: sha256.New()}
 	ctx = context.WithValue(ctx, artifactRequestKey{}, artifact)
-	path, err = c.snapshot().DownloadPlugin(ctx, pluginID, version)
+	path, err = inner.DownloadPlugin(ctx, pluginID, version)
 	if err != nil {
 		return path, "", err
 	}

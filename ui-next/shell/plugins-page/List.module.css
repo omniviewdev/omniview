@@ -1,5 +1,4 @@
-/* The Installed list's pane (ch16 S133): an island of its own, a 41 px head (the shell sidebar's header), the one scroller, and the count footer as the pane's last lane. The scroller keeps 5 px clear on each side of its
-   rows, the mock's selection clearance, as 5 px tracks, because the spacing scale has no 5; its bottom keeps 8 px. */
+/* Catalog controls and one independently scrolling list, as in the mock sidebar. */
 @layer ov.shell {
   .list {
     display: flex;
@@ -15,24 +14,61 @@
 
   .head {
     display: flex;
-    flex: 0 0 41px;
-    align-items: center;
-    gap: var(--ov-spacing-4);
-    box-sizing: border-box;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
     min-inline-size: 0;
-    block-size: 41px;
-    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
-    overflow: hidden;
+    padding: var(--ov-spacing-12) var(--ov-spacing-12) var(--ov-spacing-4);
   }
 
-  /* The count beside the heading: muted, in tabular figures, so it does not move as digits change. */
-  .count {
+  .head [data-pl-part='list-source'] {
+    inline-size: 100%;
+  }
+
+  .head [data-pl-part='list-source'] > button {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .head [data-pl-filtered] {
+    position: relative;
+  }
+
+  .head [data-pl-filtered]::after {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-2);
+    inset-inline-end: var(--ov-spacing-2);
+    inline-size: var(--ov-spacing-4);
+    block-size: var(--ov-spacing-4);
+    border-radius: 50%;
+    background: var(--ov-accent);
+    content: '';
+  }
+
+  .refresh {
+    margin-inline-start: auto;
+  }
+
+  .lane,
+  .score {
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
-    font-size: var(--ov-fs-13);
-    font-variant-numeric: tabular-nums;
+    font-size: var(--ov-fs-12);
     font-weight: 400;
     line-height: var(--ov-lh-16);
+  }
+
+  .lane {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .score {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .scroll {

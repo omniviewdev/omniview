@@ -1,7 +1,8 @@
 import { Button, Chip, IconButton, ProgressBar, Status, Text, menuTrigger, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
-import { Fragment, useLayoutEffect, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import type { Availability } from './core/availability';
-import type { PluginsModel, RowView } from './core/model';
+import { compactCount, type CatalogPlugin } from './core/catalog';
+import type { PluginsModel, RowView, Tile as TileSpec } from './core/model';
 import type { Operation } from './core/types';
 import { RUNNING } from './core/words';
 import styles from './Header.module.css';
@@ -17,7 +18,15 @@ export type HeaderProps = {
   readonly model: PluginsModel;
   /** The person asked to uninstall (or unlink) the plugin: the page confirms before it calls the model. */
   readonly onUninstall: (id: string) => void;
+  readonly catalog?: CatalogPlugin | undefined;
+  readonly update?: HeaderAction | undefined;
+  readonly releaseWorking?: string | undefined;
+  readonly onVersions?: (() => void) | undefined;
+  readonly onOpenPlugin?: (() => void) | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
 };
+
+type HeaderAction = { readonly label: string; readonly run?: (() => void) | undefined; readonly reason?: string | undefined };
 
 /** The label of work this page started, in the words of what is going on. */
 const WORKING: Readonly<Record<Operation, string>> = {
@@ -108,9 +117,9 @@ type ProgressProps = {
   readonly word: string;
   readonly name: string;
   /** Whether a press handed its focus to the progress; asked once, when the progress appears. */
-  readonly claim: () => boolean;
+  readonly claim?: (() => boolean) | undefined;
   /** The progress had the focus when the work ended: the focus goes to a control that is left. */
-  readonly leave: () => void;
+  readonly leave?: (() => void) | undefined;
 };
 
 /**
@@ -129,14 +138,14 @@ function Progress({ word, name, claim, leave }: ProgressProps) {
       return undefined;
     }
 
-    if (latest.current.claim()) {
+    if (latest.current.claim?.()) {
       element.focus();
     }
 
     return () => {
       // This runs before the group leaves the document, so the focus is still readable here.
       if (element.contains(element.ownerDocument.activeElement)) {
-        latest.current.leave();
+        latest.current.leave?.();
       }
     };
   }, []);
@@ -150,111 +159,174 @@ function Progress({ word, name, claim, leave }: ProgressProps) {
   );
 }
 
-export function Header({ row, model, onUninstall }: HeaderProps) {
-  const { plugin, state } = row;
-  const busy = row.op !== null || state.busy;
-  const verb = verbOf(row);
-  const hasMore = row.actions.disable.available || !plugin.builtin;
-  const revision = JSON.stringify([plugin.name, row.actions.disable.available, plugin.builtin ? null : [plugin.devMode, row.actions.uninstall.available]]);
-  const menu = useMenu((key) => {
-    const opened = key === undefined ? undefined : model.row(key);
-    return opened === undefined ? undefined : itemsOf(opened, model, onUninstall);
-  }, revision);
-  const cluster = useRef<HTMLDivElement>(null);
-  // Set by a press on a slot button, read once by the progress that replaces it: a progress that appears on its own (the host says the plugin is starting) takes no focus from anyone.
-  const pressed = useRef(false);
-  const facts = [plugin.publisher === '' ? '' : `by ${plugin.publisher}`, plugin.license, plugin.category].filter((text) => text !== '');
-
+function HeaderFrame({ name, tile, version, summary, facts, meta, primary, secondary, more, cluster }: {
+  readonly name: string;
+  readonly tile: TileSpec;
+  readonly version: string;
+  readonly summary: string;
+  readonly facts: readonly string[];
+  readonly meta: ReactNode;
+  readonly primary: ReactNode;
+  readonly secondary?: ReactNode;
+  readonly more: ReactNode;
+  readonly cluster?: Ref<HTMLDivElement> | undefined;
+}) {
   return (
     <header className={styles.head} data-pl-part="head">
-      <span className={styles.tile} data-pl-part="head-tile">
-        <Tile tile={row.tile} size={28} />
-      </span>
+      <span className={styles.tile} data-pl-part="head-tile"><Tile tile={tile} size={28} /></span>
       <div className={styles.line}>
-        <div className={styles.name}>
-          <Text as="h2" variant="heading" data-pl-part="head-title">
-            {plugin.name}
-          </Text>
-        </div>
+        <div className={styles.name}><Text as="h2" variant="heading" data-pl-part="head-title">{name}</Text></div>
         <div className={styles.actions} ref={cluster} data-pl-part="head-actions">
-          <div className={styles.slot} data-pl-part="slot-primary">
-            {busy ? (
-              <Progress
-                word={row.op === null ? `${state.word}…` : WORKING[row.op]}
-                name={plugin.name}
-                claim={() => {
-                  const had = pressed.current;
-                  pressed.current = false;
-                  return had;
-                }}
-                leave={() => {
-                  queueMicrotask(() => {
-                    const root = cluster.current;
-                    (root?.querySelector<HTMLElement>('button') ?? root?.closest<HTMLElement>('[data-pl-part="detail"]'))?.focus();
-                  });
-                }}
-              />
-            ) : verb === undefined ? null : (
-              <Button
-                variant="primary"
-                icon={verb.icon}
-                disabledReason={verb.availability.available ? undefined : verb.availability.reason}
-                onClick={() => {
-                  pressed.current = true;
-                  verb.run(model, row.id);
-                }}
-              >
-                {verb.label}
-              </Button>
-            )}
-          </div>
-          <div className={styles.slot} data-pl-part="slot-secondary">
-            {row.actions.reload.available && state.kind !== 'stopped' ? (
-              <Button
-                icon="refresh"
-                onClick={() => {
-                  pressed.current = true;
-                  model.reload(row.id);
-                }}
-              >
-                Reload
-              </Button>
-            ) : null}
-          </div>
-          <div className={styles.more} data-pl-part="slot-more">
-            {hasMore ? (
-              <IconButton icon="ellipsis" label={`More actions for ${plugin.name}`} variant="ghost" size="row" data-pl-part="head-more" data-ov-menu-label={`Actions for ${plugin.name}`} {...menuTrigger(menu, row.id)} />
-            ) : null}
-          </div>
+          <div className={styles.slot} data-pl-part="slot-primary">{primary}</div>
+          <div className={styles.slot} data-pl-part="slot-secondary">{secondary}</div>
+          <div className={styles.more} data-pl-part="slot-more">{more}</div>
         </div>
       </div>
       <div className={styles.meta} data-pl-part="head-meta">
-        {plugin.version === '' ? null : (
-          <span className={styles.version} data-pl-part="head-version">
-            {plugin.version}
-          </span>
-        )}
-        {plugin.builtin ? <Chip data-pl-part="head-origin">Built-in</Chip> : plugin.devMode ? <Chip data-pl-part="head-origin">Dev-linked</Chip> : null}
-        {/* The list is quiet for a plugin that runs (its row has no chip); the header always says the state, as the mock's does. */}
-        <Status role={roleOf(state)} data-pl-part="head-chip">
-          {state.word === '' ? RUNNING : state.word}
-        </Status>
+        {version === '' ? null : <span className={styles.version} data-pl-part="head-version">{version}</span>}
+        {meta}
       </div>
       <p className={styles.facts} data-pl-part="facts">
         {facts.map((text, index) => (
           <Fragment key={`${String(index)}:${text}`}>
-            {index === 0 ? null : (
-              <span className={styles.sep} aria-hidden="true">
-                {' · '}
-              </span>
-            )}
+            {index === 0 ? null : <span className={styles.sep} aria-hidden="true">{' · '}</span>}
             {text}
           </Fragment>
         ))}
       </p>
-      <p className={styles.summary} data-pl-part="summary">
-        {plugin.description}
-      </p>
+      <p className={styles.summary} data-pl-part="summary">{summary}</p>
     </header>
+  );
+}
+
+function headerFacts(publisher: string, license: string, category: string, catalog: CatalogPlugin | undefined): string[] {
+  const facts = [publisher === '' ? '' : `by ${publisher}`, license, category].filter(Boolean);
+  if (catalog !== undefined) {
+    facts.push(`${compactCount(catalog.download_count)} downloads`);
+    if (catalog.review_count > 0) {
+      facts.push(`${catalog.average_rating.toFixed(1)} out of 5`);
+    }
+  }
+
+  return facts;
+}
+
+export function Header({ row, model, onUninstall, catalog, update, releaseWorking, onVersions, onOpenPlugin, onOpenSettings }: HeaderProps) {
+  const { plugin, state } = row;
+  const busy = row.op !== null || state.busy || releaseWorking !== undefined;
+  const verb = verbOf(row);
+  const hasMore = row.actions.disable.available || !plugin.builtin || onVersions !== undefined || onOpenPlugin !== undefined || onOpenSettings !== undefined;
+  const revision = JSON.stringify([plugin.name, row.actions.disable.available, plugin.builtin ? null : [plugin.devMode, row.actions.uninstall.available], releaseWorking, onVersions !== undefined, onOpenPlugin !== undefined, onOpenSettings !== undefined]);
+  const menu = useMenu((key) => {
+    const opened = key === undefined ? undefined : model.row(key);
+    if (opened === undefined) {
+      return undefined;
+    }
+
+    const items = itemsOf(opened, model, onUninstall);
+    if (releaseWorking !== undefined) {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item?.kind === 'action') {
+          items[i] = { ...item, disabled: 'Wait for the current plugin operation to finish.' };
+        }
+      }
+    }
+
+    if (items.length > 0 && (onOpenPlugin !== undefined || onOpenSettings !== undefined || onVersions !== undefined)) {
+      items.push({ kind: 'separator', id: 'plugin-links' });
+    }
+
+    if (onOpenPlugin !== undefined) {
+      items.push({ id: 'open', kind: 'action', label: `Open ${plugin.name}`, icon: 'external-link', onSelect: onOpenPlugin });
+    }
+
+    if (onOpenSettings !== undefined) {
+      items.push({ id: 'settings', kind: 'action', label: `Open ${plugin.name} settings`, icon: 'settings', onSelect: onOpenSettings });
+    }
+
+    if (onVersions !== undefined) {
+      items.push({ id: 'versions', kind: 'action', label: 'Other versions…', icon: 'history', onSelect: onVersions });
+    }
+
+    return items;
+  }, revision);
+  const cluster = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  const change = update === undefined ? null : <Button variant={verb === undefined ? 'primary' : 'secondary'} icon="download" disabledReason={update.reason} onClick={update.run}>{update.label}</Button>;
+  return (
+    <HeaderFrame
+      name={plugin.name}
+      tile={row.tile}
+      version={plugin.version}
+      cluster={cluster}
+      facts={headerFacts(plugin.publisher, plugin.license, plugin.category, catalog)}
+      summary={plugin.description}
+      primary={busy ? (
+        <Progress
+          word={releaseWorking ?? (row.op === null ? `${state.word}…` : WORKING[row.op])}
+          name={plugin.name}
+          claim={() => {
+            const had = pressed.current;
+            pressed.current = false;
+            return had;
+          }}
+          leave={() => {
+            queueMicrotask(() => {
+              const root = cluster.current;
+              (root?.querySelector<HTMLElement>('button') ?? root?.closest<HTMLElement>('[data-pl-part="detail"]'))?.focus();
+            });
+          }}
+        />
+      ) : verb === undefined ? change : (
+        <Button variant="primary" icon={verb.icon} disabledReason={verb.availability.available ? undefined : verb.availability.reason} onClick={() => {
+          pressed.current = true;
+          verb.run(model, row.id);
+        }}>
+          {verb.label}
+        </Button>
+      )}
+      secondary={releaseWorking !== undefined ? null : verb !== undefined && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
+        <Button icon="refresh" onClick={() => {
+          pressed.current = true;
+          model.reload(row.id);
+        }}>Reload</Button>
+      ) : null}
+      more={hasMore ? (
+        <IconButton icon="ellipsis" label={`More actions for ${plugin.name}`} variant="ghost" size="row" data-pl-part="head-more" data-ov-menu-label={`Actions for ${plugin.name}`} {...menuTrigger(menu, row.id)} />
+      ) : null}
+      meta={(
+        <>
+          {catalog?.official && !plugin.devMode ? <Chip>Official listing</Chip> : null}
+          {plugin.builtin ? <Chip data-pl-part="head-origin">Built-in</Chip> : plugin.devMode ? <Chip data-pl-part="head-origin">Dev-linked</Chip> : null}
+          <Status role={roleOf(state)} data-pl-part="head-chip">{state.word || RUNNING}</Status>
+        </>
+      )}
+    />
+  );
+}
+
+const MARKET_TILE: TileSpec = { icon: 'puzzle', accent: undefined };
+
+export function MarketplaceHeader({ plugin, version, install, working, onVersions }: {
+  readonly plugin: CatalogPlugin;
+  readonly version: string;
+  readonly install: HeaderAction;
+  readonly working: string | undefined;
+  readonly onVersions: (() => void) | undefined;
+}) {
+  const name = plugin.name || plugin.id;
+  const menu = useMenu(onVersions === undefined ? [] : [{ id: 'versions', kind: 'action', label: 'Other versions…', icon: 'history', onSelect: onVersions }]);
+  return (
+    <HeaderFrame
+      name={name}
+      tile={MARKET_TILE}
+      version={version}
+      summary={plugin.description}
+      facts={headerFacts(plugin.publisher_name, plugin.license, plugin.category, plugin)}
+      primary={working === undefined ? <Button variant="primary" icon="download" disabledReason={install.reason} onClick={install.run}>{install.label}</Button> : <Progress word={working} name={name} />}
+      more={onVersions === undefined ? null : <IconButton icon="ellipsis" label={`More actions for ${name}`} variant="ghost" size="row" {...menuTrigger(menu)} />}
+      meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Marketplace</Chip></>}
+    />
   );
 }

@@ -1,4 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { unloadedFailure } from '../../plugins/loader/failure';
@@ -41,7 +42,12 @@ async function open(entries: readonly InventoryEntry[], id: string | null = entr
     await settle();
   });
   const onUninstall = vi.fn<(id: string) => void>();
-  render(<Detail model={model} id={id} onUninstall={onUninstall} />, { wrapper: MenuHost });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Detail model={model} id={id} onUninstall={onUninstall} />
+    </QueryClientProvider>,
+    { wrapper: MenuHost },
+  );
   return { h, model, onUninstall };
 }
 

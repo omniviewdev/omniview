@@ -153,4 +153,28 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  @container plugin-detail (max-width: 560px) {
+    .line {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .actions {
+      flex-wrap: wrap;
+    }
+
+    .slot {
+      flex: 1 1 auto;
+      inline-size: auto;
+    }
+
+    .slot:empty {
+      display: none;
+    }
+
+    .more {
+      margin-inline-start: auto;
+    }
+  }
 }

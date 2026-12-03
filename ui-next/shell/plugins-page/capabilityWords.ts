@@ -1,4 +1,4 @@
-// The host's words for the capability kinds a plugin declares (docs/ui-next/status/PL1.md, PL1-17): what the plugin PROVIDES, never what it may access, so the page says "Provides" and never "Permissions".
+// These words describe declared plugin features, never runtime grants or restrictions.
 
 const WORDS: Readonly<Record<string, string>> = {
   ui: 'Pages',

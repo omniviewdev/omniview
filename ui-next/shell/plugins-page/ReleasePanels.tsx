@@ -1,0 +1,266 @@
+import { Button, Chip, EmptyBody, ErrorBody, FormActions, LoadingBody, Markdown, Sheet, Text, menuTrigger, useMenu } from '@omniviewdev/kit';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { capabilityWord } from './capabilityWords';
+import { blockedRelease, channelOf, dateLabel, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
+import type { Installed } from './core/types';
+import styles from './Detail.module.css';
+import { marketplaceKey, marketplaceReadOptions, usePluginReadme, useReleaseHistory } from './marketplace';
+
+export function PackageReadme({ client, id, onOpenLink }: { readonly client: Marketplace; readonly id: string; readonly onOpenLink: (url: string) => void }) {
+  const readme = usePluginReadme(client, id);
+  if (readme.isPending) {
+    return <LoadingBody label="README" columns={1} />;
+  }
+
+  if (readme.isError && readme.data === undefined) {
+    return <ErrorBody title="Couldn’t load the README" onRetry={() => {
+      void readme.refetch();
+    }} />;
+  }
+
+  if (!readme.data?.trim()) {
+    return <Text tone="muted">No README published.</Text>;
+  }
+
+  return <Markdown source={readme.data} label="README" onOpenLink={onOpenLink} />;
+}
+
+const bytes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+export function packageSize(size: number): string {
+  if (size <= 0) {
+    return '';
+  }
+
+  if (size < 1024) {
+    return `${size} B`;
+  }
+
+  if (size < 1024 * 1024) {
+    return `${bytes.format(size / 1024)} KiB`;
+  }
+
+  return `${bytes.format(size / (1024 * 1024))} MiB`;
+}
+
+function ReleaseTags({ release, installed, recommended }: { readonly release: Release; readonly installed: Installed | undefined; readonly recommended: Release | undefined }) {
+  return (
+    <span className={styles.releaseTags}>
+      <code>{release.version}</code>
+      {release.version === installed?.versionIdentity ? <Chip>Installed</Chip> : null}
+      {recommended !== undefined && releaseId(recommended) === releaseId(release) ? <Chip>Recommended</Chip> : null}
+      {release.version.split('+', 1)[0]?.includes('-') ? <Chip>Prerelease</Chip> : null}
+      {channelOf(release) === 'stable' ? null : <Chip>{channelOf(release)}</Chip>}
+    </span>
+  );
+}
+
+type VersionTableProps = {
+  readonly releases: readonly Release[];
+  readonly installed: Installed | undefined;
+  readonly recommended: Release | undefined;
+  readonly actionBlocked: string | undefined;
+  readonly choose: (release: Release) => void;
+};
+
+export function Versions({ releases, installed, recommended, actionBlocked, choose }: VersionTableProps) {
+  if (releases.length === 0) {
+    return <EmptyBody title="No published versions" />;
+  }
+
+  return (
+    <table className={styles.table} aria-label="Published versions">
+      <thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">IDE compatibility</th><th scope="col">Capabilities</th><th scope="col">Size</th><th scope="col">Action</th></tr></thead>
+      <tbody>
+        {releases.map((release) => {
+          const unavailable = blockedRelease(release);
+          const verb = releaseVerb(installed, release);
+          const reason = unavailable ?? actionBlocked;
+          return (
+            <tr key={releaseId(release)}>
+              <th scope="row"><ReleaseTags release={release} installed={installed} recommended={recommended} /></th>
+              <td>{dateLabel(release.created_at) || 'Not reported'}</td>
+              <td>{unavailable ?? (release.platform_available === true ? 'Compatible' : 'IDE compatible; platform package not reported')}</td>
+              <td>{release.capabilities?.length ?? 'Not reported'}</td>
+              <td>{packageSize(release.artifact_size) || 'Not reported'}</td>
+              <td><Button size="row" tone={verb === 'Downgrade' ? 'danger' : undefined} disabledReason={reason} description={`Version ${release.version}`} onClick={() => {
+                choose(release);
+              }}>{verb}</Button></td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Discover other channels only when the user opens Versions and has enabled the feature setting. */
+export function ChannelVersions({ client, id, installedChannel, ...versions }: VersionTableProps & {
+  readonly client: Marketplace;
+  readonly id: string;
+  readonly installedChannel: string;
+}) {
+  const [channel, setChannel] = useState('');
+  const channels = useQuery({ ...marketplaceReadOptions, queryKey: [...marketplaceKey, 'channels', id], queryFn: async () => client.channels(id) });
+  const history = useReleaseHistory(channel === '' ? undefined : client, id, installedChannel, channel);
+  const options = [{ id: '', label: 'Current channel' }, ...(channels.data ?? []).map((id) => ({ id, label: id }))];
+  const menu = useMenu([{ id: 'channel', kind: 'radio', options, value: channel, onChange: setChannel }], channel);
+  return (
+    <div className={styles.versionBrowse}>
+      {options.length > 1 ? (
+        <div><Button variant="secondary" {...menuTrigger(menu)}>{`Release channel: ${channel || 'Current'}`}</Button></div>
+      ) : channels.isError ? (
+        <div><Button variant="ghost" onClick={() => {
+          void channels.refetch();
+        }}>Retry loading other channels</Button></div>
+      ) : null}
+      {channel === '' ? <Versions {...versions} /> : history.isError && history.data === undefined
+        ? <ErrorBody title="Couldn’t load releases for this channel" onRetry={() => {
+          void history.refetch();
+        }} />
+        : history.data === undefined ? <LoadingBody label="channel releases" columns={3} />
+          : <Versions {...versions} releases={history.data.versions} />}
+    </div>
+  );
+}
+
+export function VersionChooser({ name, releases, installed, recommended, actionBlocked, choose, close }: {
+  readonly name: string;
+  readonly releases: readonly Release[];
+  readonly installed: Installed | undefined;
+  readonly recommended: Release | undefined;
+  readonly actionBlocked: string | undefined;
+  readonly choose: (release: Release) => void;
+  readonly close: () => void;
+}) {
+  const group = useId();
+  const [wanted, setWanted] = useState(() => recommended === undefined ? undefined : releaseId(recommended));
+  const picked = releases.find((release) => releaseId(release) === wanted && blockedRelease(release) === undefined);
+  const verb = picked === undefined ? undefined : releaseVerb(installed, picked);
+  return (
+    <Sheet
+      title={`Choose a version of ${name}`}
+      icon="history"
+      onClose={close}
+      footer={(
+        <FormActions
+          cancel={{ label: 'Cancel', onSelect: close }}
+          primary={picked === undefined || verb === undefined ? undefined : {
+            label: `${verb} ${picked.version}`,
+            disabledReason: actionBlocked,
+            onSelect: () => {
+              choose(picked);
+            },
+          }}
+        />
+      )}
+    >
+      {releases.length === 0 ? <EmptyBody title="No published versions" /> : (
+        <fieldset className={styles.choices}>
+          <legend>Published versions</legend>
+          {releases.map((release) => {
+            const id = releaseId(release);
+            const reason = blockedRelease(release);
+            return (
+              <label className={styles.choice} key={id}>
+                <input type="radio" name={group} value={id} checked={picked === release} disabled={reason !== undefined} onChange={() => {
+                  setWanted(id);
+                }} />
+                <span>
+                  <ReleaseTags release={release} installed={installed} recommended={recommended} />
+                  <Text as="p" tone="muted">{reason ?? dateLabel(release.created_at)}</Text>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </Sheet>
+  );
+}
+
+const RELEASE_PAGE_SIZE = 6;
+export function Changelog({ releases, installed, onOpenLink }: { readonly releases: readonly Release[]; readonly installed: Installed | undefined; readonly onOpenLink: (url: string) => void }) {
+  const [limit, setLimit] = useState(RELEASE_PAGE_SIZE);
+  if (releases.length === 0) {
+    return <EmptyBody title="No published changelog" />;
+  }
+
+  return (
+    <div className={styles.document}>
+      {releases.slice(0, limit).map((release) => (
+        <article key={releaseId(release)} className={styles.entry}>
+          <div className={styles.entryHeading}>
+            <h3><ReleaseTags release={release} installed={installed} recommended={undefined} /></h3>
+            <Text tone="muted">{dateLabel(release.created_at)}</Text>
+          </div>
+          {release.changelog.trim() === '' ? <Text tone="muted">No release notes published.</Text> : <Markdown source={release.changelog} label={`Release notes for ${release.version}`} onOpenLink={onOpenLink} />}
+        </article>
+      ))}
+      {limit < releases.length ? <Button onClick={() => {
+        setLimit(limit + RELEASE_PAGE_SIZE);
+      }}>Show older releases</Button> : null}
+    </div>
+  );
+}
+
+export function Permissions({ installed, release }: { readonly installed: Installed | undefined; readonly release: Release | undefined }) {
+  const declarations = release?.capabilities ?? (release === undefined ? installed?.capabilities : undefined) ?? [];
+  const known = new Set(installed?.capabilities);
+  const entries = [...new Set(declarations)];
+  const preview = installed !== undefined && release !== undefined && installed.versionIdentity !== release.version;
+  return (
+    <div className={styles.document}>
+      <Text as="h3" variant="title">{release === undefined ? 'Declared capabilities' : `Capabilities declared by ${release.version}`}</Text>
+      <Text tone="muted">The manifest lists features this plugin provides. Omniview does not report permission grants or sandbox restrictions here.</Text>
+      {entries.length === 0 ? <Text>No capabilities reported.</Text> : (
+        <ul className={styles.declarations}>
+          {entries.map((entry) => <li key={entry}>{capabilityWord(entry)}{preview && !known.has(entry) ? <Chip>New declaration</Chip> : null}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; readonly client: Marketplace }) {
+  const reviews = useInfiniteQuery({
+    ...marketplaceReadOptions,
+    queryKey: [...marketplaceKey, 'reviews', plugin.id],
+    queryFn: async ({ pageParam }) => client.reviews(plugin.id, pageParam),
+    initialPageParam: 1,
+    enabled: plugin.review_count > 0,
+    getNextPageParam: (last, pages, page) => last.length === 0 || pages.reduce((count, items) => count + items.length, 0) >= plugin.review_count ? undefined : page + 1,
+  });
+  if (plugin.review_count === 0) {
+    return <EmptyBody title="No marketplace reviews" />;
+  }
+
+  if (reviews.isPending) {
+    return <LoadingBody label="reviews" columns={1} />;
+  }
+
+  if (reviews.isError && reviews.data === undefined) {
+    return <ErrorBody title="Couldn’t load reviews" onRetry={() => {
+      void reviews.refetch();
+    }} />;
+  }
+
+  const entries = reviews.data?.pages.flat() ?? [];
+  return (
+    <div className={styles.document}>
+      <Text as="h3" variant="title">{`${plugin.average_rating.toFixed(1)} out of 5 · ${plugin.review_count.toLocaleString('en-US')} ${plugin.review_count === 1 ? 'review' : 'reviews'}`}</Text>
+      {entries.length === 0 ? <Text tone="muted">No reviews returned by the marketplace.</Text> : null}
+      {entries.map((review) => (
+        <article key={review.id} className={styles.entry}>
+          {review.title === '' ? null : <Text as="h4" variant="title">{review.title}</Text>}
+          <Text tone="muted">{[`${review.rating} out of 5`, dateLabel(review.created_at)].filter(Boolean).join(' · ')}</Text>
+          <Text as="p" data-ov-selectable="">{review.body}</Text>
+        </article>
+      ))}
+      {reviews.isFetchNextPageError ? <Text tone="muted">Couldn’t load the next page.</Text> : null}
+      {reviews.hasNextPage ? <Button busy={reviews.isFetchingNextPage} onClick={() => {
+        void reviews.fetchNextPage();
+      }}>Show more reviews</Button> : null}
+    </div>
+  );
+}

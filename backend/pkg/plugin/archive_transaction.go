@@ -564,6 +564,7 @@ func (pm *pluginManager) rollbackArchive(
 //nolint:gocognit,gocyclo,cyclop,funlen,nonamedreturns // Transaction and deferred telemetry require this structure.
 func (pm *pluginManager) installArchiveCandidate(
 	ctx context.Context, path string, metadata *config.PluginMeta, version, channel, verifiedDigest string,
+	selection *MarketplaceRelease,
 ) (statePublished bool, err error) {
 	if err := pm.guardProductOwned(metadata.ID); err != nil {
 		return false, err
@@ -639,6 +640,11 @@ func (pm *pluginManager) installArchiveCandidate(
 	ops.Lock()
 	pm.recordsMu.RLock()
 	original := pm.records[metadata.ID]
+	if err = selection.checkInstalled(original); err != nil {
+		pm.recordsMu.RUnlock()
+		ops.Unlock()
+		return false, err
+	}
 	var previous *plugintypes.PluginStateRecord
 	if original != nil {
 		state := original.ToStateRecord()

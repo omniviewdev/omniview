@@ -1,16 +1,28 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { MenuHost } from '@omniviewdev/kit';
+import { act, cleanup, render as renderDOM, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Profiler } from 'react';
+import { Profiler, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPluginsModel, type PluginsModel } from './core/model';
-import { harness, inventoryEntry, settle } from './core/testing';
+import { catalogEntry, harness, inventoryEntry, settle } from './core/testing';
 import type { InventoryEntry } from './core/types';
-import { List } from './List';
+import type { Source } from './core/catalog';
+import { List as PluginList } from './List';
+import type { Catalog } from './marketplace';
 
 // The Installed list over the page's real model and an invented inventory: its rows in order, the one selected, the keys, what it says when it has no rows to show, and what a change of one plugin costs. jsdom has no
 // layout: the geometry and the paint are the probe's.
 
 afterEach(cleanup);
+
+const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, fetchedAt: 1, refresh: () => undefined };
+const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost });
+
+function List({ model, catalog = blankCatalog }: { readonly model: PluginsModel; readonly catalog?: Catalog }) {
+  const [source, setSource] = useState<Source>('installed');
+  const [choice, setChoice] = useState<string | null>(null);
+  return <PluginList model={model} source={source} onSource={setSource} catalog={catalog} marketChoice={choice} onMarketChoice={setChoice} />;
+}
 
 const four = [inventoryEntry('delta', { phase: 'Stopped' }), inventoryEntry('alpha'), inventoryEntry('gamma', { phase: 'Failed' }), inventoryEntry('beta', { enabled: false })];
 
@@ -40,26 +52,28 @@ const rowOf = (name: string): HTMLElement => {
 };
 
 describe('the pane', () => {
-  it('is a region named Installed plugins, with the heading Installed and the count beside it', async () => {
+  it('gives the installed view an accessible source switch and a count', async () => {
     const { model } = await opened(four);
     render(<List model={model} />);
 
     const region = screen.getByRole('region', { name: 'Installed plugins' });
     expect(region).toHaveAttribute('data-pl-part', 'list');
-    expect(within(region).getByRole('heading', { level: 2, name: 'Installed' })).toBeInTheDocument();
-    expect(region.querySelector('[data-pl-part="list-head"]')).toHaveTextContent('Installed4');
+    expect(within(region).getByRole('radio', { name: 'Installed 4' })).toBeChecked();
+    expect(within(region).getByRole('radio', { name: 'Marketplace 0' })).not.toBeChecked();
     expect(region.querySelector('[data-pl-part="list-scroll"]')).toContainElement(rows()[0] ?? null);
   });
 
-  it('draws the plugins in the order the model gives, one button each, with no switch, no search and no toolbar', async () => {
+  it('searches installed rows by metadata without reading the inventory again', async () => {
     const { model } = await opened(four);
     render(<List model={model} />);
 
+    const user = userEvent.setup();
     expect(names()).toEqual(['Alpha', 'Beta', 'Delta', 'Gamma']);
-    expect(screen.getAllByRole('button')).toHaveLength(4);
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('toolbar')).toBeNull();
+    await user.type(screen.getByRole('searchbox', { name: 'Search plugins' }), 'gamma fixture');
+    expect(names()).toEqual(['Gamma']);
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 4 plugins');
+    await user.keyboard('{Escape}');
+    expect(names()).toEqual(['Alpha', 'Beta', 'Delta', 'Gamma']);
   });
 
   it('says each plugin\'s state on its row, and the sentence of the one that failed', async () => {
@@ -109,7 +123,7 @@ describe('choosing a plugin', () => {
     render(<List model={model} />);
     const user = userEvent.setup();
 
-    await user.tab();
+    rowOf('Alpha').focus();
     await user.keyboard('{ArrowDown}');
     expect(rowOf('Beta')).toHaveFocus();
     expect(model.getSnapshot().selected).toBe('alpha');
@@ -149,7 +163,7 @@ describe('the keyboard', () => {
     expect(stops()).toEqual(['-1', '-1', '-1', '0']);
   });
 
-  it('enters the list on the selected row with one Tab, and leaves it with the next', async () => {
+  it('enters the list after the toolbar and leaves it with the next Tab', async () => {
     const { model } = await opened(four);
     render(
       <>
@@ -163,9 +177,29 @@ describe('the keyboard', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Before' })).toHaveFocus();
     await user.tab();
+    expect(screen.getByRole('radio', { name: 'Installed 4' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus();
+    await user.tab();
     expect(rowOf('Alpha')).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+  });
+
+  it('reaches the enablement switch with Right without choosing the row', async () => {
+    const { model, actions } = await opened(four);
+    render(<List model={model} />);
+    const user = userEvent.setup();
+    rowOf('Beta').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('switch', { name: 'Enable Beta' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('beta', true);
+    expect(model.getSnapshot().selected).toBe('alpha');
+    await user.keyboard('{ArrowLeft}');
+    expect(rowOf('Beta')).toHaveFocus();
   });
 
   it('moves the focus with the arrows, Home and End, and stops at the ends', async () => {
@@ -173,7 +207,7 @@ describe('the keyboard', () => {
     render(<List model={model} />);
     const user = userEvent.setup();
 
-    await user.tab();
+    rowOf('Alpha').focus();
     await user.keyboard('{ArrowUp}');
     expect(rowOf('Alpha')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
@@ -203,7 +237,7 @@ describe('when there are no rows to show', () => {
     expect(container.querySelector('[data-pl-part="list-loading"]')).not.toBeNull();
     expect(screen.getByRole('status', { name: 'Loading installed plugins' })).toHaveAttribute('aria-busy', 'true');
     expect(container.querySelector('[data-pl-part="list-foot"]')).toBeNull();
-    expect(container.querySelector('[data-pl-part="list-head"]')).toHaveTextContent(/^Installed$/);
+    expect(screen.getByRole('radio', { name: 'Installed' })).toBeChecked();
     expect(rows()).toHaveLength(0);
   });
 
@@ -231,14 +265,17 @@ describe('when there are no rows to show', () => {
     warn.mockRestore();
   });
 
-  it('says there are no plugins installed, offers nothing to do about it, and counts none', async () => {
+  it('offers the marketplace when no plugins are installed', async () => {
     const { model } = await opened([]);
-    const { container } = render(<List model={model} />);
+    const alpha = catalogEntry('alpha');
+    const { container } = render(<List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />);
 
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('No plugins installed');
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('Plugins add pages, tools and connections to Omniview.');
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(container.querySelector('[data-pl-part="list-foot"]')).toHaveTextContent('0 plugins');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the marketplace' }));
+    expect(screen.getByRole('radio', { name: 'Marketplace 1' })).toBeChecked();
+    expect(names()).toEqual(['Alpha']);
+    expect(container.querySelector('[data-pl-part="list-foot"]')).toHaveTextContent('1 plugin');
   });
 });
 

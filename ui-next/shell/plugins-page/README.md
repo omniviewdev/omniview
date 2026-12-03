@@ -1,23 +1,16 @@
-# `ui-next/shell/plugins-page/`: the Plugins page, first slice (PL1)
+# `ui-next/shell/plugins-page/`: Plugins
 
-The host's own page for the plugins that are installed (ch16 S9, S133 to S136): the singleton tab `host:plugins` (route `{ plugin: 'host', contribution: 'plugins' }`), a list on the left and the detail of the plugin on screen on the right. It is **host code and plugin-agnostic**: the plugins it shows are data from the host's inventory, and no plugin word appears here (the vocabulary guard scans this directory, tests, comments and recordings included). Status, evidence, the gaps in what the backend says and the decisions are in `docs/ui-next/status/PL1.md`.
+The host's singleton Plugins tab (`host:plugins`) shows installed plugins and the public marketplace. The page is host code and does not depend on any particular plugin. See [PL1](../../../docs/ui-next/status/PL1.md) for the original inventory work.
 
-## What this slice draws, and what it does not
+## Using the page
 
-Drawn, on the host's real state: the **Installed** list (name, version, the state word, the host's sentence for a failure), the detail of one plugin (identity, version, origin, the state, the facts its manifest gives, a status lane, a details card) and the actions that are real today end to end: **Reload** (`ReloadPlugin`), **Retry** (the window's own, the one the rail's failed tab has), **Enable** (`SetPluginEnabled(true)` and then `ReloadPlugin`: turning a plugin on does not start it), **Disable** (`SetPluginEnabled(false)`) and **Uninstall** behind a confirm that says what the host really erases and keeps. Each shows its work in progress, reports a failure as a sticky notice of the host with a Retry, and says what came of it from the host's events and from a read of the inventory, never from optimism.
+- Switch between Installed and Marketplace. Search, filter or sort each list without fetching it again. Recently updated uses the release date where reported; unknown dates sort last. Refresh the catalog and active release details from the sidebar.
+- Select a plugin to see Overview, Versions, Changelog, Permissions, Reviews and Status. Overview shows the available README and the installed manifest's details and extension points. Reviews report public ratings and text, not reviewer identity.
+- Confirm an install, update, reinstall or downgrade for a specific marketplace release. The confirmation identifies the listing and shows the selected package's declarations, not grants. Omniview refuses a change if the marketplace or installed package changes after selection.
+- Use the Installed switch to enable or disable a plugin. Reload, retry and uninstall remain available where the host supports them. The header and status lane report what the host actually did.
+- In the desktop app, use Add a plugin to select a local archive or link a development folder. For a linked plugin, Status shows its development state and offers Rebuild and build output. Browser server mode does not expose native pickers.
 
-Not drawn (no dead control stands in for them). Each later slice, and what it needs:
-
-| Later slice | Needs |
-|---|---|
-| Marketplace (Browse), search, filter and sort | the marketplace client in the window (`ListAvailablePlugins` pages the whole registry over the network; PL1-13); a cached list with an offline state |
-| Install, update, downgrade, "Other versions" | progress and steps from the host (PL1-18), an update check (PL1-13), the registry's compatibility stored per installed version (PL1-14), a consent surface for permissions (PL1-17) |
-| Install from a file or a folder, link a source folder | the host's native pickers (`InstallFromPathPrompt`, `InstallInDevMode`) or a path field; a trust dialog (PL1-16) |
-| Versions, changelog, readme | the registry's version history and readme (network) |
-| Permissions | a grant model: the host has only the declared capability kinds and `requires`/`exports` (PL1-17) |
-| Per-plugin settings, "Open {plugin}", connection profiles | the Settings sheet's plugin section; the tab model's open from a host page |
-| The Installed/Marketplace control, the resize handle of the list, the row switch | the first two need the later slices; the switch needs a roving grid with two cells per row |
-| A rail entry and the New tab menu entry | the rail's host entries (S2a decision 1) and the New tab menu (S34) are not built; the palette's command "Plugins" is how the page opens today |
+The sidebar belongs to this page. The palette's Plugins command opens the tab.
 
 ## Files
 
@@ -27,8 +20,9 @@ Not drawn (no dead control stands in for them). Each later slice, and what it ne
 | `core/events.ts` | The two events read for one plugin (`plugin/state_change`: an id and a phase; `plugin/enablement_changed`: an id and a flag), as values the host owns; no text |
 | `core/state.ts`, `core/words.ts` | The one state of a plugin (the rail's words and the window's plugin store for the interface half; the host's phase for the rest) and the host's own sentences, including the Uninstall confirm's |
 | `core/availability.ts` | What can be done now, and why not when it cannot (a plugin that is turned off is not reloaded; the product's own plugin is not uninstalled) |
-| `core/model.ts` | The page's state: rows by id, one object per row until it changes, a notification for the row that changed and for nothing else, a logical clock that orders events against reads, the plugins the window holds through a reload, the five actions |
-| `hooks.ts`, `PluginsPage.tsx`, `host.ts`, `index.ts` | React over the model, the page and its one dialog, the real host's bindings, the registration |
+| `core/model.ts` | Installed rows, event ordering, lifecycle actions and per-row change notifications |
+| `core/catalog.ts`, `marketplace.ts`, `host.ts` | Catalog and release policy, query cache and host bindings |
+| `hooks.ts`, `PluginsPage.tsx`, `index.ts` | React over the inventory, page actions and registration |
 | `List.tsx`, `Row.tsx`, `Detail.tsx` and parts, `Tile.tsx`, `ConfirmUninstall.tsx`, `StateChip.tsx` | The panes, the plugin's tile (24 px in a row, 28 px in the header) and the dialog |
 | `ExtensionsCard.tsx` | What the plugin does with extension points, read from the window's extension authority and not from the plugin (EX5b): the places it lets other plugins add to and what it adds to other plugins' places, each with the facts it reads, what a menu item does and the condition that limits it; in the card's place, why there is nothing to say (not running, or its manifest refused). A fact that only a running plugin can give is never built here |
 | `failureReport.ts` | A failed action as the host's sticky notice: the words are chosen by the CLASS of the error (`parseAppError(error).type`), never by its text |
@@ -52,10 +46,6 @@ Not drawn (no dead control stands in for them). Each later slice, and what it ne
 | `StatusLane.tsx` | `Notice` | the mock's `H.notice`; the kit has none |
 | `ConfirmUninstall.tsx` | `Dialog` | a native `<dialog>` with `showModal()`, as the palette's |
 
-## Decisions to confirm
+## Lifecycle and evidence
 
-1. **Both panes are the page's, not the shell's sidebar.** The shell's sidebar is a tree of one-line entries; the mock's list is two-line rows with chips. Moving the list into the sidebar slot is a shell change (a `ShellSidebar` variant that takes a body).
-2. **The row has no switch.** The mock's row ends in a switch; a switch in a roving list needs two cells per row and a grid. Enable and Disable are in the detail.
-3. **Enable is two calls** (`SetPluginEnabled(true)`, then `ReloadPlugin`) until the host's `SetPluginEnabled(true)` starts the plugin (PL1-07).
-4. **A failure is worded by its error's class**, never by its text, because the host's lifecycle errors are not gated (PL1-04, PL1-20).
-5. **The uninstall confirm has no "delete its settings" box**: the host's call has no option, and the confirm says what is true.
+Enable saves the choice and reloads the plugin; saving the choice alone does not start it. Failures use host error classes, not raw plugin text. The uninstall confirmation names what the host retains. See [the marketplace status note](../../../docs/ui-next/status/plugin-page-marketplace.md) for shipped registry changes and verification.

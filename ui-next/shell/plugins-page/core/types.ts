@@ -17,6 +17,7 @@ export type InventoryEntry = {
   readonly phase: string;
   readonly devMode: boolean;
   readonly releaseChannel: string;
+  readonly capabilities?: readonly string[] | null | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -38,6 +39,8 @@ export type Installed = {
   readonly id: string;
   readonly name: string;
   readonly version: string;
+  /** The unabridged release identity. Only `version` is for display. */
+  readonly versionIdentity: string;
   readonly description: string;
   readonly publisher: string;
   readonly license: string;
@@ -47,6 +50,7 @@ export type Installed = {
   readonly tags: readonly string[];
   readonly dependencies: readonly string[];
   readonly capabilities: readonly string[];
+  readonly hasSettings: boolean;
   readonly builtin: boolean;
   readonly enabled: boolean;
   readonly devMode: boolean;
@@ -54,6 +58,8 @@ export type Installed = {
   /** The phase the host holds the plugin in, as the host says it (`lifecycle.PluginPhase`). */
   readonly phase: string;
 };
+
+export type LocalPluginPick = 'archive' | 'folder';
 
 /** The work this page started on a plugin and has not seen the end of. */
 export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall';

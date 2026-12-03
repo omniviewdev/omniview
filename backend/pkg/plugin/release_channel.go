@@ -58,19 +58,22 @@ func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]r
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
 }
 
-func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
-	valid := releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
+func validChannelVersion(channel, version string) bool {
 	if channel == releasechannel.Stable {
 		_, prerelease, hasPrerelease := strings.Cut(version, "-")
-		valid = !hasPrerelease || !strings.HasPrefix(prerelease, "feature-")
+		return !hasPrerelease || !strings.HasPrefix(prerelease, "feature-")
 	}
-	if !valid {
+	return releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
+}
+
+func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
+	if !validChannelVersion(channel, version) {
 		return nil, errors.New("invalid channel or version")
 	}
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, channel)
+	return pm.installPluginVersionLocked(pluginID, version, channel, nil)
 }
 
 func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
@@ -129,7 +132,7 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 								current.ReleaseChannel == "" && current.Metadata.Version == plugin.version
 							pm.recordsMu.RUnlock()
 							if eligible {
-								_, err = pm.installPluginVersionLocked(plugin.id, version.Version, "")
+								_, err = pm.installPluginVersionLocked(plugin.id, version.Version, "", nil)
 							}
 							installMu.Unlock()
 						}

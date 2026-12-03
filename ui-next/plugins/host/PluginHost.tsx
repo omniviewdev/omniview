@@ -1203,6 +1203,7 @@ type HostPageProps = {
   readonly connectionsHosts: (plugin: string) => ConnectionsHostV1;
   /** Opens a plugin at its first page, for the Home page's rows. */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
+  readonly canOpenPlugin: (id: string) => boolean;
   /** The window's slot overlay switch, for the Extensions page. */
   readonly slots: SlotSwitch;
   /** The window's Settings, for what a custom page asks of it (`context.settings`). */
@@ -1308,7 +1309,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, slots, settings, inspectors, selection, deletes }: HostPageProps) {
+function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1322,7 +1323,7 @@ function HostPage({ entries, route, tabId, pluginName, frames, names, tabs, plat
   if (hosted !== undefined) {
     return (
       <ContributionBoundary name={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
-        <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} slots={slots} />
+        <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} openSettings={settings.open} />
       </ContributionBoundary>
     );
   }
@@ -2149,6 +2150,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               connectionsHosts={host.connectionsHosts}
               connections={hostConnections}
               openPlugin={openPlugin}
+              canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
               source={plugins}
               slots={host.slots}
               settings={host.settings}

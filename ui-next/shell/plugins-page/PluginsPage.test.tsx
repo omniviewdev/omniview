@@ -13,9 +13,11 @@ import { acme } from '../../plugins/testing';
 import { makeNotices, manualClock, type Fixture } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
-import { harness, inventoryEntry, settle, type Harness } from './core/testing';
+import { catalogEntry, harness, inventoryEntry, marketplaceFixture, publishedRelease, settle, type Harness } from './core/testing';
+import type { Marketplace } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
+import { watchMarketplaceCache } from './marketplace';
 import { createPluginsPage, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
@@ -64,6 +66,10 @@ type Options = {
   readonly open?: readonly string[];
   /** Hears every commit of the page. */
   readonly onRender?: ProfilerOnRenderCallback;
+  readonly marketplace?: Marketplace;
+  readonly windowCache?: boolean;
+  readonly pickLocal?: PluginsPageDeps['pickLocal'];
+  readonly development?: PluginsPageDeps['development'];
 };
 
 type Mounted = {
@@ -89,6 +95,9 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
   const deps: PluginsPageDeps = {
     read: h.read,
     actions: h.actions,
+    marketplace: options.marketplace ?? marketplaceFixture(),
+    pickLocal: options.pickLocal,
+    development: options.development,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
   };
@@ -116,6 +125,10 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
   const notices = makeNotices({}, manualClock());
   const bindings = { store: notices.store, announcer: createNoticesAnnouncer() };
   const client = new QueryClient();
+  if (options.windowCache === true) {
+    watchMarketplaceCache(client, h.events.source);
+  }
+
   const onRetry = vi.fn<(id: string) => void>();
   const draw = (retry: (id: string) => void, visible: boolean) => {
     const page = <definition.Page tabs={tabs} tabId={opened.id} plugins={h.entries} onRetry={retry} openPlugin={() => undefined} />;
@@ -275,6 +288,272 @@ describe('the page', () => {
 
     expect(rowOf('Gamma')).toHaveAttribute('aria-current', 'true');
     expect(detail()).toHaveAccessibleName('Gamma');
+  });
+});
+
+describe('marketplace', () => {
+  it('sorts and filters the catalog without refetching it', async () => {
+    const groups = [
+      catalogEntry('apple', { category: 'Development', download_count: 3 }),
+      catalogEntry('berry', { category: 'Operations', download_count: 20 }),
+    ];
+    const catalog = vi.fn<Marketplace['catalog']>(async () => groups);
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({ catalog }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 2' }));
+    expect(names()).toEqual(['Apple', 'Berry']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Most downloaded', hidden: true }));
+    expect(names()).toEqual(['Berry', 'Apple']);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Category', hidden: true }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Development', hidden: true }));
+    expect(names()).toEqual(['Apple']);
+    expect(catalog).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the last marketplace catalog visible after an offline refresh', async () => {
+    const catalog = vi.fn<Marketplace['catalog']>()
+      .mockResolvedValueOnce([catalogEntry('berry')])
+      .mockRejectedValueOnce(new Error(CANARY));
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({ catalog }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh the marketplace' }));
+    expect(await screen.findByText(/^Can’t reach the marketplace\. Showing catalog from/)).toBeInTheDocument();
+    expect(names()).toEqual(['Berry']);
+    expect(screen.getByLabelText('Marketplace plugins')).not.toHaveTextContent(CANARY);
+  });
+
+  it('renders the README and six sections, and installs only the confirmed release', async () => {
+    const plugin = catalogEntry('berry', { review_count: 1, average_rating: 4.5 });
+    const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release' });
+    const install = vi.fn<Marketplace['install']>(async () => undefined);
+    const client = marketplaceFixture({
+      catalog: async () => [plugin],
+      releases: async () => ({ versions: [release], effectiveChannel: 'stable' }),
+      readme: async () => '# Package guide',
+      reviews: async () => [{ id: 'r1', rating: 5, title: 'Useful plugin', body: 'A real review body.', created_at: '2026-11-02T00:00:00Z' }],
+      install,
+    });
+    const { user } = await mount([], { entries: [], marketplace: client });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    expect(await screen.findByRole('heading', { name: 'Package guide' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Versions', 'Changelog', 'Permissions', 'Reviews', 'Status']);
+
+    await user.click(screen.getByRole('tab', { name: 'Permissions' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Capabilities declared by 2.0.0');
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/\bGranted\b/);
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    expect(await screen.findByText('A real review body.')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Changelog' }));
+    expect(await screen.findByRole('heading', { name: 'Changes in this release' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Not installed');
+
+    await choose('Other versions…');
+    const chooser = screen.getByRole('dialog', { name: 'Choose a version of Berry' });
+    expect(within(chooser).getByRole('radio', { name: /2\.0\.0/ })).toBeChecked();
+    await user.click(within(chooser).getByRole('button', { name: 'Install 2.0.0' }));
+    expect(install).not.toHaveBeenCalled();
+    const confirmation = screen.getByRole('dialog', { name: 'Install Berry 2.0.0?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Install' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith(plugin.id, release, false, undefined);
+  });
+
+  it('blocks an incompatible release and keeps a failed update on the installed version', async () => {
+    const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
+    const release = publishedRelease('2.0.0');
+    const blocked = publishedRelease('3.0.0', { compatible: false, compatibility_reason: 'Update Omniview first.' });
+    const install = vi.fn<Marketplace['install']>(async () => {
+      throw new Error(CANARY);
+    });
+    const { user } = await mount(four, { marketplace: marketplaceFixture({
+      catalog: async () => [plugin],
+      releases: async () => ({ versions: [blocked, release], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText('Update failed')).toBeInTheDocument();
+    expect(detail().querySelector('[data-pl-part="head-version"]')).toHaveTextContent('1.0.0');
+    expect(detail()).not.toHaveTextContent(CANARY);
+
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const incompatible = screen.getByRole('row', { name: /3\.0\.0/ });
+    expect(within(incompatible).getByRole('button', { name: 'Update' })).toHaveAttribute('aria-disabled', 'true');
+    await user.click(within(incompatible).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a disabled plugin through a package change', async () => {
+    const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
+    const install = vi.fn<Marketplace['install']>().mockResolvedValue(undefined);
+    const { user } = await mount([inventoryEntry('alpha', { enabled: false })], { marketplace: marketplaceFixture({
+      catalog: async () => [plugin],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const update = await screen.findByRole('button', { name: 'Update' });
+    expect(update).toHaveAccessibleDescription(/Enable the plugin before changing its release/);
+    await user.click(update);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('records the selected alternate release and its own declarations before installing', async () => {
+    const beta = publishedRelease('3.0.0-beta.1', { capabilities: ['networker'] });
+    const stable = publishedRelease('2.0.0', { capabilities: ['exec'] });
+    const install = vi.fn<Marketplace['install']>().mockResolvedValue(undefined);
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async () => ({ versions: [beta, stable], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await screen.findByRole('button', { name: 'Install 2.0.0' });
+    await choose('Other versions…');
+    const chooser = screen.getByRole('dialog');
+    await user.click(within(chooser).getByRole('radio', { name: /3\.0\.0-beta\.1/ }));
+    await user.click(within(chooser).getByRole('button', { name: 'Install 3.0.0-beta.1' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Declared capabilities: Port forwarding');
+    expect(dialog).not.toHaveTextContent('Shell access');
+    await user.click(within(dialog).getByRole('button', { name: 'Install' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', beta, false, undefined);
+  });
+
+  it('refreshes the selected release history along with the catalog', async () => {
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: vi.fn<Marketplace['releases']>()
+        .mockResolvedValueOnce({ versions: [publishedRelease('1.0.0')], effectiveChannel: 'stable' })
+        .mockResolvedValue({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await screen.findByRole('button', { name: 'Install 1.0.0' });
+    await user.click(screen.getByRole('button', { name: 'Refresh the marketplace' }));
+    expect(await screen.findByRole('button', { name: 'Install 2.0.0' })).toBeInTheDocument();
+  });
+
+  it('discards registry A catalog data when host settings change with Plugins off-screen', async () => {
+    let id = 'apple';
+    const { user, h, show, onRetry } = await mount([], { entries: [], windowCache: true, marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry(id)],
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    expect(names()).toEqual(['Apple']);
+    show(onRetry, false);
+    id = 'berry';
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host' });
+      await settle();
+    });
+    show(onRetry);
+    await screen.findByRole('button', { name: /Berry/ });
+    expect(names()).toEqual(['Berry']);
+  });
+
+  it('loads releases for an installed feature plugin missing from the stable catalog', async () => {
+    const channel = 'feature-next-ui';
+    const next = publishedRelease('2.0.0-feature-next-ui.2.0', { channel });
+    await mount([inventoryEntry('alpha', { releaseChannel: channel, metadata: { version: '2.0.0-feature-next-ui.1.0' } })], {
+      marketplace: marketplaceFixture({ releases: async () => ({ versions: [next], effectiveChannel: channel }) }),
+    });
+    expect(await screen.findByRole('button', { name: `Update to ${next.version}` })).toBeInTheDocument();
+  });
+
+  it('keeps current history usable while channel discovery fails and allows choosing a recovered channel', async () => {
+    const feature = 'feature-next-ui';
+    const channelRelease = publishedRelease('3.0.0-feature-next-ui.1.0', { channel: feature });
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async (_id, channel) => ({
+        versions: [channel === feature ? channelRelease : publishedRelease('2.0.0')],
+        effectiveChannel: 'stable',
+        showFeatureChannels: true,
+      }),
+      channels: vi.fn<Marketplace['channels']>().mockRejectedValueOnce(new Error(CANARY)).mockResolvedValue([feature]),
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await screen.findByRole('row', { name: /2\.0\.0/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Retry loading other channels' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Release channel: Current' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: feature, hidden: true }));
+    expect(await screen.findByRole('row', { name: /3\.0\.0-feature-next-ui/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install 2.0.0' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['committed-cleanup-pending', 'Release active; cleanup pending'],
+    ['commit-uncertain', 'Release change needs recovery'],
+  ])('keeps a pending release across remount and does not retry %s', async (errorType, heading) => {
+    const pending = Promise.withResolvers<unknown>();
+    const install = vi.fn<Marketplace['install']>(async () => pending.promise);
+    const { user, remount } = await mount(four, { marketplace: marketplaceFixture({
+      catalog: async () => [catalogEntry('alpha')],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledTimes(1);
+    await remount();
+    expect(await screen.findByRole('group', { name: 'Updating Alpha' })).toBeInTheDocument();
+    await act(async () => {
+      pending.reject(new Error(JSON.stringify({ type: `omniview:plugin/${errorType}`, title: CANARY, status: 409, detail: CANARY })));
+      await settle();
+    });
+    expect(await screen.findByText(heading)).toBeInTheDocument();
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent(CANARY);
+  });
+
+  it('sorts releases by publication date and leaves unreported dates last', async () => {
+    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+      catalog: async () => [
+        catalogEntry('apple', { latest_release_at: null }),
+        catalogEntry('berry', { latest_release_at: '2026-11-10T00:00:00Z' }),
+        catalogEntry('plum', { latest_release_at: '2026-11-12T00:00:00Z' }),
+      ],
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Recently updated', hidden: true }));
+    expect(names()).toEqual(['Plum', 'Berry', 'Apple']);
+  });
+
+  it('confirms local archive and directory picks without treating either as a registry release', async () => {
+    const pickLocal = vi.fn<NonNullable<PluginsPageDeps['pickLocal']>>().mockResolvedValue(undefined);
+    const { user } = await mount([], { entries: [], pickLocal });
+    for (const [item, button, kind] of [
+      ['Install from file…', 'Choose file', 'archive'],
+      ['Link a development folder…', 'Choose folder', 'folder'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add a plugin' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: item, hidden: true }));
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toHaveTextContent(/you trust/i);
+      await user.click(within(dialog).getByRole('button', { name: button }));
+      expect(pickLocal).toHaveBeenLastCalledWith(kind);
+      await flush();
+    }
+  });
+
+  it('shows the linked plugin’s requested output after a rebuild', async () => {
+    const rebuild = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
+    const output = vi.fn<() => Promise<readonly string[]>>().mockResolvedValue(['Compiling plugin']);
+    const { user } = await mount([inventoryEntry('alpha', { devMode: true })], { development: {
+      state: async () => ({ managed: true, path: '/projects/alpha', build: 'ready', lastBuild: '' }),
+      rebuild,
+      output,
+    } });
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    await user.click(await screen.findByRole('button', { name: 'Rebuild' }));
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith('alpha');
+    expect(output).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Show build output' }));
+    expect(await screen.findByText('Compiling plugin')).toBeInTheDocument();
   });
 });
 

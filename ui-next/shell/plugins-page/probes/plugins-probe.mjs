@@ -470,9 +470,7 @@ function geometryList(where, M, O) {
     near(A, where, 'count text width', M.text.footCount.ink?.[2] ?? m.footCount[2], O.footCount?.ink?.[2]);
   }
 
-  // The list's head is the shell sidebar's header (41 px, mock-shell.json `sidebarHeader`): the mock's Plugins page has a search column there instead, which this slice does not draw (PL1.md). What both sides share is where the rows begin:
-  // at the top of the scroller, and the scroller ends where the foot begins.
-  if (O.listHead !== null) near(A, where, 'head height (the shell sidebar header, mock-shell.json)', 41, O.listHead.rect[3]);
+  near(A, where, 'source controls fill the space before the rows', m.scroll[1] - m.sidebar[1], O.listHead?.rect[3]);
   if (O.rows.length > 0 && O.rows[0] !== null && O.listScroll !== null) {
     near(A, where, 'first row at the top of the scroller', m.rows[0][1] - m.scroll[1], O.rows[0].rect[1] - O.listScroll.rect[1]);
     near(A, where, 'scroller ends where the foot begins', m.foot[1] - (m.scroll[1] + m.scroll[3]), O.listFoot.rect[1] - (O.listScroll.rect[1] + O.listScroll.rect[3]));
@@ -1109,21 +1107,22 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await sleep(300);
   if (perturb?.page !== undefined) await page.evaluate(perturb.page);
 
-  // Tab from the tab on screen, through the window: the list is ONE stop (the selected row), the detail's buttons and the More button follow it in order, and the next stop is outside the page.
+  // Start on the shell tab and follow the sidebar controls, selected row and detail.
   await page.evaluate(() => document.querySelector('[data-shell-part="tab"] [role="tab"]').focus());
   const stops = [];
-  for (let press = 0; press < 12; press += 1) {
+  for (let press = 0; press < 18; press += 1) {
     await page.keyboard.press(next);
     stops.push(await focused());
+    if (!stops.at(-1)?.inPage && stops.some((stop) => stop?.inPage)) break;
   }
 
   const inPage = stops.filter((stop) => stop?.inPage);
-  // The list is ONE stop: of everything Tab reached in the list pane, one element, and it is the selected row.
   const stopsInList = inPage.filter((stop) => stop.inList);
-  check('keyboard.stop', stopsInList.length === 1 && stopsInList[0].part === 'row' && stopsInList[0].current === 'true', `Tab reached ${String(stopsInList.length)} stops in the list (${stopsInList.map((stop) => stop.id ?? stop.text).join(', ')}), wanted ONE: the selected row`);
+  const [source, search, filter, row] = stopsInList;
+  check('keyboard.stop', stopsInList.length === 4 && source?.role === 'radio' && search?.tag === 'INPUT' && filter?.text === 'Filter' && row?.part === 'row' && row.current === 'true', `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`);
   const rowAt = stops.findIndex((stop) => stop?.part === 'row');
-  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.part ?? stop.text);
-  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && stop.part !== 'row'), `the page's stops after the list are ${JSON.stringify(controls)}, wanted Reload then the More button, after the list`);
+  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.role ?? stop.part ?? stop.text);
+  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
   const last = stops.reduce((at, stop, index) => (stop?.inPage ? index : at), -1);
   check('keyboard.free', last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false, 'the next Tab after the last stop of the page did not leave the page: the page holds the focus');
   // And back: Shift+Tab from the More button goes to Reload and then to the selected row, and leaves.
@@ -1196,9 +1195,8 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.locator('[data-pl-part="head-more"]').focus();
   await page.keyboard.press('Enter');
   await until(page, () => document.activeElement?.getAttribute('role') === 'menuitem');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('[data-pl-part="confirm"][open]');
+  await page.getByRole('menuitem', { name: 'Uninstall…' }).press('Enter', { timeout: WAIT });
+  await page.waitForSelector('[data-pl-part="confirm"][open]', { timeout: WAIT });
   await settleFrames(page);
   check('keyboard.confirm', (await focused())?.part === 'confirm-cancel', `the confirm opened with the focus on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted Cancel`);
   check('keyboard.confirm', await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]').matches(':modal')), 'the confirm is not the browser\'s modal dialog');

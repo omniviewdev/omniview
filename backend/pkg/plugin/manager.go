@@ -26,6 +26,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -81,6 +82,7 @@ type Manager interface {
 	InstallFromPathPrompt() (*config.PluginMeta, error)
 	InstallPluginFromPath(path string) (*config.PluginMeta, error)
 	InstallPluginVersion(pluginID string, version string) (*config.PluginMeta, error)
+	InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error)
 
 	LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error)
 	ReloadPlugin(id string) (plugintypes.PluginInfo, error)
@@ -112,6 +114,7 @@ type Manager interface {
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
+	GetMarketplaceReleaseHistory(pluginID, channel string) (MarketplaceReleaseHistory, error)
 
 	HandlePluginCrash(pluginID string)
 
@@ -1021,4 +1024,28 @@ func (pm *pluginManager) GetPluginDownloadStats(pluginID string) (*registry.Down
 func (pm *pluginManager) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+}
+
+// MarketplaceReleaseHistory keeps effective selection policy independent of channel discovery.
+type MarketplaceReleaseHistory struct {
+	Versions            []registry.VersionInfo `json:"versions"`
+	EffectiveChannel    string                 `json:"effectiveChannel"`
+	ShowFeatureChannels bool                   `json:"showFeatureChannels"`
+}
+
+func (pm *pluginManager) GetMarketplaceReleaseHistory(pluginID, channel string) (MarketplaceReleaseHistory, error) {
+	effective := pm.effectiveReleaseChannel(pluginID)
+	showFeatures := false
+	if pm.settingsProvider != nil {
+		showFeatures, _ = pm.settingsProvider.GetBool("developer.show_feature_channels")
+	}
+	switch {
+	case channel == "":
+		channel = effective
+	case channel != releasechannel.Stable && (!showFeatures || !releasechannel.IsFeature(channel)):
+		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release channel")
+	}
+	pm.syncRegistryURL()
+	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
+	return MarketplaceReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures}, err
 }

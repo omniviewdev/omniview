@@ -2,6 +2,7 @@ import { vi, type Mock } from 'vitest';
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
 import type { PluginSource } from '../../../plugins/host/contributions';
 import { fakeEvents, type FakeEvents } from '../../../plugins/testing';
+import type { CatalogPlugin, Marketplace, Release } from './catalog';
 import type { ActionFailure, PluginActions, PluginsModelDeps } from './model';
 import type { InventoryEntry } from './types';
 
@@ -32,6 +33,36 @@ export function inventoryEntry(id: string, patch: Partial<Omit<InventoryEntry, '
       ...metadata,
     },
     ...rest,
+  };
+}
+
+export function catalogEntry(id: string, patch: Partial<CatalogPlugin> = {}): CatalogPlugin {
+  return {
+    id, name: id.charAt(0).toUpperCase() + id.slice(1), description: '', category: 'Fixture', tags: [], license: 'Apache-2.0',
+    official: false, publisher_name: 'Fixture Labs', repository: '', url: '', download_count: 0, average_rating: 0,
+    review_count: 0, latest_version: '2.0.0', latest_release_at: '2026-11-01T00:00:00Z', ...patch,
+  };
+}
+
+export function publishedRelease(version: string, patch: Partial<Release> = {}): Release {
+  return {
+    version, channel: '', changelog: '', min_ide_version: '', max_ide_version: '', capabilities: [],
+    created_at: '2026-11-01T00:00:00Z', compatible: true, compatibility_reason: '',
+    artifact_size: 1024, platform_available: true, registry_source: 'fixture-registry', ...patch,
+  };
+}
+
+export function marketplaceFixture(patch: Partial<Marketplace> = {}): Marketplace {
+  return {
+    catalog: async () => [],
+    releases: async () => ({ versions: [], effectiveChannel: 'stable' }),
+    channels: async () => [],
+    readme: async () => '',
+    reviews: async () => [],
+    install: async () => {
+      throw new Error('No fixture package was configured');
+    },
+    ...patch,
   };
 }
 

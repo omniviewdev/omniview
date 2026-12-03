@@ -27,33 +27,39 @@ import * as config$0 from "../../../../plugin-sdk/pkg/config/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function GetMarketplaceReleaseHistory(pluginID: string, channel: string): $CancellablePromise<$models.MarketplaceReleaseHistory> {
+    return $Call.ByID(1228577688, pluginID, channel).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
 export function GetPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(3150413499, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function GetPluginChannelVersions(pluginID: string, channel: string): $CancellablePromise<registry$0.VersionInfo[]> {
     return $Call.ByID(1195879223, pluginID, channel).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function GetPluginDownloadStats(pluginID: string): $CancellablePromise<registry$0.DownloadStats | null> {
     return $Call.ByID(1152913314, pluginID).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
 export function GetPluginMeta(id: string): $CancellablePromise<config$0.PluginMeta> {
     return $Call.ByID(111194374, id).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
 export function GetPluginProfilingStatuses(): $CancellablePromise<$models.PluginProfilingStatus[]> {
     return $Call.ByID(1083754477).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -63,85 +69,91 @@ export function GetPluginReadme(pluginID: string): $CancellablePromise<string> {
 
 export function GetPluginReleaseHistory(pluginID: string): $CancellablePromise<registry$0.VersionInfo[]> {
     return $Call.ByID(2859775056, pluginID).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function GetPluginReleaseState(pluginID: string): $CancellablePromise<$models.PluginReleaseState> {
     return $Call.ByID(3383117069, pluginID).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
 export function GetPluginReviews(pluginID: string, page: number): $CancellablePromise<registry$0.Review[]> {
     return $Call.ByID(2209599792, pluginID, page).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
 export function GetPluginVersions(pluginID: string): $CancellablePromise<registry$0.VersionInfo[]> {
     return $Call.ByID(3963363730, pluginID).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function InstallDevPluginFromPath(path: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1357029266, path).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function InstallFromPathPrompt(): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(2477486666).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
 export function InstallInDevMode(): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(976517756).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
+    });
+}
+
+export function InstallMarketplaceRelease(pluginID: string, selection: $models.MarketplaceRelease): $CancellablePromise<config$0.PluginMeta | null> {
+    return $Call.ByID(3277427195, pluginID, selection).then(($result: any) => {
+        return $$createType12($result);
     });
 }
 
 export function InstallPluginChannelVersion(pluginID: string, channel: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(827197809, pluginID, channel, version).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
 export function InstallPluginFromPath(path: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(1020548995, path).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
 export function InstallPluginVersion(pluginID: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(2004740384, pluginID, version).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
 export function ListAvailablePlugins(): $CancellablePromise<registry$0.AvailablePlugin[]> {
     return $Call.ByID(873697101).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
 export function ListPluginMetas(): $CancellablePromise<config$0.PluginMeta[]> {
     return $Call.ByID(637134283).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType15($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<types$0.PluginInfo[]> {
     return $Call.ByID(550607756).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType16($result);
     });
 }
 
 export function LoadPlugin(id: string, opts: $models.LoadPluginOptions | null): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(288660195, id, opts).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -151,54 +163,55 @@ export function ReadExtensionAsset(id: string, generation: string, role: string)
 
 export function ReloadPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1771013494, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function RetryFailedPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(2433379724, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function SearchPlugins(query: string, category: string, sort: string): $CancellablePromise<registry$0.AvailablePlugin[]> {
     return $Call.ByID(2783597264, query, category, sort).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
 export function SetPluginEnabled(id: string, enabled: boolean): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(2179374748, id, enabled).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function UninstallPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1369550929, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function UnlinkDevPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(3828800061, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 // Private type creation functions
-const $$createType0 = types$0.PluginInfo.createFrom;
-const $$createType1 = registry$0.VersionInfo.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = registry$0.DownloadStats.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = config$0.PluginMeta.createFrom;
-const $$createType6 = $models.PluginProfilingStatus.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $models.PluginReleaseState.createFrom;
-const $$createType9 = registry$0.Review.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Nullable($$createType5);
-const $$createType12 = registry$0.AvailablePlugin.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $Create.Array($$createType5);
-const $$createType15 = $Create.Array($$createType0);
+const $$createType0 = $models.MarketplaceReleaseHistory.createFrom;
+const $$createType1 = types$0.PluginInfo.createFrom;
+const $$createType2 = registry$0.VersionInfo.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = registry$0.DownloadStats.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = config$0.PluginMeta.createFrom;
+const $$createType7 = $models.PluginProfilingStatus.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.PluginReleaseState.createFrom;
+const $$createType10 = registry$0.Review.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = $Create.Nullable($$createType6);
+const $$createType13 = registry$0.AvailablePlugin.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = $Create.Array($$createType6);
+const $$createType16 = $Create.Array($$createType1);

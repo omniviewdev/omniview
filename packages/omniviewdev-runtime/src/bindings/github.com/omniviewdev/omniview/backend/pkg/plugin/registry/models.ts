@@ -28,6 +28,7 @@ export class AvailablePlugin {
     "installed": boolean;
     "installed_version": string;
     "latest_version": string;
+    "latest_release_at"?: string;
     "update_available": boolean;
 
     /** Creates a new AvailablePlugin instance. */
@@ -233,6 +234,9 @@ export class VersionInfo {
     "compatible": boolean;
     "compatibility_reason": string;
     "discovery_supported": boolean;
+    "artifact_size": number;
+    "platform_available"?: boolean | null;
+    "registry_source": string;
 
     /** Creates a new VersionInfo instance. */
     constructor($$source: Partial<VersionInfo> = {}) {
@@ -268,6 +272,12 @@ export class VersionInfo {
         }
         if (!("discovery_supported" in $$source)) {
             this["discovery_supported"] = false;
+        }
+        if (!("artifact_size" in $$source)) {
+            this["artifact_size"] = 0;
+        }
+        if (!("registry_source" in $$source)) {
+            this["registry_source"] = "";
         }
 
         Object.assign(this, $$source);

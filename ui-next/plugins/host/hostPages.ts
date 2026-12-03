@@ -27,10 +27,14 @@ export type HostPageProps = {
   readonly onRetry: (id: string) => void;
   /** Opens a plugin at its own first page, the way the window does for the plugin's entry in the empty window (the model's disposition from the event). */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
+  /** Whether the plugin contributes a destination the host can open. */
+  readonly canOpenPlugin?: ((id: string) => boolean) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (`connections/`). Absent: the window has none (a test of another part), and a page that lists them lists none. */
   readonly connections?: HostConnections | undefined;
   /** The window's slot overlay switch (EX5b): the Extensions page turns it on and off. Absent: the window has none, and a page that offers it offers none. */
   readonly slots?: SlotSwitch | undefined;
+  /** Opens a settings page in this window's Settings surface. */
+  readonly openSettings?: ((target: string) => void) | undefined;
 };
 
 export type HostPageDefinition = {

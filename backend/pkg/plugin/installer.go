@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -360,13 +361,58 @@ func (pm *pluginManager) InstallPluginVersion(
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, "")
+	return pm.installPluginVersionLocked(pluginID, version, "", nil)
+}
+
+// MarketplaceRelease is a selection from the registry and the installed identity reviewed with it.
+type MarketplaceRelease struct {
+	PreviousVersion *string `json:"previousVersion"`
+	Version         string  `json:"version"`
+	Channel         string  `json:"channel"`
+	RegistrySource  string  `json:"registrySource"`
+	PreviousChannel string  `json:"previousChannel"`
+	PinChannel      bool    `json:"pinChannel"`
+}
+
+func (selection *MarketplaceRelease) checkInstalled(current *plugintypes.PluginRecord) error {
+	if selection == nil || (current == nil && selection.PreviousVersion == nil) ||
+		(current != nil && selection.PreviousVersion != nil && current.Enabled && !current.DevMode &&
+			current.Metadata.Version == *selection.PreviousVersion && current.ReleaseChannel == selection.PreviousChannel) {
+		return nil
+	}
+	return apperror.New(apperror.TypeValidation, http.StatusConflict,
+		"Installed plugin changed", "Review the current installed version and enablement before changing the package.")
+}
+
+// InstallMarketplaceRelease commits the selection only if its installed identity and registry still match.
+func (pm *pluginManager) InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
+	if selection.RegistrySource == "" || selection.Version == "" || !validChannelVersion(selection.Channel, selection.Version) {
+		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
+			"Invalid marketplace selection", "Choose a published version before changing the package.")
+	}
+
+	installMu := pm.installOpsLock(pluginID)
+	installMu.Lock()
+	defer installMu.Unlock()
+
+	pm.recordsMu.RLock()
+	err := selection.checkInstalled(pm.records[pluginID])
+	pm.recordsMu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+
+	channel := ""
+	if selection.PinChannel {
+		channel = selection.Channel
+	}
+	return pm.installPluginVersionLocked(pluginID, selection.Version, channel, &selection)
 }
 
 // installPluginVersionLocked requires the plugin's installation lock.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string) (meta *config.PluginMeta, err error) {
+func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string, selection *MarketplaceRelease) (meta *config.PluginMeta, err error) {
 	ctx, install := pm.beginInstall("registry", pluginID, version)
 	defer func() { install.finish(err) }()
 	if err := pm.guardProductOwned(pluginID); err != nil {
@@ -381,10 +427,18 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	pm.emitter.Emit(EventUpdateStarted, UpdatePayload{PluginID: pluginID, Version: version})
 
 	pm.syncRegistryURL()
+	source := ""
+	if selection != nil {
+		source = selection.RegistrySource
+	}
 	downloadCtx, downloadSpan := installSpanChild(ctx, "plugin.Download", pluginID, attribute.String("version", version))
-	tmpPath, digest, err := pm.registryClient.DownloadPlugin(downloadCtx, pluginID, version)
+	tmpPath, digest, err := pm.registryClient.DownloadPluginFromSource(downloadCtx, pluginID, version, source)
 	if err != nil {
 		installSpanEnd(downloadSpan, err)
+		if errors.Is(err, registry.ErrMarketplaceChanged) {
+			err = apperror.New(apperror.TypeValidation, http.StatusConflict,
+				"Marketplace changed", "Refresh the marketplace and review the currently published package.")
+		}
 		pm.installLogger().Errorw(ctx, "plugin download failed", "pluginID", pluginID, "version", version,
 			"errorClass", telemetryutil.ErrorClass(err))
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
@@ -399,7 +453,7 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	defer os.Remove(tmpPath) // DownloadPlugin transfers ownership of this temporary archive.
 
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
-	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, digest)
+	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, digest, selection)
 	if err != nil {
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
@@ -421,13 +475,14 @@ func (pm *pluginManager) InstallPluginFromPath(path string) (meta *config.Plugin
 		}
 		install.finish(err)
 	}()
-	return pm.installPluginArchive(ctx, path, "", "", "", "")
+	return pm.installPluginArchive(ctx, path, "", "", "", "", nil)
 }
 
 // installPluginArchive requires the requested marketplace identity lock, held
 // since before download. Local archives acquire their manifest identity lock.
 func (pm *pluginManager) installPluginArchive(
 	ctx context.Context, path, requestedID, version, channel, verifiedDigest string,
+	selection *MarketplaceRelease,
 ) (*config.PluginMeta, error) {
 	log := pm.installLogger()
 	if !isGzippedTarball(path) {
@@ -476,7 +531,7 @@ func (pm *pluginManager) installPluginArchive(
 		return nil, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
 
-	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verifiedDigest)
+	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verifiedDigest, selection)
 	if err != nil {
 		var problem *apperror.AppError
 		if !errors.As(err, &problem) || problem.Type != apperror.TypePluginCommittedCleanupPending {
