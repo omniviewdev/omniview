@@ -119,8 +119,9 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 				session.mu.Unlock()
 				continue
 			}
-			member, exists := session.members[key]
-			if !exists {
+			read := session.readMemberLocked(key)
+			member := read.member
+			if read.stale || (member.header == nil && member.ref == nil) {
 				session.mu.Unlock()
 				continue
 			}
@@ -144,8 +145,9 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 				session.mu.Unlock()
 				continue
 			}
-			member, exists := session.members[key]
-			if !exists || member.ref == nil {
+			read := session.readMemberLocked(key)
+			member := read.member
+			if read.stale || member.ref == nil {
 				session.mu.Unlock()
 				continue
 			}
@@ -203,11 +205,12 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 				}
 			}
 			session.mu.Lock()
-			current, exists := session.members[key]
+			readCurrent := session.readMemberLocked(key)
+			current := readCurrent.member
 			valid := observedSessionCurrent(session, pluginID, owner, route, generation, catalog) &&
-				session.generation == sourceGeneration && exists && (identityOnly || current.ref == revision)
+				session.generation == sourceGeneration && !readCurrent.stale && current.header != nil && (identityOnly || current.ref == revision)
 			if identityOnly {
-				valid = valid && current.header != nil && sameIncarnation(current.header.reference.Incarnation, reference.Incarnation)
+				valid = valid && sameIncarnation(current.header.reference.Incarnation, reference.Incarnation)
 			}
 			c.pluginsMu.RLock()
 			err = c.currentGenerationLocked(session.ctx, pluginID, generation)
@@ -254,12 +257,13 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 				}
 				session.mu.Lock()
 				defer session.mu.Unlock()
-				current, exists := session.members[key]
-				if !observedSessionCurrent(session, pluginID, owner, route, generation, catalog) || session.generation != sourceGeneration || !exists || (!identityOnly && current.ref != revision) {
+				deliveryRow := session.readMemberLocked(key)
+				delivered := deliveryRow.member
+				if !observedSessionCurrent(session, pluginID, owner, route, generation, catalog) || session.generation != sourceGeneration || deliveryRow.stale || delivered.header == nil || (!identityOnly && delivered.ref != revision) {
 					return resourcev2.NewError("UNAVAILABLE", "Source observation retired before projection delivery.")
 				}
 				if identityOnly {
-					if current.header == nil || !sameIncarnation(current.header.reference.Incarnation, reference.Incarnation) {
+					if !sameIncarnation(delivered.header.reference.Incarnation, reference.Incarnation) {
 						return resourcev2.NewError("RESET_REQUIRED", "Observed identity changed before delivery.")
 					}
 				}

@@ -36,12 +36,26 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	if failure, ok := s.ctx.Value(sourceRecoveryFailureKey{}).(sourceRecoveryFailure); ok && failure.epoch == epoch {
 		s.ctx = context.WithValue(s.ctx, sourceRecoveryFailureKey{}, nil)
 	}
+	readErr := sc.ctrl.sourceReadRetirementLocked(s.pluginID, captureCatalogAdmission(s.ctx, s.pluginGeneration))
 	sc.ctrl.pluginsMu.RUnlock()
+	if readErr != nil && len(s.readers) != 0 {
+		s.retireMembersLocked()
+		s.discardStagingLocked()
+		s.endReadEpochLocked(readErr)
+	}
 	var interests []*sourceInterest
 	for _, interest := range sc.interests {
-		if !interest.closed && interest.session == s {
+		if !interest.closed && interest.session == s && (interest.read == nil || interest.read.end == nil) {
 			interests = append(interests, interest)
 		}
+	}
+	if len(interests) == 0 {
+		// Terminal native reservations are not replacement acquisition owners.
+		delete(sc.sessions, s.key)
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		s.closeWithoutJoin()
+		return
 	}
 	target, oldCtx, mode := s.target, s.ctx, s.mode
 	sc.mu.Unlock()
@@ -98,7 +112,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.ctrl.pluginsMu.RLock()
 	current = sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[target.Route.Connection] == epoch && !generation.sourceChanging[target.Route.Connection]
 	sc.ctrl.pluginsMu.RUnlock()
-	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasInterestsLocked(s) {
+	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasRecoveryInterestsLocked(s) {
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		if cancel != nil {
@@ -127,4 +141,14 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	if cancel != nil {
 		cancel()
 	}
+}
+
+// Caller holds both the session and coordinator locks.
+func (sc *sourceCoordinator) hasRecoveryInterestsLocked(s *sourceSession) bool {
+	for _, interest := range sc.interests {
+		if !interest.closed && interest.session == s && (interest.read == nil || interest.read.end == nil) {
+			return true
+		}
+	}
+	return false
 }

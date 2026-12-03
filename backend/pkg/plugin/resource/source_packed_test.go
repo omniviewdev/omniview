@@ -22,17 +22,6 @@ func makeTestSourceMember(o resourcev2.SourceObservation, limit int) (sourceMemb
 	return makeSourceMember(o, sourceMemberCost{retained: size, transient: transient})
 }
 
-func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
-	record, err := materializeSourceRecord(member)
-	if err != nil {
-		return resourcev2.SourceObservation{}, err
-	}
-	return resourcev2.SourceObservation{
-		Record: record, Metadata: cloneSourceMetadata(member.metadata), DisplayName: cloneSourceToken(member.header.displayName),
-		DocumentCoverage: cloneSourceDocumentCoverage(member.header.documentCoverage),
-	}, nil
-}
-
 func fullTestSourceRecord(record resourcev2.SourceRecord) resourcev2.Record {
 	return resourcev2.Record{
 		Reference: record.Reference, Body: record.Body, Representation: record.Representation,

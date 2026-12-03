@@ -22,6 +22,10 @@ import (
 const (
 	sourceStateFailed             = "failed"
 	sourceStateFollowing          = "following"
+	sourceStateOpening            = "opening"
+	sourceStateSnapshotting       = "snapshotting"
+	sourceStateFinished           = "finished"
+	sourceStateResetRequired      = "resetRequired"
 	sourceCountUnknown            = "unknown"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 	sourceStaleMapCompactRatio    = 4  // Rebuild only when the surviving table is at most a quarter full.
@@ -46,6 +50,14 @@ type sourceSession struct {
 	provenance           *sourceMemberProvenance // Latest committed source coverage, even with zero members.
 	hasSnapshot          bool
 	memberRevision       uint64
+	graphRevision        uint64
+	readEpoch            string
+	readers              map[*sourceInterest]struct{}
+	readCurrentStale     bool
+	readFailureCode      string
+	readBindingRetired   bool
+	readObservedAt       time.Time
+	readLastRefreshAt    time.Time
 	memberBytes          int
 	memberLedger         sourceMemberLedger
 	transientLedger      sourceTransientLedger
@@ -110,15 +122,23 @@ func (s *sourceSession) retireMembersLocked() {
 }
 
 func (s *sourceSession) statusLocked(state string, err error) {
+	s.advanceReadLocked()
+	s.publishStatusLocked(state, err)
+}
+
+func (s *sourceSession) publishStatusLocked(state string, err error) {
+	lostContinuity := s.status.State == sourceStateFollowing && (state == sourceStateFailed || state == sourceStateResetRequired)
 	s.status.State = state
 	if state == sourceStateFailed {
 		s.discardStagingLocked()
 	}
 	s.status.Error = nil
 	accessLost := false
+	s.readFailureCode = ""
 	if err != nil {
 		code, denied := sourceFailureClass(err)
 		accessLost = state == sourceStateFailed && denied
+		s.readFailureCode = sourceReadFailureCode(err)
 		// Provider error details can contain credentials or resource payloads.
 		// Export only the bounded host classification and host-generated text.
 		s.status.Error = &resourcev2.ResourceOperationError{
@@ -132,10 +152,13 @@ func (s *sourceSession) statusLocked(state string, err error) {
 			v.resetLocked("sourceReset", "Source access was lost.")
 		}
 		s.retireMembersLocked()
+		s.endReadEpochLocked(sourceReadFailure(s.readFailureCode))
 		s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
 		for _, v := range s.views {
 			v.syncLocked("")
 		}
+	} else if lostContinuity {
+		s.staleReadRowsLocked()
 	}
 	if err != nil && s.coordinator != nil && s.coordinator.ctrl != nil && s.coordinator.ctrl.logger != nil {
 		logCtx := s.ctx
@@ -152,6 +175,7 @@ func (s *sourceSession) statusLocked(state string, err error) {
 		)
 	}
 	s.emitStateLocked()
+	s.notifyReadLocked()
 	if accessLost {
 		return
 	}
@@ -377,11 +401,17 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, err := s.applyLocked(frame, sourceFrameContext{ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes})
+			if errors.Is(err, errSourceReadTransition) {
+				return true, true
+			}
 			if err != nil {
 				s.statusLocked("failed", err)
 			}
 			return terminal || err != nil, false
 		}()
+		if rebind {
+			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
+		}
 		s.mu.Unlock()
 		if rebind {
 			s.checkBindingMismatch(operationCtx, request, expected, binding)
@@ -397,19 +427,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 // before retiring connection-wide authority and source state.
 func (s *sourceSession) checkBindingMismatch(ctx context.Context, request resourcev2.SourceOpenRequest, expected *pluginState, binding sourceBinding) {
 	_, _, err := s.sourceCatalog(ctx, request, binding)
-	if err != nil {
-		if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
-			s.invalidateBinding(request.Generation, expected, binding.Epoch)
-		} else {
-			s.receiveError(request.Generation, err)
-		}
+	if err == nil {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closed && s.generation == request.Generation && s.ctx.Err() == nil {
-		s.statusLocked("failed", resourcev2.NewError("RESET_REQUIRED", "Source binding does not match the current catalog."))
+	if resourcev2.ErrorCode(err) == scopeCodeResetRequired {
+		s.invalidateBinding(request.Generation, expected, binding.Epoch)
+		return
 	}
+	s.receiveError(request.Generation, err)
 }
 
 // invalidateBinding retires only the route epoch that observed the mismatch.
@@ -435,7 +460,7 @@ func (s *sourceSession) invalidateBinding(generation string, expected *pluginSta
 	s.attempts = recent
 	if len(s.attempts) >= len(sourceReopenBackoff) {
 		c.pluginsMu.Unlock()
-		s.statusLocked("failed", resourcev2.NewError("RESET_REQUIRED", "Source reconnect limit reached."))
+		s.retireMismatchedBindingLocked("Source reconnect limit reached.")
 		return
 	}
 	s.attempts = append(s.attempts, now)
@@ -443,6 +468,21 @@ func (s *sourceSession) invalidateBinding(generation string, expected *pluginSta
 	c.pluginsMu.Unlock()
 	if err != nil {
 		s.statusLocked("failed", err)
+	}
+}
+
+func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
+	s.readBindingRetired = true
+	for _, v := range s.views {
+		v.resetLocked("sourceReset", "Source binding changed.")
+	}
+	s.retireMembersLocked()
+	s.discardStagingLocked()
+	s.endReadEpochLocked(errSourceReadTransition)
+	s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
+	s.statusLocked(sourceStateFailed, resourcev2.NewError(scopeCodeResetRequired, detail))
+	for _, v := range s.views {
+		v.syncLocked("")
 	}
 }
 
@@ -609,7 +649,9 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	s.cancel = cancel
 	s.mode = mode
 	s.status.Mode = mode
+	s.readBindingRetired = false
 	s.retireMembersLocked()
+	s.endReadEpochLocked(errSourceReadTransition)
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
@@ -627,6 +669,7 @@ func (s *sourceSession) rebindFailedLocked(err error) {
 	}
 	s.generation = uuid.NewString()
 	s.retireMembersLocked()
+	s.endReadEpochLocked(errSourceReadTransition)
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
@@ -658,6 +701,7 @@ func (s *sourceSession) closeWithoutJoin() <-chan struct{} {
 	done := s.done
 	s.retireMembersLocked()
 	s.discardStagingLocked()
+	s.endReadEpochLocked(errSourceReadClosed)
 	s.status.State = "closed"
 	s.emitStateLocked()
 	for _, v := range s.views {
@@ -719,7 +763,7 @@ func (s *sourceSession) validateFrameObservation(frame sourceFrameContext, obser
 	}
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	if !sourceRepresentationMatches(observation.Record.Representation, binding) {
-		return resourcev2.NewError("RESET_REQUIRED", "Source binding changed.")
+		return errSourceReadTransition
 	}
 	return resourcev2.ValidateRecord(resourcev2.Record{
 		Reference: observation.Record.Reference, Body: observation.Record.Body, Representation: binding,
@@ -746,7 +790,7 @@ func (s *sourceSession) prevalidateFrameMember(frame sourceFrameContext, key str
 	}
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	if !sourceRepresentationMatches(member.header.representation, binding) {
-		return resourcev2.NewError("RESET_REQUIRED", "Source binding changed.")
+		return errSourceReadTransition
 	}
 	if frame.descriptor != nil {
 		if err := resourcev2.ValidateAddress(member.header.reference.Address, frame.descriptor.IdentityDimensions); err != nil {
@@ -781,14 +825,18 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	}
 	previous := s.provenance
 	defer previous.release()
+	s.advanceReadLocked()
+	s.trackReadReplacementLocked(exhausted, provenance)
 	s.replaceSnapshotLocked(exhausted, provenance)
 	c.pluginsMu.RUnlock()
 	s.status.Coverage = &provenance.coverage
 	s.status.Continuity = end.Continuity
+	s.readObservedAt = s.coordinator.now()
+	s.readLastRefreshAt = s.readObservedAt
 	if s.mode == resourcev2.SourceModeSnapshot {
-		s.statusLocked("finished", nil)
+		s.publishStatusLocked("finished", nil)
 	} else {
-		s.statusLocked(sourceStateFollowing, nil)
+		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
 	for _, v := range s.views {
 		v.syncLocked("resync")
@@ -866,6 +914,8 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	}
 	s.provenance = provenance
 	s.members = s.staging
+	s.readCurrentStale = false
+	s.readBindingRetired = false
 	s.memberPeak = len(s.members)
 	s.memberBytes = s.stagingBytes
 	s.staging = nil
@@ -1064,6 +1114,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		// Resolve operation order only at the touched addresses. A remove
 		// can retire stale evidence, but a different known incarnation cannot.
 		touched := make(map[string]*sourceMember)
+		// Only a remove of an earlier same-frame upsert needs extra
+		// evidence. Keep its revision, not the discarded row or body.
+		var removedRevisions map[string]*string
 		for i, change := range frame.Changes.Changes {
 			var key string
 			var next *sourceMember
@@ -1091,6 +1144,14 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 				if !matches {
 					continue
+				}
+			}
+			if next == nil && len(s.readers) != 0 {
+				if prior := touched[key]; prior != nil {
+					if removedRevisions == nil {
+						removedRevisions = make(map[string]*string)
+					}
+					removedRevisions[key] = prior.header.sourceRevision
 				}
 			}
 			touched[key] = next
@@ -1178,9 +1239,22 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			return true, err
 		}
+		readPublishing := provenance != previous
+		if readPublishing {
+			s.advanceReadLocked()
+		}
 		for key, next := range touched {
 			old, existed := s.members[key]
-			s.stale[key].release()
+			stale := s.stale[key]
+			changed := next != nil || existed || stale.header != nil
+			if changed && !readPublishing {
+				s.advanceReadLocked()
+				readPublishing = true
+			}
+			if changed && len(s.readers) != 0 {
+				s.recordReadUpdateLocked(key, old, stale, next, provenance, removedRevisions)
+			}
+			stale.release()
 			delete(s.stale, key)
 			if existed && (next == nil || !sameIncarnation(old.header.reference.Incarnation, next.header.reference.Incarnation)) {
 				removes = append(removes, copySourceReference(old.header.reference))
@@ -1215,6 +1289,10 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		c.pluginsMu.RUnlock()
 		if frame.Changes.Coverage != nil {
 			s.status.Coverage = &provenance.coverage
+		}
+		if readPublishing {
+			s.readObservedAt = s.coordinator.now()
+			s.notifyReadLocked()
 		}
 		s.emitStateLocked()
 		for _, v := range s.views {

@@ -61,7 +61,13 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 	if removeConnections && generation.connectionLifecycleEpoch == nil {
 		generation.connectionLifecycleEpoch = make(map[string]uint64)
 	}
+	var readErr error = errSourceReadTransition
+	if removeConnections {
+		readErr = errSourceReadDenied
+	}
 	for connection := range seen {
+		admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: connection, Epoch: generation.sourceEpoch[connection]}}
+		c.sources.retireReadRoute(admission, readErr)
 		generation.sourceEpoch[connection]++
 		c.schemas.DropConnection(pluginID, connection)
 		if removeConnections {
@@ -74,6 +80,11 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		for connection := range seen {
 			if err := resolver.InvalidateConnection(pluginID, connection); err != nil {
 				c.finite.mu.Unlock()
+				// Epochs have already advanced. Failed durable cleanup must
+				// still close subscriptions to those retired epochs.
+				for oldConnection := range seen {
+					go c.sources.invalidate(pluginID, oldConnection)
+				}
 				return err
 			}
 		}

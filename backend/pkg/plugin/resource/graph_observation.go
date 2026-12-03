@@ -523,10 +523,13 @@ func (o *graphObservation) run() {
 				return
 			case <-o.wake:
 			}
-		} else {
-			if err := demand.wait(o.ctx, o.wake); err != nil {
+		} else if err := demand.wait(o.ctx, o.wake); err != nil {
+			if o.ctx.Err() != nil {
 				return
 			}
+			o.publish(graphObservationFailure(err))
+			demand.close()
+			demand = nil
 		}
 	}
 }

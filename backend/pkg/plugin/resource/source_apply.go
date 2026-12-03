@@ -602,6 +602,17 @@ func decodeSourceBody(member sourceMember) (resourcev2.Value, error) {
 	return resourcev2.FromProtoValue(&p)
 }
 
+func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
+	record, err := materializeSourceRecord(member)
+	if err != nil {
+		return resourcev2.SourceObservation{}, err
+	}
+	return resourcev2.SourceObservation{
+		Record: record, Metadata: cloneSourceMetadata(member.metadata), DisplayName: copySourceToken(member.header.displayName),
+		DocumentCoverage: cloneSourceDocumentCoverage(member.header.documentCoverage),
+	}, nil
+}
+
 func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, error) {
 	body, err := decodeSourceBody(member)
 	if err != nil {

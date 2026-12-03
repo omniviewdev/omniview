@@ -109,7 +109,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	ctrl.sources.mu.Lock()
 	interest := ctrl.sources.viewInterests[view.ViewID]
 	ctrl.sources.mu.Unlock()
-	require.NoError(t, ctrl.sources.attachGraphInterest(interest))
+	require.NoError(t, ctrl.sources.attachReadInterest(interest))
 	first := sourceNextOpen(t, provider)
 	a := coverageObservation(target.Target, "A", "uid-a", "opaque:z/a")
 	absent := "unlisted.field"
@@ -216,14 +216,12 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 
 func assertCoverageGraph(ctx context.Context, t *testing.T, ctrl *controller, interest *sourceInterest, want ...string) {
 	t.Helper()
-	var ledger sourceMemberLedger
-	population, err := ctrl.sources.graphPopulation(ctx, interest, &ledger, func(*sourceMemberHeader) bool { return true })
-	require.NoError(t, err)
-	defer population.release()
-	ids := make([]string, 0, len(population.members))
-	for _, member := range population.members {
+	var ids []string
+	_, err := ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
 		ids = append(ids, member.header.reference.Address.ID)
-	}
+		return nil
+	})
+	require.NoError(t, err)
 	require.ElementsMatch(t, want, ids)
 }
 
