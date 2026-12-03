@@ -287,14 +287,51 @@ func (s *StoredCredentials) publishGone(id credentialhost.CredentialID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
+	s.goneLocked(id)
+}
+
+// publishAllGone tells the watchers of every credential that it is unbound, as publishGone does for one, once a reset of the store has
+// erased every record: whatever a plugin watches was erased with the rest, and the revisions of what it watched are not known. It
+// counts as one change for the subscriptions that are being made, so that one that read the store before the reset reads it again.
+// It is called by the reset, which holds the gate.
+func (s *StoredCredentials) publishAllGone() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	for id := range s.watching {
+		s.goneLocked(id)
+	}
+}
+
+// credentialWatcherFailed is the log line of a watcher whose notification panicked while it was told that its credential is gone; its
+// field is a fixed reason. A bug in one watcher must not keep the others from being told, or the writer or the reset that told them
+// from finishing, and the watcher is ended all the same: it is not told again.
+const credentialWatcherFailed = "credential watcher failed while it was told that its credential is gone" //nolint:gosec // G101: the text of a log line, not a credential.
+
+// goneLocked tells the watchers of the credential that it is unbound, at the revision after the last that any of them was told of, and
+// ends them. The caller holds mu. A watcher is ended before it is told, and a notification that panics is logged and goes no further
+// (tellGone): the others are told.
+func (s *StoredCredentials) goneLocked(id credentialhost.CredentialID) {
 	var last uint64
 	for w := range s.watching[id] {
 		last = max(last, w.last)
 	}
 	next := credential.Replacement{Revision: last + 1, Status: credential.StatusUnbound}
-	for w := range s.watching[id] {
-		w.last = next.Revision
-		w.notify(next)
-	}
+	watchers := s.watching[id]
 	delete(s.watching, id)
+	for w := range watchers {
+		w.last = next.Revision
+		s.tellGone(w, next)
+	}
+}
+
+// tellGone calls the watcher's notify, and stops a panic of it: the watcher's own code is not this one's to trust, and what it does is
+// to be told once.
+func (s *StoredCredentials) tellGone(w *storedWatch, next credential.Replacement) {
+	defer func() {
+		if recover() != nil {
+			s.records.logger.Warnw(context.Background(), credentialWatcherFailed, "reason", "panic")
+		}
+	}()
+	w.notify(next)
 }

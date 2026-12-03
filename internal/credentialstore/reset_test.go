@@ -391,7 +391,7 @@ func stateRows() []stateRow {
 
 func TestAResetOfEachStateTheStoreCanBeLockedInErasesItAndSaysWhatBecameOfTheKey(t *testing.T) {
 	for i, row := range stateRows() {
-		if !shortScope(i, 0, 2, 6, 8) { // Under -short: ready, another kind of custody, a format that is not known, and a keychain that is locked.
+		if !shortScope(i, 0, 1, 2, 6, 8) { // Under -short: ready, a key that is missing, another kind of custody, a format that is not known, and a keychain that is locked.
 			continue
 		}
 		t.Run(row.name, func(t *testing.T) {
@@ -1003,9 +1003,9 @@ func TestAFileOverTheSizeBoundAloneNamesNoKeyAndIsOverwrittenAllTheSame(t *testi
 	result, err := store.Reset(context.Background())
 
 	require.NoError(t, err)
-	assert.Equal(t, ResetKeyNone, result.Key)
+	assert.Equal(t, ResetKeyKept, result.Key, "its header names a key, which may be left")
 	removed.requireEach(t, map[string]int{oldName: 1}) // The store file, set aside, and nothing else.
-	assert.Contains(t, h.f.custody.keyIDs(), h.key, "the key that nothing names is an orphan")
+	assert.Contains(t, h.f.custody.keyIDs(), h.key, "the key that its header names is left, and the answer says that it may be")
 	h.requireNothingOfTheStore(t, "after the reset")
 }
 

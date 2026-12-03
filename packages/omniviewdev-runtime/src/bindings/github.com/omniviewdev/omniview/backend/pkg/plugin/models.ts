@@ -627,6 +627,24 @@ export enum CredentialStatus {
 };
 
 /**
+ * CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call
+ * that does not name it, in whatever way, erases nothing: the reset is not something that a default or a wrong argument can ask for.
+ */
+export enum CredentialStoreErasure {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialStoreEraseEverything is the only value that ResetCredentialStore accepts: every stored credential and every binding
+     * of every plugin on this installation, and the files that the host keeps beside the store for them. Anything else is refused with
+     * CREDENTIAL_RESET_NOT_CONFIRMED, and erases nothing.
+     */
+    CredentialStoreEraseEverything = "every-stored-credential-and-binding-of-every-plugin",
+};
+
+/**
  * CredentialStoreStatus is whether credentials can be kept now, as a user needs to be told. Reason is one of the StoredReason codes of
  * the store's refusals, and is the same code that the refusals of the service name; it is empty while the store is usable.
  */
@@ -1162,7 +1180,8 @@ export enum StoreRecovery {
 
     /**
      * StoreRecoveryUser: nothing ends it but a person (a build with no keychain, a key that is gone, a file that is damaged or
-     * too new): trying again does not help.
+     * too new): trying again does not help. The reset of the store (ResetCredentialStore) ends the ones that the store's own files
+     * cause, at the price of every stored credential and binding; it does not give a build a keychain that it has not.
      */
     StoreRecoveryUser = "user",
 };

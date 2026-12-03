@@ -28,12 +28,15 @@ import (
 
 // status says whether credentials can be kept now, and the number of the read: the reads that could tell are numbered in the order in
 // which the store was looked at, so that a caller that tells what it read can tell which of two reads is the later. It answers false
-// when the caller's context ended before it could tell, which is no answer and not a state of the store.
+// when the caller's context ended before it could tell, which is no answer and not a state of the store: that includes the wait for
+// the records' lock, which a reset holds for the whole of its length.
 func (c *CredentialRecords) status(ctx context.Context) (CredentialStoreStatus, uint64, bool) {
 	// Not a person's request: it never prompts (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.mu.enter(ctx); err != nil {
+		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, 0, false
+	}
+	defer c.mu.leave()
 	status, ok := c.statusLocked(ctx)
 	if !ok {
 		return status, 0, false

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
@@ -30,6 +31,7 @@ type recordStore interface {
 	Get(ctx context.Context, id string) (credentialstore.Record, error)
 	Put(ctx context.Context, record credentialstore.Record) error
 	Delete(ctx context.Context, id string) error
+	Reset(ctx context.Context, beside ...string) (credentialstore.ResetResult, error)
 }
 
 // CredentialRecords is the host's side of the credential store's records, by plugin. As an uninstall observer it erases
@@ -81,7 +83,9 @@ type recordStore interface {
 // once OnPluginUninstalled has answered nil, nothing writes a record of that plugin until it is installed and bound again. The gate
 // is one for all plugins, not one for each: every call of the store takes the store's own lock for as long as it runs, and a
 // write rewrites the whole sealed file, so that the store lets one call at a time through and a gate for each plugin would keep
-// no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it.
+// no concurrency that the store gives. A read (a lease, the current lease, the snapshot of a subscription) never takes it. The reset
+// of the store takes it for the whole of its length (credential_reset.go), so that nothing is written while the store is erased, and a
+// write that was under way when it began is finished first and erased with the rest.
 //
 // The bindings of a plugin's connections are writes of its records and obey the same rule (credential_binding.go): a change of one
 // takes the gate and checks under it that the plugin is bound, a clear as well as a set, because a clear that leaves other slots of a
@@ -90,7 +94,8 @@ type recordStore interface {
 // records and the end of the table that described them are one step.
 //
 // Prompts. Only an operation that a person asked for through the credential service (CredentialService: to enter, replace, rename,
-// delete or list a credential, and to set or clear a binding) may let the key custody prompt. A keychain prompts when it is locked or
+// delete or list a credential, to set or clear a binding, and to reset the store, which opens the store without prompts because
+// its erase needs no key) may let the key custody prompt. A keychain prompts when it is locked or
 // does not admit this program, and a prompt waits for as long as the person takes, while the store's lock, this type's and the
 // connection's are held, so that the status, every other plugin's reads, installs and the start of a connection wait behind it.
 // Everything else that reaches the records runs under keycustody.WithoutPrompts, and a custody that would have prompted is a
@@ -104,9 +109,20 @@ type CredentialRecords struct {
 	custody  keycustody.Kind
 	logger   logging.Logger
 	// mu is held for every use of the list and for each settlement of an owner, so that checking the list and acting on
-	// the answer is one step. It is held while the store is called, and is not the manager's.
-	mu   sync.Mutex
+	// the answer is one step. It is held while the store is called, and is not the manager's. A wait for it ends with the context of
+	// the waiter, which then holds nothing: the reset of the store holds it for the whole of its length, and what waits behind that
+	// gives up when its own context ends.
+	mu   writeGate
 	owed owedList
+	// resets counts the resets of the store that erased it (credential_reset.go). It is added to under mu, once the store has erased
+	// everything, and read with no lock by an operation that is going to decide that an erasure is owed, before it looks at the store:
+	// record puts the owner on the list only while the count is what it was then. What the decision was made over went with the reset,
+	// the list with it, and nothing of the world that was erased is put back on a list after it.
+	resets atomic.Uint64
+	// unfinished is the store that a reset began on and did not finish, held under mu until a reset does: the store keeps on its handle the
+	// ids of the keys that the files it erased named, and the repeat deletes them only through that handle. A repeat on another handle finds
+	// the directory empty and deletes none of them. It is nil when no reset is unfinished.
+	unfinished recordStore
 	// writes is the gate of the writes of the records and of the erase of them.
 	writes writeGate
 	// erased is called with the gate of the writes held, once the store's erase of a plugin's records was made, whatever it answered:
@@ -136,6 +152,13 @@ func (g *writeGate) enter(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// hold takes the gate and waits for it for as long as its holders take: for what must be done whatever has become of the caller's
+// context, which is what puts an erasure on the list of those that are owed.
+func (g *writeGate) hold() {
+	g.once.Do(func() { g.slot = make(chan struct{}, 1) })
+	g.slot <- struct{}{}
 }
 
 func (g *writeGate) leave() { <-g.slot }
@@ -170,23 +193,31 @@ func NewCredentialRecords(
 			}
 			return store, nil
 		},
-		custody:  custody,
-		logger:   logger,
-		mu:       sync.Mutex{},
-		observed: 0,
-		owed:     owedList{root: root, fault: nil, unsynced: false},
-		writes:   writeGate{once: sync.Once{}, slot: nil},
-		erased:   nil,
+		custody:    custody,
+		logger:     logger,
+		mu:         writeGate{once: sync.Once{}, slot: nil},
+		resets:     atomic.Uint64{},
+		unfinished: nil,
+		observed:   0,
+		owed:       owedList{root: root, fault: nil, unsynced: false},
+		writes:     writeGate{once: sync.Once{}, slot: nil},
+		erased:     nil,
 	}
 }
 
 // OnPluginUninstalled erases the plugin's records, or records the erasure as owed. The errors it returns are the store's
 // own fixed values, this package's and the context's: none carries a record, a key or a path. The store's erase runs under the
 // gate of the writes, so that a write of the plugin's records that is under way is finished first; a wait for the gate that
-// the context ends is an error, and keeps the uninstall incomplete as a store that cannot be had does.
+// the context ends is an error, and keeps the uninstall incomplete as a store that cannot be had does. A reset of the store that
+// runs while the uninstall is under way, after the count of resets is read and before the plugin is put on the list, has erased
+// everything that the erasure would have been owed over: the plugin is not put on a list that the reset had erased, and the
+// uninstall completes.
 func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID string) error {
 	// Not a person's request: it never prompts, and an erasure that cannot be made now is owed (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
+	// What an erasure is owed over is the store as it is from here on: the count is read before the store is looked at, so that a reset
+	// that has run by the time the plugin would be put on the list is known to have run after this look.
+	resets := c.resetCount()
 	store, err := c.storeFor(ctx)
 	if err != nil {
 		return err
@@ -201,7 +232,10 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 	if !c.needsAPerson(state) {
 		return err
 	}
-	if err = c.record(pluginID); err != nil {
+	if err = c.recordSince(pluginID, resets); err != nil {
+		if errors.Is(err, errOwedErasedByReset) {
+			return nil
+		}
 		reason := owedReasonNotRecorded
 		if errors.Is(err, ErrOwedListUnreadable) {
 			reason = owedReasonListUnreadable
@@ -228,10 +262,28 @@ func (c *CredentialRecords) erase(ctx context.Context, store recordStore, plugin
 	return err
 }
 
-// record puts the plugin on the list of erasures owed, and answers nil only when that is on the disk.
+// resetCount is the number of resets that have erased the store: what an operation that may owe an erasure reads before it looks at
+// the store, and gives to recordSince (see CredentialRecords.resets).
+func (c *CredentialRecords) resetCount() uint64 { return c.resets.Load() }
+
+// record puts the plugin on the list of erasures owed, and answers nil only when that is on the disk. The decision to owe it is made
+// as of now: a reset that has erased the store by the time the list is changed has erased what was owed, and the answer is
+// errOwedErasedByReset (recordSince).
 func (c *CredentialRecords) record(pluginID string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	return c.recordSince(pluginID, c.resetCount())
+}
+
+// recordSince puts the plugin on the list of erasures owed, and answers nil only when that is on the disk. since is the count of
+// resets (resetCount) that was read before the decision to owe was made, over the store as it was then: when a reset has erased the
+// store since, what was owed went with it, the list included, and the answer is errOwedErasedByReset, with the list as the reset left
+// it. It waits for the list for as long as its holders take, whatever has become of the caller's context: an erasure that is owed is
+// put on the list, or the caller says that it could not be (a rollback cannot be retried from a marker).
+func (c *CredentialRecords) recordSince(pluginID string, since uint64) error {
+	c.mu.hold()
+	defer c.mu.leave()
+	if c.resets.Load() != since {
+		return errOwedErasedByReset
+	}
 	return c.owed.add(pluginID)
 }
 

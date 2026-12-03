@@ -39,6 +39,11 @@ export const CredentialBindingChanged = "credential/binding_changed";
 export const CredentialChanged = "credential/changed";
 
 /**
+ * Name of the custom event "credential/store_reset".
+ */
+export const CredentialStoreReset = "credential/store_reset";
+
+/**
  * Name of the custom event "credential/store_status_changed".
  */
 export const CredentialStoreStatusChanged = "credential/store_status_changed";

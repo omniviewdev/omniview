@@ -276,7 +276,7 @@ func TestAStoreFileThatIsNotPrivateOrIsOverTheSizeBoundIsOverwrittenAndNoLostUnl
 		{"read-only, beside a whole old file", 0o400, false, true, 0o600, ResetKeyDeleted},
 		{"with no permission at all, beside a whole old file", 0o000, false, true, 0o600, ResetKeyDeleted},
 		{"with no permission at all", 0o000, false, false, 0o600, ResetKeyKept},
-		{"over the size bound", 0o600, true, false, 0o600, ResetKeyNone},
+		{"over the size bound", 0o600, true, false, 0o600, ResetKeyKept},
 		{"over the size bound, beside a whole old file", 0o600, true, true, 0o600, ResetKeyDeleted},
 		{"over the size bound and readable by others", 0o644, true, true, 0o600, ResetKeyDeleted},
 		{"with the list beside it readable by others", 0o600, false, false, 0o644, ResetKeyDeleted},

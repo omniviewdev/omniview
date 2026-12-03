@@ -195,7 +195,7 @@ func recordsOver(
 	root *appstate.ScopedRoot, source func(context.Context) (recordStore, error), custody keycustody.Kind, logger logging.Logger,
 ) *CredentialRecords {
 	return &CredentialRecords{
-		storeFor: source, custody: custody, logger: logger, mu: sync.Mutex{},
+		storeFor: source, custody: custody, logger: logger,
 		owed: owedList{root: root, fault: nil, unsynced: false},
 	}
 }

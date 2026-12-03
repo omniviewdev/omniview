@@ -3,6 +3,7 @@ package credentialstore
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"io/fs"
@@ -240,7 +241,8 @@ func giveRepairTurn() { <-repairing }
 // that holds something that is not a regular file is the one case in which the lock file is removed: nothing holds it, because every
 // Store refuses such a name, so no Store can be locking a file that another cannot see. It is unlinked, never opened or followed, and
 // the lock is then taken in a file of its own. The turn to repair is held from the look at the name until the new lock file is made
-// and its lock has been asked for once, which is taken at once unless another Store holds it, and is given back before any wait.
+// and its lock has been asked for once, which is taken at once unless another Store holds it, and is given back before any wait, and on
+// every other way out of this function, a panic included: a turn that stayed taken would keep every later repair of the process waiting.
 func (s *Store) lockForReset(ctx context.Context) (func(), bool, error) {
 	unlock, err := s.lockDirectory(ctx)
 	if !errors.Is(err, errLockBlocked) {
@@ -249,31 +251,36 @@ func (s *Store) lockForReset(ctx context.Context) (func(), bool, error) {
 	if err = takeRepairTurn(ctx); err != nil {
 		return nil, false, err
 	}
+	turn := true
+	giveBack := func() {
+		if turn {
+			turn = false
+			giveRepairTurn()
+		}
+	}
+	defer giveBack()
 	found, statErr := s.lstat(lockName)
 	if statErr != nil {
-		giveRepairTurn()
 		return nil, false, ErrIO
 	}
 	if !found[0].present || found[0].regular {
-		giveRepairTurn()
+		giveBack()
 		unlock, err = s.lockDirectory(ctx)
 		return unlock, false, err
 	}
 	removed, err := s.unlink(lockName)
 	if err != nil {
-		giveRepairTurn()
 		return nil, removed, err
 	}
 	file, err := s.openLockFile()
 	if err != nil {
-		giveRepairTurn()
 		if errors.Is(err, errLockBlocked) {
 			return nil, true, LockedDamaged.lockError()
 		}
 		return nil, true, err
 	}
 	held, tryErr := tryLockFile(file)
-	giveRepairTurn()
+	giveBack()
 	if tryErr != nil {
 		_ = file.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -286,8 +293,9 @@ func (s *Store) lockForReset(ctx context.Context) (func(), bool, error) {
 }
 
 // namedKeys is the ids of the keys that the files at the three names name: those of the files that have the structure of a generation
-// and record the kind of the custody that this store has. A custody that is not there has none. It says too whether a file could not
-// be read by its owner, which names nothing and may have been sealed by any key. Nothing is changed.
+// and record the kind of the custody that this store has. A custody that is not there has none. It says too whether a file may have
+// been sealed by a key that was not looked for: one that could not be read by its owner, which names nothing, and one that is not
+// whole (cut short, over the size bound) whose header names a key of this custody's kind. Nothing is changed.
 func (s *Store) namedKeys() ([]keycustody.KeyID, bool, error) {
 	kind := s.custody.Kind()
 	if kind == keycustody.KindUnavailable {
@@ -304,7 +312,7 @@ func (s *Store) namedKeys() ([]keycustody.KeyID, bool, error) {
 			continue
 		}
 		image, whole, readErr := s.peek(name)
-		if errors.Is(readErr, fs.ErrPermission) {
+		if errors.Is(readErr, fs.ErrPermission) || errors.Is(readErr, errNamesAKey) {
 			unreadable = true
 			continue
 		}
@@ -320,7 +328,8 @@ func (s *Store) namedKeys() ([]keycustody.KeyID, bool, error) {
 }
 
 // peek reads the file at name, whatever its mode, and says whether it has the structure of a generation. It reads at most as far as
-// the format allows. A name that is not a regular file is never opened; one that cannot be read by its owner answers fs.ErrPermission.
+// the format allows. A name that is not a regular file is never opened; one that cannot be read by its owner answers fs.ErrPermission,
+// and one that is not whole and whose header names a key of this custody's kind answers errNamesAKey.
 func (s *Store) peek(name string) (*fileImage, bool, error) {
 	file, err := s.openRegular(name, os.O_RDONLY)
 	switch {
@@ -335,7 +344,29 @@ func (s *Store) peek(name string) (*fileImage, bool, error) {
 		return nil, false, err
 	}
 	image, err := parseFile(data, s.maxFile)
+	if err != nil && headerNamesAKey(data, s.custody.Kind()) {
+		return nil, false, errNamesAKey
+	}
 	return image, err == nil, nil
+}
+
+// errNamesAKey is the internal answer of peek for a file that is not whole and whose header, as far as it goes, names the key of a
+// generation of this custody's kind: the file was sealed by it, and nothing authenticates it, so it is not deleted, and the answer of a
+// reset says that a key may have been left, as it does for a file that its owner cannot read.
+var errNamesAKey = errors.New("credentialstore: the file is not whole and its header names a key")
+
+// headerNamesAKey says whether data starts with the header of a generation of this format, as far as the id of its key and no further,
+// and the id is a valid one of the custody kind: a cut after the id is enough, and a cut before it holds none.
+func headerNamesAKey(data []byte, kind keycustody.Kind) bool {
+	if len(data) <= identityBytes || string(data[:len(fileMagic)]) != fileMagic ||
+		binary.BigEndian.Uint16(data[len(fileMagic):]) != formatVersion {
+		return false
+	}
+	end := identityBytes + 1 + int(data[identityBytes])
+	if len(data) < end+keycustody.KeyIDLength || keycustody.Kind(data[identityBytes+1:end]) != kind {
+		return false
+	}
+	return keycustody.KeyID(data[end : end+keycustody.KeyIDLength]).Valid()
 }
 
 // errNotRegular is the internal answer for a name that held a regular file when it was looked at and holds something else when it is
