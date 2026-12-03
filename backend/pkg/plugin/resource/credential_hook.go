@@ -62,8 +62,9 @@ type CredentialBinder interface {
 
 	// ForgetCredentialBindings removes the bindings of a connection that was removed. The controller calls it once the removal
 	// is made and the profile lock is let go, with no lock of the controller held, and with a context that does not end with
-	// the caller's. It answers nothing: a binding that could not be removed stays, and is ignored by everything but a start of
-	// the connection it names.
+	// the caller's. It answers nothing: a removal that cannot be made now (the credential store cannot be read) is owed, and is
+	// made before the host starts a connection of that ID again or reads or changes the plugin's bindings, so that a connection
+	// created under the ID never starts on what the removed one was bound to.
 	ForgetCredentialBindings(ctx context.Context, pluginID, connectionID string)
 
 	// LoadCredentialBindings makes the host's bindings of the connection known to the start that is about to be made of it, and
@@ -99,8 +100,8 @@ const (
 const unauthorizedCode = "UNAUTHORIZED"
 
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
-// plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN,
-// CREDENTIAL_STORE_UNREADABLE or CREDENTIAL_RECORD_DAMAGED, with the text of the class) and never hands the refusal itself on.
+// plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN, CREDENTIAL_STORE_UNREADABLE,
+// CREDENTIAL_RECORD_DAMAGED or CREDENTIAL_REMOVAL_LIST_UNUSABLE, with the text of the class) and never hands the refusal itself on.
 type CredentialRefusalError uint8
 
 const (
@@ -120,6 +121,11 @@ const (
 	// is bound to or served from it. The store can be read, and the plugin's other connections are not refused for it. A person
 	// ends it by removing the damaged record: it is not a credential that is required, and waiting does not end it.
 	ErrCredentialRecordDamaged
+	// ErrCredentialRemovalListUnusable fails the start as CREDENTIAL_REMOVAL_LIST_UNUSABLE: the list of the removals of bindings that
+	// are owed cannot be used, so that the host cannot say what the connection is bound to without the risk of telling what a removed
+	// connection of the same ID was bound to. The store can be read, and the credentials with it: what is wrong is that list, and
+	// waiting does not end it.
+	ErrCredentialRemovalListUnusable
 )
 
 // Error is a fixed sentence of the class.
@@ -131,6 +137,8 @@ func (r CredentialRefusalError) Error() string {
 		return "The credential store cannot be read."
 	case ErrCredentialRecordDamaged:
 		return "A credential record of the connection is damaged."
+	case ErrCredentialRemovalListUnusable:
+		return "The list of removed connections whose credential bindings are still to be deleted cannot be used."
 	case ErrCredentialRequired:
 		return "The credential sources of the connection are not available."
 	}
@@ -211,6 +219,8 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 		return resourcev2.NewError(apperror.CodeCredentialStoreUnreadable, "")
 	case ErrCredentialRecordDamaged:
 		return resourcev2.NewError(apperror.CodeCredentialRecordDamaged, "")
+	case ErrCredentialRemovalListUnusable:
+		return resourcev2.NewError(apperror.CodeCredentialRemovalListUnusable, "")
 	case ErrCredentialRequired:
 		return resourcev2.NewError(unauthorizedCode, "")
 	}

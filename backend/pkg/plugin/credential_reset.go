@@ -68,10 +68,18 @@ import (
 //	                                                                          would if a person had removed those files by hand; the same
 //	                                                                          call made again finishes
 //	the key could not be deleted                                             the reset is done and nil: the key is an orphan that opens
-//	                                                                          nothing of what was erased (credentialstore.ResetKeyKept)
+//	                                                                          nothing that the host still holds, and a copy of the store
+//	                                                                          file made elsewhere before the reset could still be opened
+//	                                                                          with it (credentialstore.ResetKeyKept)
 //
 // A store whose key custody is a keychain that serves every state root of the user deletes no key at all
-// (credentialstore.ResetKeyShared): what is left in the keychain is no record, and opens nothing of what was erased.
+// (credentialstore.ResetKeyShared): what is left in the keychain is no record, and opens nothing that the host still holds; a copy of the
+// store file made elsewhere before the reset could still be opened with it.
+//
+// A reset that began and did not finish keeps its store for the repeat (CredentialRecords.unfinished), which deletes through it the keys
+// that the files it erased named. The handle is dropped when a reset finishes. A restart of the host in between loses it, and the key is
+// then left in the custody: it opens nothing that the host still holds, and a copy of the store file made elsewhere before the reset
+// could still be opened with it.
 
 // ErrCredentialResetNotConfirmed refuses a reset that was not asked for by its name: nothing was erased. The service tells it with the
 // code CREDENTIAL_RESET_NOT_CONFIRMED.
@@ -88,20 +96,23 @@ const (
 )
 
 // hostStoreFiles is the one list of the files that the host keeps in the state root for the credential store, beside the store's own,
-// and that a reset of the store erases with it. Today it is the list of erasures owed and the file that its next version is written
-// to. A file that the host adds beside the store for what a store record is owed or tells (another list, a marker) is added here and
-// nowhere else, or a reset leaves it behind. The names must be plain names in the state root, and none of the store's own.
+// and that a reset of the store erases with it. Today it is the list of erasures owed, the list of the removals of bindings that are
+// owed, and the files that their next versions are written to. A file that the host adds beside the store for what a store record is owed
+// or tells (another list, a marker) is added here and nowhere else, or a reset leaves it behind. The names must be plain names in the
+// state root, and none of the store's own.
 func hostStoreFiles() []string {
-	return []string{owedFile, owedTemp}
+	return []string{owedFile, owedTemp, unbindFile, unbindTemp}
 }
 
 // reset has the store erase everything, with nothing of the records read or written meanwhile (the doc above), and, once the store has
 // begun, whatever it answered, calls forget with the gate and mu held, so that to a writer the erase of the records and the end of what
 // the manager holds of them are one step. The answer is the store's: begun says whether anything may have changed. A reset that
 // finished clears what the list of erasures owed knows of its file, which the store removed with the rest, and is counted
-// (CredentialRecords.resets) before anything else can take mu: an erasure that was decided over the store as it was is owed no more. A
-// reset that began and did not finish keeps its store (CredentialRecords.unfinished) for the repeat, which deletes through it the keys
-// that the files it erased named.
+// (CredentialRecords.resets) before anything else can take mu: an erasure that was decided over the store as it was is owed no more. It
+// also ends the removals of bindings that were owed (EndOwedBindingRemovals: the store removed their list with the rest, and none has a
+// record left to remove) and makes the owners that hold a record of bindings none; one that began and did not finish makes them not
+// known. A reset that began and did not finish keeps its store (CredentialRecords.unfinished) for the repeat, which deletes through it the
+// keys that the files it erased named; a restart of the host in between loses that store, and the key stays in the custody (the doc above).
 func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentialstore.ResetResult, error) {
 	refused := credentialstore.ResetResult{Begun: false, Key: ""}
 	if err := c.enterWrites(ctx); err != nil {
@@ -130,6 +141,11 @@ func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentia
 	}
 	if result.Begun {
 		forget()
+		c.forgetBindingOwners(err == nil)
+	}
+	if err == nil {
+		// The store removed the list of the removals owed with its files: this forgets what was kept in memory, and none has a record left.
+		_ = c.EndOwedBindingRemovals()
 	}
 	switch {
 	case err != nil:

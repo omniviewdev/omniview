@@ -31,6 +31,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   PROVIDER_ERROR: [ErrorTypes.RESOURCE_PROVIDER_ERROR, 502, 'none'],
   CREDENTIAL_STORE_UNREADABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   CREDENTIAL_RECORD_DAMAGED: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   INTERNAL: [ErrorTypes.INTERNAL, 500, 'none'],
 };
 
@@ -48,6 +49,11 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
     title: 'Credential damaged',
     detail:
       "A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+  },
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: {
+    title: 'Credential bindings unavailable',
+    detail:
+      'Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the credentials for this connection are unavailable until it can.',
   },
 };
 

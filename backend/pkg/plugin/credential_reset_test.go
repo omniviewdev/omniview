@@ -327,7 +327,7 @@ func TestAResetOfEachStateOfTheStoreEndsInAFirstRunStoreAndTellsEveryoneThroughT
 			}
 			assert.Equal(t, wantStatus, status)
 			f.requireFirstRun(state.keyLeft)
-			assert.Equal(t, [][]string{{"credentials.owed", "credentials.owed.new"}}, f.hooks.beside(), "the store is asked to erase the host's files beside its own")
+			assert.Equal(t, [][]string{{"credentials.owed", "credentials.owed.new", "credentials.unbind", "credentials.unbind.new"}}, f.hooks.beside(), "the store is asked to erase the host's files beside its own")
 			assert.Equal(t, credential.Replacement{Revision: 2, Status: credential.StatusUnbound}, receive(t, s.told, "the watcher"),
 				"a watcher of a credential that was erased is told that it is gone, at the revision after the last")
 			assert.Len(t, f.told(EventCredentialStoreReset), 1, "the windows are told once")
@@ -951,7 +951,7 @@ func TestAResetOfAHostWithNoKeychainAndNothingStoredChangesNothingOnTheDisk(t *t
 	require.NoError(t, err)
 	assert.Equal(t, before, status)
 	assert.Equal(t, filesBefore, filesOf(t, f.cf.svc.Root()), "nothing was made, changed or removed")
-	assert.Equal(t, [][]string{{"credentials.owed", "credentials.owed.new"}}, f.hooks.beside())
+	assert.Equal(t, [][]string{{"credentials.owed", "credentials.owed.new", "credentials.unbind", "credentials.unbind.new"}}, f.hooks.beside())
 	assert.Equal(t, [][]any{nil}, f.told(EventCredentialStoreReset))
 	assert.Empty(t, f.told(EventCredentialStoreStatusChanged), "the status did not move")
 }

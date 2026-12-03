@@ -11,9 +11,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
-// The start of a connection that the credential hook refuses says why in one of four classes, and only the refusal of a store that
-// cannot be read and the refusal of a damaged record have a class of their own: every other failure of the hook that a start meets
-// keeps the class that it always had.
+// The start of a connection that the credential hook refuses says why in one of five classes, and only the refusal of a store that
+// cannot be read, of a damaged record and of a list of removals that cannot be used have a class of their own: every other failure of
+// the hook that a start meets keeps the class that it always had.
 func TestARefusedStartKeepsItsClassExceptWhereTheStoreCannotBeRead(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -45,6 +45,14 @@ func TestARefusedStartKeepsItsClassExceptWhereTheStoreCannotBeRead(t *testing.T)
 			"a damaged record, wrapped", t.Context(), fmt.Errorf("load: %w", ErrCredentialRecordDamaged),
 			apperror.CodeCredentialRecordDamaged, 424, apperror.TypeCredentialStoreUnavailable,
 		},
+		{
+			"a list of removals that cannot be used", t.Context(), ErrCredentialRemovalListUnusable, apperror.CodeCredentialRemovalListUnusable, 424,
+			apperror.TypeCredentialStoreUnavailable,
+		},
+		{
+			"a list of removals that cannot be used, wrapped", t.Context(), fmt.Errorf("load: %w", ErrCredentialRemovalListUnusable),
+			apperror.CodeCredentialRemovalListUnusable, 424, apperror.TypeCredentialStoreUnavailable,
+		},
 	} {
 		app := apperror.ForResource(credentialRefusal(row.ctx, row.err), "request-1")
 		require.Equal(t, row.code, app.Code, row.name)
@@ -66,4 +74,11 @@ func TestARefusedStartKeepsItsClassExceptWhereTheStoreCannotBeRead(t *testing.T)
 	require.NotEqual(t, required.Detail, damaged.Detail, "a damaged record is not a credential that is required")
 	require.NotEqual(t, unreadable.Detail, damaged.Detail, "and it is not a store that cannot be read")
 	require.Contains(t, damaged.Detail, "damaged")
+
+	unusable := apperror.ForResource(credentialRefusal(t.Context(), ErrCredentialRemovalListUnusable), "request-1")
+	require.NotEqual(t, required.Detail, unusable.Detail, "a list that cannot be used is not a credential that is required")
+	require.NotEqual(t, unreadable.Detail, unusable.Detail, "and it is not a store that cannot be read, which it can")
+	require.NotEqual(t, damaged.Detail, unusable.Detail, "nor a record that is damaged")
+	require.Contains(t, unusable.Detail, "list of removed connections")
+	require.NotContains(t, unusable.Detail, "store cannot be read")
 }
