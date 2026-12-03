@@ -3,17 +3,13 @@
 // PROBE_CASE runs one regression without the timing cases.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { promisify } from 'node:util';
-import { build } from 'vite';
+import { buildEditorFixture } from './editor-fixture-build.mjs';
 import { ENGINES } from './probe-lib.mjs';
-import { repo, serve } from './serve.mjs';
+import { serve } from './serve.mjs';
 
 const fixture = 'packages/kit/probes/editor-presentation-fixture.html';
-const output = mkdtempSync(path.join(tmpdir(), 'editor-presentation-'));
-const kit = path.resolve(process.env.EDITOR_KIT_DIST ?? path.join(repo, 'packages/kit/dist'));
+const lineEnd = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 const regression = process.env.PROBE_CASE;
 const source = '[data-source] .monaco-editor';
 const rail = '.cldr[title^="Controller"]';
@@ -90,16 +86,11 @@ async function inputFrames(page, target) {
   return { samples: gaps.length, p95: sorted[Math.floor(sorted.length * 0.95)], max: sorted.at(-1) };
 }
 
-await build({
-  root: repo, configFile: false, publicDir: false, logLevel: 'warn',
-  resolve: { alias: [
-    { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
-    { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
-  ], dedupe: ['react', 'react-dom'] },
-  build: { outDir: output, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) } },
-});
-const { url, server } = await serve(output);
+const { output, cleanup } = buildEditorFixture(fixture);
+let listener;
 try {
+  const { url, server } = await serve(output);
+  listener = server;
   if (process.env.NATIVE_PROBE) {
     for (const variant of ['', 'large&narrow']) {
       const { stdout } = await promisify(execFile)(process.env.NATIVE_PROBE, [new URL(`${fixture}?native&${variant}`, url).href], { timeout: 17000 });
@@ -160,7 +151,7 @@ try {
         await page.keyboard.press('x');
         await page.waitForFunction((pristine) => window.presentationProbe.value !== pristine, pristine);
         assert.match(await page.evaluate(() => window.presentationProbe.value), /find-me-in-the-fold/);
-        await page.keyboard.press('Meta+z');
+        await page.keyboard.press('ControlOrMeta+z');
         await page.waitForFunction((pristine) => window.presentationProbe.value === pristine, pristine);
         await page.evaluate(() => window.presentationProbe.refresh());
         await line(editor, /#\s+refresh\s+1/).waitFor();
@@ -193,7 +184,7 @@ try {
         const oldRailY = (await marks.first().boundingBox()).y;
         await page.evaluate(() => window.presentationProbe.setSnap(window.presentationProbe.value));
         await line(editor, /name:\s+editor-probe/).click({ position: { x: 75, y: 8 } });
-        await page.keyboard.press('Meta+ArrowRight');
+        await page.keyboard.press(lineEnd);
         await page.keyboard.press('Enter');
         await marks.first().waitFor({ state: 'detached' });
         assert.notEqual(await page.evaluate(() => window.presentationProbe.value), opening, 'A stale snapshot disappears after edit');
@@ -214,7 +205,7 @@ try {
         await marks.first().waitFor();
         assert.equal(await fold.count(), 0, 'Review does not reset fold state');
         await editor.locator('.inputarea').focus();
-        await page.keyboard.press('Meta+z');
+        await page.keyboard.press('ControlOrMeta+z');
         await page.waitForFunction((opening) => window.presentationProbe.value === opening, opening);
 
         const onFrames = await inputFrames(page, line(editor, /name:\s+editor-probe/));
@@ -328,6 +319,6 @@ try {
     }
   }
 } finally {
-  server.close();
-  rmSync(output, { force: true, recursive: true });
+  listener?.close();
+  cleanup();
 }

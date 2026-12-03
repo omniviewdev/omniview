@@ -1,12 +1,10 @@
 // pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/editor-probe.mjs
 // EDITOR_KIT_DIST points to a separately built kit. REPORT retains every frame, not just the summary.
 // Timings are observations, not machine-dependent pass/fail budgets.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { build } from 'vite';
+import { writeFileSync } from 'node:fs';
+import { buildEditorFixture } from './editor-fixture-build.mjs';
 import { ENGINES } from './probe-lib.mjs';
-import { repo, serve } from './serve.mjs';
+import { serve } from './serve.mjs';
 
 const fixture = 'packages/kit/probes/editor-fixture.html';
 const editorSelector = '[data-ov-editor-input] .monaco-editor[role="code"]';
@@ -325,18 +323,9 @@ async function exerciseFind(page, editor, verify) {
 const failures = [];
 const detected = [];
 const report = {};
-const output = mkdtempSync(path.join(tmpdir(), 'kit-editor-probe-'));
-const kit = path.resolve(process.env.EDITOR_KIT_DIST ?? path.join(repo, 'packages/kit/dist'));
+const { output, cleanup } = buildEditorFixture(fixture);
 let listener;
 try {
-  await build({
-    root: repo, configFile: false, publicDir: false, logLevel: 'warn',
-    resolve: { alias: [
-      { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
-      { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
-    ], dedupe: ['react', 'react-dom'] },
-    build: { outDir: output, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) } },
-  });
   const { url, server } = await serve(output);
   listener = server;
   for (const engine of (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',')) {
@@ -432,7 +421,7 @@ try {
 } finally {
   if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify({ measurements: report, failures, detected }, null, 2)}\n`);
   listener?.close();
-  rmSync(output, { recursive: true, force: true });
+  cleanup();
 }
 if (detected.length) console.log(`Detected ${control}:\n${detected.join('\n')}`);
 if (failures.length) {
