@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -60,8 +62,8 @@ func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]r
 
 func validChannelVersion(channel, version string) bool {
 	if channel == releasechannel.Stable {
-		_, prerelease, hasPrerelease := strings.Cut(version, "-")
-		return !hasPrerelease || !strings.HasPrefix(prerelease, "feature-")
+		prerelease := semver.Prerelease("v" + strings.TrimPrefix(version, "v"))
+		return !strings.HasPrefix(prerelease, "-feature-")
 	}
 	return releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
 }

@@ -3,6 +3,8 @@ package types
 import (
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -11,9 +13,11 @@ import (
 // PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
 type PluginInfo struct {
 	sdktypes.PluginInfo
-	Origin         string `json:"origin"`
-	FrontendModule string `json:"frontendModule"`
-	ReleaseChannel string `json:"releaseChannel"`
+	Origin            string `json:"origin"`
+	FrontendModule    string `json:"frontendModule"`
+	ReleaseChannel    string `json:"releaseChannel"`
+	Revision          string `json:"revision"`
+	DeclarationsKnown bool   `json:"declarationsKnown"`
 	// HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
 	// (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
 	// dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
@@ -54,6 +58,7 @@ type PluginRecord struct {
 	// Runtime-only fields (not persisted).
 	Origin          string                        `json:"-"`
 	FrontendModule  string                        `json:"-"`
+	Revision        string                        `json:"-"` // Identity of the inventory snapshot's package record.
 	StateMachine    *lifecycle.PluginStateMachine `json:"-"`
 	Backend         PluginBackend                 `json:"-"`
 	Capabilities    []sdktypes.Capability         `json:"-"`
@@ -72,16 +77,20 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	if origin == "" {
 		origin = "external"
 	}
-	info := PluginInfo{Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel, Incompatible: nil, PluginInfo: sdktypes.PluginInfo{
-		ID:           r.ID,
-		Metadata:     r.Metadata,
-		Phase:        phase,
-		Enabled:      r.Enabled,
-		DevMode:      r.DevMode,
-		DevPath:      r.DevPath,
-		Capabilities: r.Capabilities,
-		LastError:    r.LastError,
-	}}
+	info := PluginInfo{
+		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
+		Revision: r.Revision, DeclarationsKnown: r.Metadata.Capabilities != nil,
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, PluginInfo: sdktypes.PluginInfo{
+			ID:           r.ID,
+			Metadata:     r.Metadata,
+			Phase:        phase,
+			Enabled:      r.Enabled,
+			DevMode:      r.DevMode,
+			DevPath:      r.DevPath,
+			Capabilities: r.Capabilities,
+			LastError:    r.LastError,
+		},
+	}
 	if r.Incompatible != nil {
 		facts := *r.Incompatible
 		info.Incompatible = &facts
@@ -101,6 +110,7 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 		LastError:       "",
 		ErrorCount:      0,
 		InstalledAt:     time.Now(),
+		Revision:        uuid.NewString(),
 		StateMachine:    lifecycle.NewPluginStateMachine(id, initialPhase),
 		Backend:         nil,
 		Capabilities:    nil,

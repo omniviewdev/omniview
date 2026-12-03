@@ -229,12 +229,18 @@ export class VersionInfo {
     "changelog": string;
     "min_ide_version": string;
     "max_ide_version": string;
-    "capabilities": string[];
+
+    /**
+     * Preserve unknown (null) through generated JS bindings.
+     */
+    "capabilities": string[] | null;
     "created_at": string;
+    "published_at"?: string;
     "compatible": boolean;
     "compatibility_reason": string;
     "discovery_supported": boolean;
     "artifact_size": number;
+    "artifact_checksum": string;
     "platform_available"?: boolean | null;
     "registry_source": string;
 
@@ -259,7 +265,7 @@ export class VersionInfo {
             this["max_ide_version"] = "";
         }
         if (!("capabilities" in $$source)) {
-            this["capabilities"] = [];
+            this["capabilities"] = null;
         }
         if (!("created_at" in $$source)) {
             this["created_at"] = "";
@@ -276,6 +282,9 @@ export class VersionInfo {
         if (!("artifact_size" in $$source)) {
             this["artifact_size"] = 0;
         }
+        if (!("artifact_checksum" in $$source)) {
+            this["artifact_checksum"] = "";
+        }
         if (!("registry_source" in $$source)) {
             this["registry_source"] = "";
         }
@@ -287,7 +296,7 @@ export class VersionInfo {
      * Creates a new VersionInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): VersionInfo {
-        const $$createField6_0 = $$createType0;
+        const $$createField6_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
@@ -300,3 +309,4 @@ export class VersionInfo {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = DailyStat.createFrom;
 const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Nullable($$createType0);

@@ -83,6 +83,8 @@ function recordOf(plugin: WorldPlugin): InventoryEntry {
     phase: plugin.state === 'disabled' ? 'Installed' : plugin.state === 'starting' ? 'Starting' : 'Running',
     devMode: false,
     releaseChannel: '',
+    revision: `fixture-${plugin.id}`,
+    declarationsKnown: true,
     metadata: {
       name: plugin.name,
       version: plugin.version,

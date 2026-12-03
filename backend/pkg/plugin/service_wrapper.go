@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"context"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -37,6 +39,12 @@ func (s *ServiceWrapper) InstallPluginVersion(pluginID, version string) (*config
 }
 func (s *ServiceWrapper) InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
 	return s.Mgr.InstallMarketplaceRelease(pluginID, selection)
+}
+func (s *ServiceWrapper) PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error) {
+	return s.Mgr.PickNewLocalPlugin(dev)
+}
+func (s *ServiceWrapper) InstallNewLocalPlugin(token string) error {
+	return s.Mgr.InstallNewLocalPlugin(token)
 }
 func (s *ServiceWrapper) LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error) {
 	return s.Mgr.LoadPlugin(id, opts)
@@ -98,6 +106,6 @@ func (s *ServiceWrapper) GetPluginDownloadStats(pluginID string) (*registry.Down
 func (s *ServiceWrapper) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	return s.Mgr.GetPluginReleaseHistory(pluginID)
 }
-func (s *ServiceWrapper) GetMarketplaceReleaseHistory(pluginID, channel string) (MarketplaceReleaseHistory, error) {
-	return s.Mgr.GetMarketplaceReleaseHistory(pluginID, channel)
+func (s *ServiceWrapper) GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+	return s.Mgr.GetMarketplaceReleaseHistory(ctx, pluginID, channel, page)
 }

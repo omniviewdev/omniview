@@ -12,7 +12,7 @@ import { capabilityWord } from './capabilityWords';
 import { availableRelease, channelOf, releaseChangeBlocked, releaseVerb, type Marketplace, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
-import type { InventoryEntry, LocalPluginPick } from './core/types';
+import type { InventoryEntry, LocalPluginPick, LocalPluginPreview } from './core/types';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
 import type { DevelopmentClient } from './Development';
@@ -33,7 +33,10 @@ export type PluginsPageDeps = {
   readonly read: () => Promise<readonly InventoryEntry[]>;
   readonly actions: PluginActions;
   readonly marketplace: Marketplace;
-  readonly pickLocal?: ((kind: LocalPluginPick) => Promise<unknown>) | undefined;
+  readonly local?: {
+    readonly pick: (kind: LocalPluginPick) => Promise<LocalPluginPreview | null>;
+    readonly install: (token: string) => Promise<void>;
+  } | undefined;
   readonly development?: DevelopmentClient | undefined;
   /** The runtime's `Events`. */
   readonly events: EventSource;
@@ -49,6 +52,7 @@ type ReleaseChange = {
   readonly from: string | undefined;
   readonly listing: string;
   readonly fromChannel: string | undefined;
+  readonly fromRevision: string | undefined;
   readonly explicitChannel: boolean;
 };
 
@@ -56,7 +60,7 @@ const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
   Install: 'Installing…', Update: 'Updating…', Downgrade: 'Downgrading…', Reinstall: 'Reinstalling…', 'Switch channel': 'Switching channel…',
 };
 
-type ReleaseResult = { readonly change: ReleaseChange; readonly failure: ReleaseFailure; readonly retryable: boolean };
+type ReleaseResult = { readonly change: ReleaseChange; readonly failure: ReleaseFailure; readonly retryable: boolean; readonly settings: boolean };
 type ReleaseSnapshot = { readonly running: ReleaseChange | null; readonly failed: ReleaseResult | null };
 
 function releaseOperations(marketplace: Marketplace) {
@@ -88,7 +92,7 @@ function releaseOperations(marketplace: Marketplace) {
       }
 
       publish({ running: change, failed: null });
-      const previous = change.from === undefined ? undefined : { version: change.from, channel: change.fromChannel ?? '' };
+      const previous = change.from === undefined ? undefined : { version: change.from, channel: change.fromChannel ?? '', revision: change.fromRevision ?? '' };
       void marketplace.install(change.id, change.release, change.explicitChannel, previous).then(
         () => {
           publish({ running: null, failed: null });
@@ -97,13 +101,15 @@ function releaseOperations(marketplace: Marketplace) {
           const problem = parseAppError(error);
           const committed = problem.type === 'omniview:plugin/committed-cleanup-pending';
           const uncertain = problem.type === 'omniview:plugin/commit-uncertain';
-          const stale = problem.status === 409;
+          const stale = problem.type === 'omniview:plugin/selection-changed';
+          const settings = problem.type === 'omniview:settings/invalid-config';
           const failure = committed
-            ? { title: 'Release active; cleanup pending', detail: 'The selected release is active. The host still has installation cleanup to finish.' }
+            ? { title: 'Release applied; cleanup pending', detail: 'The host installed the selected release. Installation cleanup remains.' }
             : uncertain ? { title: 'Release change needs recovery', detail: 'The host could not confirm which release became active. Check the current version after recovery.' }
               : stale ? { title: 'The marketplace or plugin changed', detail: 'Refresh and review the current release before trying again.' }
-                : { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
-          publish({ running: null, failed: { change, failure, retryable: !committed && !uncertain && !stale } });
+                : settings ? { title: 'Invalid marketplace signing key', detail: 'Correct or clear the Marketplace Signing Key in Developer settings.' }
+                  : { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
+          publish({ running: null, failed: { change, failure, settings, retryable: !committed && !uncertain && !stale && !settings } });
         },
       );
     },
@@ -155,17 +161,32 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     previousRunning.current = running;
   }, [model, running]);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [localPick, setLocalPick] = useState<LocalPluginPick | null>(null);
+  const [localPreview, setLocalPreview] = useState<LocalPluginPreview | null>(null);
+  const localError = (error: unknown) => {
+    const { type } = parseAppError(error);
+    if (type === 'omniview:cancelled') {
+      return;
+    }
+
+    const detail = type === 'omniview:plugin/selection-changed'
+      ? 'The selection changed or this plugin is already installed. Choose a new plugin.'
+      : 'The host did not complete the local plugin installation. Check Installed for its status.';
+    store.notify({ severity: 'error', title: 'Couldn’t add the plugin', detail, initiator: 'user' });
+  };
+
   const picker = useMutation({
-    mutationFn: async (kind: LocalPluginPick) => deps.pickLocal?.(kind),
-    onSuccess: () => {
+    mutationFn: async (kind: LocalPluginPick) => deps.local?.pick(kind),
+    onSuccess: (preview) => {
+      setLocalPreview(preview ?? null);
+    },
+    onError: localError,
+  });
+  const installLocal = useMutation({
+    mutationFn: async (token: string) => deps.local?.install(token),
+    onSettled: () => {
       model.refresh();
     },
-    onError: (error: unknown) => {
-      if (parseAppError(error).type !== 'omniview:cancelled') {
-        store.notify({ severity: 'error', title: 'Couldn’t add the plugin', detail: 'The host did not complete the local plugin installation.', initiator: 'user' });
-      }
-    },
+    onError: localError,
   });
   const target = confirming === null ? undefined : model.row(confirming);
   useEffect(() => deps.events.On('settings/changed', ({ data }) => {
@@ -176,7 +197,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     }
   }), [deps.events, operations]);
 
-  const requestRelease = (pluginID: string, release: Release, effectiveChannel: string) => {
+  const requestRelease = (pluginID: string, release: Release, effectiveChannel: string, keepChannel: boolean) => {
     const row = model.row(pluginID);
     if (operations.getSnapshot().running !== null || status !== 'ready' || !availableRelease(release) || releaseChangeBlocked(row) !== undefined) {
       return;
@@ -192,7 +213,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       verb: releaseVerb(row?.plugin, release),
       from: row?.plugin.versionIdentity,
       fromChannel: row?.plugin.releaseChannel,
-      explicitChannel: Boolean(row?.plugin.releaseChannel) || channelOf(release) !== effectiveChannel,
+      fromRevision: row?.plugin.revision,
+      explicitChannel: !keepChannel && (Boolean(row?.plugin.releaseChannel) || channelOf(release) !== effectiveChannel),
     });
   };
 
@@ -203,7 +225,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       return;
     }
 
-    if (now?.plugin.versionIdentity !== change.from || now?.plugin.releaseChannel !== change.fromChannel || releaseChangeBlocked(now) !== undefined) {
+    if (now?.plugin.revision !== change.fromRevision || releaseChangeBlocked(now) !== undefined) {
       setStaleSelection(change.id);
       return;
     }
@@ -217,8 +239,10 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     ? { title: 'The plugin changed', detail: 'Review its current version and try again.' }
     : failed !== null && id === failed.change.id ? {
       ...failed.failure,
-      retry: failed.retryable && running === null && releaseChangeBlocked(installed) === undefined && installed?.plugin.versionIdentity === failed.change.from &&
-        installed?.plugin.releaseChannel === failed.change.fromChannel
+      settings: failed.settings && openSettings !== undefined ? () => {
+        openSettings('/settings?category=developer');
+      } : undefined,
+      retry: failed.retryable && running === null && releaseChangeBlocked(installed) === undefined && installed?.plugin.revision === failed.change.fromRevision
         ? () => {
           setRequested(failed.change);
         } : undefined,
@@ -233,18 +257,21 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   return (
     <div className={styles.page} data-pl-page="">
       <List model={model} catalog={catalog} source={source} onSource={setSource} marketChoice={marketId} onMarketChoice={setMarketChoice}
-        releaseChangingId={running?.id} onLocalPick={deps.pickLocal === undefined || picker.isPending ? undefined : setLocalPick} />
+        releaseChangingId={running?.id} onLocalPick={deps.local === undefined || picker.isPending || installLocal.isPending ? undefined : (kind) => {
+          picker.mutate(kind);
+        }} />
       <Detail
         model={model}
         id={id}
         development={deps.development}
+        events={deps.events}
         releaseBusy={running !== null || status !== 'ready'}
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
         failure={releaseFailure}
         published={id === null ? undefined : {
           entry, client: deps.marketplace, onOpenLink: openLink,
-          onChoose: (release, channel) => {
-            requestRelease(id, release, channel);
+          onChoose: (release, channel, keepChannel) => {
+            requestRelease(id, release, channel, keepChannel);
           },
         }}
         onOpenPlugin={installed === undefined || canOpenPlugin?.(installed.id) !== true ? undefined : () => {
@@ -288,7 +315,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           details={<>
             <Text tone="muted">{`Marketplace package: ${requested.listing}`}</Text>
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
-            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null || declarations.length === 0 ? 'Not reported' : declarations.map(capabilityWord).join(', ')}. These are not permission grants.`}</Text>
+            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
           </>}
           onCancel={() => {
             setRequested(null);
@@ -298,20 +325,25 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           }}
         />
       )}
-      {localPick === null ? null : (
+      {localPreview === null ? null : (
         <ConfirmDialog
-          title={localPick === 'archive' ? 'Install from a file?' : 'Link a development folder?'}
+          title={`${localPreview.dev ? 'Link' : 'Install'} ${localPreview.name.trim() || localPreview.id}?`}
           icon="download"
-          message={localPick === 'archive'
-            ? 'Omniview will load the package you select. Choose only a plugin archive you trust.'
-            : 'Omniview will build and run code from the folder you select. Link only a project you trust.'}
-          confirmLabel={localPick === 'archive' ? 'Choose file' : 'Choose folder'}
+          message={localPreview.dev
+            ? 'Omniview will build and run code from this folder. Link only a project you trust.'
+            : 'Omniview will load this local package. Install only a plugin you trust.'}
+          confirmLabel={localPreview.dev ? 'Link folder' : 'Install plugin'}
+          details={<>
+            <Text>{localPreview.description}</Text>
+            <Text tone="muted">{[localPreview.id, localPreview.version].filter(Boolean).join(' · ')}</Text>
+            <Text tone="muted" data-ov-selectable="">{localPreview.path}</Text>
+          </>}
           onCancel={() => {
-            setLocalPick(null);
+            setLocalPreview(null);
           }}
           onConfirm={() => {
-            setLocalPick(null);
-            picker.mutate(localPick);
+            setLocalPreview(null);
+            installLocal.mutate(localPreview.token);
           }}
         />
       )}

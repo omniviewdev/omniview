@@ -1,6 +1,6 @@
 import { Button, Chip, EmptyBody, ErrorBody, FormActions, LoadingBody, Markdown, Sheet, Text, menuTrigger, useMenu } from '@omniviewdev/kit';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { capabilityWord } from './capabilityWords';
 import { blockedRelease, channelOf, dateLabel, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
 import type { Installed } from './core/types';
@@ -61,36 +61,50 @@ type VersionTableProps = {
   readonly recommended: Release | undefined;
   readonly actionBlocked: string | undefined;
   readonly choose: (release: Release) => void;
+  readonly more?: ReactNode;
 };
 
-export function Versions({ releases, installed, recommended, actionBlocked, choose }: VersionTableProps) {
+export function Versions({ releases, installed, recommended, actionBlocked, choose, more }: VersionTableProps) {
   if (releases.length === 0) {
     return <EmptyBody title="No published versions" />;
   }
 
   return (
-    <table className={styles.table} aria-label="Published versions">
-      <thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">IDE compatibility</th><th scope="col">Capabilities</th><th scope="col">Size</th><th scope="col">Action</th></tr></thead>
-      <tbody>
-        {releases.map((release) => {
-          const unavailable = blockedRelease(release);
-          const verb = releaseVerb(installed, release);
-          const reason = unavailable ?? actionBlocked;
-          return (
-            <tr key={releaseId(release)}>
-              <th scope="row"><ReleaseTags release={release} installed={installed} recommended={recommended} /></th>
-              <td>{dateLabel(release.created_at) || 'Not reported'}</td>
-              <td>{unavailable ?? (release.platform_available === true ? 'Compatible' : 'IDE compatible; platform package not reported')}</td>
-              <td>{release.capabilities?.length ?? 'Not reported'}</td>
-              <td>{packageSize(release.artifact_size) || 'Not reported'}</td>
-              <td><Button size="row" tone={verb === 'Downgrade' ? 'danger' : undefined} disabledReason={reason} description={`Version ${release.version}`} onClick={() => {
-                choose(release);
-              }}>{verb}</Button></td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <>
+      <table className={styles.table} aria-label="Published versions">
+        <thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">IDE compatibility</th><th scope="col">Capabilities</th><th scope="col">Size</th><th scope="col">Action</th></tr></thead>
+        <tbody>
+          {releases.map((release) => {
+            const unavailable = blockedRelease(release);
+            const verb = releaseVerb(installed, release);
+            const reason = unavailable ?? actionBlocked;
+            return (
+              <tr key={releaseId(release)}>
+                <th scope="row"><ReleaseTags release={release} installed={installed} recommended={recommended} /></th>
+                <td>{dateLabel(release.published_at ?? '') || 'Not reported'}</td>
+                <td>{unavailable ?? 'Compatible'}</td>
+                <td>{release.capabilities?.length ?? 'Not recorded'}</td>
+                <td>{packageSize(release.artifact_size) || 'Not reported'}</td>
+                <td><Button size="row" tone={verb === 'Downgrade' ? 'danger' : undefined} disabledReason={reason} description={`Version ${release.version}`} onClick={() => {
+                  choose(release);
+                }}>{verb}</Button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {more}
+    </>
+  );
+}
+
+export function MoreReleases({ history }: { readonly history: ReturnType<typeof useReleaseHistory> }) {
+  return !history.hasNextPage ? null : (
+    <div className={styles.entry}>
+      <Button busy={history.isFetchingNextPage} onClick={() => {
+        void history.fetchNextPage({ cancelRefetch: false });
+      }}>{history.isFetchNextPageError ? 'Retry loading older releases' : 'Load older releases'}</Button>
+    </div>
   );
 }
 
@@ -119,12 +133,12 @@ export function ChannelVersions({ client, id, installedChannel, ...versions }: V
           void history.refetch();
         }} />
         : history.data === undefined ? <LoadingBody label="channel releases" columns={3} />
-          : <Versions {...versions} releases={history.data.versions} />}
+          : <Versions {...versions} releases={history.data.versions} more={<MoreReleases history={history} />} />}
     </div>
   );
 }
 
-export function VersionChooser({ name, releases, installed, recommended, actionBlocked, choose, close }: {
+export function VersionChooser({ name, releases, installed, recommended, actionBlocked, choose, close, loading, more }: {
   readonly name: string;
   readonly releases: readonly Release[];
   readonly installed: Installed | undefined;
@@ -132,6 +146,8 @@ export function VersionChooser({ name, releases, installed, recommended, actionB
   readonly actionBlocked: string | undefined;
   readonly choose: (release: Release) => void;
   readonly close: () => void;
+  readonly loading?: ReactNode;
+  readonly more?: ReactNode;
 }) {
   const group = useId();
   const [wanted, setWanted] = useState(() => recommended === undefined ? undefined : releaseId(recommended));
@@ -155,7 +171,7 @@ export function VersionChooser({ name, releases, installed, recommended, actionB
         />
       )}
     >
-      {releases.length === 0 ? <EmptyBody title="No published versions" /> : (
+      {loading ?? (releases.length === 0 ? <EmptyBody title="No published versions" /> : (
         <fieldset className={styles.choices}>
           <legend>Published versions</legend>
           {releases.map((release) => {
@@ -168,19 +184,20 @@ export function VersionChooser({ name, releases, installed, recommended, actionB
                 }} />
                 <span>
                   <ReleaseTags release={release} installed={installed} recommended={recommended} />
-                  <Text as="p" tone="muted">{reason ?? dateLabel(release.created_at)}</Text>
+                  <Text as="p" tone="muted">{reason ?? dateLabel(release.published_at ?? '')}</Text>
                 </span>
               </label>
             );
           })}
         </fieldset>
-      )}
+      ))}
+      {more}
     </Sheet>
   );
 }
 
 const RELEASE_PAGE_SIZE = 6;
-export function Changelog({ releases, installed, onOpenLink }: { readonly releases: readonly Release[]; readonly installed: Installed | undefined; readonly onOpenLink: (url: string) => void }) {
+export function Changelog({ releases, installed, onOpenLink, more }: { readonly releases: readonly Release[]; readonly installed: Installed | undefined; readonly onOpenLink: (url: string) => void; readonly more?: ReactNode }) {
   const [limit, setLimit] = useState(RELEASE_PAGE_SIZE);
   if (releases.length === 0) {
     return <EmptyBody title="No published changelog" />;
@@ -192,30 +209,29 @@ export function Changelog({ releases, installed, onOpenLink }: { readonly releas
         <article key={releaseId(release)} className={styles.entry}>
           <div className={styles.entryHeading}>
             <h3><ReleaseTags release={release} installed={installed} recommended={undefined} /></h3>
-            <Text tone="muted">{dateLabel(release.created_at)}</Text>
+            <Text tone="muted">{dateLabel(release.published_at ?? '')}</Text>
           </div>
           {release.changelog.trim() === '' ? <Text tone="muted">No release notes published.</Text> : <Markdown source={release.changelog} label={`Release notes for ${release.version}`} onOpenLink={onOpenLink} />}
         </article>
       ))}
       {limit < releases.length ? <Button onClick={() => {
         setLimit(limit + RELEASE_PAGE_SIZE);
-      }}>Show older releases</Button> : null}
+      }}>Show older releases</Button> : more}
     </div>
   );
 }
 
 export function Permissions({ installed, release }: { readonly installed: Installed | undefined; readonly release: Release | undefined }) {
-  const declarations = release?.capabilities ?? (release === undefined ? installed?.capabilities : undefined) ?? [];
-  const known = new Set(installed?.capabilities);
-  const entries = [...new Set(declarations)];
-  const preview = installed !== undefined && release !== undefined && installed.versionIdentity !== release.version;
+  const declarations = release === undefined ? (installed?.declarationsKnown === true ? installed.capabilities : null) : release.capabilities;
+  const recorded = declarations !== null;
+  const entries = recorded ? [...new Set(declarations)] : [];
   return (
     <div className={styles.document}>
       <Text as="h3" variant="title">{release === undefined ? 'Declared capabilities' : `Capabilities declared by ${release.version}`}</Text>
-      <Text tone="muted">The manifest lists features this plugin provides. Omniview does not report permission grants or sandbox restrictions here.</Text>
-      {entries.length === 0 ? <Text>No capabilities reported.</Text> : (
+      <Text tone="muted">{release === undefined ? 'These declarations are from the installed manifest.' : 'The registry reports declarations across this release’s platform packages.'} Omniview does not report permission grants or sandbox restrictions here.</Text>
+      {entries.length === 0 ? <Text>{recorded ? 'No capabilities declared.' : 'Capabilities not recorded.'}</Text> : (
         <ul className={styles.declarations}>
-          {entries.map((entry) => <li key={entry}>{capabilityWord(entry)}{preview && !known.has(entry) ? <Chip>New declaration</Chip> : null}</li>)}
+          {entries.map((entry) => <li key={entry}>{capabilityWord(entry)}</li>)}
         </ul>
       )}
     </div>

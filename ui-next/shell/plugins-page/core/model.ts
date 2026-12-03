@@ -115,7 +115,7 @@ export type PluginsModel = {
 type Patch = { readonly at: number; readonly phase?: Phase | undefined; readonly enabled?: boolean | undefined; readonly removed?: boolean | undefined };
 
 /** The events that change the list: the ones the window's own inventory is read again after (`useInstalledPlugins`). */
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete'] as const;
+const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_install_error'] as const;
 
 const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((word, index) => word === b[index]);
 
@@ -124,6 +124,8 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.id === b.id &&
     a.name === b.name &&
     a.versionIdentity === b.versionIdentity &&
+    a.revision === b.revision &&
+    a.declarationsKnown === b.declarationsKnown &&
     a.description === b.description &&
     a.publisher === b.publisher &&
     a.license === b.license &&
@@ -611,5 +613,5 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', versionIdentity: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return { id, name: id, version: '', versionIdentity: '', revision: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
 }

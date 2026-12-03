@@ -29,6 +29,7 @@ export {
     DeprecatedProtocolPayload,
     InventoryChangedPayload,
     LoadPluginOptions,
+    LocalPluginPreview,
     MarketplaceRelease,
     MarketplaceReleaseHistory,
     PluginErrorPayload,

@@ -62,23 +62,22 @@ func installExtension(t *testing.T, pm *pluginManager, id string, additional ...
 
 // signedArtifact signs the archive as the marketplace does and trusts the key: the registry client verifies the signature
 // of the checksum, and the host verifies the extracted archive against that checksum.
-func signedArtifact(t *testing.T, archive string) ([]byte, string, string) {
+func signedArtifact(t *testing.T, archive string) ([]byte, string, string, string) {
 	t.Helper()
 	data, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	require.NoError(t, regclient.AddPublicKey(hex.EncodeToString(publicKey)))
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
-	return data, checksum, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
+	return data, checksum, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum))), hex.EncodeToString(publicKey)
 }
 
 // installSignedExtension installs through the real registry client: the signature and the checksum of the download are
 // verified, and so is the extracted archive.
 func installSignedExtension(t *testing.T, pm *pluginManager, id, archive string) {
 	t.Helper()
-	data, checksum, signature := signedArtifact(t, archive)
+	data, checksum, signature, key := signedArtifact(t, archive)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/package":
@@ -98,6 +97,7 @@ func installSignedExtension(t *testing.T, pm *pluginManager, id, archive string)
 	}))
 	defer server.Close()
 	pm.registryClient = registry.NewClient(server.URL)
+	pm.registryClient.Configure(server.URL, key)
 	_, err := pm.InstallPluginVersion(id, "1.0.0")
 	require.NoError(t, err)
 }
@@ -549,6 +549,6 @@ func TestUnpackPluginArchiveChecksTheVerifiedDigest(t *testing.T) {
 	sum := sha256.Sum256(data)
 	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), hex.EncodeToString(sum[:])))
 	err = unpackPluginArchive(archive, t.TempDir(), strings.Repeat("a", sha256.Size*2))
-	require.ErrorContains(t, err, "does not match the verified download")
+	require.ErrorContains(t, err, "does not match the reviewed package")
 	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), ""), "an archive that was not downloaded has no digest to check")
 }

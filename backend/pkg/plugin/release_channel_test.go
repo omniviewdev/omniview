@@ -36,7 +36,7 @@ func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 	require.Len(t, states, 1)
 	require.Equal(t, "stable", states[0].ReleaseChannel)
 	restored := plugintypes.NewPluginRecord("sample", config.PluginMeta{}, lifecycle.PhaseInstalled)
-	restoreArchiveRecordFields(restored, &states[0])
+	restoreArchiveRecordFields(restored, &states[0], "")
 	require.Equal(t, "stable", restored.ReleaseChannel)
 }
 
@@ -93,7 +93,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "feature bundle"},
 	})
-	data, checksum, signature := signedArtifact(t, archive)
+	data, checksum, signature, key := signedArtifact(t, archive)
 
 	var server *httptest.Server
 	var explicitRequests int
@@ -129,6 +129,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.registryClient.Configure(server.URL, key)
 	for _, id := range []string{"flux", "explicit"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
 		require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath(id+"/assets"), 0755))
@@ -167,7 +168,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "bundle"},
 	})
-	data, checksum, signature := signedArtifact(t, archive)
+	data, checksum, signature, key := signedArtifact(t, archive)
 	syncWaiting, releaseSync := make(chan struct{}), make(chan struct{})
 	installWaiting, releaseInstall := make(chan struct{}), make(chan struct{})
 	var downloads atomic.Int32
@@ -216,6 +217,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.registryClient.Configure(server.URL, key)
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
 	_, err := pm.LoadPlugin("flux", nil)

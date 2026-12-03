@@ -22,9 +22,20 @@ const actions: PluginActions = {
 
 const marketplace: Marketplace = {
   catalog: async () => (await PluginManager.ListAvailablePlugins()) ?? [],
-  releases: async (id, channel) => {
-    const history = await PluginManager.GetMarketplaceReleaseHistory(id, channel);
-    return { ...history, versions: history.versions ?? [] };
+  releases: async (id, channel, page, signal) => {
+    signal.throwIfAborted();
+    const call = PluginManager.GetMarketplaceReleaseHistory(id, channel, page);
+    const cancel = () => {
+      void call.cancel().catch(() => undefined);
+    };
+
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const history = await call;
+      return { ...history, versions: history.versions ?? [] };
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
   },
   channels: async (id) => {
     const { channels } = await PluginManager.GetPluginReleaseState(id);
@@ -36,9 +47,11 @@ const marketplace: Marketplace = {
     version: release.version,
     channel: channelOf(release),
     registrySource: release.registry_source,
+    artifactChecksum: release.artifact_checksum,
     pinChannel: explicitChannel,
     previousVersion: previous?.version ?? null,
     previousChannel: previous?.channel ?? '',
+    previousRevision: previous?.revision ?? '',
   }),
 };
 
@@ -50,8 +63,8 @@ function seed(queryClient: QueryClient): readonly InventoryEntry[] | undefined {
 
 const development: DevelopmentClient = {
   state: async (id) => {
-    const [managed, state] = await Promise.all([DevServerManager.IsManaged(id), DevServerManager.GetDevServerState(id)]);
-    return { managed, path: state.devPath, build: state.buildStatus, lastBuild: state.lastBuildTime };
+    const state = await DevServerManager.GetDevServerState(id);
+    return { managed: String(state.mode) === 'managed', rebuildable: String(state.goStatus) !== 'n/a', path: state.devPath, build: state.buildStatus, lastBuild: state.lastBuildTime };
   },
   output: async (id) => ((await DevServerManager.GetDevServerLogs(id, 200)) ?? [])
     .map(({ source, message }) => `[${source}] ${message.slice(0, 2_000)}`),
@@ -60,7 +73,8 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, marketplace, development,
-  pickLocal: isNativeWindow()
-    ? async (kind) => kind === 'archive' ? PluginManager.InstallFromPathPrompt() : PluginManager.InstallInDevMode()
-    : undefined,
+  local: isNativeWindow() ? {
+    pick: async (kind) => PluginManager.PickNewLocalPlugin(kind === 'folder'),
+    install: async (token) => PluginManager.InstallNewLocalPlugin(token),
+  } : undefined,
 };

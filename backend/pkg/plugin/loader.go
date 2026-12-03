@@ -60,6 +60,7 @@ type LoadPluginOptions struct {
 	ExistingState   *plugintypes.PluginStateRecord
 	archive         *archiveRecovery
 	archiveRestore  bool
+	packageRevision string
 	dependencyOwner bool
 }
 
@@ -290,6 +291,9 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 		record.DevMode = opts.ExistingState.DevMode
 		record.DevPath = opts.ExistingState.DevPath
 		record.ReleaseChannel = opts.ExistingState.ReleaseChannel
+	}
+	if opts != nil && opts.packageRevision != "" {
+		record.Revision = opts.packageRevision
 	}
 
 	if opts != nil && opts.DevMode {
@@ -686,6 +690,7 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]
 	var existing plugintypes.PluginStateRecord
+	revision := ""
 	if ok {
 		existing.ID = record.ID
 		existing.Enabled = record.Enabled
@@ -693,6 +698,7 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		existing.DevPath = record.DevPath
 		existing.ReleaseChannel = record.ReleaseChannel
 		existing.Metadata = record.Metadata
+		revision = record.Revision
 	}
 	pm.recordsMu.RUnlock()
 	if !ok {
@@ -702,9 +708,10 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	}
 
 	opts := &LoadPluginOptions{
-		DevMode:       false,
-		DevModePath:   "",
-		ExistingState: &existing,
+		DevMode:         false,
+		DevModePath:     "",
+		ExistingState:   &existing,
+		packageRevision: revision,
 	}
 
 	if err := pm.unloadPluginLocked(id); err != nil {

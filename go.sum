@@ -1,5 +1,7 @@
 cel.dev/expr v0.25.3 h1:A2jO8jwOugrrovveCWfj0KEZOfqiLgAcwjpHPhzIGw0=
 cel.dev/expr v0.25.3/go.mod h1:hrXvqGP6G6gyx8UAHSHJ5RGk//1Oj5nXQ2NI02Nrsg4=
+filippo.io/edwards25519 v1.1.0 h1:FNf4tywRC1HmFuKW5xopWpigGjJKiJSV0Cqo0cJWDaA=
+filippo.io/edwards25519 v1.1.0/go.mod h1:BxyFTGdWcka3PhytdK4V28tE5sGfRvvvRV7EaN4VDT4=
 github.com/antlr4-go/antlr/v4 v4.13.1 h1:SqQKkuVZ+zWkMMNkjy5FZe5mr5WURWnlpmOuzYWrPrQ=
 github.com/antlr4-go/antlr/v4 v4.13.1/go.mod h1:GKmUxMtwp6ZgGwZSva4eWPC5mS6vUAmOABFgjdkM7Nw=
 github.com/bufbuild/protocompile v0.14.1 h1:iA73zAf/fyljNjQKwYzUHD6AD4R8KMasmwa/FBatYVw=
@@ -151,8 +153,8 @@ github.com/omniviewdev/plugin-sdk v0.29.0 h1:Il19quCzYo9eV9C5ly1vciRvV+5MOqPiXnR
 github.com/omniviewdev/plugin-sdk v0.29.0/go.mod h1:4y3rIPpRzF3N1SvC73cjJX1jcp+cnJ4dikaXuKlZs7E=
 github.com/omniviewdev/registry v0.3.1 h1:QkHPXbyYiby75qbcmV9o4hmR477J3/P7qD3NmL12HR0=
 github.com/omniviewdev/registry v0.3.1/go.mod h1:wlpWX8JO05ctq2r+dC22E7C04wvsZSUAuWCUAnn6pP8=
-github.com/omniviewdev/registry v0.3.2-0.20261203204303-5c9a36be970a h1:8GKvjm4jSZ0l+DhswFBulZL8iSLoKDiNiWqQJf288H4=
-github.com/omniviewdev/registry v0.3.2-0.20261203204303-5c9a36be970a/go.mod h1:wlpWX8JO05ctq2r+dC22E7C04wvsZSUAuWCUAnn6pP8=
+github.com/omniviewdev/registry v0.3.2-0.20261203214028-3cf677906ee9 h1:3d58HOq3jBIT9EXJnd/pxo8+9MgDJPF2hwt477Wj5qE=
+github.com/omniviewdev/registry v0.3.2-0.20261203214028-3cf677906ee9/go.mod h1:nbPuSHCJoj8dSr/vxBArvFQ0hKjM/7Hr5EV2RocKFd0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=

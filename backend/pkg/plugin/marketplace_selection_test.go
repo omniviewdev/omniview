@@ -5,13 +5,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/stretchr/testify/require"
 )
+
+const reviewTestChecksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func marketplaceSelectionManager(t *testing.T) *pluginManager {
 	t.Helper()
@@ -37,6 +40,7 @@ func requireMarketplaceConflict(t *testing.T, err error) {
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, http.StatusConflict, problem.Status)
+	require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
 	require.Equal(t, "Installed plugin changed", problem.Title)
 }
 
@@ -44,7 +48,7 @@ func TestMarketplaceSelectionRejectsPluginDisabledAfterConfirmation(t *testing.T
 	pm := marketplaceSelectionManager(t)
 	pm.records["sample"] = marketplaceRecord("1.0.0")
 	previous := "1.0.0"
-	selection := MarketplaceRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection", PreviousVersion: &previous}
+	selection := MarketplaceRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
 
 	_, err := pm.SetPluginEnabled("sample", false)
 	require.NoError(t, err)
@@ -56,11 +60,11 @@ func TestMarketplaceSelectionRejectsPluginDisabledAfterConfirmation(t *testing.T
 	require.Equal(t, previous, current.Metadata.Version)
 }
 
-func TestQueuedMarketplaceSelectionRejectsPriorVersionAfterAnotherInstall(t *testing.T) {
+func TestQueuedMarketplaceSelectionRejectsSameVersionReplacement(t *testing.T) {
 	pm := marketplaceSelectionManager(t)
 	pm.records["sample"] = marketplaceRecord("1.0.0")
 	previous := "1.0.0"
-	selection := MarketplaceRelease{Version: "3.0.0", Channel: "stable", RegistrySource: "selection", PreviousVersion: &previous}
+	selection := MarketplaceRelease{Version: "3.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
 
 	firstInstall := pm.installOpsLock("sample")
 	firstInstall.Lock()
@@ -72,7 +76,7 @@ func TestQueuedMarketplaceSelectionRejectsPriorVersionAfterAnotherInstall(t *tes
 	}()
 	<-attempting
 	pm.recordsMu.Lock()
-	pm.records["sample"] = marketplaceRecord("2.0.0")
+	pm.records["sample"] = marketplaceRecord("1.0.0")
 	pm.recordsMu.Unlock()
 	firstInstall.Unlock()
 
@@ -94,10 +98,15 @@ func TestMarketplaceSelectionRechecksAtArchivePublication(t *testing.T) {
 
 	gate := pm.installOpsLock("sample")
 	gate.Lock()
-	published, err := pm.installArchiveCandidate(t.Context(), archive, &meta, "2.0.0", "", "", &selection)
+	published, err := pm.installArchiveCandidate(t.Context(), archive, &meta, "2.0.0", "", "", selection.checkInstalled)
 	gate.Unlock()
 
 	requireMarketplaceConflict(t, err)
 	require.False(t, published)
 	require.Same(t, current, pm.records["sample"])
+}
+
+func TestMarketplaceStableSelectionAcceptsFeatureWordInBuildMetadata(t *testing.T) {
+	require.True(t, validChannelVersion("stable", "1.2.3+ci-feature-test"))
+	require.False(t, validChannelVersion("stable", "1.2.3-feature-test.1.0+ci"))
 }

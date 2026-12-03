@@ -17,6 +17,8 @@ export type InventoryEntry = {
   readonly phase: string;
   readonly devMode: boolean;
   readonly releaseChannel: string;
+  readonly revision: string;
+  readonly declarationsKnown: boolean;
   readonly capabilities?: readonly string[] | null | undefined;
   readonly metadata: {
     readonly name: string;
@@ -30,7 +32,7 @@ export type InventoryEntry = {
     readonly tags: readonly string[];
     readonly dependencies: readonly string[];
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */
-    readonly capabilities: readonly string[];
+    readonly capabilities: readonly string[] | null;
   };
 };
 
@@ -41,6 +43,7 @@ export type Installed = {
   readonly version: string;
   /** The unabridged release identity. Only `version` is for display. */
   readonly versionIdentity: string;
+  readonly revision: string;
   readonly description: string;
   readonly publisher: string;
   readonly license: string;
@@ -50,6 +53,7 @@ export type Installed = {
   readonly tags: readonly string[];
   readonly dependencies: readonly string[];
   readonly capabilities: readonly string[];
+  readonly declarationsKnown: boolean;
   readonly hasSettings: boolean;
   readonly builtin: boolean;
   readonly enabled: boolean;
@@ -60,6 +64,15 @@ export type Installed = {
 };
 
 export type LocalPluginPick = 'archive' | 'folder';
+export type LocalPluginPreview = {
+  readonly token: string;
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly path: string;
+  readonly dev: boolean;
+};
 
 /** The work this page started on a plugin and has not seen the end of. */
 export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall';

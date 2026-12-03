@@ -53,7 +53,7 @@ export function DetailsCard({ plugin, release, onOpenSettings }: {
     { label: 'Website', value: plugin.url, mono: true },
   ].filter(({ value }) => value !== '') : [...factsOf(plugin)];
   if (release !== undefined) {
-    const date = dateLabel(release.created_at);
+    const date = dateLabel(release.published_at ?? '');
     const size = packageSize(release.artifact_size);
     if (date !== '') {
       facts.push({ label: 'Released', value: date, mono: false });

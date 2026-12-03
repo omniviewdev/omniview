@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -261,6 +263,119 @@ func TestMarketplaceSelectionCannotCrossRegistry(t *testing.T) {
 	}
 	if calls := requests.Load(); calls != 0 {
 		t.Fatalf("the other registry received %d requests for a stale selection", calls)
+	}
+}
+
+func TestMarketplaceTrustChangeInvalidatesSelectionsAndClearRestoresDefaults(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{"success":true,"data":[{"version":"1.0.0"}]}`))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	before, err := client.GetPluginVersions(t.Context(), "sample", "stable")
+	if err != nil || len(before) != 1 {
+		t.Fatalf("listing before the key change: %v, %v", before, err)
+	}
+	client.Configure(server.URL, "not a valid key")
+	if _, _, downloadErr := client.DownloadPluginFromSource(t.Context(), "sample", "1.0.0", before[0].RegistrySource); !errors.Is(downloadErr, ErrMarketplaceChanged) {
+		t.Fatalf("old selection after a same-URL trust change: %v", downloadErr)
+	}
+	if _, _, downloadErr := client.DownloadPlugin(t.Context(), "sample", "1.0.0"); !errors.Is(downloadErr, ErrInvalidMarketplaceKey) {
+		t.Fatalf("bad key must fail closed before loading an artifact: %v", downloadErr)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("rejected changes issued requests: %d", got)
+	}
+	client.Configure(server.URL, "")
+	inner, restored, invalid := client.marketplaceSnapshot()
+	if invalid || restored == before[0].RegistrySource || strings.Join(inner.TrustedPublicKeys(), ",") != strings.Join(regclient.NewClient().TrustedPublicKeys(), ",") {
+		t.Fatal("clearing the key must restore compiled defaults with a fresh source")
+	}
+}
+
+func TestMarketplaceHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
+	t.Parallel()
+	const total = 2000
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) {
+			t.Errorf("unexpected version page: %s", r.URL)
+			http.Error(w, "bad page", http.StatusBadRequest)
+			return
+		}
+		items := make([]map[string]any, size)
+		for index := range items {
+			items[index] = map[string]any{"version": fmt.Sprintf("1.0.%d", total-(page-1)*size-index),
+				"changelog": "Published release notes"}
+			if index == 0 {
+				items[index]["created_at"] = "2024-01-01T00:00:00Z"
+				items[index]["published_at"] = "2026-01-01T00:00:00Z"
+			}
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": items,
+			"pagination": map[string]int{"total_pages": total / size}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL)
+	started := time.Now()
+	header, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 0)
+	if err != nil || !more || len(header) != 8 || header[0].Changelog != "" || calls.Load() != 1 {
+		t.Fatalf("header got %d versions, more=%v, HTTP requests=%d: %v", len(header), more, calls.Load(), err)
+	}
+	if header[0].PublishedAt != "2026-01-01T00:00:00Z" || header[0].CreatedAt == header[0].PublishedAt || header[1].PublishedAt != "" {
+		t.Fatal("publication time must stay distinct from record creation and unknown dates")
+	}
+	t.Logf("header for %d published versions: %d HTTP request, %d rows, %s", total, calls.Load(), len(header), time.Since(started))
+	page, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 99)
+	if err != nil || !more || len(page) != 20 || page[0].Changelog == "" || calls.Load() != 2 {
+		t.Fatalf("penultimate page got %d versions, more=%v, HTTP requests=%d: %v", len(page), more, calls.Load(), err)
+	}
+	page, more, err = client.GetPluginVersionsPage(t.Context(), "sample", "stable", 100)
+	if err != nil || more || len(page) != 20 || calls.Load() != 3 {
+		t.Fatalf("last page got %d versions, more=%v, HTTP requests=%d: %v", len(page), more, calls.Load(), err)
+	}
+}
+
+func TestMarketplaceVersionPageCancelsInflightRequest(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered, left := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+		close(left)
+	}))
+	defer server.Close()
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := NewClient(server.URL).GetPluginVersionsPage(ctx, "sample", "stable", 1)
+		result <- err
+	}()
+	select {
+	case <-entered:
+	case err := <-result:
+		t.Fatalf("did not start the request: %v", err)
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("did not start the request")
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("returned %v after cancellation", err)
+	}
+	select {
+	case <-left:
+	case <-time.After(time.Second):
+		t.Fatal("server was not told the request ended")
 	}
 }
 

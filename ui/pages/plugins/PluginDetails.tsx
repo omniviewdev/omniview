@@ -288,7 +288,7 @@ const PluginDetails: FC = () => {
                         </Text>
                       )}
                     </Stack>
-                    {v.capabilities?.length > 0 && (
+                    {v.capabilities !== null && v.capabilities.length > 0 && (
                       <Stack direction='row' spacing={1} className={styles.CardRow}>
                         {v.capabilities.map((cap: string) => (
                           <Chip key={cap} size='xs' color='neutral' variant='outline'>{cap}</Chip>

@@ -26,21 +26,22 @@ export type Release = {
   readonly min_ide_version: string;
   readonly max_ide_version: string;
   readonly capabilities: readonly string[] | null;
-  readonly created_at: string;
+  readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
   readonly artifact_size: number;
+  readonly artifact_checksum: string;
   readonly registry_source: string;
   readonly platform_available?: boolean | null | undefined;
 };
 
-export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined };
-export type InstalledRelease = { readonly version: string; readonly channel: string };
+export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined; readonly more?: boolean | undefined };
+export type InstalledRelease = { readonly version: string; readonly channel: string; readonly revision: string };
 export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
 
 export type Marketplace = {
   readonly catalog: () => Promise<readonly CatalogPlugin[]>;
-  readonly releases: (id: string, channel: string) => Promise<ReleaseHistory>;
+  readonly releases: (id: string, channel: string, page: number, signal: AbortSignal) => Promise<ReleaseHistory>;
   readonly channels: (id: string) => Promise<readonly string[]>;
   readonly readme: (id: string) => Promise<string>;
   readonly reviews: (id: string, page: number) => Promise<readonly Review[]>;
@@ -117,7 +118,7 @@ export const channelOf = (release: Release): string => release.channel || 'stabl
 export const releaseId = (release: Release): string => `${channelOf(release)}:${release.version}`;
 // The host reports a release channel separately from install provenance.
 export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
-export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available !== false;
+export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available === true && release.artifact_checksum !== '';
 
 export function releaseChangeBlocked(row: RowView | undefined): string | undefined {
   if (row === undefined) {
@@ -159,7 +160,7 @@ export function recommendedRelease(history: ReleaseHistory | undefined): Release
 
   return history.versions.find((release) => channelOf(release) === history.effectiveChannel &&
     (history.effectiveChannel !== 'stable' || stablePackage(release)) && availableRelease(release))
-    ?? history.versions.find((release) => stablePackage(release) && availableRelease(release));
+    ?? (history.more === true ? undefined : history.versions.find((release) => stablePackage(release) && availableRelease(release)));
 }
 
 export function blockedRelease(release: Release): string | undefined {
@@ -167,7 +168,8 @@ export function blockedRelease(release: Release): string | undefined {
     return release.compatibility_reason || 'This release is incompatible with this version of Omniview.';
   }
 
-  return release.platform_available === false ? 'No package for this platform.' : undefined;
+  return availableRelease(release) ? undefined
+    : release.platform_available === false ? 'No package for this platform.' : 'The registry did not report a reviewable package for this platform.';
 }
 
 export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlugin | undefined): boolean {

@@ -22,6 +22,7 @@ import (
 
 // pluginMetaFile is the name of a plugin's metadata file.
 const pluginMetaFile = "plugin.yaml"
+const maxPluginMetadataSize = 1 << 20
 
 func checkTarball(filePath string) error {
 	return checkTarballForPlatform(filePath, plugintypes.BinaryName(), runtime.GOOS != "windows")
@@ -34,10 +35,14 @@ func checkTarballForPlatform(filePath, binaryName string, requireExecutable bool
 	}
 	defer file.Close()
 
-	// our tarball should be gzipped
-	gzipReader, err := gzip.NewReader(file)
+	_, err = inspectTarball(file, binaryName, requireExecutable)
+	return err
+}
+
+func inspectTarball(compressed io.Reader, binaryName string, requireExecutable bool) (*config.PluginMeta, error) {
+	gzipReader, err := gzip.NewReader(compressed)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer gzipReader.Close()
 
@@ -45,45 +50,56 @@ func checkTarballForPlatform(filePath, binaryName string, requireExecutable bool
 
 	hasBinPlugin := false
 	var metadata *config.PluginMeta
+	var totalBytes int64
 
 	for {
-		var header *tar.Header
-		header, err = tarReader.Next()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				// end of archive
-				break
-			}
-
-			return err
+		header, readErr := tarReader.Next()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+		if totalBytes, err = addExtractedSize(totalBytes, header.Size); err != nil {
+			return nil, err
 		}
 		// check for required files and executable
-		switch strings.TrimPrefix(header.Name, "./") {
+		switch filepath.ToSlash(filepath.Clean(header.Name)) {
 		case "bin/" + binaryName:
 			hasBinPlugin = true
 			if requireExecutable && header.FileInfo().Mode()&0111 == 0 {
-				return fmt.Errorf("bin/%s is not executable", binaryName)
+				return nil, fmt.Errorf("bin/%s is not executable", binaryName)
 			}
 		case pluginMetaFile:
-			var meta config.PluginMeta
-			if err = yaml.NewDecoder(tarReader).Decode(&meta); err != nil {
-				return fmt.Errorf("invalid plugin.yaml: %w", err)
+			metadata, err = decodeArchiveMetadata(tarReader, header.Size)
+			if err != nil {
+				return nil, err
 			}
-			metadata = &meta
 		}
 	}
 
 	if metadata == nil {
-		return errors.New("missing required plugin.yaml")
+		return nil, errors.New("missing required plugin.yaml")
 	}
 
 	// Only plugins with backend capabilities ship a binary; UI-only plugins
 	// consist of plugin.yaml and their compiled assets.
 	if metadata.HasBackendCapabilities() && !hasBinPlugin {
-		return errors.New("missing required binary")
+		return nil, errors.New("missing required binary")
 	}
 
-	return nil
+	return metadata, nil
+}
+
+func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, error) {
+	if size > maxPluginMetadataSize {
+		return nil, errors.New("plugin.yaml is too large")
+	}
+	var metadata config.PluginMeta
+	if err := yaml.NewDecoder(reader).Decode(&metadata); err != nil {
+		return nil, fmt.Errorf("invalid plugin.yaml: %w", err)
+	}
+	return &metadata, nil
 }
 
 // sanitize archive file pathing from G305.
@@ -120,7 +136,7 @@ func unpackPluginArchive(source string, destination string, verifiedDigest strin
 		return err
 	}
 	if bounded.N == 0 || hex.EncodeToString(hash.Sum(nil)) != verifiedDigest {
-		return errors.New("extracted archive does not match the verified download")
+		return errors.New("extracted archive does not match the reviewed package")
 	}
 	return nil
 }
@@ -247,12 +263,8 @@ func parseMetadataFromArchive(path string) (*config.PluginMeta, error) {
 			return nil, err
 		}
 
-		if header.Name == "./"+pluginMetaFile || header.Name == pluginMetaFile {
-			var metadata config.PluginMeta
-			if err = yaml.NewDecoder(tr).Decode(&metadata); err != nil {
-				return nil, err
-			}
-			return &metadata, nil
+		if filepath.ToSlash(filepath.Clean(header.Name)) == pluginMetaFile {
+			return decodeArchiveMetadata(tr, header.Size)
 		}
 	}
 
@@ -260,15 +272,22 @@ func parseMetadataFromArchive(path string) (*config.PluginMeta, error) {
 }
 
 func parseMetadataFromPluginPath(path string) (*config.PluginMeta, error) {
-	// Open the plugin.yaml file
-	file, err := os.Open(filepath.Join(path, pluginMetaFile))
+	manifest := filepath.Join(path, pluginMetaFile)
+	info, err := os.Stat(manifest)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxPluginMetadataSize {
+		return nil, errors.New("plugin.yaml must be a regular file no larger than one MiB")
+	}
+	file, err := os.Open(manifest)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
 	var metadata config.PluginMeta
-	if err = yaml.NewDecoder(file).Decode(&metadata); err != nil {
+	if err = yaml.NewDecoder(io.LimitReader(file, maxPluginMetadataSize)).Decode(&metadata); err != nil {
 		return nil, err
 	}
 	return &metadata, nil

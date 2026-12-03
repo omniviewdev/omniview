@@ -14,6 +14,8 @@ const entry = (patch: Partial<Omit<InventoryEntry, 'metadata'>> & { readonly met
     phase: 'Running',
     devMode: false,
     releaseChannel: '',
+    revision: 'fixture-alpha',
+    declarationsKnown: metadata?.capabilities !== null,
     metadata: {
       name: 'Alpha Metrics',
       version: '1.8.2',
@@ -39,6 +41,8 @@ describe('installedOf', () => {
       name: 'Alpha Metrics',
       version: '1.8.2',
       versionIdentity: '1.8.2',
+      revision: 'fixture-alpha',
+      declarationsKnown: true,
       description: 'Dashboards and data sources for the alpha service.',
       publisher: 'Fixture Labs',
       license: 'Apache-2.0',

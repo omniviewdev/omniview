@@ -393,6 +393,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.NoError(t, err)
 				require.NoError(t, pm.writePluginStateJSON())
 				before := pm.records["flux"].ToStateRecord()
+				beforeRevision := pm.records["flux"].Revision
 				beforeIdentity, err := pm.pluginsRoot.DirectoryIdentity("flux")
 				require.NoError(t, err)
 				beforeDurable, err := pm.stateRoot.ReadFile(stateFileName)
@@ -417,6 +418,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.Contains(t, pm.records, "flux")
 				restored := pm.records["flux"]
 				assert.Equal(t, before, restored.ToStateRecord(), "rejection must restore original source and inventory, not retain the candidate")
+				assert.Equal(t, beforeRevision, restored.Revision, "rollback must preserve the review identity of unchanged bytes")
 				if assert.NotNil(t, restored.Backend, "the original runtime must be usable again") {
 					resource, dispenseErr := restored.Backend.Dispense("resource")
 					require.NoError(t, dispenseErr)

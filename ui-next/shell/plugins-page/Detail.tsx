@@ -1,5 +1,6 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useState, type ReactNode } from 'react';
+import type { EventSource } from '../../plugins/host/lifecycle';
 import { channelOf, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING } from './core/words';
@@ -9,8 +10,8 @@ import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
 import { Header, MarketplaceHeader } from './Header';
 import { useRow } from './hooks';
-import { useReleaseHistory } from './marketplace';
-import { ChannelVersions, Changelog, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
+import { useRecommendation, useReleaseHistory } from './marketplace';
+import { ChannelVersions, Changelog, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import { StatusLane } from './StatusLane';
 
 const SECTIONS = [
@@ -27,11 +28,11 @@ const WAIT = 'Wait for the current plugin operation to finish.';
 type Published = {
   readonly entry: CatalogPlugin | undefined;
   readonly client: Marketplace;
-  readonly onChoose: (release: Release, effectiveChannel: string) => void;
+  readonly onChoose: (release: Release, effectiveChannel: string, keepChannel: boolean) => void;
   readonly onOpenLink: (url: string) => void;
 };
 
-export type ReleaseFailure = { readonly title: string; readonly detail: string; readonly retry?: (() => void) | undefined };
+export type ReleaseFailure = { readonly title: string; readonly detail: string; readonly retry?: (() => void) | undefined; readonly settings?: (() => void) | undefined };
 
 export type DetailProps = {
   readonly model: PluginsModel;
@@ -46,11 +47,12 @@ export type DetailProps = {
   readonly onOpenPlugin?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly development?: DevelopmentClient | undefined;
+  readonly events?: EventSource | undefined;
 };
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, row, model, onUninstall, published, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development }: PaneProps) {
+function DetailPane({ id, row, model, onUninstall, published, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
@@ -59,27 +61,32 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
   const entry = published?.entry;
   const canLookUp = published !== undefined && local !== undefined && !local.builtin && !local.devMode;
   const canReadRegistry = entry !== undefined || (canLookUp && (lookup || local.releaseChannel !== ''));
-  const history = useReleaseHistory(canReadRegistry ? published?.client : undefined, id, local?.releaseChannel ?? '');
+  const registry = canReadRegistry ? published?.client : undefined;
+  const recommendation = useRecommendation(registry, id, local?.releaseChannel ?? '');
+  const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
+  const history = useReleaseHistory(readingHistory ? registry : undefined, id, local?.releaseChannel ?? '');
   const plugin = local ?? entry;
   if (plugin === undefined) {
     return null;
   }
 
   const versionList = history.data?.versions ?? NO_RELEASES;
-  const recommended = recommendedRelease(history.data);
+  const recommended = recommendedRelease(recommendation.data);
   const update = recommended !== undefined && local !== undefined && !local.builtin && !local.devMode && releaseVerb(local, recommended) === 'Update' ? recommended : undefined;
-  const currentRelease = local === undefined ? (recommended ?? versionList[0]) : undefined;
+  const currentRelease = local === undefined ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row);
-  const open = row?.state.kind === 'running' ? onOpenPlugin : undefined;
-  const openSettings = local?.hasSettings === true && row?.state.kind === 'running' ? onOpenSettings : undefined;
+  const active = row?.state.kind === 'running' || row?.state.kind === 'degraded';
+  const open = active ? onOpenPlugin : undefined;
+  const openSettings = local?.hasSettings === true && active ? onOpenSettings : undefined;
   const name = plugin.name || plugin.id;
   const openVersions = () => {
     setChoosing(true);
   };
 
-  const choose = (release: Release) => {
-    if (history.data !== undefined && actionBlocked === undefined) {
-      published?.onChoose(release, history.data.effectiveChannel);
+  const choose = (release: Release, keepChannel = false) => {
+    const channel = history.data?.effectiveChannel ?? recommendation.data?.effectiveChannel;
+    if (channel !== undefined && actionBlocked === undefined) {
+      published?.onChoose(release, channel, keepChannel);
     }
   };
 
@@ -88,11 +95,12 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
       void history.refetch();
     }} />
     : <LoadingBody label="release history" columns={3} />;
+  const more = <MoreReleases history={history} />;
 
   let panel: ReactNode;
   switch (tab) {
     case 'versions': {
-      const options = { releases: versionList, installed: local, recommended, actionBlocked, choose };
+      const options = { releases: versionList, installed: local, recommended, actionBlocked, choose, more };
       panel = releaseState ?? (canLookUp && !canReadRegistry
         ? <div className={styles.document}>
           <EmptyBody title="Marketplace history has not been loaded" hint="Check the configured marketplace for releases published under this plugin ID." />
@@ -107,10 +115,11 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
     }
 
     case 'changelog':
-      panel = releaseState ?? (published === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={local} onOpenLink={published.onOpenLink} />);
+      panel = releaseState ?? (published === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={local} more={more} onOpenLink={published.onOpenLink} />);
       break;
     case 'permissions':
-      panel = local === undefined && releaseState !== undefined ? releaseState : <Permissions installed={local} release={update ?? (local === undefined ? currentRelease : undefined)} />;
+      panel = local === undefined && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
+        : <Permissions installed={local} release={update ?? currentRelease} />;
       break;
     case 'reviews':
       panel = published === undefined || entry === undefined ? <EmptyBody title="No marketplace reviews" /> : <Reviews plugin={entry} client={published.client} />;
@@ -127,7 +136,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           </dl>
           <Text>{row.state.sentence}</Text>
           {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${name}`}</Button>}
-          {development === undefined || !row.plugin.devMode ? null : <Development client={development} id={row.id} />}
+          {development === undefined || !row.plugin.devMode ? null : <Development client={development} id={row.id} events={events} />}
         </div>
       );
       break;
@@ -152,12 +161,12 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           model={model}
           onUninstall={onUninstall}
           catalog={entry}
-          onVersions={versionList.length !== 0 && !row.plugin.builtin && !row.plugin.devMode ? openVersions : undefined}
+          onVersions={canReadRegistry && !row.plugin.builtin && !row.plugin.devMode && recommendation.data !== undefined ? openVersions : undefined}
           onOpenPlugin={open}
           onOpenSettings={openSettings}
           releaseWorking={working}
-          update={update === undefined ? undefined : { label: `Update to ${update.version}`, reason: actionBlocked, run: () => {
-            choose(update);
+          update={update === undefined ? undefined : { label: `Update to ${update.version} from Marketplace`, reason: actionBlocked, run: () => {
+            choose(update, true);
           } }}
         />
       ) : entry === undefined ? null : (
@@ -165,10 +174,10 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
           plugin={entry}
           version={currentRelease?.version ?? entry.latest_version}
           working={working}
-          onVersions={versionList.length === 0 ? undefined : openVersions}
-          install={recommended === undefined ? { label: 'Install', reason: history.isPending ? 'Checking releases…' : 'No compatible package is available.' }
+          onVersions={recommendation.data === undefined ? undefined : openVersions}
+          install={recommended === undefined ? { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : 'No verified recommendation. Check Versions.' }
             : { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
-              choose(recommended);
+              choose(recommended, true);
             } }}
         />
       )}
@@ -176,6 +185,7 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
         <div className={styles.offerLane} data-pl-part="lane" role="status">
           <Text as="p" variant="title">{failure.title}</Text><Text as="p">{failure.detail}</Text>
           {failure.retry === undefined ? null : <Button size="row" onClick={failure.retry}>Retry</Button>}
+          {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
         </div>
       ) : row !== undefined ? (
         <StatusLane state={row.state} working={row.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
@@ -186,17 +196,17 @@ function DetailPane({ id, row, model, onUninstall, published, working, releaseBu
         }} />
       ) : (
         <div className={styles.offerLane} data-pl-part="lane" role="status">
-          <Text as="p" variant="title">{working ?? (history.isPending ? 'Checking releases…' : 'Not installed')}</Text>
-          <Text as="p" tone="muted">{history.isError ? 'Couldn’t load release history.' : recommended === undefined && !history.isPending ? 'No compatible package is available.' : 'Review published versions and declared capabilities before installing.'}</Text>
+          <Text as="p" variant="title">{working ?? (recommendation.isPending ? 'Checking releases…' : 'Not installed')}</Text>
+          <Text as="p" tone="muted">{recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.'}</Text>
         </div>
       )}
       <Tabs id={tabId} label={`${name} sections`} tabs={SECTIONS} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />
       <div className={styles.scroll} key={tab}>
         <TabPanel id={tabId} selected={tab}>{panel}</TabPanel>
       </div>
-      {choosing && versionList.length !== 0 ? (
+      {choosing ? (
         <VersionChooser
-          name={name} releases={versionList} installed={local} recommended={recommended} actionBlocked={actionBlocked}
+          name={name} releases={versionList} installed={local} recommended={recommended} actionBlocked={actionBlocked} loading={releaseState} more={more}
           close={() => {
             setChoosing(false);
           }}

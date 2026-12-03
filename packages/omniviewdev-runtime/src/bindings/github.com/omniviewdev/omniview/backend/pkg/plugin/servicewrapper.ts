@@ -27,8 +27,8 @@ import * as config$0 from "../../../../plugin-sdk/pkg/config/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function GetMarketplaceReleaseHistory(pluginID: string, channel: string): $CancellablePromise<$models.MarketplaceReleaseHistory> {
-    return $Call.ByID(1228577688, pluginID, channel).then(($result: any) => {
+export function GetMarketplaceReleaseHistory(pluginID: string, channel: string, page: number): $CancellablePromise<$models.MarketplaceReleaseHistory> {
+    return $Call.ByID(1228577688, pluginID, channel, page).then(($result: any) => {
         return $$createType0($result);
     });
 }
@@ -115,6 +115,10 @@ export function InstallMarketplaceRelease(pluginID: string, selection: $models.M
     });
 }
 
+export function InstallNewLocalPlugin(token: string): $CancellablePromise<void> {
+    return $Call.ByID(2264677073, token);
+}
+
 export function InstallPluginChannelVersion(pluginID: string, channel: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(827197809, pluginID, channel, version).then(($result: any) => {
         return $$createType12($result);
@@ -154,6 +158,12 @@ export function ListPlugins(): $CancellablePromise<types$0.PluginInfo[]> {
 export function LoadPlugin(id: string, opts: $models.LoadPluginOptions | null): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(288660195, id, opts).then(($result: any) => {
         return $$createType1($result);
+    });
+}
+
+export function PickNewLocalPlugin(dev: boolean): $CancellablePromise<$models.LocalPluginPreview | null> {
+    return $Call.ByID(1199317127, dev).then(($result: any) => {
+        return $$createType18($result);
     });
 }
 
@@ -215,3 +225,5 @@ const $$createType13 = registry$0.AvailablePlugin.createFrom;
 const $$createType14 = $Create.Array($$createType13);
 const $$createType15 = $Create.Array($$createType6);
 const $$createType16 = $Create.Array($$createType1);
+const $$createType17 = $models.LocalPluginPreview.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);

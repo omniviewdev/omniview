@@ -828,6 +828,55 @@ export class LoadPluginOptions {
 }
 
 /**
+ * LocalPluginPreview is the host's inspection of a new package or live project.
+ * Its token is a one-use reference to the selection, not a filesystem path.
+ */
+export class LocalPluginPreview {
+    "token": string;
+    "id": string;
+    "name": string;
+    "version": string;
+    "description": string;
+    "path": string;
+    "dev": boolean;
+
+    /** Creates a new LocalPluginPreview instance. */
+    constructor($$source: Partial<LocalPluginPreview> = {}) {
+        if (!("token" in $$source)) {
+            this["token"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("dev" in $$source)) {
+            this["dev"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LocalPluginPreview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LocalPluginPreview {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LocalPluginPreview($$parsedSource as Partial<LocalPluginPreview>);
+    }
+}
+
+/**
  * MarketplaceRelease is a selection from the registry and the installed identity reviewed with it.
  */
 export class MarketplaceRelease {
@@ -835,7 +884,9 @@ export class MarketplaceRelease {
     "version": string;
     "channel": string;
     "registrySource": string;
+    "artifactChecksum": string;
     "previousChannel": string;
+    "previousRevision": string;
     "pinChannel": boolean;
 
     /** Creates a new MarketplaceRelease instance. */
@@ -852,8 +903,14 @@ export class MarketplaceRelease {
         if (!("registrySource" in $$source)) {
             this["registrySource"] = "";
         }
+        if (!("artifactChecksum" in $$source)) {
+            this["artifactChecksum"] = "";
+        }
         if (!("previousChannel" in $$source)) {
             this["previousChannel"] = "";
+        }
+        if (!("previousRevision" in $$source)) {
+            this["previousRevision"] = "";
         }
         if (!("pinChannel" in $$source)) {
             this["pinChannel"] = false;
@@ -878,6 +935,7 @@ export class MarketplaceReleaseHistory {
     "versions": registry$0.VersionInfo[];
     "effectiveChannel": string;
     "showFeatureChannels": boolean;
+    "more": boolean;
 
     /** Creates a new MarketplaceReleaseHistory instance. */
     constructor($$source: Partial<MarketplaceReleaseHistory> = {}) {
@@ -889,6 +947,9 @@ export class MarketplaceReleaseHistory {
         }
         if (!("showFeatureChannels" in $$source)) {
             this["showFeatureChannels"] = false;
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
         }
 
         Object.assign(this, $$source);

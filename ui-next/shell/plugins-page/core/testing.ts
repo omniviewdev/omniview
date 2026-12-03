@@ -18,6 +18,8 @@ export function inventoryEntry(id: string, patch: Partial<Omit<InventoryEntry, '
     phase: 'Running',
     devMode: false,
     releaseChannel: '',
+    revision: `fixture-${id}`,
+    declarationsKnown: metadata?.capabilities !== null,
     metadata: {
       name: id.charAt(0).toUpperCase() + id.slice(1),
       version: '1.0.0',
@@ -47,8 +49,8 @@ export function catalogEntry(id: string, patch: Partial<CatalogPlugin> = {}): Ca
 export function publishedRelease(version: string, patch: Partial<Release> = {}): Release {
   return {
     version, channel: '', changelog: '', min_ide_version: '', max_ide_version: '', capabilities: [],
-    created_at: '2026-11-01T00:00:00Z', compatible: true, compatibility_reason: '',
-    artifact_size: 1024, platform_available: true, registry_source: 'fixture-registry', ...patch,
+    published_at: '2026-11-01T00:00:00Z', compatible: true, compatibility_reason: '',
+    artifact_size: 1024, artifact_checksum: 'a'.repeat(64), platform_available: true, registry_source: 'fixture-registry', ...patch,
   };
 }
 

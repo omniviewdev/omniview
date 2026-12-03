@@ -98,6 +98,8 @@ export class PluginInfo {
     "origin": string;
     "frontendModule": string;
     "releaseChannel": string;
+    "revision": string;
+    "declarationsKnown": boolean;
 
     /**
      * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
@@ -148,6 +150,12 @@ export class PluginInfo {
         if (!("releaseChannel" in $$source)) {
             this["releaseChannel"] = "";
         }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("declarationsKnown" in $$source)) {
+            this["declarationsKnown"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -158,8 +166,8 @@ export class PluginInfo {
     static createFrom($$source: any = {}): PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
-        const $$createField12_0 = $$createType4;
-        const $$createField13_0 = $$createType6;
+        const $$createField14_0 = $$createType4;
+        const $$createField15_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -168,10 +176,10 @@ export class PluginInfo {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField12_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField14_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField13_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField15_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

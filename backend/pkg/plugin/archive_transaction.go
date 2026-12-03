@@ -217,13 +217,16 @@ func (pm *pluginManager) unloadArchivePlugin(recovery *archiveRecovery) error {
 	return nil
 }
 
-func restoreArchiveRecordFields(record *plugintypes.PluginRecord, previous *plugintypes.PluginStateRecord) {
+func restoreArchiveRecordFields(record *plugintypes.PluginRecord, previous *plugintypes.PluginStateRecord, revision string) {
 	record.Metadata = previous.Metadata
 	record.Phase, record.Enabled = previous.Phase, previous.Enabled
 	record.DevMode, record.DevPath = previous.DevMode, previous.DevPath
 	record.LastError, record.ErrorCount = previous.LastError, previous.ErrorCount
 	record.InstalledAt = previous.InstalledAt
 	record.ReleaseChannel = previous.ReleaseChannel
+	if revision != "" {
+		record.Revision = revision
+	}
 }
 
 func archiveRuntimeUsable(record *plugintypes.PluginRecord) bool {
@@ -272,8 +275,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 		attribute.Bool("previous_running", previous.Phase == lifecycle.PhaseRunning))
 	defer func() { installSpanEnd(span, err) }()
 	installedAt := previous.InstalledAt
+	revision := ""
 	if original != nil {
 		installedAt = original.InstalledAt
+		revision = original.Revision // The durable journal does not carry session identity.
 	}
 	if err := pm.retireInactiveArchiveRuntime(recovery); err != nil {
 		return err
@@ -295,7 +300,7 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			// An unload refusal may have stopped some controllers without killing
 			// the old backend. Resume them using that same original runtime.
 			resumed := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
-			restoreArchiveRecordFields(resumed, previous)
+			restoreArchiveRecordFields(resumed, previous, revision)
 			resumed.InstalledAt, resumed.Backend = installedAt, original.Backend
 			if resumed.Backend != nil {
 				if err := pm.startPlugin(resumed, resumed.Backend); err != nil {
@@ -314,7 +319,7 @@ func (pm *pluginManager) restoreArchiveRuntime(
 		}
 		installSpanPhase(ctx, "reload_original")
 		_, err := pm.LoadPlugin(recovery.ID, &LoadPluginOptions{
-			ExistingState: previous, archive: recovery, archiveRestore: true,
+			ExistingState: previous, archive: recovery, archiveRestore: true, packageRevision: revision,
 		})
 		if err != nil {
 			return err
@@ -326,13 +331,13 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			return errors.New("original backend is not live after archive rollback")
 		}
 		pm.recordsMu.Lock()
-		restoreArchiveRecordFields(pm.records[recovery.ID], previous)
+		restoreArchiveRecordFields(pm.records[recovery.ID], previous, revision)
 		pm.records[recovery.ID].InstalledAt = installedAt
 		pm.recordsMu.Unlock()
 		return nil
 	}
 	record := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
-	restoreArchiveRecordFields(record, previous)
+	restoreArchiveRecordFields(record, previous, revision)
 	record.InstalledAt = installedAt
 	pm.recordsMu.Lock()
 	pm.records[recovery.ID] = record
@@ -389,7 +394,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	if record == nil || record.Backend == nil {
 		record = plugintypes.NewPluginRecord(recovery.ID, recovery.Candidate, lifecycle.PhaseFailed)
 		if recovery.Previous != nil {
-			restoreArchiveRecordFields(record, recovery.Previous)
+			restoreArchiveRecordFields(record, recovery.Previous, "")
 		}
 	}
 	record.Phase = lifecycle.PhaseFailed
@@ -561,10 +566,12 @@ func (pm *pluginManager) rollbackArchive(
 	return cause
 }
 
+type archiveInstallCheck func(*plugintypes.PluginRecord, *config.PluginMeta) error
+
 //nolint:gocognit,gocyclo,cyclop,funlen,nonamedreturns // Transaction and deferred telemetry require this structure.
 func (pm *pluginManager) installArchiveCandidate(
 	ctx context.Context, path string, metadata *config.PluginMeta, version, channel, verifiedDigest string,
-	selection *MarketplaceRelease,
+	check archiveInstallCheck,
 ) (statePublished bool, err error) {
 	if err := pm.guardProductOwned(metadata.ID); err != nil {
 		return false, err
@@ -640,10 +647,12 @@ func (pm *pluginManager) installArchiveCandidate(
 	ops.Lock()
 	pm.recordsMu.RLock()
 	original := pm.records[metadata.ID]
-	if err = selection.checkInstalled(original); err != nil {
-		pm.recordsMu.RUnlock()
-		ops.Unlock()
-		return false, err
+	if check != nil {
+		if err = check(original, metadata); err != nil {
+			pm.recordsMu.RUnlock()
+			ops.Unlock()
+			return false, err
+		}
 	}
 	var previous *plugintypes.PluginStateRecord
 	if original != nil {

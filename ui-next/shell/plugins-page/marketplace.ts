@@ -1,7 +1,7 @@
-import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { skipToken, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import type { CatalogPlugin, Marketplace } from './core/catalog';
+import { releaseId, type CatalogPlugin, type Marketplace } from './core/catalog';
 
 const FRESH_FOR = 5 * 60_000;
 export const marketplaceReadOptions = { staleTime: FRESH_FOR, retry: false, refetchOnWindowFocus: false, networkMode: 'always' } as const;
@@ -43,11 +43,35 @@ export function useMarketplace(client: Marketplace): Catalog {
   return { entries, loading: isPending, fetching: isFetching, failed: isError, fetchedAt: dataUpdatedAt, refresh };
 }
 
-export function useReleaseHistory(client: Marketplace | undefined, id: string, installedChannel: string, channel = '') {
+export function useRecommendation(client: Marketplace | undefined, id: string, installedChannel: string) {
   return useQuery({
     ...marketplaceReadOptions,
+    queryKey: [...marketplaceKey, 'recommendation', id, installedChannel],
+    queryFn: client === undefined ? skipToken : async ({ signal }) => client.releases(id, '', 0, signal),
+  });
+}
+
+export function useReleaseHistory(client: Marketplace | undefined, id: string, installedChannel: string, channel = '') {
+  return useInfiniteQuery({
+    ...marketplaceReadOptions,
     queryKey: [...marketplaceKey, 'versions', id, installedChannel, channel],
-    queryFn: client === undefined ? skipToken : async () => client.releases(id, channel),
+    queryFn: client === undefined ? skipToken : async ({ pageParam, signal }) => client.releases(id, channel, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last, _pages, page) => last.more === true ? page + 1 : undefined,
+    select: ({ pages: [first, ...rest] }) => {
+      if (first === undefined || rest.length === 0) {
+        return first;
+      }
+
+      const versions = new Map(first.versions.map((release) => [releaseId(release), release] as const));
+      for (const page of rest) {
+        for (const release of page.versions) {
+          versions.set(releaseId(release), release);
+        }
+      }
+
+      return { ...first, versions: Array.from(versions.values()) };
+    },
   });
 }
 
